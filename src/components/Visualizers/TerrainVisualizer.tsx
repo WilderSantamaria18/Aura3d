@@ -483,14 +483,14 @@ export const TerrainVisualizer: React.FC = () => {
         dpr={dpr}
         gl={{
           antialias: performanceTier !== 'eco',
-          alpha: false,
+          alpha: true,
           powerPreference: 'high-performance',
           preserveDrawingBuffer: true,
         }}
         onCreated={({ gl, scene }) => {
           gl.domElement.dataset.visualizer = 'true';
-          gl.setClearColor(0x03050d, 1);
-          scene.fog = new THREE.FogExp2(0x03050d, 0.024);
+          gl.setClearColor(0x03050d, 0);
+          scene.fog = new THREE.FogExp2(0x03050d, 0.022);
         }}
       >
         <TerrainCameraController audioRef={audioDataRef} motionRef={motionRef} elevation={blobSettings?.terrainElevation ?? 1.0} />

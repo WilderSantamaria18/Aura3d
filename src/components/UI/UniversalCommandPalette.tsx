@@ -27,9 +27,15 @@ import {
   Mic,
   Image,
   Activity,
+  Layers,
+  AlignCenter,
+  ScanLine,
 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
+import { IOS_SPRING } from '../../motion/iosSprings';
 import { AudioEngine } from '../../services/audioEngine';
 import { pictureInPictureService } from '../../services/pictureInPictureService';
 import { soundscapeEngine } from '../../services/soundscapeEngine';
@@ -427,7 +433,39 @@ export const UniversalCommandPalette: React.FC = () => {
       action: () => soundscapeEngine.stopAll(),
     },
 
-    // Visualizadores
+    // Visualizadores & Experiencia iOS / iBaila
+    {
+      id: 'aesthetic_coverflow',
+      title: 'Abrir Cover Flow 3D de Carátulas (Atajo: C)',
+      category: 'Visualizadores',
+      icon: Layers,
+      badge: '3D',
+      action: () => useAestheticStore.getState().toggleCoverFlow(),
+    },
+    {
+      id: 'aesthetic_edgelight',
+      title: 'Cambiar Modo Edge Lighting 25 Nodos (Perímetro / Órbita / Pulso / Off)',
+      category: 'Visualizadores',
+      icon: ScanLine,
+      badge: useAestheticStore.getState().edgeLightMode.toUpperCase(),
+      action: () => useAestheticStore.getState().cycleEdgeLightMode(),
+    },
+    {
+      id: 'aesthetic_living_art',
+      title: 'Alternar Portada Viva en Movimiento (Living Album Backdrop)',
+      category: 'Visualizadores',
+      icon: Image,
+      badge: useAestheticStore.getState().livingAlbumBackdrop ? 'ON' : undefined,
+      action: () => useAestheticStore.getState().toggleLivingAlbumBackdrop(),
+    },
+    {
+      id: 'aesthetic_lyrics_strip',
+      title: 'Alternar Franja Flotante Cinética de Letras (Lyrics Strip)',
+      category: 'Visualizadores',
+      icon: AlignCenter,
+      badge: useAestheticStore.getState().floatingLyricsStrip ? 'ON' : undefined,
+      action: () => useAestheticStore.getState().toggleFloatingLyricsStrip(),
+    },
     {
       id: 'viz_blob',
       title: 'Visualizador: Rainbow Void (2D Shaders)',
@@ -541,19 +579,22 @@ export const UniversalCommandPalette: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-4 bg-black/75 backdrop-blur-xl animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-4 bg-black/55"
       onClick={() => setCommandPaletteOpen(false)}
       role="dialog"
       aria-modal="true"
       aria-label="Paleta universal de comandos Aura3D"
     >
-      <div
-        className="liquid-glass liquid-glass--modal w-full max-w-xl overflow-hidden flex flex-col font-mono text-xs z-10 animate-in zoom-in-95 duration-150"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: -12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={IOS_SPRING.snappy}
+        className="ios-glass-sheet rounded-[24px] w-full max-w-xl overflow-hidden flex flex-col font-sans text-sm z-10"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.08] bg-white/[0.02]">
+        {/* Spotlight Search Input Bar */}
+        <div className="flex items-center gap-3 px-4 py-4 border-b border-white/[0.09] bg-white/[0.02]">
           <Search className="w-4 h-4 text-cyan-400 flex-shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -566,11 +607,11 @@ export const UniversalCommandPalette: React.FC = () => {
             aria-activedescendant={filtered[selectedIndex] ? `cmd-item-${filtered[selectedIndex].id}` : undefined}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar herramienta, efecto DSP, visualizador o comando... (Esc para salir)"
-            className="flex-1 bg-transparent text-white placeholder-white/60 focus:outline-none text-xs font-mono"
+            placeholder="Buscar comando, Cover Flow, Edge Light, DSP o escena..."
+            className="flex-1 bg-transparent text-white placeholder-white/55 focus:outline-none text-[14px] font-medium tracking-tight"
             aria-label="Buscar comando o herramienta"
           />
-          <kbd className="px-2 py-0.5 rounded-[6px] bg-white/[0.08] text-[10px] text-white/70 border border-white/15 font-bold">
+          <kbd className="px-2 py-0.5 rounded-[7px] bg-white/[0.08] text-[11px] font-mono text-white/75 border border-white/15">
             ESC
           </kbd>
         </div>
@@ -606,30 +647,30 @@ export const UniversalCommandPalette: React.FC = () => {
                     setCommandPaletteOpen(false);
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`w-full min-h-[44px] flex items-center justify-between p-2.5 rounded-[12px] text-left transition-all cursor-pointer ${
+                  className={`w-full min-h-[46px] flex items-center justify-between px-3 py-2 rounded-[14px] text-left transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-white/[0.1] text-white border border-cyan-400/40 shadow-sm'
-                      : 'text-white/80 hover:bg-white/[0.05] border border-transparent'
+                      ? 'bg-white/[0.12] text-white border border-white/[0.18]'
+                      : 'text-white/80 hover:bg-white/[0.06] border border-transparent'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`p-1.5 rounded-[8px] transition-colors flex-shrink-0 ${
-                        isSelected ? 'bg-cyan-500/25 text-cyan-300' : 'bg-white/10 text-white/70'
+                      className={`w-8 h-8 rounded-[10px] flex items-center justify-center transition-colors flex-shrink-0 ${
+                        isSelected ? 'bg-cyan-500/20 text-cyan-300' : 'bg-white/[0.07] text-white/70'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="truncate text-xs font-medium text-white">{item.title}</span>
-                      <span className="text-[10px] text-white/65 uppercase tracking-wider font-mono">
+                      <span className="truncate text-[13px] font-medium text-white">{item.title}</span>
+                      <span className="text-[11px] text-white/55 tracking-wide font-mono">
                         {item.category}
                       </span>
                     </div>
                   </div>
 
                   {item.badge && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex-shrink-0 ml-2">
+                    <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/18 text-cyan-200 border border-cyan-400/30 flex-shrink-0 ml-2">
                       {item.badge}
                     </span>
                   )}
@@ -640,21 +681,21 @@ export const UniversalCommandPalette: React.FC = () => {
         </div>
 
         {/* Footer Hint */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/[0.08] bg-white/[0.02] text-[10px] text-white/65 font-mono">
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/[0.08] bg-white/[0.02] text-[11px] text-white/60 font-mono">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[4px] border border-white/15">↑</kbd>
-              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[4px] border border-white/15">↓</kbd> navegar
+              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[5px] border border-white/15">↑</kbd>
+              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[5px] border border-white/15">↓</kbd> navegar
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[4px] border border-white/15">↵</kbd> ejecutar
+              <kbd className="px-1.5 py-0.5 bg-white/10 text-white/90 rounded-[5px] border border-white/15">↵</kbd> ejecutar
             </span>
           </div>
-          <span className="tracking-wider uppercase text-[9px] text-white/50 font-medium">
+          <span className="tracking-wider uppercase text-[11px] text-white/55 font-medium">
             Aura3D Spotlight
           </span>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

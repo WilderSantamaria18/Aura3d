@@ -90,8 +90,8 @@ interface LyricsPanelProps {
 }
 
 const FONT_OPTIONS: { id: LyricsFontType; label: string; shortLabel: string; fontFamily: string }[] = [
-  { id: 'modern', label: 'Inter Modern', shortLabel: 'Inter', fontFamily: "'Inter', sans-serif" },
-  { id: 'serif', label: 'Playfair Serif', shortLabel: 'Serif', fontFamily: "'Playfair Display', Georgia, serif" },
+  { id: 'modern', label: 'Bricolage Aesthetic', shortLabel: 'Bold', fontFamily: "'Bricolage Grotesque', 'Syne', sans-serif" },
+  { id: 'serif', label: 'Cormorant Editorial', shortLabel: 'Editorial', fontFamily: "'Cormorant Garamond', 'Playfair Display', Georgia, serif" },
   { id: 'mono', label: 'JetBrains Mono', shortLabel: 'Mono', fontFamily: "'JetBrains Mono', monospace" },
   { id: 'cursive', label: 'Caveat Cursive', shortLabel: 'Cursiva', fontFamily: "'Caveat', cursive" },
   { id: 'display', label: 'Orbitron Display', shortLabel: 'Orbitron', fontFamily: "'Orbitron', sans-serif" },
@@ -510,42 +510,42 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   {title}
                 </h2>
                 <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold uppercase border flex items-center gap-1 flex-shrink-0 backdrop-blur-md"
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold uppercase border flex items-center gap-1.5 flex-shrink-0"
                   style={{
                     backgroundColor: `${activeColor}15`,
                     borderColor: `${activeColor}35`,
                     color: activeColor,
                   }}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full animate-ping" style={{ backgroundColor: activeColor }} />
+                  <span className="w-1.5 h-1.5 rounded-full status-dot-pulse" style={{ backgroundColor: activeColor }} />
                   {isPlaying ? 'En vivo' : 'Pausado'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <p className="text-xs text-white/60 truncate font-medium">
+                <p className="font-editorial-serif italic text-[16px] text-white/72 truncate">
                   {artist}
                 </p>
-                <span className="text-white/20 text-xs hidden sm:inline">•</span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-cyan-300/80">
+                <span className="text-white/25 text-xs hidden sm:inline">·</span>
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300/85 tabular-nums">
                   <Sparkles className="w-2.5 h-2.5" />
-                  {harmonics.camelotKey} • {Math.round(harmonics.bpm)} BPM
+                  {harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Right: visionOS Frosted Control Cluster */}
+          {/* Right: iOS Control Cluster (sin blurs anidados) */}
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             {/* Font switcher pills */}
-            <div className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-white/[0.06] backdrop-blur-2xl border border-white/10 shadow-inner">
+            <div className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-white/[0.06] border border-white/10">
               {FONT_OPTIONS.map((f) => (
                 <button
                   key={f.id}
                   onClick={() => handleFontChange(f.id)}
-                  className={`px-3 py-1 rounded-full text-xs transition-all ${
+                  className={`px-3 py-1 rounded-full text-xs cursor-pointer transition-colors ${
                     selectedFont === f.id
-                      ? 'bg-white/20 text-white font-bold shadow-[0_2px_8px_rgba(0,0,0,0.4)] border border-white/20'
-                      : 'text-white/50 hover:text-white'
+                      ? 'bg-white text-[#05080f] font-bold'
+                      : 'text-white/60 hover:text-white'
                   }`}
                   style={{ fontFamily: f.fontFamily }}
                 >
@@ -555,7 +555,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             </div>
 
             {/* Font Size Stepper */}
-            <div className="hidden sm:flex items-center rounded-full bg-white/[0.06] backdrop-blur-2xl p-0.5 border border-white/10">
+            <div className="hidden sm:flex items-center rounded-full bg-white/[0.06] p-0.5 border border-white/10">
               <button
                 onClick={() => handleFontSizeChange(-1)}
                 className="w-7 h-7 rounded-full flex items-center justify-center text-white/70 hover:text-white font-mono text-xs font-bold hover:bg-white/10 transition-colors"

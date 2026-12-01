@@ -1,6 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
 import { clampDelta, frameScale, rateForDt, smoothToward } from '../../utils/frameTiming';
 import { useMotionScaleRef } from '../../hooks/useMotionScale';
@@ -60,7 +61,10 @@ export const SynthwaveGridVisualizer: React.FC = () => {
   const blobSettings = usePlayerStore((s) => s.blobSettings);
   const mouseEffectsEnabled = usePlayerStore((s) => s.mouseEffectsEnabled);
   const motionRef = useMotionScaleRef();
-  const hasAtmosphere = Boolean(blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none');
+  const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const hasAtmosphere =
+    livingAlbumBackdrop ||
+    Boolean(blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none');
 
   // Todo lo que cambia en caliente se lee desde aquí dentro del bucle de dibujo
   const cfg = {
@@ -73,6 +77,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
     lucidSecondaryColor,
     settings: blobSettings,
     mouse: mouseEffectsEnabled,
+    translucentSky: hasAtmosphere,
   };
   const cfgRef = useRef(cfg);
   useEffect(() => {
@@ -224,14 +229,17 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         skyBottom = '#540800';
       }
 
-      // ── 1. Cielo ─────────────────────────────────────────────────────────
+      // ── 1. Cielo (translúcido cuando el fondo Kawarp de portada está activo) ──
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, skyTop);
       skyGrad.addColorStop(0.5, skyMid);
       skyGrad.addColorStop(0.85, skyBottom);
       skyGrad.addColorStop(1, '#000000');
+      ctx.save();
+      if (c.translucentSky) ctx.globalAlpha = 0.44;
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
+      ctx.restore();
 
       // ── 2. Estrellas y meteoros ──────────────────────────────────────────
       const drawStars = Math.min(MAX_STARS, Math.round(120 * starDensity));

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { IOS_SPRING } from '../../motion/iosSprings';
 import { LyricsPanel } from './LyricsPanel';
 import { useLyrics } from '../../hooks/useLyrics';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -231,10 +232,10 @@ export const LyricsOverlay: React.FC = () => {
   let containerStyle: React.CSSProperties = {};
 
   if (isFullscreenActive) {
-    containerClasses = 'fixed inset-0 z-50 pointer-events-auto bg-black/40 backdrop-blur-[48px] sm:backdrop-blur-[64px]';
+    containerClasses = 'fixed inset-0 z-50 pointer-events-auto bg-black/55';
     containerStyle = {
-      backdropFilter: 'blur(54px)',
-      WebkitBackdropFilter: 'blur(54px)',
+      backdropFilter: 'var(--liquid-blur-elevated)',
+      WebkitBackdropFilter: 'var(--liquid-blur-elevated)',
     };
   } else if (position === 'custom' && coords) {
     containerStyle = {
@@ -326,13 +327,13 @@ export const LyricsOverlay: React.FC = () => {
           <motion.div
             ref={panelRef}
             layoutId={isFullscreenActive ? undefined : 'lyrics-panel'}
-            initial={isFullscreenActive ? { opacity: 0 } : { opacity: 0, scale: 0.94, filter: 'blur(16px)' }}
-            animate={isFullscreenActive ? { opacity: 1 } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
-            exit={isFullscreenActive ? { opacity: 0 } : { opacity: 0, scale: 0.94, filter: 'blur(12px)' }}
+            initial={isFullscreenActive ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 12 }}
+            animate={isFullscreenActive ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={isFullscreenActive ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             transition={
               isFullscreenActive
-                ? { duration: 0.25, ease: 'easeOut' }
-                : { type: 'spring', damping: 28, stiffness: 260 }
+                ? { duration: 0.22, ease: 'easeOut' }
+                : IOS_SPRING.sheet
             }
             className={containerClasses}
             style={containerStyle}

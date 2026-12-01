@@ -1,18 +1,20 @@
-import React from 'react';
-import { motion } from 'framer-motion';
-import { Disc, Play, Pause, Maximize2 } from 'lucide-react';
+import React, { useCallback } from 'react';
+import { motion, type PanInfo } from 'framer-motion';
+import { Disc, Play, Pause, ChevronUp } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { MiniSpectrumBars } from '../UI/MiniSpectrumBars';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 interface ZenTrackCapsuleProps {
   onExpand?: () => void;
 }
 
 /**
- * ZenTrackCapsule — visionOS Chameleon Liquid Glass Floating Pill
- * Morphs seamlessly from the main bottom dock when the application enters Cinema / Zen mode.
- * Ultra-refined, serene styling that eliminates visual saturation and avoids cluttering the view.
+ * ZenTrackCapsule — iOS Dynamic Island Compacta (Modo Cinema / Zen)
+ *
+ * Morphing continuo desde el dock principal sin `filter: blur()` animado.
+ * Permite expandir con toque o deslizando hacia arriba.
  */
 export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -24,38 +26,55 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
   const title = currentTrack?.title || 'Reproducción en curso';
   const artist = currentTrack?.artist || 'Aura3D Studio';
 
-  const handleRestore = () => {
+  const handleRestore = useCallback(() => {
     setIsUiIdle(false);
     onExpand?.();
-  };
+  }, [setIsUiIdle, onExpand]);
+
+  const handleDragEnd = useCallback(
+    (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+      if (info.offset.y < -24 || info.velocity.y < -200) {
+        handleRestore();
+      }
+    },
+    [handleRestore]
+  );
 
   return (
     <motion.div
+      layout
       layoutId="unified-playback-capsule"
-      initial={{ opacity: 0, y: 24, scale: 0.94, filter: 'blur(10px)' }}
-      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-      exit={{ opacity: 0, y: 16, scale: 0.96, filter: 'blur(8px)' }}
-      transition={{
-        type: 'spring',
-        stiffness: 320,
-        damping: 26,
-        mass: 0.9,
-      }}
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 pointer-events-auto select-none font-sans"
+      initial={{ opacity: 0, y: 18, scale: 0.94 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 14, scale: 0.95 }}
+      transition={IOS_SPRING.island}
+      drag="y"
+      dragConstraints={{ top: 0, bottom: 0 }}
+      dragElastic={{ top: 0.35, bottom: 0.08 }}
+      onDragEnd={handleDragEnd}
+      className="pointer-events-auto select-none font-sans"
     >
       <div
         onClick={handleRestore}
-        className="visionos-ornament relative overflow-hidden px-3.5 py-1.5 h-12 flex items-center gap-3 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] cursor-pointer group"
-        title="Click para restaurar controles completos de reproducción"
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleRestore();
+          }
+        }}
+        className="ios-glass-chrome ios-press rounded-full relative overflow-hidden pl-2.5 pr-3.5 py-1.5 h-12 flex items-center gap-3 cursor-pointer group"
+        title="Pulsa o desliza hacia arriba para expandir el reproductor"
       >
         {/* Cover Artwork Thumbnail with Mini Vinyl Spin */}
         <div
-          className={`relative w-8 h-8 rounded-full overflow-hidden shrink-0 border border-white/20 bg-black/60 shadow-md flex items-center justify-center transition-all ${
+          className={`relative w-8 h-8 rounded-full overflow-hidden shrink-0 border border-white/20 bg-black/60 shadow-md flex items-center justify-center ${
             isPlaying ? 'animate-spin' : ''
           }`}
           style={{
-            animationDuration: '3s',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.6), inset 0 0 4px rgba(0,0,0,0.8)',
+            animationDuration: '4s',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.55), inset 0 0 4px rgba(0,0,0,0.75)',
           }}
         >
           {coverUrl ? (
@@ -65,24 +84,23 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
               className="w-full h-full object-cover select-none pointer-events-none"
             />
           ) : (
-            <Disc className="w-3.5 h-3.5 text-white/50" />
+            <Disc className="w-3.5 h-3.5 text-white/60" />
           )}
-          {/* Center Spindle point */}
-          <div className="absolute w-2 h-2 rounded-full bg-slate-950 border border-white/70 shadow-sm" />
+          <div className="absolute w-2 h-2 rounded-full bg-slate-950 border border-white/70" />
         </div>
 
-        {/* Track Typography with Clean Hierarchy */}
-        <div className="flex flex-col min-w-0 max-w-[170px] sm:max-w-[240px] leading-none">
-          <span className="text-[12px] font-semibold text-white/95 truncate tracking-tight group-hover:text-white transition-colors">
+        {/* Track Typography */}
+        <div className="flex flex-col min-w-0 max-w-[165px] sm:max-w-[230px] leading-none">
+          <span className="font-aesthetic text-[13.5px] text-white/95 truncate group-hover:text-white transition-colors">
             {title}
           </span>
-          <span className="text-[10px] font-medium text-white/45 truncate font-sans mt-1">
+          <span className="font-editorial-serif italic text-[13px] text-white/68 truncate mt-0.5">
             {artist}
           </span>
         </div>
 
-        {/* Real-time spectrum bars tinted subtly */}
-        <div className="flex items-center gap-1 pl-0.5 opacity-70">
+        {/* Real-time spectrum bars */}
+        <div className="flex items-center gap-1 pl-0.5 opacity-80">
           <MiniSpectrumBars />
         </div>
 
@@ -93,8 +111,9 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
             e.stopPropagation();
             togglePlayPause();
           }}
-          className="w-7 h-7 rounded-full flex items-center justify-center text-white bg-white/10 hover:bg-white/20 active:scale-90 transition-all border border-white/10 shadow-sm shrink-0"
+          className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-white/12 hover:bg-white/22 ios-press border border-white/15 shrink-0 cursor-pointer"
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
+          aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
         >
           {isPlaying ? (
             <Pause className="w-3.5 h-3.5 fill-current" />
@@ -103,9 +122,9 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
           )}
         </button>
 
-        {/* Restore Icon */}
-        <div className="text-white/40 group-hover:text-white/80 transition-colors pr-1">
-          <Maximize2 className="w-3.5 h-3.5" />
+        {/* Expand indicator */}
+        <div className="text-white/50 group-hover:text-white/90 transition-colors">
+          <ChevronUp className="w-4 h-4" />
         </div>
       </div>
     </motion.div>

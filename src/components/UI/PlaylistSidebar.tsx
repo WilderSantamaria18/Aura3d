@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { IOS_SPRING } from '../../motion/iosSprings';
 import {
   X,
   Music,
@@ -346,23 +347,31 @@ export const PlaylistSidebar: React.FC = () => {
     <AnimatePresence>
       {isSidebarOpen && (
         <>
-          {/* Backdrop Scrim */}
+          {/* Backdrop Scrim (sin backdrop-blur para evitar doble capa GPU sobre WebGL) */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.24 }}
+            transition={{ duration: 0.2 }}
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-x-0 bottom-0 top-[72px] bg-black/45 backdrop-blur-sm z-[59]"
+            className="fixed inset-x-0 bottom-0 top-[72px] bg-black/45 z-[59]"
             aria-hidden="true"
           />
 
-          {/* Floating Suspended Liquid Glass Chassis */}
+          {/* Floating Suspended iOS Liquid Glass Sheet */}
           <motion.aside
-            initial={{ x: '-110%', opacity: 0, filter: 'blur(20px)' }}
-            animate={{ x: 0, opacity: 1, filter: 'blur(0px)' }}
-            exit={{ x: '-110%', opacity: 0, filter: 'blur(20px)' }}
-            transition={{ type: 'spring', stiffness: 180, damping: 24, mass: 0.8 }}
+            initial={{ x: '-104%', opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: '-104%', opacity: 0 }}
+            transition={IOS_SPRING.sheet}
+            drag="x"
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={{ left: 0.28, right: 0.04 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.x < -80 || info.velocity.x < -360) {
+                setSidebarOpen(false);
+              }
+            }}
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
@@ -370,7 +379,7 @@ export const PlaylistSidebar: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Biblioteca de Audio de Estudio"
-            className="fixed left-4 top-[80px] bottom-4 w-[clamp(320px,92vw,440px)] liquid-glass-drawer z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-[80px] max-sm:w-auto"
+            className="fixed left-4 top-[80px] bottom-4 w-[clamp(320px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-[80px] max-sm:w-auto"
           >
             {/* Drag & Drop Visual Overlay Feedback */}
             {isDragging && (
@@ -390,13 +399,13 @@ export const PlaylistSidebar: React.FC = () => {
                   <ListMusic className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-white font-bold text-[16px] tracking-tight flex items-center gap-2">
-                    Biblioteca de Estudio
+                  <h3 className="font-aesthetic text-white text-[18px] flex items-center gap-2">
+                    Biblioteca
                     <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-400/10 border border-cyan-400/30 text-cyan-300">
-                      PRO
+                      STUDIO
                     </span>
                   </h3>
-                  <p className="text-[11.5px] font-mono text-white/55 mt-0.5">Estación de trabajo y reproducción 3D</p>
+                  <p className="font-editorial-serif italic text-[14.5px] text-white/65 mt-0.5">Cola, favoritos y emisoras 24/7</p>
                 </div>
               </div>
 

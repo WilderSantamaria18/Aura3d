@@ -594,7 +594,7 @@ export const EqualizerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40 backdrop-blur-[36px] saturate-[140%] pointer-events-auto select-none font-display animate-aura-backdrop"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 pointer-events-auto select-none font-display animate-aura-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) setEqualizerOpen(false);
       }}
@@ -603,7 +603,7 @@ export const EqualizerModal: React.FC = () => {
       aria-labelledby="eq-dialog-title"
     >
       <div
-        className={`w-full max-w-3xl liquid-glass liquid-glass--modal relative flex flex-col max-h-[92vh] overflow-hidden transition-all duration-300 animate-aura-modal`}
+        className={`w-full max-w-3xl ios-glass-sheet rounded-t-[28px] sm:rounded-[28px] relative flex flex-col max-h-[90dvh] sm:max-h-[92vh] overflow-hidden animate-aura-modal`}
         style={{
           fontFeatureSettings: "'ss01', 'cv01'",
           ...(isLucid
@@ -642,11 +642,11 @@ export const EqualizerModal: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 id="eq-dialog-title" className="text-white font-bold text-sm sm:text-base tracking-tight">
+                <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[18px] sm:text-[20px]">
                   Ecualizador de Estudio
                 </h2>
                 <span
-                  className="text-[9px] font-mono tracking-wider px-2 py-0.5 rounded-full uppercase font-bold transition-colors"
+                  className="text-[10px] font-mono tracking-wider px-2 py-0.5 rounded-full uppercase font-bold transition-colors"
                   style={{
                     backgroundColor: isLucid ? `${activeColor}18` : 'rgba(255, 255, 255, 0.08)',
                     borderColor: isLucid ? `${activeColor}40` : 'rgba(255, 255, 255, 0.16)',
@@ -657,8 +657,8 @@ export const EqualizerModal: React.FC = () => {
                   DSP 10 BANDAS
                 </span>
               </div>
-              <p className="text-white/60 text-[11px] font-sans tracking-normal mt-0.5">
-                Calibración de frecuencia en tiempo real · 20Hz - 20kHz
+              <p className="font-editorial-serif italic text-white/68 text-[14.5px] mt-0.5">
+                Calibración de frecuencia en tiempo real · 20 Hz – 20 kHz
               </p>
             </div>
           </div>

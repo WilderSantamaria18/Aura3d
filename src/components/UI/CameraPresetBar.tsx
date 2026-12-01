@@ -1,13 +1,17 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { Eye, RotateCw, Compass, Navigation, Video } from 'lucide-react';
 import { usePlayerStore, type CameraPreset } from '../../stores/playerStore';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
+/**
+ * CameraPresetBar — Cápsula segmentada estilo iOS para ángulos de cámara en Terreno 3D.
+ */
 export const CameraPresetBar: React.FC = React.memo(() => {
   const cameraPreset = usePlayerStore((s) => s.cameraPreset);
   const setCameraPreset = usePlayerStore((s) => s.setCameraPreset);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
 
-  // Solo donde la cámara responde al preset: Terreno. En el resto los botones no hacían nada.
   if (visualizerMode !== 'terrain') return null;
 
   const presets: { id: CameraPreset; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -19,32 +23,39 @@ export const CameraPresetBar: React.FC = React.memo(() => {
   ];
 
   return (
-    <div className="fixed top-[72px] sm:top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 p-0.5 px-1.5 liquid-glass liquid-glass--pill animate-in fade-in slide-in-from-top-2 duration-300 pointer-events-auto select-none font-sans max-w-[calc(100vw-1.5rem)] overflow-x-auto scrollbar-none">
-      <span className="text-[8px] font-mono tracking-wider text-white/40 uppercase px-2 font-semibold hidden min-[480px]:inline">
-        Cámara
-      </span>
-      <div className="flex items-center gap-0.5">
-        {presets.map((p) => {
-          const Icon = p.icon;
-          const isActive = cameraPreset === p.id;
-          return (
-            <button
-              key={p.id}
-              onClick={() => setCameraPreset(p.id)}
-              className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono transition-all ${
-                isActive
-                  ? 'bg-white/[0.12] text-white font-semibold border border-white/[0.15] shadow-sm'
-                  : 'text-white/50 hover:text-white hover:bg-white/[0.05] border border-transparent'
-              }`}
-              title={`Perspectiva: ${p.label}`}
-              aria-label={`Perspectiva de cámara: ${p.label}`}
-            >
-              <Icon className={`w-3 h-3 ${isActive ? 'text-cyan-400' : 'text-white/50'}`} />
-              <span className="text-[8.5px] hidden sm:inline">{p.label}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div
+      role="tablist"
+      aria-label="Perspectivas de cámara"
+      className="fixed top-[74px] sm:top-[82px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-0.5 p-1 rounded-full ios-glass-chrome pointer-events-auto select-none font-sans max-w-[calc(100vw-1.5rem)] overflow-x-auto scrollbar-none"
+    >
+      {presets.map((p) => {
+        const Icon = p.icon;
+        const isActive = cameraPreset === p.id;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => setCameraPreset(p.id)}
+            className={`relative h-8 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+              isActive ? 'text-white' : 'text-white/65 hover:text-white'
+            }`}
+            title={`Perspectiva: ${p.label}`}
+            aria-label={`Perspectiva de cámara: ${p.label}`}
+          >
+            {isActive && (
+              <motion.span
+                layoutId="ios-camera-preset-pill"
+                transition={IOS_SPRING.snappy}
+                className="absolute inset-0 rounded-full bg-white/15 border border-white/22"
+              />
+            )}
+            <Icon className={`w-3.5 h-3.5 relative z-10 ${isActive ? 'text-cyan-300' : 'text-white/65'}`} />
+            <span className="relative z-10 hidden sm:inline whitespace-nowrap">{p.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 });

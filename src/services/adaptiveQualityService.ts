@@ -10,9 +10,21 @@ const EVALUATE_EVERY_MS = 500;
 
 let dispose: (() => void) | null = null;
 
+/** Sincroniza el nivel de vidrio GPU en <html data-glass-tier> para evitar drops de FPS sobre WebGL */
+function syncGlassTierAttribute(tier: 'high' | 'medium' | 'eco') {
+  if (typeof document === 'undefined') return;
+  const glassTier = tier === 'high' ? 'high' : tier === 'medium' ? 'balanced' : 'low';
+  if (document.documentElement.dataset.glassTier !== glassTier) {
+    document.documentElement.dataset.glassTier = glassTier;
+  }
+}
+
 export function installAdaptiveQuality(): () => void {
   if (dispose) return dispose;
   if (typeof window === 'undefined' || typeof requestAnimationFrame === 'undefined') return () => {};
+
+  const initialStore = usePlayerStore.getState();
+  syncGlassTierAttribute(initialStore.autoQuality ? initialStore.autoTierCap : initialStore.performanceTier);
 
   const meter = new FrameRateMeter();
   let state = initialAdaptiveState(performance.now());
@@ -46,6 +58,7 @@ export function installAdaptiveQuality(): () => void {
     if (next.cap !== s.autoTierCap) {
       console.info(`[calidad automática] ${s.autoTierCap} → ${next.cap} (${Math.round(fps)} FPS)`);
       s.setAutoTierCap(next.cap);
+      syncGlassTierAttribute(next.cap);
       meter.reset(); // los FPS anteriores pertenecen al nivel viejo
     }
   };
@@ -58,6 +71,13 @@ export function installAdaptiveQuality(): () => void {
 
   // Cambios que invalidan lo medido: empieza la sesión, se activa/desactiva el modo, o se elige nivel
   const unsubscribe = usePlayerStore.subscribe((state2, prev) => {
+    if (
+      state2.autoQuality !== prev.autoQuality ||
+      state2.performanceTier !== prev.performanceTier ||
+      state2.autoTierCap !== prev.autoTierCap
+    ) {
+      syncGlassTierAttribute(state2.autoQuality ? state2.autoTierCap : state2.performanceTier);
+    }
     if (
       state2.hasStarted !== prev.hasStarted ||
       state2.autoQuality !== prev.autoQuality ||

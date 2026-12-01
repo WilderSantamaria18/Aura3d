@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useSpring, useTransform, type MotionValue } from 'framer-motion';
+import { IOS_SPRING } from '../../../motion/iosSprings';
 import './landing-pro.css';
 
 /* Política de movimiento: con prefers-reduced-motion se elimina el MOVIMIENTO (desplazamientos,
@@ -209,24 +210,34 @@ export const GlassNav: React.FC<GlassNavProps> = ({ links, onNavigate, onEnter }
         className="inline-flex items-center gap-2.5 pr-3 mr-1 bg-transparent border-0 cursor-pointer text-white"
         aria-label="Aura3D inicio"
       >
-        <span className="w-2 h-2 rounded-full bg-[#00e5ff] shadow-[0_0_10px_rgba(0,229,255,0.8)]" />
-        <span className="text-[14px] font-semibold tracking-tight">Aura3D</span>
+        <span className="w-2 h-2 rounded-full bg-[#00e5ff]" />
+        <span className="font-aesthetic text-[15px] tracking-[-0.03em]">Aura3D</span>
       </button>
 
       <div className="hidden md:flex items-center gap-0.5">
-        {links.map((l) => (
-          <a
-            key={l.id}
-            href={`#${l.id}`}
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate(l.id);
-            }}
-            className={`lp-nav-link ${active === l.id ? 'is-active' : ''}`}
-          >
-            {l.label}
-          </a>
-        ))}
+        {links.map((l) => {
+          const isActive = active === l.id;
+          return (
+            <a
+              key={l.id}
+              href={`#${l.id}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate(l.id);
+              }}
+              className={`lp-nav-link ${isActive ? 'is-active' : ''}`}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="lp-nav-active-pill"
+                  transition={IOS_SPRING.snappy}
+                  className="absolute inset-0 rounded-full bg-white/12 border border-white/16"
+                />
+              )}
+              <span className="relative z-10">{l.label}</span>
+            </a>
+          );
+        })}
       </div>
 
       <button type="button" onClick={onEnter} className="lp-btn lp-btn--primary ml-2" style={{ minHeight: 40, padding: '0 20px', fontSize: 13 }}>

@@ -1,10 +1,9 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { 
-  Sparkles, 
-  Activity, 
-  Hand, 
-  Zap, 
-  ArrowRight
+import {
+  Activity,
+  Hand,
+  Zap,
+  ArrowRight,
 } from 'lucide-react';
 
 export interface ExperienceProps {
@@ -473,230 +472,242 @@ export const Experience: React.FC<ExperienceProps> = ({ onStartExperience }) => 
   };
 
   return (
-    <section className="relative w-full py-24 px-6 md:px-12 overflow-hidden" id="laboratorio-interactivo">
-      {/* Dynamic Background Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[720px] h-[480px] bg-gradient-to-r from-cyan-500/10 via-purple-600/10 to-pink-500/10 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="relative z-10 max-w-[1240px] mx-auto flex flex-col gap-12">
-        {/* Section Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-white/[0.08] pb-8">
+    <section className="relative w-full py-24 px-6 md:px-16 overflow-hidden" id="laboratorio-interactivo">
+      <div className="relative z-10 max-w-[1200px] mx-auto flex flex-col gap-10">
+        {/* Encabezado editorial limpio (sin kicker, sin texto arcoíris) */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-white/[0.10] pb-8">
           <div className="flex flex-col gap-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.1] text-xs font-mono uppercase tracking-[0.14em] text-cyan-400 w-fit backdrop-blur-md">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Laboratorio de Pruebas 3D</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-white">
-              Experimenta el Sonido <span className="bg-gradient-to-r from-cyan-400 via-violet-400 to-pink-400 bg-clip-text text-transparent">en Vivo</span>
+            <h2 className="lp-h2 text-4xl sm:text-5xl text-white">
+              Prueba el motor{' '}
+              <span className="lp-accent-emphasis">en vivo.</span>
             </h2>
-            <p className="text-white/60 text-sm sm:text-base max-w-[58ch]">
-              Toca los instrumentos táctiles, desvía la refracción líquida con tu cursor y prueba el motor de captura espacial sin instalar nada.
+            <p className="lp-lead text-[15px] sm:text-base max-w-[56ch]">
+              Desvía la refracción líquida con el cursor, dispara osciladores Web Audio sin latencia y prueba el tracking óptico de 21 nodos directo en esta página.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs font-mono text-white/70">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>Web Audio API: 0 ms</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="inline-flex items-center gap-2 px-3.5 h-10 rounded-full ios-glass-tile text-[12px] font-mono text-white/75 tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 status-dot-pulse" aria-hidden="true" />
+              <span>Web Audio · 48 kHz</span>
             </div>
             {onStartExperience && (
               <button
                 type="button"
                 onClick={onStartExperience}
-                className="px-4 py-2 rounded-xl bg-white text-black font-medium text-xs sm:text-sm hover:bg-cyan-300 transition-all flex items-center gap-2 shadow-[0_0_24px_rgba(255,255,255,0.2)] hover:scale-105 active:scale-95"
+                className="lp-btn lp-btn--primary"
+                style={{ minHeight: 42, padding: '0 20px', fontSize: 13 }}
               >
-                <span>Entrar al Estudio</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>Abrir estudio</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
-        {/* 3 Interactive Liquid Glass Cards Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
-          
-          {/* CARD 1: Refracción Líquida & Deflector */}
-          <div className="relative rounded-3xl bg-white/[0.03] border border-white/[0.1] hover:border-cyan-400/40 backdrop-blur-2xl p-6 sm:p-7 flex flex-col justify-between overflow-hidden group transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.4)]">
-            <div className="absolute top-0 right-0 p-4 opacity-40 group-hover:opacity-100 transition-opacity">
-              <Activity className="w-5 h-5 text-cyan-400" />
-            </div>
+        {/* 3 Módulos de Consola Hardware (Obsidian Titanium — sin tarjetas neón genéricas) */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
+          {/* MÓDULO 1: Deflector de Refracción Líquida */}
+          <div className="lp-instrument-frame flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded-full border border-cyan-400/20">
-                  Shader 01
+              <div className="lp-instrument-header">
+                <span className="inline-flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-auraCyan" aria-hidden="true" />
+                  REFRACTION · 160 RAYS
                 </span>
-                <span className="text-xs text-white/60 font-mono">160 Rayos</span>
-              </div>
-              <h3 className="text-xl font-medium text-white mb-1">Refracción Líquida</h3>
-              <p className="text-xs text-white/60 mb-3">Pasa el cursor por el lienzo para desviar la física de las ondas.</p>
-
-              {/* Mode Switcher Buttons */}
-              <div className="flex items-center gap-1.5 mb-3">
-                {(['ring', 'sphere', 'flow'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setVisMode(m)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider transition-all ${
-                      visMode === m
-                        ? 'bg-cyan-400 text-black font-semibold shadow-[0_0_12px_rgba(0,229,255,0.4)]'
-                        : 'bg-white/[0.05] text-white/60 hover:text-white hover:bg-white/[0.1]'
-                    }`}
-                  >
-                    {m === 'ring' ? 'Aro Cónico' : m === 'sphere' ? 'Esfera 3D' : 'Flujo Cuántico'}
-                  </button>
-                ))}
+                <span className="text-white/55 tabular-nums">60 FPS</span>
               </div>
 
-              {/* Interactive Canvas */}
-              <div 
-                className="relative aspect-square w-full rounded-2xl bg-black/40 border border-white/[0.08] overflow-hidden flex items-center justify-center cursor-crosshair group/canvas"
-                onMouseMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const x = (e.clientX - rect.left) / rect.width;
-                  const y = (e.clientY - rect.top) / rect.height;
-                  mouseVisRef.current = { x, y, active: true };
-                  if (deflectionBadgeRef.current) {
-                    deflectionBadgeRef.current.textContent = `Deflexión: ${(x * 100).toFixed(0)}%`;
-                  }
-                }}
-                onMouseLeave={() => {
-                  mouseVisRef.current = { x: 0.5, y: 0.5, active: false };
-                  if (deflectionBadgeRef.current) {
-                    deflectionBadgeRef.current.textContent = 'Deflexión: Inactivo';
-                  }
-                }}
-              >
-                <canvas ref={visCanvasRef} className="w-full h-full block" />
-                <div ref={deflectionBadgeRef} className="absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-mono text-cyan-300 pointer-events-none">
-                  Deflexión: Inactivo
-                </div>
-              </div>
-            </div>
+              <div className="p-5 sm:p-6">
+                <h3 className="font-aesthetic text-[21px] text-white">Refracción líquida</h3>
+                <p className="text-[13px] text-white/65 mt-1 mb-4 leading-relaxed">
+                  Mueve el cursor sobre el visor para deformar la geometría acústica en tiempo real.
+                </p>
 
-            <div className="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/50">
-              <span>Geometría Dinámica</span>
-              <span className="text-cyan-400 font-mono">60 FPS • WebGL 2.0</span>
-            </div>
-          </div>
-
-          {/* CARD 2: Sintetizador Táctil Auralis (Web Audio) */}
-          <div className="relative rounded-3xl bg-white/[0.03] border border-white/[0.1] hover:border-violet-400/40 backdrop-blur-2xl p-6 sm:p-7 flex flex-col justify-between overflow-hidden group transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.4)]">
-            <div className="absolute top-0 right-0 p-4 opacity-40 group-hover:opacity-100 transition-opacity">
-              <Zap className="w-5 h-5 text-violet-400" />
-            </div>
-
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-violet-400 bg-violet-400/10 px-2 py-0.5 rounded-full border border-violet-400/20">
-                  Audio Engine
-                </span>
-                <span className="text-xs text-white/60 font-mono">Pads: {padPulseCount}</span>
-              </div>
-              <h3 className="text-xl font-medium text-white mb-1">Sintetizador Auralis Touch</h3>
-              <p className="text-xs text-white/60 mb-5">Haz clic en los pads para disparar sintetizadores con latencia cero.</p>
-
-              {/* 6 Tactile Sound Pads */}
-              <div className="grid grid-cols-3 gap-2.5 aspect-square w-full">
-                {[
-                  { id: 'kick', label: '808 Sub', color: 'from-cyan-500/20 to-cyan-500/5', border: 'hover:border-cyan-400', sound: () => padSynth.playKick() },
-                  { id: 'snare', label: 'Snare', color: 'from-violet-500/20 to-violet-500/5', border: 'hover:border-violet-400', sound: () => padSynth.playSnare() },
-                  { id: 'hihat', label: 'Hi-Hat', color: 'from-pink-500/20 to-pink-500/5', border: 'hover:border-pink-400', sound: () => padSynth.playHiHat() },
-                  { id: 'lead1', label: 'Lead C4', color: 'from-amber-500/20 to-amber-500/5', border: 'hover:border-amber-400', sound: () => padSynth.playSynthLead(261.63) },
-                  { id: 'lead2', label: 'Lead G4', color: 'from-emerald-500/20 to-emerald-500/5', border: 'hover:border-emerald-400', sound: () => padSynth.playSynthLead(392.00) },
-                  { id: 'chime', label: 'Arpegio', color: 'from-purple-500/20 to-purple-500/5', border: 'hover:border-purple-400', sound: () => padSynth.playChime() },
-                ].map((pad) => {
-                  const isActive = activePad === pad.id;
-                  return (
+                {/* Segmented selector iOS */}
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-black/40 border border-white/[0.08] mb-4">
+                  {(['ring', 'sphere', 'flow'] as const).map((m) => (
                     <button
-                      key={pad.id}
+                      key={m}
                       type="button"
-                      onClick={() => handleTriggerPad(pad.id, pad.sound)}
-                      className={`relative rounded-2xl bg-gradient-to-br ${pad.color} border ${
-                        isActive ? 'border-white bg-white/20 scale-95 shadow-[0_0_20px_rgba(255,255,255,0.4)]' : `border-white/10 ${pad.border} hover:scale-[1.03]`
-                      } transition-all duration-150 flex flex-col items-center justify-center p-3 select-none active:scale-95 group/btn`}
+                      onClick={() => setVisMode(m)}
+                      className={`h-8 rounded-full text-[11.5px] font-medium cursor-pointer transition-colors ${
+                        visMode === m
+                          ? 'bg-white text-[#05080f] font-semibold'
+                          : 'text-white/65 hover:text-white'
+                      }`}
                     >
-                      <span className="text-[11px] font-mono text-white/90 font-medium">{pad.label}</span>
-                      <span className="text-[11px] text-white/60 mt-1 uppercase font-mono tracking-wider">Disparar</span>
+                      {m === 'ring' ? 'Aro' : m === 'sphere' ? 'Esfera' : 'Flujo'}
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                  ))}
+                </div>
 
-            <div className="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/50">
-              <span>Osciladores Nativos</span>
-              <span className="text-violet-400 font-mono">48 kHz • Sin Descarga</span>
+                {/* Visor Interactivo */}
+                <div
+                  className="relative aspect-square w-full rounded-[18px] bg-[#04060c] border border-white/[0.08] overflow-hidden flex items-center justify-center cursor-crosshair"
+                  onMouseMove={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const x = (e.clientX - rect.left) / rect.width;
+                    const y = (e.clientY - rect.top) / rect.height;
+                    mouseVisRef.current = { x, y, active: true };
+                    if (deflectionBadgeRef.current) {
+                      deflectionBadgeRef.current.textContent = `DEFLEXIÓN ${(x * 100).toFixed(0)}%`;
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    mouseVisRef.current = { x: 0.5, y: 0.5, active: false };
+                    if (deflectionBadgeRef.current) {
+                      deflectionBadgeRef.current.textContent = 'DEFLEXIÓN EN REPOSO';
+                    }
+                  }}
+                >
+                  <canvas ref={visCanvasRef} className="w-full h-full block" />
+                  <div
+                    ref={deflectionBadgeRef}
+                    className="absolute bottom-3 left-3 px-2.5 py-1 rounded-full bg-[#050810]/85 border border-white/12 text-[11px] font-mono text-white/80 tabular-nums pointer-events-none"
+                  >
+                    DEFLEXIÓN EN REPOSO
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* CARD 3: Tracking de Manos Espacial & Air Synth */}
-          <div className="relative rounded-3xl bg-white/[0.03] border border-white/[0.1] hover:border-pink-400/40 backdrop-blur-2xl p-6 sm:p-7 flex flex-col justify-between overflow-hidden group transition-all duration-300 shadow-[0_12px_40px_rgba(0,0,0,0.4)]">
-            <div className="absolute top-0 right-0 p-4 opacity-40 group-hover:opacity-100 transition-opacity">
-              <Hand className="w-5 h-5 text-pink-400" />
-            </div>
-
+          {/* MÓDULO 2: Sintetizador Táctil Hardware (Pads MPC / Teenage Engineering) */}
+          <div className="lp-instrument-frame flex flex-col justify-between">
             <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-pink-400 bg-pink-400/10 px-2 py-0.5 rounded-full border border-pink-400/20">
-                  MediaPipe ML
+              <div className="lp-instrument-header">
+                <span className="inline-flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  SYNTH ENGINE · NATIVE
                 </span>
-                <span className="text-xs text-white/60 font-mono">21 Nodos 3D</span>
+                <span className="text-white/55 tabular-nums">HITS {padPulseCount}</span>
               </div>
-              <h3 className="text-xl font-medium text-white mb-1">Air Control Holográfico</h3>
-              <p className="text-xs text-white/60 mb-5">Haz clic o mantén presionado en el recuadro para pellizcar (pinch gesture).</p>
 
-              {/* Interactive Hand Canvas */}
-              <div 
-                className="relative aspect-square w-full rounded-2xl bg-black/40 border border-white/[0.08] overflow-hidden flex items-center justify-center cursor-pointer select-none group/hand"
-                onMouseMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const normX = (e.clientX - rect.left) / rect.width - 0.5;
-                  const normY = (e.clientY - rect.top) / rect.height - 0.5;
-                  handStateRef.current.x = normX;
-                  handStateRef.current.y = normY;
-                  if (coordsBadgeRef.current) {
-                    coordsBadgeRef.current.textContent = `X: ${normX.toFixed(2)} | Y: ${normY.toFixed(2)}`;
-                  }
-                }}
-                onMouseDown={() => {
-                  handStateRef.current.isPinching = true;
-                  padSynth.playChime();
-                  if (pinchBadgeRef.current) {
-                    pinchBadgeRef.current.textContent = '⚡ PINCH DETECTADO';
-                  }
-                }}
-                onMouseUp={() => {
-                  handStateRef.current.isPinching = false;
-                  if (pinchBadgeRef.current) {
-                    pinchBadgeRef.current.textContent = '🖐 SEGUIMIENTO ACTIVO';
-                  }
-                }}
-                onMouseLeave={() => {
-                  handStateRef.current.isPinching = false;
-                  handStateRef.current.x = 0;
-                  handStateRef.current.y = 0;
-                  if (pinchBadgeRef.current) {
-                    pinchBadgeRef.current.textContent = '🖐 SEGUIMIENTO ACTIVO';
-                  }
-                  if (coordsBadgeRef.current) {
-                    coordsBadgeRef.current.textContent = 'X: 0.00 | Y: 0.00';
-                  }
-                }}
-              >
-                <canvas ref={handCanvasRef} className="w-full h-full block" />
-                <div ref={pinchBadgeRef} className="absolute top-3 left-3 px-2 py-1 rounded-md bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-mono text-pink-300 pointer-events-none">
-                  🖐 SEGUIMIENTO ACTIVO
-                </div>
-                <div ref={coordsBadgeRef} className="absolute bottom-3 right-3 text-[10px] font-mono text-white/60 pointer-events-none">
-                  X: 0.00 | Y: 0.00
+              <div className="p-5 sm:p-6">
+                <h3 className="font-aesthetic text-[21px] text-white">Sintetizador táctil</h3>
+                <p className="text-[13px] text-white/65 mt-1 mb-5 leading-relaxed">
+                  Dispara osciladores Web Audio puros y síntesis percusiva sin descargas ni muestras externas.
+                </p>
+
+                {/* 6 Pads físicos estilo drum machine */}
+                <div className="grid grid-cols-3 gap-2.5 aspect-square w-full">
+                  {[
+                    { id: 'kick', label: '808 Sub', note: 'C1', dot: '#00e5ff', sound: () => padSynth.playKick() },
+                    { id: 'snare', label: 'Snare', note: 'NOISE', dot: '#f5f7fc', sound: () => padSynth.playSnare() },
+                    { id: 'hihat', label: 'Hi-Hat', note: '7.5kHz', dot: '#ff9f0a', sound: () => padSynth.playHiHat() },
+                    { id: 'lead1', label: 'Lead C4', note: '261 Hz', dot: '#00e5ff', sound: () => padSynth.playSynthLead(261.63) },
+                    { id: 'lead2', label: 'Lead G4', note: '392 Hz', dot: '#34c759', sound: () => padSynth.playSynthLead(392.00) },
+                    { id: 'chime', label: 'Arpegio', note: 'CHORD', dot: '#ff9f0a', sound: () => padSynth.playChime() },
+                  ].map((pad) => {
+                    const isActive = activePad === pad.id;
+                    return (
+                      <button
+                        key={pad.id}
+                        type="button"
+                        onClick={() => handleTriggerPad(pad.id, pad.sound)}
+                        className={`relative rounded-[16px] border p-3 flex flex-col justify-between items-start text-left select-none cursor-pointer ios-press ${
+                          isActive
+                            ? 'bg-white text-[#05080f] border-white shadow-[0_8px_24px_-6px_rgba(255,255,255,0.45)]'
+                            : 'bg-white/[0.045] hover:bg-white/[0.085] border-white/[0.10] hover:border-white/[0.22] text-white'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: isActive ? '#05080f' : pad.dot }}
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <span className="block text-[12.5px] font-semibold tracking-tight leading-tight">
+                            {pad.label}
+                          </span>
+                          <span
+                            className={`block text-[11px] font-mono tabular-nums mt-0.5 ${
+                              isActive ? 'text-[#05080f]/70' : 'text-white/50'
+                            }`}
+                          >
+                            {pad.note}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
+          </div>
 
-            <div className="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between text-xs text-white/50">
-              <span>IA en Navegador</span>
-              <span className="text-pink-400 font-mono">Confianza: 99.4%</span>
+          {/* MÓDULO 3: Rig Óptico Espacial de 21 Nodos */}
+          <div className="lp-instrument-frame flex flex-col justify-between">
+            <div>
+              <div className="lp-instrument-header">
+                <span className="inline-flex items-center gap-1.5">
+                  <Hand className="w-3.5 h-3.5 text-white/80" aria-hidden="true" />
+                  OPTICAL RIG · 21 NODES
+                </span>
+                <span className="text-white/55 tabular-nums">99.4%</span>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                <h3 className="font-aesthetic text-[21px] text-white">Control gestual 3D</h3>
+                <p className="text-[13px] text-white/65 mt-1 mb-5 leading-relaxed">
+                  Mueve el cursor o mantén pulsado sobre el visor para simular el gesto de pellizco (pinch).
+                </p>
+
+                {/* Visor Interactivo de Mano */}
+                <div
+                  className="relative aspect-square w-full rounded-[18px] bg-[#04060c] border border-white/[0.08] overflow-hidden flex items-center justify-center cursor-pointer select-none"
+                  onMouseMove={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const normX = (e.clientX - rect.left) / rect.width - 0.5;
+                    const normY = (e.clientY - rect.top) / rect.height - 0.5;
+                    handStateRef.current.x = normX;
+                    handStateRef.current.y = normY;
+                    if (coordsBadgeRef.current) {
+                      coordsBadgeRef.current.textContent = `X ${normX.toFixed(2)} · Y ${normY.toFixed(2)}`;
+                    }
+                  }}
+                  onMouseDown={() => {
+                    handStateRef.current.isPinching = true;
+                    padSynth.playChime();
+                    if (pinchBadgeRef.current) {
+                      pinchBadgeRef.current.textContent = 'PINCH DETECTADO';
+                    }
+                  }}
+                  onMouseUp={() => {
+                    handStateRef.current.isPinching = false;
+                    if (pinchBadgeRef.current) {
+                      pinchBadgeRef.current.textContent = 'TRACKING ACTIVO';
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    handStateRef.current.isPinching = false;
+                    handStateRef.current.x = 0;
+                    handStateRef.current.y = 0;
+                    if (pinchBadgeRef.current) {
+                      pinchBadgeRef.current.textContent = 'TRACKING ACTIVO';
+                    }
+                    if (coordsBadgeRef.current) {
+                      coordsBadgeRef.current.textContent = 'X 0.00 · Y 0.00';
+                    }
+                  }}
+                >
+                  <canvas ref={handCanvasRef} className="w-full h-full block" />
+                  <div
+                    ref={pinchBadgeRef}
+                    className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#050810]/85 border border-white/12 text-[11px] font-mono text-white/85 pointer-events-none"
+                  >
+                    TRACKING ACTIVO
+                  </div>
+                  <div
+                    ref={coordsBadgeRef}
+                    className="absolute bottom-3 right-3 px-2 py-0.5 rounded-full bg-[#050810]/80 text-[11px] font-mono text-white/65 tabular-nums pointer-events-none"
+                  >
+                    X 0.00 · Y 0.00
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 

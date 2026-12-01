@@ -6,7 +6,8 @@ import { AutoModeToast } from './components/UI/AutoModeToast';
 import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { IOS_SPRING, iosSceneVariants } from './motion/iosSprings';
 import { useAutoPalette } from './hooks/useAutoPalette';
 import { useSpotifyPlayer } from './hooks/useSpotifyPlayer';
 import { usePlayerStore } from './stores/playerStore';
@@ -27,7 +28,9 @@ import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { Sliders } from 'lucide-react';
 import { WallpaperBackground } from './components/Wallpapers/WallpaperBackground';
+import { LivingAlbumBackdrop } from './components/Wallpapers/LivingAlbumBackdrop';
 import { VisualFeedbackRippleRoot } from './components/UI/VisualFeedbackRipple';
+import { useAestheticStore } from './stores/aestheticStore';
 
 // Solo se muestran tras pulsar "empezar" (o al abrir su panel): no hace falta descargarlos para pintar la
 // landing. Los cargadores se reutilizan abajo para precargarlos cuando el navegador está ocioso.
@@ -84,6 +87,8 @@ const SpatialHUD = lazy(() =>
   import('./spatial/ui/SpatialHUD').then((m) => ({ default: m.SpatialHUD }))
 );
 const VideoTheaterModal = lazy(() => import('./components/Player/VideoTheaterModal'));
+const StudioCoverFlowModal = lazy(() => import('./components/Player/StudioCoverFlowModal'));
+const FloatingLyricsStrip = lazy(() => import('./components/Lyrics/FloatingLyricsStrip'));
 
 export const App: React.FC = () => {
   const { loadAudioFiles } = useAudioPlayerActions();
@@ -242,6 +247,9 @@ export const App: React.FC = () => {
       if (e.key === 'g' || e.key === 'G') {
         e.preventDefault();
         updateBlobSettings({ isUiHidden: !isUiHidden });
+      } else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        useAestheticStore.getState().toggleCoverFlow();
       } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (document.fullscreenElement) void document.exitFullscreen?.();
@@ -311,8 +319,9 @@ export const App: React.FC = () => {
           : undefined,
       } as React.CSSProperties}
     >
-      {/* 0. Aura Wallpapers AI & Full-Screen Atmosphere Canvas Background */}
+      {/* 0. Aura Wallpapers AI, Living Album Backdrop & Full-Screen Atmosphere Canvas Background */}
       <WallpaperBackground />
+      <LivingAlbumBackdrop />
       {hasStarted && (
         <Suspense fallback={null}>
           <AtmosphereBackground />
@@ -363,10 +372,10 @@ export const App: React.FC = () => {
               <motion.div
                 key={visualizerMode}
                 className="w-full h-full pointer-events-auto"
-                initial={{ opacity: 0, filter: 'blur(14px) brightness(1.2)', scale: 0.98 }}
-                animate={{ opacity: 1, filter: 'blur(0px) brightness(1)', scale: 1 }}
-                exit={{ opacity: 0, filter: 'blur(14px) brightness(0.85)', scale: 1.02 }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                variants={iosSceneVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
               >
                 {visualizerMode === 'synthwave' ? (
                   <SynthwaveGridVisualizer />
@@ -429,7 +438,7 @@ export const App: React.FC = () => {
           className="fixed top-0 left-0 right-0 z-50 pointer-events-none"
           initial={false}
           animate={shouldHideUI ? { opacity: 0, y: -16 } : { opacity: 1, y: 0 }}
-          transition={{ duration: shouldHideUI ? 0.8 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+          transition={IOS_SPRING.gentle}
           style={{ pointerEvents: 'none' }}
         >
           <Suspense fallback={null}>
@@ -528,6 +537,8 @@ export const App: React.FC = () => {
       {hasStarted && (
         <Suspense fallback={null}>
           <MiniPlayer />
+          <StudioCoverFlowModal />
+          <FloatingLyricsStrip />
         </Suspense>
       )}
 
@@ -589,9 +600,11 @@ export const App: React.FC = () => {
 
 export const AppWithProviders: React.FC = () => (
   <ErrorBoundary>
-    <AutoThemeProvider>
-      <App />
-    </AutoThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <AutoThemeProvider>
+        <App />
+      </AutoThemeProvider>
+    </MotionConfig>
   </ErrorBoundary>
 );
 

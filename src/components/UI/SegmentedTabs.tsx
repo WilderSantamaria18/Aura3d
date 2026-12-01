@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 export interface TabItem<T extends string> {
   id: T;
@@ -42,13 +43,13 @@ export function SegmentedTabs<T extends string>({
             {isActive && (
               <motion.div
                 layoutId="activeLibraryTab"
-                className="absolute inset-0 rounded-full bg-gradient-to-b from-white/30 to-white/10 border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_14px_-4px_rgba(0,0,0,0.5)]"
-                transition={{ type: 'spring', stiffness: 340, damping: 30 }}
+                className="absolute inset-0 rounded-full bg-gradient-to-b from-white/24 to-white/10 border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_-4px_rgba(0,0,0,0.45)]"
+                transition={IOS_SPRING.snappy}
               />
             )}
             <span
               className={`relative z-10 flex items-center gap-1.5 transition-colors ${
-                isActive ? 'text-white' : 'text-white/50 hover:text-white/80'
+                isActive ? 'text-white' : 'text-white/65 hover:text-white/90'
               }`}
             >
               {tab.icon && <span className="flex-shrink-0">{tab.icon}</span>}

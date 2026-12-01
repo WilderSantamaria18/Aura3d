@@ -1,8 +1,9 @@
 import React, { useCallback } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Music, Disc3, Maximize2 } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Music, Disc3, Maximize2, Layers } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AudioEngine } from '../../services/audioEngine';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -48,6 +49,8 @@ export const Controls: React.FC = React.memo(() => {
     }))
   );
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const toggleCoverFlow = useAestheticStore((s) => s.toggleCoverFlow);
   // Booleano: no depende de la identidad de la lista de favoritos
   const isFav = usePlayerStore((s) => (s.currentTrack ? s.favorites.some((t) => t.id === s.currentTrack!.id) : false));
 
@@ -116,22 +119,22 @@ export const Controls: React.FC = React.memo(() => {
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <h4 className="text-white font-semibold text-[12px] sm:text-[12.5px] truncate tracking-tight leading-tight">
+            <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight">
               {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
             </h4>
             {currentTrack?.sourceType === 'system' && (
-              <span className="text-[8px] font-mono uppercase tracking-wider px-1.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex-shrink-0">
+              <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex-shrink-0">
                 LIVE
               </span>
             )}
             {isSpotifyConnected && (
-              <span className="text-[8px] font-mono tracking-wider px-1.5 rounded bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30 flex items-center gap-1 flex-shrink-0">
+              <span className="text-[9px] font-mono tracking-wider px-1.5 rounded bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30 flex items-center gap-1 flex-shrink-0">
                 <span className="w-1 h-1 rounded-full bg-[#1DB954]" />
                 SYNC
               </span>
             )}
           </div>
-          <p className="text-white/50 text-[10.5px] truncate mt-0.5 leading-tight">
+          <p className="font-editorial-serif italic text-white/70 text-[14px] truncate mt-0.5 leading-tight">
             {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
           </p>
         </div>
@@ -227,6 +230,15 @@ export const Controls: React.FC = React.memo(() => {
           <Disc3 className={`w-3.5 h-3.5 ${isPlaying ? 'animate-[spin_4s_linear_infinite]' : ''}`} />
         </button>
         <VolumeControl compact />
+        <button
+          onClick={toggleCoverFlow}
+          className={`dock-btn w-8 h-8 ${isCoverFlowOpen ? 'is-active' : 'text-white/55 hover:text-white'}`}
+          title="Cover Flow 3D (Atajo: C)"
+          aria-label="Cover Flow 3D"
+          aria-pressed={isCoverFlowOpen}
+        >
+          <Layers className="w-3.5 h-3.5" />
+        </button>
         <button
           onClick={toggleMiniPlayer}
           className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/55 hover:text-white'}`}

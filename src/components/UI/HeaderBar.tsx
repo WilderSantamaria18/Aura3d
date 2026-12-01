@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { IOS_SPRING } from '../../motion/iosSprings';
+import { IOSControlCenter } from './IOSControlCenter';
 import {
   Sliders,
   AlignLeft,
@@ -44,6 +47,7 @@ import { useTranslation } from 'react-i18next';
 import { changeLanguage } from '../../i18n';
 import { useThemeManager } from '../../services/themeService';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -234,14 +238,14 @@ export const HeaderBar: React.FC = () => {
     (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings.backgroundAtmosphere !== 'none');
 
   // Consolidated Menu States (Only ONE card can ever be open at a time)
-  type HeaderMenuType = 'visualizers' | 'dsp' | 'intel_hub' | 'studio' | 'settings' | 'timer' | 'recorder' | 'lucid' | null;
+  type HeaderMenuType = 'visualizers' | 'dsp' | 'intel_hub' | 'studio' | 'settings' | 'timer' | 'recorder' | 'lucid' | 'control_center' | null;
   const [activeMenu, setActiveMenu] = useState<HeaderMenuType>(null);
   const [dspTab, setDspTab] = useState<'master' | 'spatial' | 'modulation'>('master');
 
   const menuRef = useRef<HTMLElement>(null);
 
   // Exclusive single-card policy: opening any card closes any other card
-  const handleToggleMenu = (menu: 'visualizers' | 'dsp' | 'intel_hub' | 'studio' | 'settings' | 'timer' | 'recorder' | 'lucid') => {
+  const handleToggleMenu = (menu: Exclude<HeaderMenuType, null>) => {
     setActiveMenu((prev) => (prev === menu ? null : menu));
     
     // Si estamos abriendo un nuevo menú, cerramos los paneles de Zustand
@@ -346,7 +350,7 @@ export const HeaderBar: React.FC = () => {
       className="w-full flex items-center justify-start px-3 sm:px-6 md:px-8 pt-2 sm:pt-3 pointer-events-none select-none font-sans"
     >
       <div className="w-full flex flex-wrap items-start justify-between gap-2 sm:gap-3">
-      <div className="liquid-glass liquid-glass--pill flex items-center !px-3 !py-1.5 gap-2 max-sm:!px-2 max-sm:gap-1 pointer-events-auto">
+      <div className="ios-glass-chrome rounded-full flex items-center px-3 py-1.5 gap-2 max-sm:px-2 max-sm:gap-1 pointer-events-auto">
         {/* ── CLUSTER 1 (Left): Brand Identity, Track Info & Search ── */}
         <div className="flex items-center gap-1.5 min-w-0 flex-shrink-0">
           <div
@@ -358,7 +362,7 @@ export const HeaderBar: React.FC = () => {
 
           <div className="hidden min-[380px]:flex flex-col min-w-0">
             <div className="flex items-center gap-1">
-              <span className="font-semibold tracking-[0.1em] font-display text-[13px] uppercase text-white/95">
+              <span className="font-aesthetic text-[14.5px] tracking-[-0.03em] text-white/95">
                 Auralis
               </span>
               <span className="max-sm:hidden text-[7.5px] tracking-wider uppercase font-mono px-1 py-0.2 rounded border border-white/[0.08] text-white/50 bg-white/[0.03]">
@@ -368,10 +372,10 @@ export const HeaderBar: React.FC = () => {
             </div>
 
             {currentTrack && (
-              <div className="hidden md:flex items-center gap-1 text-[11px] text-white/55 truncate max-w-[150px] lg:max-w-[210px]">
-                <span className="truncate text-white/80 font-medium">{currentTrack.title}</span>
-                <span className="text-white/30">•</span>
-                <span className="truncate text-white/50">{currentTrack.artist}</span>
+              <div className="hidden md:flex items-center gap-1.5 text-[12px] text-white/60 truncate max-w-[165px] lg:max-w-[225px]">
+                <span className="font-aesthetic truncate text-white/90 text-[12px]">{currentTrack.title}</span>
+                <span className="text-white/30">·</span>
+                <span className="font-editorial-serif italic truncate text-white/65 text-[13px]">{currentTrack.artist}</span>
               </div>
             )}
           </div>
@@ -419,12 +423,55 @@ export const HeaderBar: React.FC = () => {
           })}
         </div>
       </div>
-      <div className="liquid-glass liquid-glass--pill flex items-center !px-3 !py-1.5 gap-2 max-sm:!px-2 max-sm:gap-1 pointer-events-auto">
+      <div className="ios-glass-chrome rounded-full flex items-center px-2.5 py-1.5 gap-2 max-sm:px-2 max-sm:gap-1 pointer-events-auto">
 
-        {/* ── CLUSTER 2 (Center): Stage, DSP Studio & Live Harmony Hub ── */}
+        {/* ── CLUSTER 2 (Center): iOS Segmented Stage Selector & Live Hubs ── */}
         <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-        {/* 1. Selector de Visualizador 3D / Shaders */}
-        <div className="relative">
+        {/* 1a. iOS Segmented Control de Escenas (Desktop lg+) */}
+        <div
+          className="hidden lg:flex items-center p-0.5 rounded-full bg-black/25 border border-white/10"
+          role="tablist"
+          aria-label="Modos de visualización"
+        >
+          {VISUALIZERS.map((viz) => {
+            const Icon = viz.icon;
+            const isActive = visualizerMode === viz.id;
+            return (
+              <button
+                key={viz.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setVisualizerMode(viz.id as any)}
+                className={`relative h-8 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                  isActive ? 'text-white' : 'text-white/65 hover:text-white/95'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="ios-viz-pill"
+                    transition={IOS_SPRING.snappy}
+                    className="absolute inset-0 rounded-full bg-white/14 border border-white/20 shadow-sm"
+                  />
+                )}
+                <Icon className={`w-3.5 h-3.5 relative z-10 ${isActive ? 'text-cyan-300' : 'text-white/60'}`} />
+                <span className="relative z-10 whitespace-nowrap">{viz.name}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => useAestheticStore.getState().toggleCoverFlow()}
+            className="relative h-8 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors text-white/75 hover:text-white"
+            title="Abrir Cover Flow Visualizer con Kawarp y Letras (Atajo: C)"
+          >
+            <Layers className="w-3.5 h-3.5 text-amber-300" />
+            <span className="whitespace-nowrap">Flow</span>
+          </button>
+        </div>
+
+        {/* 1. Selector de Visualizador 3D / Shaders (Compacto < lg) */}
+        <div className="relative lg:hidden">
           {(() => {
             const currentViz = VISUALIZERS.find((v) => v.id === visualizerMode) || VISUALIZERS[0];
             const VizIcon = currentViz.icon;
@@ -561,7 +608,7 @@ export const HeaderBar: React.FC = () => {
       </div>
 
       </div>
-      <div className="liquid-glass liquid-glass--pill flex items-center !px-3 !py-1.5 gap-2 max-sm:!px-2 max-sm:gap-1 pointer-events-auto">
+      <div className="ios-glass-chrome rounded-full flex items-center px-3 py-1.5 gap-2 max-sm:px-2 max-sm:gap-1 pointer-events-auto">
 
       {/* ── CLUSTER 3 (Right): Grabador, Estudio & Entradas, Ajustes & Lúcido ── */}
       <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
@@ -1120,8 +1167,34 @@ export const HeaderBar: React.FC = () => {
           )}
         </div>
 
-        {/* 4. Pod Final Compacto: Lúcido & Pantalla Completa */}
-        <div className="flex items-center gap-1 glass-item !rounded-full !p-0.5 !transform-none">
+        {/* 4. Pod Final Compacto: Control Center iOS, Lúcido & Pantalla Completa */}
+        <div className="relative flex items-center gap-1 glass-item !rounded-full !p-0.5 !transform-none">
+          <button
+            type="button"
+            onClick={() => handleToggleMenu('control_center')}
+            aria-haspopup="dialog"
+            aria-expanded={activeMenu === 'control_center'}
+            aria-label="Centro de Control iOS"
+            title="Centro de Control iOS (DSP, Apariencia, Entradas y Estudio)"
+            className={`relative w-9 h-9 rounded-full flex items-center justify-center ios-press cursor-pointer ${
+              activeMenu === 'control_center'
+                ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
+                : 'text-white/80 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {isAnyDspActive && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400" />
+            )}
+          </button>
+
+          <IOSControlCenter
+            isOpen={activeMenu === 'control_center'}
+            onClose={() => setActiveMenu(null)}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={toggleFullscreen}
+          />
+
           <LucidToggle
             isOpen={activeMenu === 'lucid'}
             onToggle={() => handleToggleMenu('lucid')}

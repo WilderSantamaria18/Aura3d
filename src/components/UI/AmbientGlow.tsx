@@ -38,14 +38,19 @@ export const AmbientGlow: React.FC = React.memo(() => {
   const visualizerModeRef = useRef(visualizerMode);
   visualizerModeRef.current = visualizerMode;
 
-  // Ambient Space Dust Loop (single persistent 60fps loop without GC churn)
+  // Ambient Space Dust Loop con Pause-on-Idle real: solo corre en escenas 3D activas y pestaña visible
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animId: number;
+    if (visualizerMode === 'blob' || !ambientDustEnabled(visualizerMode)) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    let animId = 0;
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
 
@@ -69,10 +74,11 @@ export const AmbientGlow: React.FC = React.memo(() => {
     }));
 
     const render = () => {
+      animId = 0;
+      if (document.hidden) return;
       ctx.clearRect(0, 0, width, height);
 
       const mode = visualizerModeRef.current;
-      // ── Draw Ambient Floating Space Dust (Only in 3D scenes, disabled in 2D Rainbow Void) ──
       if (mode !== 'blob' && ambientDustEnabled(mode)) {
         const pulse = beatPulseRef.current;
         const color = activeColorRef.current;
@@ -83,7 +89,6 @@ export const AmbientGlow: React.FC = React.memo(() => {
           p.x += p.vx;
           p.y += p.vy;
 
-          // Wrap around
           if (p.y < -10) p.y = height + 10;
           if (p.x < -10) p.x = width + 10;
           if (p.x > width + 10) p.x = -10;
@@ -99,13 +104,24 @@ export const AmbientGlow: React.FC = React.memo(() => {
       animId = requestAnimationFrame(render);
     };
 
-    render();
+    const onVisibility = () => {
+      if (document.hidden && animId) {
+        cancelAnimationFrame(animId);
+        animId = 0;
+      } else if (!document.hidden && !animId) {
+        animId = requestAnimationFrame(render);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    animId = requestAnimationFrame(render);
 
     return () => {
-      cancelAnimationFrame(animId);
+      if (animId) cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [visualizerMode]);
 
   return (
     <div className="fixed inset-0 pointer-events-none z-[1] overflow-hidden select-none">

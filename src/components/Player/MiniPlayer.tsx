@@ -53,6 +53,7 @@ import { StorageService } from '../../services/storageService';
 import { StereoVuMeter } from './StereoVuMeter';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { HolographicAlbumSleeve } from './HolographicAlbumSleeve';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 // ── Time formatter helper ─────────────────────────────────────────────────────
 const formatTime = (seconds: number): string => {
@@ -611,28 +612,28 @@ export const MiniPlayer: React.FC = () => {
         );
       case 'spotify':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
             <Music className="w-2.5 h-2.5 text-emerald-400" />
             Spotify
           </span>
         );
       case 'local':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-cyan-500/15 text-cyan-300 border border-cyan-500/20 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-cyan-500/15 text-cyan-300 border border-cyan-500/20">
             <Disc3 className="w-2.5 h-2.5 text-cyan-400" />
             Local
           </span>
         );
       case 'mic':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-purple-500/15 text-purple-300 border border-purple-500/20 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-purple-500/15 text-purple-300 border border-purple-500/20">
             <Radio className="w-2.5 h-2.5 text-purple-400" />
             Mic
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-white/10 text-white/70 border border-white/[0.08] backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-white/10 text-white/75 border border-white/[0.08]">
             <Music className="w-2.5 h-2.5" />
             Audio
           </span>
@@ -658,19 +659,14 @@ export const MiniPlayer: React.FC = () => {
       <AnimatePresence>
         {isZenMode && !isExpanded && (
           <motion.div
-            initial={{ opacity: 0, x: -20, scale: 0.9, filter: 'blur(10px)' }}
-            animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, x: -20, scale: 0.9, filter: 'blur(8px)' }}
-            transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+            initial={{ opacity: 0, x: -16, scale: 0.94 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -16, scale: 0.94 }}
+            transition={IOS_SPRING.island}
             className="fixed bottom-6 left-5 z-50 pointer-events-auto select-none font-sans"
           >
             <div
-              className="flex items-center gap-2.5 px-3 py-1.5 h-10 rounded-full border shadow-xl backdrop-blur-2xl transition-all"
-              style={{
-                background: 'rgba(11, 14, 24, 0.85)',
-                borderColor: 'rgba(255, 255, 255, 0.12)',
-                boxShadow: '0 16px 36px -6px rgba(0, 0, 0, 0.7)',
-              }}
+              className="flex items-center gap-2.5 px-3 py-1.5 h-11 rounded-full ios-glass-chrome"
             >
               {isPlaying && (
                 <div className="flex items-end gap-[1.5px] h-2.5 shrink-0 opacity-70" aria-hidden="true">
@@ -711,7 +707,7 @@ export const MiniPlayer: React.FC = () => {
       </AnimatePresence>
 
       {/* ──────────────────────────────────────────────────────────────────────── */}
-      {/* 2. MODO COLAPSADO: Cápsula Flotante de Cristal Líquido (visionOS Capsule)*/}
+      {/* 2. MODO COLAPSADO: Frameless Glass Player Widget (iBaila / iOS Capsule) */}
       {/* ──────────────────────────────────────────────────────────────────────── */}
       <AnimatePresence>
         {!isExpanded && !isZenMode && !isEffectivelyHidden && (
@@ -720,27 +716,17 @@ export const MiniPlayer: React.FC = () => {
             drag
             dragMomentum={false}
             dragElastic={0.08}
-            initial={{ opacity: 0, y: 16, scale: 0.96, filter: 'blur(10px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: 14, scale: 0.96, filter: 'blur(8px)' }}
-            transition={{
-              type: 'spring',
-              damping: 26,
-              stiffness: 320,
-              layout: { duration: 0.25, ease: [0.25, 1, 0.5, 1] },
-            }}
+            initial={{ opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={IOS_SPRING.island}
             className="fixed bottom-6 left-5 z-50 pointer-events-auto select-none font-sans"
           >
             <div
               onClick={() => setIsExpanded(true)}
-              className="group relative flex items-center gap-3 px-3 py-1.5 h-12 rounded-full overflow-hidden border transition-all duration-300 hover:scale-[1.02] active:scale-[0.99] cursor-pointer"
+              className="group relative flex items-center gap-3 px-3 py-1.5 h-13 rounded-full overflow-hidden ios-glass-chrome ios-press cursor-pointer"
               style={{
-                width: 'min(310px, calc(100vw - 32px))',
-                background: 'rgba(11, 14, 24, 0.85)',
-                backdropFilter: 'blur(28px)',
-                WebkitBackdropFilter: 'blur(28px)',
-                borderColor: 'rgba(255, 255, 255, 0.12)',
-                boxShadow: '0 18px 40px -8px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255, 255, 255, 0.15)',
+                width: 'min(316px, calc(100vw - 32px))',
               }}
               title="Click para expandir reproductor completo"
             >
@@ -849,18 +835,17 @@ export const MiniPlayer: React.FC = () => {
             drag
             dragMomentum={false}
             dragElastic={0.08}
-            initial={{ opacity: 0, x: -30, y: 15, scale: 0.92, filter: 'blur(16px)' }}
-            animate={{ opacity: 1, x: 0, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, x: -30, y: 15, scale: 0.92, filter: 'blur(12px)' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+            initial={{ opacity: 0, x: -24, y: 12, scale: 0.95 }}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -24, y: 12, scale: 0.95 }}
+            transition={IOS_SPRING.sheet}
             className="fixed bottom-6 left-5 z-50 w-[92vw] max-w-[340px] sm:max-w-[352px] pointer-events-auto select-none"
           >
             <div
-              className={`flex flex-col rounded-[20px] overflow-hidden liquid-glass liquid-glass-card border`}
+              className="flex flex-col rounded-[26px] overflow-hidden ios-glass-sheet"
               style={{
-                background: `linear-gradient(165deg, rgba(255, 255, 255, 0.08) 0%, rgba(10, 12, 20, 0.92) 100%), ${palette.meshGradient}`,
+                background: `linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, rgba(10, 12, 20, 0.86) 100%), ${palette.meshGradient}`,
                 borderColor: isLucid ? lucidTheme.borderColor : palette.border,
-                boxShadow: `0 28px 70px rgba(0,0,0,0.9), 0 0 28px ${isLucid ? lucidTheme.glow : palette.glow}`,
               }}
             >
               {/* Header Bar */}

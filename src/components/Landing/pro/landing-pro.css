@@ -1,109 +1,93 @@
 /* ══════════════════════════════════════════════════════════════════════════════
-   Aura3D — Landing Pro
-   Sistema: tipografía editorial + cristal solo donde hay "objeto" (nav, ventanas
-   de demo, CTA). Todo lo demás es texto y líneas finas.
-   Paleta: azul noche + cian (acento) + violeta (secundario). Sin rosa en la UI.
-   Rendimiento: solo transform/opacity animados, blur moderado, canvas pausados
-   fuera de pantalla.
+   Aura3D — Flagship iOS Pro Audio Landing
+   Dirección: Obsidian Titanium + Warm Silver + Precision Signal Cyan (#00e5ff)
+   y Amber Studio (#ff9f0a). Cero gradientes neón genéricos, cero barras de
+   ventana falsas, cero kickers encima de títulos.
    ══════════════════════════════════════════════════════════════════════════════ */
 
 .lp-root {
-  --lp-bg: #060814;
+  --lp-bg: #05060a;
+  --lp-surface: rgba(16, 19, 28, 0.72);
   --lp-cyan: 0, 229, 255;
+  --lp-amber: 255, 159, 10;
   --lp-violet: 139, 108, 255;
-  --lp-text: rgba(232, 238, 255, 0.78);
-  /* 0.58 daba 4.16:1 sobre vidrio (por debajo de AA). 0.72 mantiene la jerarquía
-     apagada y supera 4.5:1 sobre los materiales reales de la página. */
-  --lp-muted: rgba(190, 202, 238, 0.72);
-  --lp-line: rgba(160, 180, 255, 0.14);
+  --lp-text: rgba(235, 240, 248, 0.80);
+  --lp-muted: rgba(188, 198, 218, 0.68);
+  --lp-line: rgba(255, 255, 255, 0.10);
+  --lp-line-strong: rgba(255, 255, 255, 0.18);
   --lp-ease: cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   background: var(--lp-bg);
-  color: #fff;
-  /* Mismo orden que DESIGN.md §8: SF Pro, luego Inter/Geist y por último el sistema
-     (antes se omitía Inter, así que en Windows e Linux caía directo en Segoe UI). */
+  color: #f5f7fc;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Geist', 'Segoe UI', Roboto, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 .lp-root section { position: relative; background: transparent; }
 .lp-content { position: relative; z-index: 1; }
 
-/* ── Luz ambiental (lo que el cristal refracta) — solo transform ───────────── */
+/* ── Atmósfera óptica contenida (sin manchas neón saturadas) ────────────── */
 .lp-orbs { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; }
-.lp-orb { position: absolute; top: 0; left: 0; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; backface-visibility: hidden; }
-.lp-orb--a { background: radial-gradient(circle, rgba(var(--lp-violet), 0.42) 0%, transparent 62%); }
-.lp-orb--b { background: radial-gradient(circle, rgba(var(--lp-cyan), 0.26) 0%, transparent 62%); }
-.lp-orb--c { background: radial-gradient(circle, rgba(90, 70, 220, 0.30) 0%, transparent 62%); }
+.lp-orb { position: absolute; top: 0; left: 0; width: 68vmax; height: 68vmax; border-radius: 50%; will-change: transform; backface-visibility: hidden; }
+.lp-orb--a { background: radial-gradient(circle, rgba(28, 42, 74, 0.36) 0%, transparent 62%); }
+.lp-orb--b { background: radial-gradient(circle, rgba(var(--lp-cyan), 0.11) 0%, transparent 58%); }
+.lp-orb--c { background: radial-gradient(circle, rgba(var(--lp-amber), 0.06) 0%, transparent 56%); }
 
-/* ── Cristal (uso restringido) ──────────────────────────────────────────────── */
-/* Mismo material que el estudio (var(--shadow-mid-dark) + borde especular) con el
-   nivel de blur editorial documentado en DESIGN.md §2.1. */
+/* ── Superficie iOS Liquid Glass Editorial (sin blur excesivo) ───────────── */
 .lp-glass {
   position: relative;
   isolation: isolate;
-  border-radius: var(--radius-material);
-  background: linear-gradient(150deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 40%, rgba(255, 255, 255, 0.02) 100%);
-  -webkit-backdrop-filter: blur(var(--blur-editorial)) saturate(var(--saturate-editorial));
-  backdrop-filter: blur(var(--blur-editorial)) saturate(var(--saturate-editorial));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top-color: var(--glass-rim-accent, rgba(255, 255, 255, 0.36));
-  box-shadow: var(--shadow-mid-dark), var(--edge-highlight-dark);
+  border-radius: 26px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(16, 19, 28, 0.70) 48%, rgba(10, 12, 18, 0.84) 100%);
+  -webkit-backdrop-filter: blur(var(--blur-editorial, 18px)) saturate(175%);
+  backdrop-filter: blur(var(--blur-editorial, 18px)) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    0 14px 36px -8px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-/* El brillo especular que seguía al cursor (::before alimentado por --mx/--my) se
-   retiró: cada mousemove invalidaba un radial-gradient sobre una superficie con
-   backdrop-filter, de modo que repintaba la tarjeta completa en cada frame. El
-   borde especular (::after) y el degradado del propio material siguen dando la
-   lectura de cristal sin coste por frame. */
-.lp-glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0) 70%, rgba(var(--lp-cyan), 0.28));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  opacity: 0.65;
+.lp-glass--pill { border-radius: 9999px; }
+.lp-glass--tint {
+  background: linear-gradient(155deg, rgba(var(--lp-cyan), 0.08) 0%, rgba(16, 19, 28, 0.78) 52%, rgba(8, 10, 16, 0.90) 100%);
 }
-.lp-glass--pill { border-radius: var(--radius-pill); }
-.lp-glass--tint { background-image: linear-gradient(150deg, rgba(var(--lp-cyan), 0.14), rgba(var(--lp-violet), 0.08) 55%, rgba(255, 255, 255, 0.02)); }
 
-/* ── Botones ────────────────────────────────────────────────────────────────── */
+/* ── Botones táctiles estilo iOS Pro ─────────────────────────────────────── */
 .lp-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 48px;
-  padding: 0 26px;
+  min-height: 46px;
+  padding: 0 24px;
   border-radius: 9999px;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.01em;
-  color: #fff;
+  color: #f5f7fc;
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  transition: transform 0.35s var(--lp-ease), background-color 0.35s var(--lp-ease), border-color 0.35s var(--lp-ease);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: transform 0.22s var(--lp-ease), background-color 0.2s ease, border-color 0.2s ease;
 }
-.lp-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.32); transform: translateY(-1px); }
-.lp-btn:active { transform: scale(0.97); transition-duration: 0.1s; }
+.lp-btn:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.28); transform: translateY(-1px); }
+.lp-btn:active { transform: scale(0.96); transition-duration: 0.08s; }
 .lp-btn:focus-visible { outline: 2px solid rgb(var(--lp-cyan)); outline-offset: 3px; }
 .lp-btn--primary {
-  color: #04121a;
-  font-weight: 600;
-  background: linear-gradient(160deg, #ffffff 0%, #c9f6ff 100%);
-  border-color: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 10px 28px -12px rgba(var(--lp-cyan), 0.6);
+  font-family: 'Bricolage Grotesque', 'Inter', -apple-system, sans-serif;
+  color: #05080f;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  background: #f5f7fc;
+  border-color: #ffffff;
+  box-shadow: 0 10px 28px -12px rgba(255, 255, 255, 0.45);
 }
-.lp-btn--primary:hover { background: linear-gradient(160deg, #ffffff 0%, #d9f9ff 100%); border-color: #fff; }
-.lp-btn--lg { min-height: 54px; padding: 0 32px; font-size: 15px; }
+.lp-btn--primary:hover { background: #ffffff; border-color: #ffffff; }
+.lp-btn--lg { min-height: 52px; padding: 0 30px; font-size: 15px; }
 
-/* ── Navegación ─────────────────────────────────────────────────────────────── */
+/* ── Navegación Dynamic Island ──────────────────────────────────────────── */
 .lp-nav {
   position: fixed;
   top: 16px;
@@ -115,127 +99,189 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 6px 6px 18px;
+  padding: 5px 6px 5px 16px;
   max-width: calc(100vw - 24px);
 }
-.lp-nav-link { padding: 8px 14px; border-radius: 9999px; font-size: 13px; color: var(--lp-muted); text-decoration: none; transition: color 0.25s var(--lp-ease), background-color 0.25s var(--lp-ease); white-space: nowrap; }
-.lp-nav-link:hover { color: #fff; }
-.lp-nav-link.is-active { color: #fff; background: rgba(255, 255, 255, 0.12); }
-.lp-nav-progress { position: absolute; left: 22px; right: 22px; bottom: 0; height: 2px; border-radius: 2px; overflow: hidden; pointer-events: none; }
-.lp-nav-progress > span { display: block; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, rgb(var(--lp-violet)), rgb(var(--lp-cyan))); }
+.lp-nav-link {
+  position: relative;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lp-muted);
+  text-decoration: none;
+  transition: color 0.2s ease;
+  white-space: nowrap;
+}
+.lp-nav-link:hover { color: #ffffff; }
+.lp-nav-link.is-active { color: #ffffff; }
+.lp-nav-progress {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.lp-nav-progress > span {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: rgb(var(--lp-cyan));
+  opacity: 0.85;
+}
 
-/* ── Tipografía ─────────────────────────────────────────────────────────────── */
-.lp-label {
+/* ── Tipografía Editorial Aesthetic (Bricolage Grotesque 800 + Instrument Serif italic) ── */
+.lp-h1 {
+  font-family: 'Bricolage Grotesque', 'Syne', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.038em;
+  line-height: 0.96;
+  text-wrap: balance;
+}
+.lp-h2 {
+  font-family: 'Bricolage Grotesque', 'Syne', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.032em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.lp-lead {
+  color: var(--lp-text);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.lp-accent-emphasis {
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0.002em;
+  color: rgba(245, 247, 252, 0.82);
+}
+
+/* ── Marco de instrumento de estudio (reemplaza las barras de 3 puntos) ─── */
+.lp-instrument-frame {
+  position: relative;
+  border-radius: 24px;
+  background: linear-gradient(165deg, rgba(18, 22, 32, 0.86) 0%, rgba(8, 10, 16, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top-color: rgba(255, 255, 255, 0.20);
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.lp-instrument-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  /* Suelo de 12px: DESIGN.md §8 reserva 11px para metadatos, pero estas etiquetas
-     son texto de lectura y 11.5px se queda corto en pantallas de portátil. */
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   font: 500 12px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--lp-muted);
 }
-.lp-label b { font-weight: 500; color: rgb(var(--lp-cyan)); }
-.lp-label i { display: block; width: 36px; height: 1px; background: linear-gradient(90deg, rgba(var(--lp-cyan), 0.7), transparent); }
-/* Variante: solo desde sm. Va como clase propia y no como utilidad de Tailwind
-   (`hidden sm:flex`) porque este archivo es CSS sin capa y por tanto gana a la
-   capa utilities, así que la etiqueta seguía visible en móvil. */
-.lp-label--from-sm { display: none; }
-@media (min-width: 640px) { .lp-label--from-sm { display: flex; } }
-.lp-h1 { font-weight: 500; letter-spacing: -0.045em; line-height: 0.96; }
-.lp-h2 { font-weight: 500; letter-spacing: -0.035em; line-height: 1.05; text-wrap: balance; }
-.lp-lead { color: var(--lp-text); line-height: 1.7; text-wrap: pretty; }
-.lp-gradient-text {
-  color: #ffffff;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  text-shadow: 0 0 32px rgba(0, 229, 255, 0.35), 0 0 64px rgba(139, 108, 255, 0.20);
-}
 
-/* ── Ecualizador de Audio Reactivo (sin rebotes sintéticos) ─────────────────── */
+/* ── Ecualizador de Audio Reactivo ──────────────────────────────────────── */
 @keyframes aura-eq-bar-anim {
-  0%, 100% {
-    transform: scaleY(0.25);
-    opacity: 0.6;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
+  0%, 100% { transform: scaleY(0.25); opacity: 0.6; }
+  50% { transform: scaleY(1); opacity: 1; }
 }
-
 .aura-eq-bar {
   transform-origin: bottom center;
   animation: aura-eq-bar-anim 0.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   will-change: transform;
 }
 
-/* ── Datos en línea (sin tarjetas) ──────────────────────────────────────────── */
+/* ── Telemetría en línea tipo faceplate de hardware ─────────────────────── */
 .lp-stats { display: flex; flex-wrap: wrap; gap: 0; }
 .lp-stats > div { padding: 0 24px; border-left: 1px solid var(--lp-line); }
 .lp-stats > div:first-child { padding-left: 0; border-left: 0; }
-.lp-stats dt { font: 500 12px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--lp-muted); }
-.lp-stats dd { margin: 6px 0 0; font-size: 20px; font-weight: 500; letter-spacing: -0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+.lp-stats dt {
+  font: 500 12px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+.lp-stats dd {
+  margin: 4px 0 0;
+  font-family: 'Bricolage Grotesque', 'Syne', -apple-system, sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
 
-/* ── Ventana de demo ────────────────────────────────────────────────────────── */
-.lp-window-bar { display: flex; align-items: center; gap: 7px; padding: 12px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.lp-window-bar i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
-.lp-window-bar span { margin-left: 10px; font: 500 12px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; color: var(--lp-muted); text-transform: uppercase; }
-
-/* ── Bento (solo 2 tarjetas) + lista de funciones ───────────────────────────── */
-.lp-bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+/* ── Bento asimétrico de estudio ────────────────────────────────────────── */
+.lp-bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; }
 .lp-bento > * { grid-column: span 12; }
 @media (min-width: 900px) {
   .lp-bento > .b-7 { grid-column: span 7; }
   .lp-bento > .b-5 { grid-column: span 5; }
 }
-.lp-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: rgb(var(--lp-cyan)); background: rgba(var(--lp-cyan), 0.1); border: 1px solid rgba(var(--lp-cyan), 0.28); }
-.lp-icon--v { color: rgb(var(--lp-violet)); background: rgba(var(--lp-violet), 0.12); border-color: rgba(var(--lp-violet), 0.32); }
 .lp-features { display: grid; grid-template-columns: 1fr; border-top: 1px solid var(--lp-line); }
 @media (min-width: 768px) { .lp-features { grid-template-columns: repeat(4, 1fr); } }
-.lp-feature { padding: 28px 24px 28px 0; border-bottom: 1px solid var(--lp-line); }
-@media (min-width: 768px) { .lp-feature { border-bottom: 0; border-right: 1px solid var(--lp-line); padding-left: 24px; } .lp-feature:first-child { padding-left: 0; } .lp-feature:last-child { border-right: 0; } }
+.lp-feature { padding: 26px 24px 26px 0; border-bottom: 1px solid var(--lp-line); }
+@media (min-width: 768px) {
+  .lp-feature { border-bottom: 0; border-right: 1px solid var(--lp-line); padding-left: 24px; }
+  .lp-feature:first-child { padding-left: 0; }
+  .lp-feature:last-child { border-right: 0; }
+}
 
-/* ── Tabla de especificaciones ──────────────────────────────────────────────── */
-.lp-spec { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 22px 0; border-top: 1px solid var(--lp-line); align-items: baseline; }
-@media (min-width: 768px) { .lp-spec { grid-template-columns: 200px 1fr 1.4fr; gap: 32px; } }
+/* ── Datasheet técnico (Braun / Apple Tech Specs) ───────────────────────── */
+.lp-spec {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 20px 12px;
+  border-top: 1px solid var(--lp-line);
+  align-items: baseline;
+  transition: background-color 0.2s ease;
+  border-radius: 12px;
+}
+.lp-spec:hover { background: rgba(255, 255, 255, 0.025); }
+@media (min-width: 768px) { .lp-spec { grid-template-columns: 180px 180px 1fr; gap: 32px; } }
 .lp-spec:last-child { border-bottom: 1px solid var(--lp-line); }
 
-/* ── Rail de scroll ─────────────────────────────────────────────────────────── */
-.lp-root #scroll-rail { width: 2px; height: 160px; right: 20px; background: var(--lp-line); }
-.lp-root #scroll-thumb { width: 10px; height: 10px; background: rgb(var(--lp-cyan)); box-shadow: 0 0 10px rgba(var(--lp-cyan), 0.6); }
+/* ── Rail de scroll minimalista ─────────────────────────────────────────── */
+.lp-root #scroll-rail { width: 2px; height: 148px; right: 18px; background: var(--lp-line); }
+.lp-root #scroll-thumb { width: 8px; height: 8px; background: #ffffff; box-shadow: 0 0 8px rgba(var(--lp-cyan), 0.5); }
 
-/* ── Adaptación ─────────────────────────────────────────────────────────────── */
+/* ── Adaptación Responsive ──────────────────────────────────────────────── */
 @media (max-width: 639px) {
-  /* En móvil el hero no tiene sitio para el aro y la telemetría: los datos siguen
-     disponibles en la sección de especificaciones, así que aquí se libera la banda. */
   .lp-stats { display: none; }
 }
 @media (max-width: 767px) {
   .lp-glass { border-radius: 22px; -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%); }
-  .lp-orb { width: 110vmax; height: 110vmax; }
-  .lp-nav { top: 10px; padding-left: 14px; }
+  .lp-orb { width: 105vmax; height: 105vmax; }
+  .lp-nav { top: 10px; padding-left: 12px; }
   .lp-stats > div { padding: 0 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lp-root:not([data-motion='on']) .lp-btn { transition: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .lp-glass { background-color: rgba(20, 24, 40, 0.86); }
-}
-@supports not (backdrop-filter: blur(1px)) {
-  .lp-glass { background: rgba(24, 28, 44, 0.9); }
+  .lp-glass { background-color: rgba(16, 19, 28, 0.90); }
 }
 
-/* Aviso de efectos reducidos (footer) */
-.lp-motion-toggle { background: none; border: 0; padding: 0; color: var(--lp-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
-.lp-motion-toggle:hover { color: #fff; }
+.lp-motion-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--lp-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font: inherit;
+}
+.lp-motion-toggle:hover { color: #ffffff; }
 
-/* ── Entrada del hero con movimiento reducido: el aro aparece con un fundido ── */
 @media (prefers-reduced-motion: reduce) {
   .lp-root:not([data-motion='on']) #hero-canvas-container {
-    animation: lp-fade-in 1.6s var(--lp-ease) 0.2s both;
+    animation: lp-fade-in 1.4s var(--lp-ease) 0.15s both;
   }
 }
 @keyframes lp-fade-in {

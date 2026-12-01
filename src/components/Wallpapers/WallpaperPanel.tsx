@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { IOS_SPRING } from '../../motion/iosSprings';
 import {
   X,
   Sparkles,
@@ -103,29 +104,29 @@ export const WallpaperPanel: React.FC = () => {
         {/* Card anclado bajo el header: sin velo, para ver el fondo mientras se ajusta */}
         <div className="fixed top-[76px] right-4 z-50 w-[min(440px,calc(100vw-2rem))] max-h-[calc(100dvh-92px)] flex pointer-events-none">
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: -10, filter: 'blur(12px)' }}
-            animate={{ opacity: isPeeking ? 0.08 : 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.94, y: -10, filter: 'blur(12px)' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 340 }}
+            initial={{ opacity: 0, scale: 0.96, y: -10 }}
+            animate={{ opacity: isPeeking ? 0.08 : 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -8 }}
+            transition={IOS_SPRING.sheet}
             style={{ transformOrigin: 'top right' }}
-            className={`relative w-full rounded-[24px] overflow-hidden liquid-glass liquid-glass-modal flex flex-col select-none shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)] ${
+            className={`relative w-full rounded-[26px] overflow-hidden ios-glass-sheet flex flex-col select-none ${
               isPeeking ? 'pointer-events-none' : 'pointer-events-auto'
             }`}
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 py-3 px-4 border-b border-white/[0.08] bg-black/20">
+            <div className="flex items-center justify-between gap-2 py-3.5 px-4 border-b border-white/[0.08] bg-black/20">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 shrink-0 rounded-full bg-gradient-to-tr from-cyan-400 to-fuchsia-500 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4 text-white" />
+                <div className="w-8 h-8 shrink-0 rounded-full ios-glass-tile flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-cyan-300" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
+                  <h2 className="font-aesthetic text-[16px] text-white flex items-center gap-2">
                     <span className="truncate">Estudio de Fondos</span>
-                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-cyan-400/20 text-cyan-300 border border-cyan-400/30">
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white/10 text-white/85 border border-white/15">
                       4K
                     </span>
                   </h2>
-                  <p className="text-[10px] text-white/50 truncate">Imagen, IA y atmósferas</p>
+                  <p className="font-editorial-serif italic text-[13.5px] text-white/65 truncate">Imagen, IA y atmósferas</p>
                 </div>
               </div>
 

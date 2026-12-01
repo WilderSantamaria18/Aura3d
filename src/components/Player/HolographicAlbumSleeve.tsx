@@ -67,48 +67,93 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   size = 'normal',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const auraRef = useRef<HTMLDivElement>(null);
+  const vinylRef = useRef<HTMLDivElement>(null);
 
-  // Sólo se conserva el estado de hover (borde + escala): la inclinación 3D y el
-  // brillo polarizado que seguían al cursor se retiraron porque cada mousemove
-  // re-renderizaba la funda entera y reescribía tres degradados.
   const [isHovered, setIsHovered] = useState(false);
 
-  // Smooth continuous vinyl rotation angle (preserves momentum across play/pause)
+  // Rotación y pulso de bajos aplicados directo al DOM (0 re-renders de React por frame + Pause-on-Idle)
   const vinylAngleRef = useRef<number>(0);
-  const [vinylAngle, setVinylAngle] = useState(0);
-  const rafRef = useRef<number | null>(null);
+  const bassScaleRef = useRef<number>(1);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
-  // Audio bass pulse reaction
-  const [bassScale, setBassScale] = useState(1);
-
-  // Continuous vinyl spin & audio bass reactivity loop
   useEffect(() => {
     let lastTime = performance.now();
+    let rafId = 0;
+    let isRunning = false;
+
+    const applyTransforms = (playing: boolean) => {
+      const tx = playing ? (size === 'large' ? 44 : 36) : 0;
+      const scale = bassScaleRef.current;
+      if (auraRef.current) {
+        auraRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      }
+      if (vinylRef.current) {
+        vinylRef.current.style.transform = `translate3d(${tx}px, 0, 0) scale(${scale.toFixed(4)}) rotate(${vinylAngleRef.current.toFixed(2)}deg)`;
+      }
+    };
 
     const loop = (now: number) => {
-      const dt = Math.min(64, now - lastTime);
-      lastTime = now;
-
-      if (isPlaying) {
-        vinylAngleRef.current = advanceVinylAngle(vinylAngleRef.current, dt);
-        setVinylAngle(vinylAngleRef.current);
-
-        // Audio kick pulse
-        const freq = AudioEngine.getInstance().getFrequencyData();
-        const rawBass = freq.bass || 0;
-        setBassScale(1 + rawBass * 0.035);
-      } else {
-        setBassScale((prev) => prev + (1 - prev) * 0.1);
+      rafId = 0;
+      if (document.hidden) {
+        isRunning = false;
+        return;
       }
 
-      rafRef.current = requestAnimationFrame(loop);
+      const dt = Math.min(64, Math.max(0, now - lastTime));
+      lastTime = now;
+
+      const playing = isPlayingRef.current;
+      if (playing) {
+        vinylAngleRef.current = advanceVinylAngle(vinylAngleRef.current, dt);
+        const freq = AudioEngine.getInstance().getFrequencyData();
+        const rawBass = freq.bass || 0;
+        const target = 1 + rawBass * 0.035;
+        bassScaleRef.current += (target - bassScaleRef.current) * 0.25;
+      } else {
+        bassScaleRef.current += (1 - bassScaleRef.current) * 0.14;
+      }
+
+      applyTransforms(playing);
+
+      // Pause-on-Idle real: al detener reproducción y volver la escala a 1, cancela RAF
+      if (!playing && Math.abs(bassScaleRef.current - 1) < 0.001) {
+        bassScaleRef.current = 1;
+        applyTransforms(false);
+        isRunning = false;
+        return;
+      }
+
+      rafId = requestAnimationFrame(loop);
     };
 
-    rafRef.current = requestAnimationFrame(loop);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    const start = () => {
+      if (isRunning || document.hidden) return;
+      isRunning = true;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
     };
-  }, [isPlaying]);
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+        isRunning = false;
+      } else if (isPlayingRef.current) {
+        start();
+      }
+    };
+
+    applyTransforms(isPlaying);
+    document.addEventListener('visibilitychange', onVisibility);
+    if (isPlaying || Math.abs(bassScaleRef.current - 1) > 0.001) start();
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isPlaying, size]);
 
   const handleMouseEnter = () => setIsHovered(true);
 
@@ -130,18 +175,18 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     >
       {/* ── 0. Ambient Chameleon Aura & Rhythm Glow ── */}
       <div
-        className="absolute -inset-3 rounded-3xl opacity-65 blur-2xl pointer-events-none transition-all duration-700"
+        ref={auraRef}
+        className="absolute -inset-3 rounded-3xl opacity-65 blur-2xl pointer-events-none transition-opacity duration-500 will-change-transform"
         style={{
           background: `radial-gradient(circle, ${accentColor} 0%, ${palette.secondary} 45%, transparent 75%)`,
-          transform: `scale(${bassScale})`,
         }}
       />
 
       {/* ── 1. Grooved Acetate Vinyl Disc with Conic Glare Cones ── */}
       <div
-        className={`absolute top-2 bottom-2 left-2 ${vinylSizeClass} rounded-full transition-all duration-700 ease-[cubic-bezier(0.2,0.8,0.2,1)] pointer-events-none flex items-center justify-center ${vinylSlideOffset}`}
+        ref={vinylRef}
+        className={`absolute top-2 bottom-2 left-2 ${vinylSizeClass} rounded-full transition-opacity duration-500 pointer-events-none flex items-center justify-center will-change-transform ${vinylSlideOffset}`}
         style={{
-          transform: `translateX(${isPlaying ? (size === 'large' ? 44 : 36) : 0}px) scale(${bassScale}) rotate(${vinylAngle}deg)`,
           boxShadow: `0 14px 34px -4px rgba(0, 0, 0, 0.9), inset 0 0 12px rgba(0, 0, 0, 0.95), 0 0 18px ${palette.glow}`,
           background: `
             radial-gradient(circle at 50% 50%, transparent 0%, transparent 22%, rgba(0, 0, 0, 0.75) 24%),

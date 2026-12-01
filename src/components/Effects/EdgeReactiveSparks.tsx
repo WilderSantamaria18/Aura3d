@@ -140,10 +140,16 @@ export const EdgeReactiveSparks: React.FC = () => {
       }
     };
 
-    let rafId: number;
+    let rafId = 0;
+    let isRunning = false;
     let smoothBass = 0;
 
     const render = (now: number) => {
+      rafId = 0;
+      if (document.hidden) {
+        isRunning = false;
+        return;
+      }
       ctx.clearRect(0, 0, width, height);
 
       // Check track change burst
@@ -182,9 +188,11 @@ export const EdgeReactiveSparks: React.FC = () => {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
+      let aliveCount = 0;
       for (let i = 0; i < pool.length; i++) {
         const p = pool[i];
         if (!p.active) continue;
+        aliveCount++;
 
         p.life++;
         if (p.life >= p.maxLife) {
@@ -228,14 +236,12 @@ export const EdgeReactiveSparks: React.FC = () => {
         ctx.stroke();
 
         // High-performance double-disc glowing spark head (avoids CPU shadowBlur)
-        // Outer aura
         ctx.fillStyle = p.color;
         ctx.globalAlpha = currentAlpha * 0.45;
         ctx.beginPath();
         ctx.arc(headX, headY, p.thickness * 2.2, 0, Math.PI * 2);
         ctx.fill();
 
-        // Inner white specular core
         ctx.fillStyle = '#ffffff';
         ctx.globalAlpha = currentAlpha;
         ctx.beginPath();
@@ -244,16 +250,41 @@ export const EdgeReactiveSparks: React.FC = () => {
       }
 
       ctx.restore();
+
+      // Pause-on-Idle real: sin música y sin partículas vivas, detiene el bucle RAF
+      if (!isPlayingRef.current && aliveCount === 0) {
+        isRunning = false;
+        return;
+      }
+
       rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
+    const startIfNeeded = () => {
+      if (isRunning || document.hidden) return;
+      isRunning = true;
+      rafId = requestAnimationFrame(render);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+        isRunning = false;
+      } else if (isPlayingRef.current) {
+        startIfNeeded();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    if (isPlaying) startIfNeeded();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [performanceTier]);
+  }, [performanceTier, isPlaying]);
 
   return (
     <canvas
