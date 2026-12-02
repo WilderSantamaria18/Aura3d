@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Music, Radio, Sparkles } from 'lucide-react';
+import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { AudioEngine } from '../../services/audioEngine';
@@ -315,7 +315,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
       ctx.fillRect(0, 0, width, height);
 
       // ── CAPA 2: Ondas de pulso óptico (Ripples) ──
-      const baseCoverRadius = Math.min(168, minDim * 0.21) * cfg.coverScale;
+      const baseCoverRadius = Math.min(114, minDim * 0.165) * cfg.coverScale;
       for (let i = ripples.length - 1; i >= 0; i--) {
         const rp = ripples[i];
         rp.r += dt * (110 + bass * 90);
@@ -533,15 +533,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
     };
   }, []);
 
-  const sourceLabel = useMemo(() => {
-    const st = currentTrack?.sourceType;
-    if (st === 'spotify') return 'SPOTIFY';
-    if (st === 'youtube') return 'YOUTUBE';
-    if (st === 'radio') return 'RADIO';
-    return 'STUDIO';
-  }, [currentTrack?.sourceType]);
-
-  const coverSizePx = Math.round(236 * coverScale);
+  const coverCardSize = `clamp(144px, min(calc(${Math.round(188 * coverScale)}px), 44vw, 29vh), 248px)`;
   const shiftClass = isLyricsOpen
     ? 'lg:-translate-x-20'
     : isSidebarOpen
@@ -565,20 +557,20 @@ export const LiquidGlassVisualizer: React.FC = () => {
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={IOS_SPRING.gentle}
-        className={`relative z-10 flex flex-col items-center text-center px-6 transition-transform duration-500 ease-out ${shiftClass}`}
-        style={{ marginTop: '-2.5vh' }}
+        className={`relative z-10 w-full max-w-[min(88vw,360px)] flex flex-col items-center text-center px-4 pb-10 transition-transform duration-500 ease-out ${shiftClass}`}
+        style={{ marginTop: '-3vh' }}
       >
         <div
           ref={coverCardRef}
-          className="relative rounded-[30px] p-2.5 ios-glass-chrome transition-transform duration-200 ease-out"
+          className="relative rounded-[26px] p-2 ios-glass-chrome transition-transform duration-200 ease-out shrink-0"
           style={{
-            width: coverSizePx + 20,
-            height: coverSizePx + 20,
+            width: coverCardSize,
+            height: coverCardSize,
             willChange: 'transform',
           }}
         >
           <div
-            className="relative w-full h-full rounded-[22px] overflow-hidden bg-white/[0.04]"
+            className="relative w-full h-full rounded-[19px] overflow-hidden bg-white/[0.04]"
             style={{ perspective: 720, boxShadow: 'var(--liquify-shadow)' }}
           >
             <AnimatePresence mode="wait" initial={false}>
@@ -600,7 +592,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-white/[0.04] text-white/55">
-                    <Music className="w-10 h-10" />
+                    <Music className="w-8 h-8" />
                     <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
                       Aura3D Liquid
                     </span>
@@ -612,7 +604,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
             {/* Reflejo especular superior estilo cristal óptico */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-[22px]"
+              className="pointer-events-none absolute inset-0 rounded-[19px]"
               style={{
                 background:
                   'linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 34%, transparent 56%)',
@@ -621,7 +613,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
           </div>
         </div>
 
-        {/* Metadatos editoriales minimalistas */}
+        {/* Metadatos editoriales minimalistas (sin desbordamiento) */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={currentTrack?.spotifyUri || currentTrack?.id || 'idle-meta'}
@@ -629,27 +621,12 @@ export const LiquidGlassVisualizer: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={IOS_SPRING.snappy}
-            className="mt-6 max-w-[360px] flex flex-col items-center gap-1.5"
+            className="mt-4 w-full max-w-[min(84vw,320px)] min-w-0 flex flex-col items-center gap-0.5"
           >
-            <div className="liquify-badge px-2.5 py-1 rounded-full flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-white/80">
-              {currentTrack?.sourceType === 'radio' ? (
-                <Radio className="w-3 h-3 text-emerald-300" />
-              ) : (
-                <Sparkles className="w-3 h-3 text-white/75" />
-              )}
-              <span>{sourceLabel}</span>
-              {(spotifyBpm || currentTrack?.bpm) && (
-                <>
-                  <span className="text-white/30">·</span>
-                  <span className="tabular-nums">{Math.round(spotifyBpm || currentTrack?.bpm || 0)} BPM</span>
-                </>
-              )}
-            </div>
-
-            <h2 className="font-aesthetic text-[22px] sm:text-[26px] font-bold text-white tracking-tight leading-tight line-clamp-1">
+            <h2 className="w-full truncate font-aesthetic text-[18px] sm:text-[21px] font-bold text-white tracking-tight leading-tight">
               {currentTrack?.title || 'Cristal Líquido'}
             </h2>
-            <p className="font-editorial-serif italic text-[17px] sm:text-[19px] text-white/70 leading-snug line-clamp-1">
+            <p className="w-full truncate font-editorial-serif italic text-[15px] sm:text-[17px] text-white/70 leading-snug">
               {currentTrack?.artist || 'Reproduce en Spotify, YouTube o audio local'}
             </p>
           </motion.div>

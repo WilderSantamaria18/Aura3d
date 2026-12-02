@@ -2657,21 +2657,3 @@ input.studio-range::-moz-range-thumb {
   border: 2px solid var(--inst, #38e8ff);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
-
-/* ── Áreas táctiles: en pantallas pequeñas o táctiles los botones compactos ganan
-   un margen de toque invisible (mínimo ~44 px) sin alterar el diseño visible ── */
-@media (pointer: coarse), (max-width: 639px) {
-  :is(button, [role='button'], [role='switch'], [role='radio']):not(.absolute):not(.fixed):not(.sticky):not(:disabled) {
-    position: relative;
-  }
-  :is(button, [role='button'], [role='switch'], [role='radio']):not(:disabled)::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: max(100%, 44px);
-    height: max(100%, 44px);
-    transform: translate(-50%, -50%);
-    pointer-events: auto;
-  }
-}
