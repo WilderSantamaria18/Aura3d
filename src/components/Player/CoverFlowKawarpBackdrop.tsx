@@ -24,7 +24,7 @@ export interface CoverFlowKawarpBackdropProps {
  * fuertemente difuminadas y saturadas + malla cromática armónica, animadas con deriva
  * Lissajous y pulso de graves vía `transform` directo (0 re-renders por frame, Pause-on-Idle).
  */
-export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = ({
+export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = React.memo(({
   coverUrl,
   coverKey,
   primaryColor,
@@ -249,6 +249,7 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
       />
     </div>
   );
-};
+});
 
+CoverFlowKawarpBackdrop.displayName = 'CoverFlowKawarpBackdrop';
 export default CoverFlowKawarpBackdrop;

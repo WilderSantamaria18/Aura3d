@@ -22,7 +22,7 @@ interface LiquidPlaybackDockProps {
  * el dock completo de estudio y la cápsula Zen compacta. Incluye gesto táctil/trackpad:
  * deslizar hacia abajo colapsa a Zen; deslizar hacia arriba expande el dock.
  */
-export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = ({
+export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(({
   shouldHideUI,
   isZenGhostMode,
   setIsDockHovered,
@@ -107,6 +107,7 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = ({
       </AnimatePresence>
     </div>
   );
-};
+});
 
+LiquidPlaybackDock.displayName = 'LiquidPlaybackDock';
 export default LiquidPlaybackDock;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 
@@ -18,15 +18,27 @@ const CHROMATIC_CHANNELS = [
  *  - `#liquify-glass-lens`: refracción monocromática suave (para popovers, tooltips y paneles con texto denso).
  *
  * Sincroniza `html.liquify-perf-no-glass` automáticamente en Safari/Firefox, `prefers-reduced-motion`,
- * perfiles `eco`/`medium` o cuando el usuario desactiva la refracción en Ajustes.
+ * perfiles `eco`/`medium`, Video Theater activo o cuando el usuario desactiva la refracción en Ajustes.
  */
 export const LiquifyGlassFilterHost: React.FC = React.memo(() => {
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
+  const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const liquifyRefraction = useAestheticStore((s) => s.liquifyRefraction);
 
-  const supported = useMemo(() => {
+  const [prefersReduced, setPrefersReduced] = useState(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReduced(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  const browserSupported = useMemo(() => {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
     const ua = navigator.userAgent;
     const isWebkit = /Safari/.test(ua) && !/Chrome|Chromium|Edg/.test(ua);
     const isFirefox = /Firefox/.test(ua);
@@ -36,7 +48,8 @@ export const LiquifyGlassFilterHost: React.FC = React.memo(() => {
     return probe.style.backdropFilter !== '';
   }, []);
 
-  const enabled = supported && liquifyRefraction && effectiveTier === 'high';
+  const enabled =
+    browserSupported && !prefersReduced && liquifyRefraction && effectiveTier === 'high' && !isVideoTheaterOpen;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;

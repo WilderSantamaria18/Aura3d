@@ -16,13 +16,15 @@ const BAR_COUNT = 64;
 export const DockSpectrumCrest: React.FC = React.memo(() => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const trackBpm = usePlayerStore((s) => s.currentTrack?.bpm);
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
+  const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const liquifyPlaybarEq = useAestheticStore((s) => s.liquifyPlaybarEq);
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const palette = useChameleonPalette();
 
-  const enabled = liquifyPlaybarEq && effectiveTier !== 'eco';
-  const bpm = currentTrack?.bpm && currentTrack.bpm > 50 ? currentTrack.bpm : 118;
+  const enabled = liquifyPlaybarEq && effectiveTier !== 'eco' && !isVideoTheaterOpen && !isCoverFlowOpen;
+  const bpm = trackBpm && trackBpm > 50 ? trackBpm : 118;
 
   const stateRef = useRef({
     isPlaying,
@@ -60,14 +62,18 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
     let dpr = 1;
     let rafId = 0;
     let running = false;
+    let lastPaintMs = 0;
+    let cachedGrad: CanvasGradient | null = null;
+    let cachedGradKey = '';
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      dpr = Math.min(window.devicePixelRatio || 1, stateRef.current.tier === 'eco' ? 1 : 1.75);
+      dpr = Math.min(window.devicePixelRatio || 1, stateRef.current.tier === 'high' ? 1.75 : 1.25);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
+      cachedGradKey = '';
     };
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
@@ -82,6 +88,12 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
       }
 
       const st = stateRef.current;
+      // Throttle a ~30 FPS en perfil medium para proteger el presupuesto GPU del visualizador 3D
+      if (st.tier === 'medium' && nowMs - lastPaintMs < 32) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastPaintMs = nowMs;
       const f = AudioEngine.getInstance().getFrequencyData();
       const hasLiveFft = f.raw && f.raw.length > 0 && (f.energy > 0.012 || f.bass > 0.018);
       const nowSec = nowMs * 0.001;
@@ -120,17 +132,21 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
       ctx.clearRect(0, 0, width, height);
 
       if (maxBar > 0.006) {
-        const grad = ctx.createLinearGradient(0, 0, width, 0);
-        grad.addColorStop(0, `${st.secondary}88`);
-        grad.addColorStop(0.25, st.primary);
-        grad.addColorStop(0.5, '#ffffff');
-        grad.addColorStop(0.75, st.primary);
-        grad.addColorStop(1, `${st.secondary}88`);
+        const gradKey = `${width}|${st.primary}|${st.secondary}`;
+        if (!cachedGrad || cachedGradKey !== gradKey) {
+          cachedGrad = ctx.createLinearGradient(0, 0, width, 0);
+          cachedGrad.addColorStop(0, `${st.secondary}88`);
+          cachedGrad.addColorStop(0.25, st.primary);
+          cachedGrad.addColorStop(0.5, '#ffffff');
+          cachedGrad.addColorStop(0.75, st.primary);
+          cachedGrad.addColorStop(1, `${st.secondary}88`);
+          cachedGradKey = gradKey;
+        }
 
         const step = width / BAR_COUNT;
         const bw = Math.max(2, step * 0.52);
 
-        ctx.fillStyle = grad;
+        ctx.fillStyle = cachedGrad;
         for (let i = 0; i < BAR_COUNT; i++) {
           const val = heights[i];
           if (val < 0.01) continue;

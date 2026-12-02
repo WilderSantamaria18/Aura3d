@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Music } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAestheticStore, type LiquifyCoverAnim } from '../../stores/aestheticStore';
 
 export interface LiquifyCoverArtProps {
@@ -82,7 +83,7 @@ TonearmSvg.displayName = 'TonearmSvg';
  * - Animación de cambio de pista: 3D Cover Flip con rebote amortiguado o Cover Swipe con overshoot.
  * - Bisel especular `--liquify-shadow` en `::after`.
  */
-export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = ({
+export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
   trackKey,
   coverUrl,
   alt = '',
@@ -94,47 +95,54 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = ({
   className = 'w-12 h-12',
   iconSizeClass = 'w-5 h-5',
 }) => {
-  const globalVinyl = useAestheticStore((s) => s.liquifyVinylMode);
-  const globalTonearm = useAestheticStore((s) => s.liquifyTonearm);
-  const globalCoverAnim = useAestheticStore((s) => s.liquifyCoverAnim);
+  const { globalVinyl, globalTonearm, globalCoverAnim } = useAestheticStore(
+    useShallow((s) => ({
+      globalVinyl: s.liquifyVinylMode,
+      globalTonearm: s.liquifyTonearm,
+      globalCoverAnim: s.liquifyCoverAnim,
+    }))
+  );
 
   const isVinyl = allowVinyl && globalVinyl;
   const anim = animOverride ?? globalCoverAnim;
 
-  const variants =
-    anim === 'flip'
-      ? {
-          initial: { rotateY: -90, opacity: 0.35 },
-          animate: {
-            rotateY: [ -90, 9, -2.5, 0 ],
-            opacity: 1,
-            transition: { duration: 0.52, times: [0, 0.6, 0.83, 1], ease: [0.2, 0.7, 0.3, 1] as const },
-          },
-          exit: {
-            rotateY: 90,
-            opacity: 0.35,
-            transition: { duration: 0.18, ease: [0.4, 0, 1, 1] as const },
-          },
-        }
-      : anim === 'swipe'
+  const variants = useMemo(
+    () =>
+      anim === 'flip'
         ? {
-            initial: { x: '110%', opacity: 0.4 },
+            initial: { rotateY: -90, opacity: 0.35 },
             animate: {
-              x: ['110%', '-3.5%', '0%'],
+              rotateY: [-90, 9, -2.5, 0],
               opacity: 1,
-              transition: { duration: 0.48, times: [0, 0.72, 1], ease: [0.33, 0, 0.25, 1] as const },
+              transition: { duration: 0.52, times: [0, 0.6, 0.83, 1], ease: [0.2, 0.7, 0.3, 1] as const },
             },
             exit: {
-              x: '-110%',
-              opacity: 0.3,
-              transition: { duration: 0.24, ease: [0.4, 0, 0.2, 1] as const },
+              rotateY: 90,
+              opacity: 0.35,
+              transition: { duration: 0.18, ease: [0.4, 0, 1, 1] as const },
             },
           }
-        : {
-            initial: { opacity: 0.85 },
-            animate: { opacity: 1, transition: { duration: 0.16 } },
-            exit: { opacity: 0.85, transition: { duration: 0.12 } },
-          };
+        : anim === 'swipe'
+          ? {
+              initial: { x: '110%', opacity: 0.4 },
+              animate: {
+                x: ['110%', '-3.5%', '0%'],
+                opacity: 1,
+                transition: { duration: 0.48, times: [0, 0.72, 1], ease: [0.33, 0, 0.25, 1] as const },
+              },
+              exit: {
+                x: '-110%',
+                opacity: 0.3,
+                transition: { duration: 0.24, ease: [0.4, 0, 0.2, 1] as const },
+              },
+            }
+          : {
+              initial: { opacity: 0.85 },
+              animate: { opacity: 1, transition: { duration: 0.16 } },
+              exit: { opacity: 0.85, transition: { duration: 0.12 } },
+            },
+    [anim]
+  );
 
   return (
     <div className={`relative shrink-0 select-none ${className}`}>
@@ -172,6 +180,7 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = ({
       {isVinyl && showTonearm && globalTonearm && <TonearmSvg isPlaying={isPlaying} />}
     </div>
   );
-};
+});
 
+LiquifyCoverArt.displayName = 'LiquifyCoverArt';
 export default LiquifyCoverArt;

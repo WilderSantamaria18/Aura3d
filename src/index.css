@@ -2735,6 +2735,7 @@ input.studio-range::-moz-range-thumb {
 .liquify-refract-soft {
   position: relative;
   isolation: isolate;
+  contain: layout style;
 }
 .liquify-refract::before,
 .liquify-refract-soft::before {
@@ -2840,6 +2841,7 @@ html[data-glass-tier="low"] .liquify-refract-soft::before {
 }
 .liquify-vinyl-art.is-playing {
   animation-play-state: running;
+  will-change: transform;
 }
 .liquify-vinyl-disc::before,
 .liquify-vinyl-disc::after {
@@ -2934,6 +2936,7 @@ html[data-glass-tier="low"] .liquify-refract-soft::before {
 }
 .liquify-animated-tile.is-paused {
   animation-play-state: paused;
+  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

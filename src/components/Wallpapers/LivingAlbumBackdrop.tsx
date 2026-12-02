@@ -12,11 +12,12 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
  * detrás de Rainbow Void, Synthwave 3D y Terreno 3D. Cede automáticamente si el usuario
  * elige un fondo personalizado de 4K en Wallpaper Studio, y aplica Pause-on-Idle real.
  */
-export const LivingAlbumBackdrop: React.FC = () => {
+export const LivingAlbumBackdrop: React.FC = React.memo(() => {
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
   const liquifyCoverTiles = useAestheticStore((s) => s.liquifyCoverTiles);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
-  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const coverUrl = usePlayerStore((s) => s.currentTrack?.coverUrl);
+  const trackId = usePlayerStore((s) => s.currentTrack?.id);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const hasStarted = usePlayerStore((s) => s.hasStarted);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
@@ -37,12 +38,11 @@ export const LivingAlbumBackdrop: React.FC = () => {
     return null;
   }
 
-  const coverUrl = currentTrack?.coverUrl;
-  const coverKey = currentTrack?.id || `${palette.primary}-${palette.secondary}`;
+  const coverKey = trackId || `${palette.primary}-${palette.secondary}`;
 
   if (liquifyCoverTiles && coverUrl) {
     return (
-      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden transition-opacity duration-500">
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden contain-strict transition-opacity duration-500">
         <div
           className={`liquify-animated-tile liquify-animated-tile--a ${!isPlaying ? 'is-paused' : ''}`}
           style={{ backgroundImage: `url(${coverUrl})` }}
@@ -56,7 +56,7 @@ export const LivingAlbumBackdrop: React.FC = () => {
   }
 
   return (
-    <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden">
+    <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden contain-strict">
       <CoverFlowKawarpBackdrop
         coverUrl={coverUrl}
         coverKey={coverKey}
@@ -66,6 +66,8 @@ export const LivingAlbumBackdrop: React.FC = () => {
       />
     </div>
   );
-};
+});
+
+LivingAlbumBackdrop.displayName = 'LivingAlbumBackdrop';
 
 export default LivingAlbumBackdrop;

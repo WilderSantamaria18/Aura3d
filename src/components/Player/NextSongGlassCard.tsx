@@ -21,7 +21,7 @@ interface NextSongGlassCardProps {
  * animación 3D Cover Flip en la carátula al cambiar de tema y bisel óptico
  * `--liquify-shadow`. Se oculta automáticamente cuando hay paneles laterales abiertos.
  */
-export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHideUI }) => {
+export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({ shouldHideUI }) => {
   const {
     hasStarted,
     currentTrack,
@@ -150,6 +150,7 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
       )}
     </AnimatePresence>
   );
-};
+});
 
+NextSongGlassCard.displayName = 'NextSongGlassCard';
 export default NextSongGlassCard;
