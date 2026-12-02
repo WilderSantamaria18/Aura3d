@@ -46,7 +46,7 @@ import {
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayer, type YouTubeSearchResult } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { isSameTrack, isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
 import { audioEngine } from '../../services/audioEngine';
@@ -1518,7 +1518,7 @@ export const MiniPlayer: React.FC = () => {
                     ) : (
                       <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-1">
                         {visibleQueue.map((track, idx) => {
-                          const isCurrent = currentTrack?.id ? currentTrack.id === track.id : idx === queueIndex;
+                          const isCurrent = currentTrack ? isSameTrack(currentTrack, track) : idx === queueIndex;
                           return (
                             <div
                               key={track.id || `${idx}_${track.title}`}

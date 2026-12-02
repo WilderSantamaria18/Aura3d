@@ -7,7 +7,7 @@ vi.hoisted(() => {
   };
 });
 import { usePlayerStore } from '../stores/playerStore';
-import { isSpotifyActiveSource } from '../utils/spotifyRouting';
+import { getNextTrackFromDeck, isSameTrack, isSpotifyActiveSource } from '../utils/spotifyRouting';
 import type { Track } from '../types/audio';
 
 const track = (sourceType: Track['sourceType'], id = sourceType as string): Track => ({
@@ -92,5 +92,66 @@ describe('updateFromSpotify no pisa otras fuentes', () => {
     const s = usePlayerStore.getState();
     expect(s.currentTrack?.spotifyUri).toBe('spotify:track:two');
     expect(s.isPlaying).toBe(false);
+  });
+});
+
+describe('getNextTrackFromDeck / isSameTrack', () => {
+  it('detecta la misma canción de Spotify aunque el ID sea spotify_... vs spotify:track:...', () => {
+    const current: Track = {
+      id: 'spotify_spotify_track_one',
+      spotifyUri: 'spotify:track:one',
+      title: 'Tema 1',
+      artist: 'Artista A',
+      duration: 180,
+      sourceType: 'spotify',
+      addedAt: 0,
+    };
+    const deck: Track[] = [
+      {
+        id: 'spotify:track:one',
+        spotifyUri: 'spotify:track:one',
+        title: 'Tema 1',
+        artist: 'Artista A',
+        duration: 180,
+        sourceType: 'spotify',
+        addedAt: 0,
+      },
+      {
+        id: 'spotify:track:two',
+        spotifyUri: 'spotify:track:two',
+        title: 'Tema 2',
+        artist: 'Artista B',
+        duration: 210,
+        sourceType: 'spotify',
+        addedAt: 0,
+      },
+    ];
+
+    expect(isSameTrack(current, deck[0])).toBe(true);
+    expect(getNextTrackFromDeck(deck, current)?.id).toBe('spotify:track:two');
+  });
+
+  it('no devuelve la canción actual si es la única o la última en el mazo', () => {
+    const current: Track = {
+      id: 'spotify_spotify_track_last',
+      spotifyUri: 'spotify:track:last',
+      title: 'Última',
+      artist: 'Artista',
+      duration: 180,
+      sourceType: 'spotify',
+      addedAt: 0,
+    };
+    const deck: Track[] = [
+      {
+        id: 'spotify:track:last',
+        spotifyUri: 'spotify:track:last',
+        title: 'Última',
+        artist: 'Artista',
+        duration: 180,
+        sourceType: 'spotify',
+        addedAt: 0,
+      },
+    ];
+    expect(getNextTrackFromDeck(deck, current)).toBeNull();
   });
 });

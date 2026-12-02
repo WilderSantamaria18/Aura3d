@@ -323,7 +323,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 }) => {
   const initialIndex = useMemo(() => {
     if (!activeId) return Math.min(1, Math.max(0, items.length - 1));
-    const idx = items.findIndex((it) => it.id === activeId);
+    const idx = items.findIndex((it) => it.id === activeId || it.spotifyUri === activeId);
     return idx >= 0 ? idx : 0;
   }, [items, activeId]);
 
@@ -333,7 +333,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const [syncedCenterIdx, setSyncedCenterIdx] = useState(initialIndex);
   if (syncedActiveId !== activeId) {
     const prevIdx = syncedCenterIdx;
-    const nextIdx = activeId ? items.findIndex((it) => it.id === activeId) : initialIndex;
+    const nextIdx = activeId
+      ? items.findIndex((it) => it.id === activeId || it.spotifyUri === activeId)
+      : initialIndex;
     const resolvedNext = nextIdx >= 0 ? nextIdx : 0;
     setSyncedActiveId(activeId);
     setManualIndex(null);
@@ -1269,24 +1271,33 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               <motion.button
                 key={nextQueuedItem.id}
                 type="button"
-                initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                initial={{ opacity: 0, y: 12, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
+                exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                transition={IOS_SPRING.island}
+                whileHover={{ y: -2, scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
                 onClick={handleNextTransport}
                 title={`Siguiente: ${nextQueuedItem.title} — ${nextQueuedItem.artist}`}
                 className="hidden xl:flex items-center gap-2.5 h-[62px] max-w-[238px] px-2.5 rounded-[20px] ios-glass-chrome ios-press cursor-pointer text-left shrink-0 group"
               >
                 <div
                   className="relative w-11 h-11 rounded-[12px] overflow-hidden shrink-0 transition-transform duration-200 group-hover:scale-105"
-                  style={{ boxShadow: 'var(--liquify-shadow)' }}
+                  style={{ perspective: 420, boxShadow: 'var(--liquify-shadow)' }}
                 >
-                  <img
-                    src={nextQueuedCover}
-                    alt=""
-                    draggable={false}
-                    className="w-full h-full object-cover"
-                  />
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.img
+                      key={nextQueuedItem.id}
+                      src={nextQueuedCover}
+                      alt=""
+                      draggable={false}
+                      initial={{ rotateY: -80, opacity: 0.45 }}
+                      animate={{ rotateY: 0, opacity: 1 }}
+                      exit={{ rotateY: 80, opacity: 0.45 }}
+                      transition={IOS_SPRING.snappy}
+                      className="w-full h-full object-cover"
+                    />
+                  </AnimatePresence>
                 </div>
                 <div className="min-w-0 flex-1 pr-1">
                   <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-white/50 leading-none">

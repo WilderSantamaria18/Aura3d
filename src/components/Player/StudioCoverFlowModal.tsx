@@ -4,7 +4,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { getTrackCanonicalKey, isSameTrack, isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useLyrics } from '../../hooks/useLyrics';
 import { RADIO_STATIONS } from '../../config/radioStations';
 import { AudioEngine } from '../../services/audioEngine';
@@ -109,11 +109,13 @@ export const StudioCoverFlowModal: React.FC = () => {
 
   // Combinación viva en orden ESTABLE:
   // Cuando Spotify está activo, mostrar estrictamente la cola/playlist REAL de Spotify (sin mezclar pistas locales/YouTube)
+  // Usando clave canónica (spotifyUri || id) para no duplicar currentTrack cuando su ID es 'spotify_...'
   const sourceTracks = useMemo(() => {
     const map = new Map<string, Track>();
     const push = (t: Track | null | undefined) => {
       if (!t || !t.id) return;
-      if (!map.has(t.id)) map.set(t.id, t);
+      const key = getTrackCanonicalKey(t);
+      if (!map.has(key)) map.set(key, t);
     };
 
     if (spotifyActive) {
@@ -126,7 +128,7 @@ export const StudioCoverFlowModal: React.FC = () => {
           spotifyHistory.forEach(push);
         }
       }
-      if (currentTrack?.id && !map.has(currentTrack.id)) {
+      if (currentTrack && !map.has(getTrackCanonicalKey(currentTrack))) {
         return [currentTrack, ...Array.from(map.values())];
       }
       return Array.from(map.values());
@@ -141,7 +143,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       spotifyQueue.forEach(push);
     }
 
-    if (currentTrack?.id && !map.has(currentTrack.id)) {
+    if (currentTrack && !map.has(getTrackCanonicalKey(currentTrack))) {
       return [currentTrack, ...Array.from(map.values())];
     }
     return Array.from(map.values());
@@ -160,7 +162,7 @@ export const StudioCoverFlowModal: React.FC = () => {
   const items: CoverFlowItem[] = useMemo(() => {
     if (sourceTracks.length > 0) {
       return sourceTracks.map((t, idx) => {
-        const isActiveTrack = currentTrack?.id === t.id;
+        const isActiveTrack = isSameTrack(currentTrack, t);
         const [fallbackAccent, fallbackSec] = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
         const accent = isActiveTrack ? dominantPalette.primary : fallbackAccent;
         const secondary = isActiveTrack ? dominantPalette.secondary : fallbackSec;
@@ -336,7 +338,7 @@ export const StudioCoverFlowModal: React.FC = () => {
     <CoverFlowCarousel
       variant="overlay"
       items={items}
-      activeId={currentTrack?.id}
+      activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
       isPlaying={isPlaying}
       currentTime={currentTime}
       duration={duration}

@@ -6,7 +6,8 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { getNextTrackFromDeck, isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 interface NextSongGlassCardProps {
   shouldHideUI: boolean;
@@ -60,21 +61,12 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const nextTrack = useMemo(() => {
-    if (spotifyActive) {
-      const deck =
-        activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
-          ? spotifyPlaylistTracks
-          : spotifyQueue;
-      if (!deck.length) return null;
-      const curIdx = currentTrack ? deck.findIndex((t) => t.id === currentTrack.id) : -1;
-      if (curIdx >= 0 && curIdx + 1 < deck.length) return deck[curIdx + 1];
-      return deck.find((t) => t.id !== currentTrack?.id) || null;
-    }
-
-    if (!queue.length) return null;
-    const curIdx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : -1;
-    if (curIdx >= 0 && curIdx + 1 < queue.length) return queue[curIdx + 1];
-    return queue.find((t) => t.id !== currentTrack?.id) || null;
+    const deck = spotifyActive
+      ? activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
+        ? spotifyPlaylistTracks
+        : spotifyQueue
+      : queue;
+    return getNextTrackFromDeck(deck, currentTrack);
   }, [spotifyActive, activeSpotifyPlaylistId, spotifyPlaylistTracks, spotifyQueue, queue, currentTrack]);
 
   const blocked =
@@ -104,10 +96,12 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
         <motion.button
           key="next-song-glass-card"
           type="button"
-          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          initial={{ opacity: 0, y: 18, scale: 0.94 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 12, scale: 0.96 }}
-          transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+          exit={{ opacity: 0, y: 12, scale: 0.95 }}
+          transition={IOS_SPRING.island}
+          whileHover={{ y: -2, scale: 1.015 }}
+          whileTap={{ scale: 0.97 }}
           onClick={handlePlayNextTrack}
           title={`Reproducir siguiente: ${nextTrack.title} — ${nextTrack.artist}`}
           aria-label={`Siguiente canción: ${nextTrack.title} de ${nextTrack.artist}`}

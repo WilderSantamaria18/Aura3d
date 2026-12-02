@@ -274,6 +274,10 @@
     rgba(255, 255, 255, 0.025) 100%
   );
   box-shadow: var(--liquify-shadow-soft);
+  transition:
+    transform 220ms var(--ease-smooth),
+    background 220ms var(--ease-smooth),
+    box-shadow 260ms var(--ease-smooth);
 }
 
 /* Pista transparente óptica para controles segmentados */
@@ -1031,92 +1035,78 @@ body.in-player #root {
   animation: spin-slow 4s linear infinite;
 }
 
-/* ── Ultra-Smooth GPU-Accelerated Animation Engine (Lag-Free visionOS Spatial Depth) ── */
+/* ── Ultra-Smooth GPU-Accelerated Animation Engine (Pure transform + opacity for 120Hz over WebGL) ── */
 @keyframes auraModalIn {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(12px);
-    filter: blur(14px);
-  }
-  60% {
-    opacity: 0.9;
-    filter: blur(2px);
+    transform: scale(0.95) translateY(14px);
   }
   100% {
     opacity: 1;
     transform: scale(1) translateY(0);
-    filter: blur(0px);
   }
 }
 
 @keyframes auraBackdropIn {
   0% {
     opacity: 0;
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
   }
   100% {
     opacity: 1;
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
   }
 }
 
 @keyframes auraPopoverIn {
   from {
     opacity: 0;
-    transform: scale(0.94) translateY(-6px);
-    filter: blur(8px);
+    transform: scale(0.95) translateY(-6px);
   }
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
-    filter: blur(0px);
   }
 }
 
 @keyframes auraFadeIn {
-  from { opacity: 0; filter: blur(6px); }
-  to { opacity: 1; filter: blur(0px); }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes auraZoomIn95 {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(8px);
-    filter: blur(12px);
+    transform: scale(0.94) translateY(8px);
   }
   100% {
     opacity: 1;
     transform: scale(1) translateY(0);
-    filter: blur(0px);
   }
 }
 
 /* Modal and Popover Spring Classes */
 .animate-aura-modal {
-  animation: auraModalIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity, filter;
+  animation: auraModalIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
   transform-origin: center center;
 }
 
 .animate-aura-backdrop {
-  animation: auraBackdropIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: opacity, backdrop-filter;
+  animation: auraBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity;
 }
 
 .animate-aura-popover {
-  animation: auraPopoverIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: transform, opacity, filter;
+  animation: auraPopoverIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
   transform-origin: top right;
 }
 
-/* Universal Smooth Animate-In Fallback (Zero-Lag 60fps GPU acceleration for all existing modals/popovers) */
+/* Universal Smooth Animate-In Fallback (Zero-Lag GPU acceleration for all existing modals/popovers) */
 .animate-in {
-  animation-duration: 0.32s;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-duration: 0.28s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   animation-fill-mode: both;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
 }
 .animate-in.fade-in {
   animation-name: auraFadeIn;
