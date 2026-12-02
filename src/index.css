@@ -351,6 +351,53 @@
   animation: liquify-lyric-shrink 400ms var(--liquify-ease) both;
 }
 
+/* ── Glassify / Apple Music Sing — Liquid-Ink Word-by-Word Sweep (Pure GPU, 0 layout reflow) ── */
+.glassify-word {
+  position: relative;
+  display: inline-block;
+  transition:
+    transform 260ms var(--ease-spring),
+    opacity 220ms ease,
+    color 220ms ease;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform;
+}
+
+.glassify-word--upcoming {
+  color: rgba(255, 255, 255, 0.34);
+}
+
+.glassify-word--next {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.glassify-word--past {
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.24);
+}
+
+.glassify-word--current {
+  transform: translate3d(0, -2.5px, 0) scale(1.04);
+  background-image: linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff calc(var(--word-progress, 0) * 100%),
+    rgba(255, 255, 255, 0.34) calc(var(--word-progress, 0) * 100% + 14%),
+    rgba(255, 255, 255, 0.34) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 0 18px var(--word-glow, rgba(255, 255, 255, 0.45)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glassify-word--current {
+    transform: none;
+  }
+}
+
 /* Tiles internos: NUNCA abren un segundo backdrop-filter anidado */
 .ios-glass-tile {
   background: linear-gradient(

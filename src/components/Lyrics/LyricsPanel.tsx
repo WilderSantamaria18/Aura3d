@@ -392,7 +392,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       if (!line?.text || romanizedRequestedRef.current.has(cacheKey)) continue;
       romanizedRequestedRef.current.add(cacheKey);
 
-      romanizeLine(line.text, romanizationMode, 'ja').then((res) => {
+      romanizeLine(line.text, romanizationMode, 'auto').then((res) => {
         if (!cancelled && res) {
           setRomanizedMap((prev) => ({ ...prev, [i]: res }));
         }
@@ -816,70 +816,52 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                       onClick={() => handleLineSeek(line.time)}
                       onMouseEnter={() => setHoveredLineIndex(index)}
                       onMouseLeave={() => setHoveredLineIndex(null)}
-                      className={`group relative cursor-pointer transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] py-4 px-5 sm:px-6 rounded-3xl ${isActive
-                        ? 'scale-[1.03] -translate-y-1 bg-white/[0.08] backdrop-blur-2xl border border-white/15'
+                      className={`group relative cursor-pointer transition-transform transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] py-4 px-5 sm:px-6 rounded-3xl ${isActive
+                        ? 'scale-[1.03] -translate-y-1 liquify-card'
                         : isHovered
                           ? 'scale-[1.015] bg-white/[0.04]'
                           : ''
                         }`}
                       style={{
                         opacity: isActive ? 1 : isHovered ? 0.95 : Math.max(0.18, 0.72 - distance * 0.15),
-                        filter: isActive || isHovered ? 'none' : `blur(${Math.min(4.5, distance * 1.15)}px)`,
+                        filter: isActive || isHovered || distance > 2 ? 'none' : `blur(${Math.min(2.4, distance * 1.1)}px)`,
                         transformOrigin: 'left center',
-                        boxShadow: isActive ? `0 20px 50px rgba(0,0,0,0.5), 0 0 40px ${activeColor}30` : undefined,
+                        boxShadow: isActive ? `0 20px 50px rgba(0,0,0,0.45), 0 0 36px ${activeColor}28` : undefined,
                       }}
                     >
                       {/* Timestamp seek badge on hover */}
                       {isHovered && !isActive && (
-                        <div className="absolute -top-2 right-4 md:right-auto md:-left-2 md:-top-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/80 backdrop-blur-xl text-[11px] font-mono text-cyan-300 border border-white/20 shadow-xl animate-fadeIn z-10 pointer-events-none">
+                        <div className="absolute -top-2 right-4 md:right-auto md:-left-2 md:-top-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full liquify-badge text-[11px] font-mono text-white/90 animate-fadeIn z-10 pointer-events-none">
                           <Play className="w-2.5 h-2.5 fill-current" />
                           <span>{formatTimestamp(line.time)}</span>
                         </div>
                       )}
 
                       {isActive && hasWords ? (
-                        // Word-by-word karaoke in Cinema Mode with Liquid Sing-Along Wipe
+                        // Word-by-word Glassify / Apple Music Sing liquid-ink sweep (Pure GPU, 0 layout reflow)
                         <div className="flex flex-wrap items-baseline justify-center md:justify-start gap-x-3 gap-y-2">
                           {eLine.words!.map((word, wi) => {
                             const isPast = wi < activeWordIndex;
                             const isCurrent = wi === activeWordIndex;
                             const isNext = wi === activeWordIndex + 1;
+                            const stateClass = isCurrent
+                              ? 'glassify-word--current'
+                              : isPast
+                                ? 'glassify-word--past'
+                                : isNext
+                                  ? 'glassify-word--next'
+                                  : 'glassify-word--upcoming';
                             return (
                               <span
                                 key={wi}
-                                className={`relative inline-block text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold transition-all duration-150 transform ${isCurrent ? 'scale-[1.05] -translate-y-1' : ''
-                                  }`}
-                                style={{
-                                  color: isPast || isCurrent ? '#ffffff' : isNext ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.32)',
-                                  textShadow: isCurrent
-                                    ? `0 0 35px ${activeColor}, 0 0 70px ${secondaryColor}90`
-                                    : isPast
-                                      ? '0 0 18px rgba(255,255,255,0.35)'
-                                      : 'none',
-                                }}
+                                className={`glassify-word text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight ${stateClass}`}
+                                style={
+                                  isCurrent
+                                    ? ({ '--word-glow': `${activeColor}88` } as React.CSSProperties)
+                                    : undefined
+                                }
                               >
                                 {word.text}
-                                {isCurrent && (
-                                  <>
-                                    {/* Luminous dynamic glow beam under active singing word */}
-                                    <span
-                                      className="absolute -bottom-1 left-0 h-[4px] rounded-full transition-all duration-75"
-                                      style={{
-                                        width: 'calc(var(--word-progress, 0) * 100%)',
-                                        background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                                        boxShadow: `0 0 14px ${activeColor}, 0 0 28px ${secondaryColor}`,
-                                      }}
-                                    />
-                                    {/* Sub-word micro glow particle */}
-                                    <span
-                                      className="absolute -bottom-1 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_12px_#fff] -translate-y-1/2 pointer-events-none transition-all duration-75"
-                                      style={{
-                                        left: 'calc(var(--word-progress, 0) * 100%)',
-                                        opacity: 'var(--word-progress, 0)',
-                                      }}
-                                    />
-                                  </>
-                                )}
                               </span>
                             );
                           })}
@@ -907,7 +889,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                               {romanizedMap[index].furigana!.map((seg, si) => (
                                 <React.Fragment key={si}>
                                   {seg.kanji}
-                                  <rt className="text-xs sm:text-sm text-cyan-300/80 font-normal select-none mx-0.5">{seg.reading}</rt>
+                                  <rt className="text-xs sm:text-sm text-white/75 font-normal select-none mx-0.5">{seg.reading}</rt>
                                 </React.Fragment>
                               ))}
                             </ruby>
@@ -917,22 +899,22 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         </h2>
                       )}
 
-                      {/* Romaji Subtitle if active */}
-                      {isActive && romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
-                        <p className="text-center md:text-left text-sm sm:text-lg text-cyan-300/85 font-mono tracking-normal mt-2">
+                      {/* Romaji / Hangul / Cyrillic Romanization Subtitle (active & adjacent lines) */}
+                      {(isActive || distance <= 2) && romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
+                        <p className={`text-center md:text-left font-editorial-serif italic tracking-normal mt-1.5 transition-opacity duration-300 ${isActive ? 'text-base sm:text-xl text-white/80' : 'text-sm sm:text-base text-white/45'}`}>
                           {romanizedMap[index].romanized}
                         </p>
                       )}
 
-                      {/* Active line progress bar in Cinema mode */}
+                      {/* Active line progress bar in Cinema mode (GPU scaleX, 0 layout reflow) */}
                       {isActive && (
-                        <div className="w-48 sm:w-72 mx-auto md:mx-0 h-1.5 rounded-full bg-white/10 overflow-hidden shadow-inner mt-4">
+                        <div className="w-48 sm:w-72 mx-auto md:mx-0 h-1 rounded-full bg-white/10 overflow-hidden mt-4">
                           <div
-                            className="h-full rounded-full transition-all"
+                            className="h-full w-full rounded-full origin-left"
                             style={{
-                              width: 'calc(var(--line-progress, 0) * 100%)',
+                              transform: 'scaleX(var(--line-progress, 0))',
                               background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                              boxShadow: `0 0 14px ${activeColor}`,
+                              boxShadow: `0 0 12px ${activeColor}`,
                             }}
                           />
                         </div>
@@ -1495,7 +1477,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         {/* Word-by-word or full line text */}
                         <div className="flex items-baseline justify-between gap-3">
                           {isActive && hasWords ? (
-                            // ── Word-by-word karaoke render (Docked) with Liquid Glow & Anticipation ──
+                            // ── Word-by-word Glassify liquid-ink sweep (Docked, pure GPU) ──
                             <p
                               className="leading-snug flex-1 text-white tracking-tight"
                               style={{ fontWeight: lineStyle.fontWeight }}
@@ -1504,32 +1486,24 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                 const isPast = wi < activeWordIndex;
                                 const isCurrent = wi === activeWordIndex;
                                 const isNext = wi === activeWordIndex + 1;
+                                const stateClass = isCurrent
+                                  ? 'glassify-word--current'
+                                  : isPast
+                                    ? 'glassify-word--past'
+                                    : isNext
+                                      ? 'glassify-word--next'
+                                      : 'glassify-word--upcoming';
                                 return (
                                   <span
                                     key={wi}
-                                    className={`relative inline-block mr-[0.25em] transition-all duration-150 transform ${isCurrent ? 'scale-[1.03] -translate-y-0.5' : ''
-                                      }`}
-                                    style={{
-                                      color: isPast || isCurrent ? '#ffffff' : isNext ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.35)',
-                                      textShadow: isCurrent
-                                        ? `0 0 24px ${activeColor}, 0 0 48px ${secondaryColor}80`
-                                        : isPast
-                                          ? '0 0 12px rgba(255,255,255,0.3)'
-                                          : 'none',
-                                    }}
+                                    className={`glassify-word mr-[0.25em] ${stateClass}`}
+                                    style={
+                                      isCurrent
+                                        ? ({ '--word-glow': `${activeColor}77` } as React.CSSProperties)
+                                        : undefined
+                                    }
                                   >
                                     {word.text}
-                                    {/* Fill underline for current word */}
-                                    {isCurrent && (
-                                      <span
-                                        className="absolute bottom-0 left-0 h-[2.5px] rounded-full transition-all duration-75"
-                                        style={{
-                                          width: 'calc(var(--word-progress, 0) * 100%)',
-                                          background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                                          boxShadow: `0 0 8px ${activeColor}`,
-                                        }}
-                                      />
-                                    )}
                                   </span>
                                 );
                               })}
