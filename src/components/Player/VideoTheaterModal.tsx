@@ -22,9 +22,11 @@ import {
   Sparkles,
   ExternalLink,
   RotateCw,
+  AlignLeft,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
+import { useLyrics } from '../../hooks/useLyrics';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
 import { audioEngine } from '../../services/audioEngine';
 import { formatClock } from '../../hooks/usePlaybackLoop';
@@ -44,6 +46,12 @@ export const VideoTheaterModal: React.FC = () => {
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
 
   const { togglePlay, playNext, playPrevious, setVolume, toggleMute, seek } = useAudioPlayer();
+  const { activeLine, lyricsData, activeLineIndex } = useLyrics();
+  const [showSubtitles, setShowSubtitles] = useState(true);
+  const nextSubtitleText =
+    activeLineIndex >= 0 && activeLineIndex + 1 < lyricsData.lines.length
+      ? lyricsData.lines[activeLineIndex + 1]?.text
+      : null;
 
   const [ambilightMode, setAmbilightMode] = useState<AmbilightMode>('reactive');
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -259,6 +267,21 @@ export const VideoTheaterModal: React.FC = () => {
 
             {/* Right Tools */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
+              {/* Subtítulos sincronizados toggle */}
+              <button
+                type="button"
+                onClick={() => setShowSubtitles((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ios-press cursor-pointer ${
+                  showSubtitles
+                    ? 'ios-pill-active border-white'
+                    : 'bg-white/[0.06] text-white/55 hover:text-white border-white/10'
+                }`}
+                title="Mostrar u ocultar letras sobre el vídeo"
+              >
+                <AlignLeft className="w-3.5 h-3.5" />
+                <span className="text-[10px] font-mono hidden sm:inline">Letras</span>
+              </button>
+
               {/* Ambilight Mode Selector */}
               <button
                 onClick={cycleAmbilight}
@@ -312,6 +335,26 @@ export const VideoTheaterModal: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* ── Subtítulos Sincronizados en Zona Segura sobre el Vídeo ── */}
+          {showSubtitles && activeLine?.text && (
+            <div
+              className={`pointer-events-none absolute inset-x-6 z-25 flex justify-center transition-all duration-300 ${
+                controlsVisible ? 'bottom-28 sm:bottom-32' : 'bottom-8 sm:bottom-12'
+              }`}
+            >
+              <div className="glassify-surface rounded-2xl px-4 py-2 max-w-[min(86%,680px)] text-center">
+                <p className="font-aesthetic text-[15px] sm:text-[18px] font-bold text-white leading-snug">
+                  {activeLine.text}
+                </p>
+                {nextSubtitleText && (
+                  <p className="font-editorial-serif italic text-[13px] sm:text-[15px] text-white/62 mt-0.5 truncate">
+                    {nextSubtitleText}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* ── Bottom Cinema Floating Transport Deck ── */}
           <div

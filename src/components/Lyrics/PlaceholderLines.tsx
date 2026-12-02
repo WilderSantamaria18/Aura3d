@@ -20,7 +20,7 @@ export const PlaceholderLines: React.FC<PlaceholderLinesProps> = ({ count = 8 })
       {widths.map((width, i) => (
         <div
           key={i}
-          className="h-6 bg-white/[0.04] border border-white/[0.03] rounded-xl animate-pulse shadow-sm"
+          className="h-6 liquify-card rounded-xl animate-pulse motion-reduce:animate-none"
           style={{
             width: `${width}%`,
             animationDelay: `${i * 110}ms`,

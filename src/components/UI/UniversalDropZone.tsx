@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { UploadCloud, Disc3, Sparkles } from 'lucide-react';
+import { UploadCloud, Disc3 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 
 interface UniversalDropZoneProps {
@@ -11,8 +11,6 @@ export const UniversalDropZone: React.FC<UniversalDropZoneProps> = ({ onFilesDro
   const [draggedCount, setDraggedCount] = useState<number>(1);
   const dragCounterRef = useRef(0);
 
-  const isLucid = usePlayerStore((s) => s.isLucid);
-  const lucidTheme = usePlayerStore((s) => s.lucidTheme);
   const setAutoNotification = usePlayerStore((s) => s.setAutoNotification);
 
   useEffect(() => {
@@ -56,28 +54,48 @@ export const UniversalDropZone: React.FC<UniversalDropZoneProps> = ({ onFilesDro
 
       if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
 
-      const validAudioFiles = Array.from(e.dataTransfer.files).filter((file) => {
+      const droppedFiles = Array.from(e.dataTransfer.files);
+      const lrcFile = droppedFiles.find((file) => /\.lrc$/i.test(file.name));
+      const validMediaFiles = droppedFiles.filter((file) => {
         return (
           file.type.startsWith('audio/') ||
-          /\.(mp3|wav|ogg|flac|m4a|aac|opus|weba|wma)$/i.test(file.name)
+          file.type.startsWith('video/') ||
+          /\.(mp3|wav|ogg|flac|m4a|aac|opus|weba|wma|mp4|webm|mov)$/i.test(file.name)
         );
       });
 
-      if (validAudioFiles.length > 0) {
-        onFilesDropped(validAudioFiles);
+      if (lrcFile) {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const text = typeof ev.target?.result === 'string' ? ev.target.result : '';
+          const cur = usePlayerStore.getState().currentTrack;
+          if (text && cur) {
+            usePlayerStore.setState({ currentTrack: { ...cur, lrcContent: text } });
+            setAutoNotification({
+              id: Date.now(),
+              type: 'success',
+              message: `Letra cargada: ${lrcFile.name}`,
+            });
+          }
+        };
+        reader.readAsText(lrcFile);
+      }
+
+      if (validMediaFiles.length > 0) {
+        onFilesDropped(validMediaFiles);
         setAutoNotification({
           id: Date.now(),
           type: 'success',
           message:
-            validAudioFiles.length === 1
-              ? `Pista cargada: ${validAudioFiles[0].name.replace(/\.[^/.]+$/, '')}`
-              : `${validAudioFiles.length} canciones añadidas a la sesión de mezcla`,
+            validMediaFiles.length === 1
+              ? `Pista cargada: ${validMediaFiles[0].name.replace(/\.[^/.]+$/, '')}`
+              : `${validMediaFiles.length} archivos añadidos a la cola`,
         });
-      } else {
+      } else if (!lrcFile) {
         setAutoNotification({
           id: Date.now(),
           type: 'warning',
-          message: 'Formato no reconocido. Usa archivos MP3, WAV, FLAC, OGG o M4A.',
+          message: 'Formato no reconocido. Usa MP3, WAV, FLAC, OGG, M4A, MP4 o .LRC.',
         });
       }
     };
@@ -97,94 +115,38 @@ export const UniversalDropZone: React.FC<UniversalDropZoneProps> = ({ onFilesDro
 
   if (!isDragging) return null;
 
-  const accentColor = isLucid ? lucidTheme.primary : '#00f5ff';
-  const glowColor = isLucid ? lucidTheme.glow : 'rgba(0, 245, 255, 0.4)';
-
   return (
-    <div
-      className="fixed inset-0 z-[999] pointer-events-none flex items-center justify-center p-6 md:p-12 transition-all duration-300"
-      style={{
-        backgroundColor: 'rgba(3, 5, 12, 0.88)',
-        backdropFilter: 'blur(16px)',
-      }}
-    >
-      {/* Outer Studio Boundary Box */}
-      <div
-        className="relative w-full max-w-2xl aspect-[16/10] sm:aspect-[16/9] rounded-3xl border-2 border-dashed flex flex-col items-center justify-center p-8 text-center transition-transform scale-100 animate-in fade-in zoom-in-95 duration-200 shadow-2xl"
-        style={{
-          borderColor: accentColor,
-          boxShadow: `0 0 60px ${glowColor}, inset 0 0 40px ${glowColor}`,
-          background: `radial-gradient(circle at 50% 50%, ${glowColor} 0%, rgba(5,8,18,0.92) 75%)`,
-        }}
-      >
-        {/* Visual Studio Corner Markers */}
-        <span
-          className="absolute -top-1 -left-1 w-6 h-6 border-t-2 border-l-2 rounded-tl-lg"
-          style={{ borderColor: accentColor }}
-        />
-        <span
-          className="absolute -top-1 -right-1 w-6 h-6 border-t-2 border-r-2 rounded-tr-lg"
-          style={{ borderColor: accentColor }}
-        />
-        <span
-          className="absolute -bottom-1 -left-1 w-6 h-6 border-b-2 border-l-2 rounded-bl-lg"
-          style={{ borderColor: accentColor }}
-        />
-        <span
-          className="absolute -bottom-1 -right-1 w-6 h-6 border-b-2 border-r-2 rounded-br-lg"
-          style={{ borderColor: accentColor }}
-        />
-
-        {/* Studio Ingestion Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.12] mb-6 backdrop-blur-md">
-          <Sparkles className="w-3.5 h-3.5 animate-spin" style={{ color: accentColor }} />
-          <span className="text-[11px] font-mono tracking-widest uppercase text-white/90 font-medium">
-            HI-FI AUDIO INGESTION TARGET
-          </span>
-        </div>
-
-        {/* Animated Central Icon with Soundwaves */}
+    <div className="fixed inset-0 z-[999] pointer-events-none flex items-center justify-center p-6 md:p-12 bg-black/75 animate-aura-backdrop">
+      {/* Outer Optical Glass Drop Card */}
+      <div className="relative w-full max-w-xl aspect-[16/10] sm:aspect-[16/9] rounded-[32px] glassify-surface border border-dashed border-white/35 flex flex-col items-center justify-center p-8 text-center animate-aura-modal">
+        {/* Animated Central Icon */}
         <div className="relative mb-5 flex items-center justify-center">
-          <div
-            className="absolute w-28 h-28 rounded-full animate-ping opacity-30"
-            style={{ backgroundColor: accentColor }}
-          />
-          <div
-            className="relative w-20 h-20 rounded-2xl flex items-center justify-center border border-white/20 shadow-xl backdrop-blur-xl"
-            style={{
-              backgroundColor: 'rgba(12, 16, 28, 0.9)',
-              boxShadow: `0 0 30px ${glowColor}`,
-            }}
-          >
+          <div className="w-18 h-18 rounded-2xl liquify-card flex items-center justify-center text-white">
             {draggedCount > 1 ? (
-              <Disc3 className="w-10 h-10 animate-spin text-white" style={{ animationDuration: '3s' }} />
+              <Disc3 className="w-9 h-9 animate-spin motion-reduce:animate-none" style={{ animationDuration: '3s' }} />
             ) : (
-              <UploadCloud className="w-10 h-10 animate-bounce" style={{ color: accentColor }} />
+              <UploadCloud className="w-9 h-9" />
             )}
           </div>
         </div>
 
-        {/* Dynamic Title */}
-        <h2 className="text-2xl sm:text-3xl font-light text-white tracking-tight">
-          {draggedCount > 1 ? (
-            <>
-              Suelta <span className="font-semibold text-white">{draggedCount} canciones</span> para mezclar
-            </>
-          ) : (
-            'Suelta tu audio aquí para visualizar'
-          )}
+        {/* Dynamic Editorial Title */}
+        <h2 className="font-aesthetic text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          {draggedCount > 1
+            ? `Suelta ${draggedCount} archivos aquí`
+            : 'Suelta tu música, vídeo o .LRC'}
         </h2>
 
-        <p className="text-white/60 text-xs sm:text-sm mt-2 max-w-md font-mono">
-          Procesamiento directo a 60 FPS con Web Audio Analyser y shaders 3D reactivos.
+        <p className="font-editorial-serif italic text-white/65 text-base sm:text-lg mt-1.5 max-w-md">
+          Reproducción directa con análisis de espectro y sincronización de letras.
         </p>
 
         {/* Supported Format Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 mt-6">
-          {['MP3', 'WAV', 'FLAC', 'OGG', 'M4A', 'AAC'].map((fmt) => (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5">
+          {['MP3', 'WAV', 'FLAC', 'OGG', 'M4A', 'MP4', '.LRC'].map((fmt) => (
             <span
               key={fmt}
-              className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-medium tracking-wider bg-white/[0.06] border border-white/10 text-white/80"
+              className="liquify-badge px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium tracking-wider text-white/85"
             >
               {fmt}
             </span>

@@ -160,9 +160,9 @@ export const TrackItem: React.FC<TrackItemProps> = ({
         </div>
       </div>
 
-      {/* Quick Action Buttons (Revealed on hover / touch) */}
+      {/* Quick Action Buttons (always softly visible on touch/mobile, full on hover) */}
       <div
-        className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex-shrink-0"
+        className="flex items-center gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex-shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Instant Heart Toggle */}

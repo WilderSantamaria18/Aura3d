@@ -16,6 +16,7 @@ interface CollapsedLyricsPillProps {
  */
 export const CollapsedLyricsPill: React.FC<CollapsedLyricsPillProps> = ({
   title = 'Sin título',
+  isPlaying = false,
   onExpand,
 }) => {
   const vocalMode = usePlayerStore((s) => s.vocalMode);
@@ -25,12 +26,12 @@ export const CollapsedLyricsPill: React.FC<CollapsedLyricsPillProps> = ({
       layoutId="lyrics-panel"
       transition={IOS_SPRING.snappy}
       onClick={onExpand}
-      className="fixed bottom-4 right-4 z-50 flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full ios-glass-chrome ios-press cursor-pointer select-none text-left"
-      title="Expandir letras"
+      className="fixed bottom-4 right-4 z-50 flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full glassify-surface ios-press cursor-pointer select-none text-left"
+      title="Expandir letras (L)"
       aria-label={`Expandir letras de ${title}`}
     >
       <div className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center shrink-0 text-white/90">
-        <Disc3 className="w-4 h-4" />
+        <Disc3 className={`w-4 h-4 ${isPlaying ? 'animate-spin motion-reduce:animate-none' : ''}`} style={{ animationDuration: '5s' }} />
       </div>
 
       <div className="flex items-center gap-1.5 min-w-0 max-w-[160px]">

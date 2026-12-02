@@ -40,8 +40,19 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
     );
   };
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Number(((isMuted ? 0 : volume) + delta).toFixed(2))));
+    setVolume(next);
+  };
+
   return (
-    <div className="flex items-center gap-2 group select-none">
+    <div
+      onWheel={handleWheel}
+      className="flex items-center gap-2 group select-none"
+      title="Usa la rueda del ratón o desliza para ajustar el volumen"
+    >
       <button
         type="button"
         onClick={toggleMute}

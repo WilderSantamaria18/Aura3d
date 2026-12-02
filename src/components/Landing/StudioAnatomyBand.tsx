@@ -73,7 +73,7 @@ export const StudioAnatomyBand: React.FC<StudioAnatomyBandProps> = ({
           <span className="font-editorial-serif italic text-white/25">Kawarp Líquido</span>
           <span>SYNTHWAVE 3D</span>
           <span className="font-editorial-serif italic text-white/25">Spotify en vivo</span>
-          <span>TERRENO 3D</span>
+          <span>CRISTAL LÍQUIDO</span>
           <span className="font-editorial-serif italic text-white/25">Cover Flow</span>
           <span>RAINBOW VOID</span>
         </motion.div>
@@ -273,7 +273,7 @@ export const StudioAnatomyBand: React.FC<StudioAnatomyBandProps> = ({
           >
             {[
               { k: 'Frecuencia', v: '48 kHz', d: 'Nativo 32-bit float' },
-              { k: 'Escenas', v: '4 Modos', d: 'Void · Synth · Terreno · Flow' },
+              { k: 'Escenas', v: '4 Modos', d: 'Void · Synth · Cristal · Flow' },
               { k: 'Latencia', v: '7.8 ms', d: 'Audio a fotograma' },
               { k: 'Fluidez', v: '60 / 120', d: 'FPS · Pause-on-Idle' },
             ].map((spec, idx) => (

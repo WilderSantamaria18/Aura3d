@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, X, Keyboard, Sparkles, HelpCircle } from 'lucide-react';
+import { Search, X, Keyboard } from 'lucide-react';
 import { KEYBOARD_SHORTCUTS, type ShortcutCategory } from '../../config/keyboardShortcuts';
 import { usePlayerStore } from '../../stores/playerStore';
 
@@ -45,31 +45,31 @@ export const HelpModal: React.FC = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => setShortcutsModalOpen(false)}
-          className="absolute inset-0 bg-black/75 backdrop-blur-md"
+          className="absolute inset-0 bg-black/70"
         />
 
         {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.92, y: 16, filter: 'blur(12px)' }}
-          animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, scale: 0.92, y: 14, filter: 'blur(12px)' }}
-          transition={{ type: 'spring', stiffness: 340, damping: 28 }}
-          className="relative w-full max-w-2xl max-h-[85vh] flex flex-col liquid-glass liquid-glass--modal overflow-hidden text-white"
+          initial={{ opacity: 0, scale: 0.94, y: 14 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 12 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+          className="relative w-full max-w-2xl max-h-[85vh] flex flex-col ios-glass-sheet rounded-[28px] p-5 overflow-hidden text-white"
         >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-500/25 to-blue-500/25 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shadow-sm">
+              <div className="w-9 h-9 rounded-xl liquify-card flex items-center justify-center text-white">
                 <Keyboard className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight flex items-center gap-2">
-                  <span>Ayuda & Atajos de Teclado</span>
-                  <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                <h2 className="font-aesthetic text-sm sm:text-base font-bold text-white tracking-tight flex items-center gap-2">
+                  <span>Ayuda &amp; Atajos de Teclado</span>
+                  <span className="liquify-badge text-[9px] font-mono px-2 py-0.5 rounded-full text-white/85">
                     {filtered.length} atajos
                   </span>
                 </h2>
-                <p className="text-[11px] text-white/50">
+                <p className="font-editorial-serif italic text-[13px] text-white/60">
                   Control táctil de nivel de estudio y navegación rápida
                 </p>
               </div>
@@ -77,7 +77,8 @@ export const HelpModal: React.FC = () => {
 
             <button
               onClick={() => setShortcutsModalOpen(false)}
-              className="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+              className="dock-btn w-8 h-8 flex items-center justify-center text-white/65 hover:text-white"
+              aria-label="Cerrar ayuda"
             >
               <X className="w-4 h-4" />
             </button>
@@ -122,10 +123,10 @@ export const HelpModal: React.FC = () => {
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
-                  className={`px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+                  className={`px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider transition-all cursor-pointer shrink-0 ios-press ${
                     isActive
-                      ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 shadow-sm shadow-cyan-500/20 font-bold'
-                      : 'bg-white/[0.04] text-white/50 border border-white/10 hover:text-white hover:bg-white/[0.08]'
+                      ? 'ios-pill-active font-bold'
+                      : 'bg-white/[0.04] text-white/55 border border-white/10 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
                   {cat}

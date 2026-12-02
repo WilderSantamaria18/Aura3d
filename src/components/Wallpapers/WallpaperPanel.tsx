@@ -112,7 +112,7 @@ export const WallpaperPanel: React.FC = () => {
             <div className="flex items-center justify-between gap-2 py-3.5 px-4 border-b border-white/[0.08] bg-black/20">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 shrink-0 rounded-full ios-glass-tile flex items-center justify-center">
-                  <Sparkles className="w-4 h-4 text-cyan-300" />
+                  <Sparkles className="w-4 h-4 text-white/90" />
                 </div>
                 <div>
                   <h2 className="font-aesthetic text-[16px] text-white flex items-center gap-2">
@@ -154,7 +154,7 @@ export const WallpaperPanel: React.FC = () => {
             <div className="px-4 py-2 bg-white/[0.02] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeThumb ? (
-                  <div className="w-7 h-7 rounded-lg overflow-hidden border border-cyan-400/40 shrink-0 bg-black/60 shadow-sm">
+                  <div className="w-7 h-7 rounded-lg overflow-hidden border border-white/30 shrink-0 bg-black/60 shadow-sm">
                     <img
                       src={activeThumb}
                       alt="Miniatura fondo activo"

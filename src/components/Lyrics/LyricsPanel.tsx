@@ -33,6 +33,8 @@ import {
   Video,
   Activity,
   RefreshCw,
+  Copy,
+  Check,
 } from 'lucide-react';
 import Lenis from 'lenis';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -412,7 +414,19 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
     }
   }, [activeIndex, lyricsAutoScroll, isFullscreen]);
 
+  const [copiedLineIndex, setCopiedLineIndex] = useState<number | null>(null);
+  const handleCopyLine = useCallback((e: React.MouseEvent, text: string, idx: number) => {
+    e.stopPropagation();
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedLineIndex(idx);
+    window.setTimeout(() => {
+      setCopiedLineIndex((cur) => (cur === idx ? null : cur));
+    }, 1500);
+  }, []);
+
   const handleLineSeek = (time: number) => {
+    setIsUserScrolling(false);
     isSeekingRef.current = true;
     setTimeout(() => {
       isSeekingRef.current = false;
@@ -1613,15 +1627,34 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                             </div>
                           )}
 
-                          {/* Timestamp */}
-                          <span
-                            className={`text-[10px] font-mono flex-shrink-0 transition-opacity ${isActive
-                              ? 'text-white/90 font-semibold'
-                              : 'text-white/40 opacity-0 group-hover:opacity-100'
+                          {/* Copy verse + Timestamp */}
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyLine(e, line.text, index)}
+                              className={`p-1 rounded-full transition-opacity cursor-pointer text-white/55 hover:text-white hover:bg-white/10 ${
+                                copiedLineIndex === index
+                                  ? 'opacity-100 text-emerald-300'
+                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                               }`}
-                          >
-                            {formatTimestamp(line.time)}
-                          </span>
+                              title={copiedLineIndex === index ? 'Verso copiado' : 'Copiar verso'}
+                              aria-label="Copiar verso"
+                            >
+                              {copiedLineIndex === index ? (
+                                <Check className="w-3 h-3" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                            <span
+                              className={`text-[10px] font-mono tabular-nums transition-opacity ${isActive
+                                ? 'text-white/90 font-semibold'
+                                : 'text-white/40 opacity-0 group-hover:opacity-100'
+                                }`}
+                            >
+                              {formatTimestamp(line.time)}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Active line: full-width progress bar (GPU scaleX, 0 layout reflow) */}
@@ -1637,6 +1670,27 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                             />
                           </div>
                         )}
+
+                        {/* Puente instrumental intermedio (> 6.5 s hasta el siguiente verso) */}
+                        {isActive &&
+                          index + 1 < lyrics.length &&
+                          lyrics[index + 1].time - line.time > 6.5 && (
+                            <div
+                              className="flex items-center gap-1.5 pt-2"
+                              aria-label="Puente instrumental"
+                            >
+                              {[0, 1, 2].map((dot) => (
+                                <span
+                                  key={dot}
+                                  className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'animate-pulse' : 'opacity-35'}`}
+                                  style={{
+                                    backgroundColor: activeColor,
+                                    animationDelay: `${dot * 240}ms`,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          )}
                       </div>
                     </div>
                   );

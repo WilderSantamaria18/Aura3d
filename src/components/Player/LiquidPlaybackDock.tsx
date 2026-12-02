@@ -54,7 +54,10 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = ({
   );
 
   return (
-    <div className="fixed bottom-3 sm:bottom-6 left-0 right-0 z-50 px-2 pointer-events-none flex flex-col items-center">
+    <div
+      className="fixed bottom-3 sm:bottom-6 left-0 right-0 z-50 px-2 pointer-events-none flex flex-col items-center"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+    >
       <AnimatePresence initial={false} mode="popLayout">
         {isZenActive ? (
           <ZenTrackCapsule key="zen-capsule" onExpand={handleExpand} />
