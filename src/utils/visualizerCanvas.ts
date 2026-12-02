@@ -19,15 +19,13 @@ export function findVisualizerCanvas(): HTMLCanvasElement | null {
   const rainbow = visible.find((c) => c.id === 'rainbow-void-canvas');
   if (rainbow) return rainbow;
 
-  // 3. WebGL / WebGL2 Canvases (excluding full-screen decorative backdrops if any)
-  const gl = visible.find((c) => {
-    const isGl = !!(c.getContext('webgl2') || c.getContext('webgl'));
-    return isGl && !c.id.includes('atmosphere') && !c.id.includes('ambient');
-  });
-  if (gl) return gl;
+  // 3. Lienzo grande visible que no sea decorativo. Nunca se sondea con getContext('webgl'): sobre un
+  //    lienzo sin contexto crearía uno nuevo de GPU (y el navegador solo admite ~16 simultáneos).
+  const decorative = (c: HTMLCanvasElement) => c.id.includes('atmosphere') || c.id.includes('ambient');
+  const candidates = visible.filter((c) => !decorative(c));
 
-  // 4. Largest visible canvas fallback
-  return visible.sort((a, b) => {
+  // 4. El lienzo visible más grande
+  return (candidates.length ? candidates : visible).sort((a, b) => {
     const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
     return rb.width * rb.height - ra.width * ra.height;
   })[0] ?? null;

@@ -388,7 +388,11 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
   const centeredItem = items[centerIndex] || items[0];
   const centeredCoverUri = resolvedCovers[centerIndex] || resolvedCovers[0];
-  const isCurrentActive = centeredItem ? centeredItem.id === activeId : false;
+  // `activeId` llega como clave canónica (spotifyUri || id): la pista de Spotify en curso puede tener un
+  // `id` interno distinto al de la cola, así que se compara también por URI.
+  const isCurrentActive = centeredItem
+    ? Boolean(activeId) && (centeredItem.id === activeId || centeredItem.spotifyUri === activeId)
+    : false;
 
   const hasYouTubeVideo = Boolean(
     isCurrentActive &&
@@ -574,7 +578,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const displayLyrics: CoverFlowLyricLine[] = hasRealLyrics
     ? lyricsLines!
     : fallbackDemoLines.map((text, idx) => ({ time: idx * 3, text }));
-  const effectiveLyricIndex = hasRealLyrics ? Math.max(0, activeLyricIndex) : demoLineIdx;
+  const effectiveLyricIndex = hasRealLyrics ? activeLyricIndex : demoLineIdx;
   const activeLineText = displayLyrics[effectiveLyricIndex]?.text || centeredItem.title;
   const nextLineText =
     effectiveLyricIndex + 1 < displayLyrics.length ? displayLyrics[effectiveLyricIndex + 1]?.text : null;

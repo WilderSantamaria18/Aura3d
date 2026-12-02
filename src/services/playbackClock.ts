@@ -19,7 +19,7 @@ interface ClockState {
 const clock: ClockState = { t0: 0, stamp: 0, corr: 0, playing: false, directUntil: 0 };
 
 const CORRECTION_S = 0.2; // en cuánto tiempo se absorbe el error de una muestra
-const MAX_EXTRAPOLATE_S = 1.5; // si dejan de llegar muestras, no se sigue avanzando
+const MAX_EXTRAPOLATE_S = 5; // Spotify se sondea cada ~1.8 s: se sigue avanzando entre muestras sin congelar la letra
 
 export function getPlaybackTime(now: number = performance.now()): number {
   const dt = (now - clock.stamp) / 1000;

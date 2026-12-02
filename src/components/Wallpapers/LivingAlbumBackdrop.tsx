@@ -14,14 +14,25 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
  */
 export const LivingAlbumBackdrop: React.FC = () => {
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const hasStarted = usePlayerStore((s) => s.hasStarted);
+  const visualizerMode = usePlayerStore((s) => s.visualizerMode);
   const currentWallpaper = useWallpaperStore((s) => s.currentWallpaper);
   const palette = useChameleonPalette();
 
-  // Si el usuario tiene un fondo 4K personalizado activo, respetamos ese wallpaper
-  if (!livingAlbumBackdrop || !hasStarted || currentWallpaper) return null;
+  // No duplicar capas GPU cuando Cover Flow está encima, Cristal Líquido pinta su propio fondo
+  // o el usuario tiene un wallpaper 4K activo.
+  if (
+    !livingAlbumBackdrop ||
+    !hasStarted ||
+    currentWallpaper ||
+    isCoverFlowOpen ||
+    visualizerMode === 'liquid_glass'
+  ) {
+    return null;
+  }
 
   const coverUrl = currentTrack?.coverUrl;
   const coverKey = currentTrack?.id || `${palette.primary}-${palette.secondary}`;

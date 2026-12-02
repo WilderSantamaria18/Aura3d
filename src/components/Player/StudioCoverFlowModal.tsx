@@ -278,7 +278,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       if (sourceTracks.length > 0) {
         const track = sourceTracks.find((t) => t.id === item.id);
         if (!track) return;
-        if (currentTrack?.id === track.id) {
+        if (isSameTrack(currentTrack, track)) {
           if (spotifyActive) spotifyTogglePlayPause();
           else localTogglePlayPause();
         } else if (track.sourceType === 'spotify' && track.spotifyUri && isSpotifyConnected) {

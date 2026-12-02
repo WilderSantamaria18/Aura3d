@@ -4,15 +4,14 @@ import { lyricsPipeline, type LyricsStatus } from '../services/lyrics/lyricsPipe
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
 import { parseEnhancedLRC } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
-import { getPlaybackTime } from '../services/playbackClock';
-import { findActiveLine } from './useLyricSync';
+import { findActiveLine, getLyricTime } from './useLyricSync';
 import { isAbort } from '../utils/isAbort';
 
 const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'none', isWordSynced: false };
 
-/** Cadencia del cálculo de línea activa. La línea cambia unas pocas veces por segundo:
- *  200 ms bastan y evitan un bucle de 60 fps por cada instancia del hook. */
-const ACTIVE_LINE_INTERVAL_MS = 200;
+/** Cadencia del cálculo de línea activa. 60 ms (≈ 4 fotogramas) mantiene la letra pegada a la
+ *  música sin un bucle de 60 fps: setState solo ocurre cuando cambia el índice. */
+const ACTIVE_LINE_INTERVAL_MS = 60;
 
 export interface UseLyricsResult {
   lyricsData: EnhancedLyricsData;
@@ -134,7 +133,7 @@ export const useLyrics = (): UseLyricsResult => {
     }
     let last = -2;
     const tick = () => {
-      const idx = findActiveLine(lines, getPlaybackTime());
+      const idx = findActiveLine(lines, getLyricTime());
       if (idx !== last) {
         last = idx;
         setActiveLineIndex(idx);

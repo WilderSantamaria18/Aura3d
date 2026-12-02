@@ -52,6 +52,7 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
     let smoothBass = 0;
     let smoothMids = 0;
     let lastTime = performance.now();
+    let lastPaint = 0;
 
     const loop = (now: number) => {
       rafId = 0;
@@ -60,7 +61,14 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
         return;
       }
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      // Throttling suave a ~30 FPS para el fondo líquido ambiental: ahorra ~50% de fill-rate GPU
+      if (now - lastPaint < 32) {
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
+      lastPaint = now;
+
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const cur = stateRef.current;
@@ -156,13 +164,13 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
           transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
           className="absolute inset-0"
         >
-          {/* Capa 1: Portada real líquida en deriva principal (efecto Kawarp Apple Music) */}
+          {/* Capa 1: Portada real líquida en deriva principal (blur optimizado GPU) */}
           <div
             ref={layerARef}
-            className="absolute inset-[-18%] will-change-transform"
+            className="absolute inset-[-14%] will-change-transform"
             style={{
-              transform: 'scale(1.38)',
-              filter: 'blur(68px) saturate(185%) brightness(0.88)',
+              transform: 'scale(1.32)',
+              filter: 'blur(36px) saturate(175%) brightness(0.86)',
             }}
           >
             {coverUrl ? (
@@ -184,13 +192,13 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
             )}
           </div>
 
-          {/* Capa 2: Contrarrotación especular de la portada (crea movimiento líquido orgánico) */}
+          {/* Capa 2: Contrarrotación especular de la portada (sin mix-blend-screen costoso) */}
           <div
             ref={layerBRef}
-            className="absolute inset-[-22%] opacity-60 will-change-transform mix-blend-screen"
+            className="absolute inset-[-16%] opacity-45 will-change-transform"
             style={{
-              transform: 'scale(1.48) rotate(-12deg)',
-              filter: 'blur(84px) saturate(210%) brightness(0.75)',
+              transform: 'scale(1.4) rotate(-12deg)',
+              filter: 'blur(42px) saturate(195%) brightness(0.76)',
             }}
           >
             {coverUrl ? (

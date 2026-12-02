@@ -2,10 +2,14 @@
  * Detects if the device has an integrated / low-power GPU or mobile chipset.
  * Pure WebGL vanilla detection with zero Three.js / R3F dependencies.
  */
+let cachedGpu: { isIntegrated: boolean; isMobile: boolean; gpuName: string } | null = null;
+
 export const detectLowPowerGpu = (): { isIntegrated: boolean; isMobile: boolean; gpuName: string } => {
   if (typeof window === 'undefined') {
     return { isIntegrated: false, isMobile: false, gpuName: 'Unknown' };
   }
+  // Un solo sondeo por sesión: cada getContext('webgl') reserva un contexto de GPU (el navegador solo admite ~16)
+  if (cachedGpu) return cachedGpu;
 
   const isMobile =
     /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
@@ -38,10 +42,14 @@ export const detectLowPowerGpu = (): { isIntegrated: boolean; isMobile: boolean;
           isIntegrated = true;
         }
       }
+      // Libera el contexto de inmediato
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (gl as any).getExtension('WEBGL_lose_context')?.loseContext();
     }
   } catch {
     // Ignore context creation errors
   }
 
-  return { isIntegrated: !!isIntegrated, isMobile: !!isMobile, gpuName };
+  cachedGpu = { isIntegrated: !!isIntegrated, isMobile: !!isMobile, gpuName };
+  return cachedGpu;
 };

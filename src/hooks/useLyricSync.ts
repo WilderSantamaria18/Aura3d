@@ -29,6 +29,19 @@ export function findActiveLine(lines: ReadonlyArray<{ time: number }>, t: number
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+/**
+ * Adelanto fijo (s) con el que se resalta cada línea/palabra. El ojo percibe la letra «tarde» si cambia
+ * exactamente en el timestamp del LRC (latencia de render + latencia de salida de audio), así que se
+ * anticipa un instante, igual que Apple Music / Spotify.
+ */
+export const LYRIC_LEAD_S = 0.2;
+
+/** Tiempo efectivo de letra: reloj interpolado + desfase del usuario + adelanto perceptual */
+export function getLyricTime(): number {
+  const offset = usePlayerStore.getState().lyricsOffset || 0;
+  return Math.max(0, getPlaybackTime() + offset + LYRIC_LEAD_S);
+}
+
 export function useLyricSync(
   lines: EnhancedLyricLine[],
   progressTargets: Array<RefObject<HTMLElement | null>>
@@ -45,8 +58,7 @@ export function useLyricSync(
     let curWord = -2;
 
     const tick = () => {
-      const offset = usePlayerStore.getState().lyricsOffset || 0;
-      const t = Math.max(0, getPlaybackTime() + offset);
+      const t = getLyricTime();
       const li = findActiveLine(lines, t);
       let wi = -1;
       let lineProgress = 0;
