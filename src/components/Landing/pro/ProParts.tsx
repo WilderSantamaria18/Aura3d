@@ -214,7 +214,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({ links, onNavigate, onEnter }
         <span className="font-aesthetic text-[15px] tracking-[-0.03em]">Aura3D</span>
       </button>
 
-      <div className="hidden md:flex items-center gap-0.5">
+      <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-full bg-black/30 border border-white/[0.08]">
         {links.map((l) => {
           const isActive = active === l.id;
           return (
@@ -225,13 +225,13 @@ export const GlassNav: React.FC<GlassNavProps> = ({ links, onNavigate, onEnter }
                 e.preventDefault();
                 onNavigate(l.id);
               }}
-              className={`lp-nav-link ${isActive ? 'is-active' : ''}`}
+              className={`lp-nav-link ${isActive ? '!text-[#05080f] font-semibold' : ''}`}
             >
               {isActive && (
                 <motion.span
                   layoutId="lp-nav-active-pill"
                   transition={IOS_SPRING.snappy}
-                  className="absolute inset-0 rounded-full bg-white/12 border border-white/16"
+                  className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]"
                 />
               )}
               <span className="relative z-10">{l.label}</span>

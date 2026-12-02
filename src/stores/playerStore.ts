@@ -66,7 +66,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   spotifySyncTimestamp: 0,
   spotifyProgressMs: 0,
 
-  isLucid: true,
+  isLucid: false,
   lucidPrimaryColor: StorageService.getLucidPrimaryColor(),
   lucidSecondaryColor: StorageService.getLucidSecondaryColor(),
   customLucidThemes: StorageService.getCustomLucidThemes(),

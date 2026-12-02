@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Activity, Zap, Hand, Radio } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Activity, Zap, Layers, Radio } from 'lucide-react';
 import { IOS_SPRING } from '../../motion/iosSprings';
+import { Scene3D } from './pro/ProParts';
 import { readDemoSignal, type LandingDisc } from './landingData';
 
-type StageTab = 'refraction' | 'pads' | 'hands' | 'signal';
+type StageTab = 'refraction' | 'pads' | 'orbit' | 'signal';
 
 interface UnifiedStudioStageProps {
   focusedDisc: LandingDisc;
@@ -81,15 +82,6 @@ class QuickPadSynth {
 
 const padSynth = new QuickPadSynth();
 
-const HAND_CONNECTIONS: [number, number][] = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [17, 18], [18, 19], [19, 20],
-  [0, 17],
-];
-
 const SIGNAL_STAGES = [
   { n: '01', title: 'Captura directa', meta: '48 kHz · 32-bit float' },
   { n: '02', title: 'Ventana síncrona', meta: '128 samples · 2.66 ms' },
@@ -113,6 +105,7 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef({ x: 0.5, y: 0.5, active: false, down: false });
+  const ripplesRef = useRef<Array<{ x: number; y: number; r: number; alpha: number }>>([]);
   const readoutRef = useRef<HTMLSpanElement | null>(null);
   const propsRef = useRef({ accent: focusedDisc.accent, isPlaying });
   propsRef.current = { accent: focusedDisc.accent, isPlaying };
@@ -201,51 +194,63 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
           ctx.lineTo(x0 + cos * 6, y0 - barH * depth);
           ctx.stroke();
         }
-      } else if (tab === 'hands') {
-        const cx = w / 2 + (ptr.x - 0.5) * Math.min(w * 0.35, 160);
-        const cy = h / 2 + (ptr.y - 0.5) * Math.min(h * 0.3, 110);
-        const s = Math.min(w, h) * 0.34;
-        const pinch = ptr.down ? 0.55 : 0;
 
-        const basePts: [number, number][] = [
-          [0, 0.52],
-          [-0.26, 0.38], [-0.42, 0.2], [-0.48 + pinch * 0.34, 0.02 - pinch * 0.06], [-0.46 + pinch * 0.42, -0.14 + pinch * 0.08],
-          [-0.18, 0.02], [-0.22, -0.22], [-0.22 + pinch * 0.14, -0.4 + pinch * 0.14], [-0.18 + pinch * 0.16, -0.54 + pinch * 0.28],
-          [-0.02, -0.02], [-0.02, -0.28], [-0.02, -0.48], [-0.02, -0.64],
-          [0.14, 0.04], [0.16, -0.22], [0.17, -0.4], [0.18, -0.55],
-          [0.28, 0.14], [0.34, -0.06], [0.37, -0.22], [0.39, -0.35],
-        ];
-
-        const pts = basePts.map(([lx, ly], idx) => [
-          cx + (lx + Math.sin(t * 1.8 + idx * 0.4) * 0.012) * s,
-          cy + (ly + Math.cos(t * 1.6 + idx * 0.3) * 0.012) * s,
-        ]);
-
-        ctx.strokeStyle = ptr.down ? accent : 'rgba(245, 247, 252, 0.45)';
-        ctx.lineWidth = ptr.down ? 2.2 : 1.5;
-        for (const [a, b] of HAND_CONNECTIONS) {
+        // Ondas expansivas táctiles al hacer clic en el lienzo
+        const ripples = ripplesRef.current;
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.r += 4.2;
+          rp.alpha *= 0.94;
+          if (rp.alpha < 0.02) {
+            ripples.splice(i, 1);
+            continue;
+          }
           ctx.beginPath();
-          ctx.moveTo(pts[a][0], pts[a][1]);
-          ctx.lineTo(pts[b][0], pts[b][1]);
+          ctx.arc(rp.x * w, rp.y * h, rp.r, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = rp.alpha;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      } else if (tab === 'orbit') {
+        // Campo topográfico orbital (preview vivo de Terreno + Synthwave + Edge 25)
+        const cx = w / 2 + (ptr.active ? (ptr.x - 0.5) * 60 : 0);
+        const cy = h / 2 + (ptr.active ? (ptr.y - 0.5) * 40 : 0);
+        const rings = 9;
+        const maxR = Math.min(w, h) * 0.44;
+        for (let r = 1; r <= rings; r++) {
+          const norm = r / rings;
+          const radius = norm * maxR * (1 + sig.bass * 0.14);
+          ctx.beginPath();
+          const segs = 72;
+          for (let s = 0; s <= segs; s++) {
+            const a = (s / segs) * Math.PI * 2;
+            const wobble =
+              Math.sin(a * 4 + t * (1.8 + norm) + r) * (6 + sig.bass * 18 * norm) +
+              Math.cos(a * 7 - t * 2.2) * (3 + sig.mids * 10);
+            const rr = radius + wobble;
+            const px = cx + Math.cos(a) * rr;
+            const py = cy + Math.sin(a) * rr * 0.54;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = r % 3 === 0 ? accent : `rgba(245, 247, 252, ${(0.18 + norm * 0.42).toFixed(2)})`;
+          ctx.lineWidth = r % 3 === 0 ? 1.8 : 1.1;
           ctx.stroke();
         }
 
-        pts.forEach(([px, py], idx) => {
-          const isTip = idx === 4 || idx === 8 || idx === 12 || idx === 16 || idx === 20;
+        // 25 nodos perimetrales orbitando
+        for (let n = 0; n < 25; n++) {
+          const a = (n / 25) * Math.PI * 2 + t * 0.55;
+          const nx = cx + Math.cos(a) * maxR * 0.96;
+          const ny = cy + Math.sin(a) * maxR * 0.52;
+          const pulse = 2.2 + (n % 2 === 0 ? sig.bass * 3.8 : sig.treble * 2.6);
           ctx.beginPath();
-          ctx.arc(px, py, isTip ? 4.5 : 2.5, 0, Math.PI * 2);
-          ctx.fillStyle = isTip ? (ptr.down ? '#ffffff' : accent) : 'rgba(255,255,255,0.75)';
+          ctx.arc(nx, ny, pulse, 0, Math.PI * 2);
+          ctx.fillStyle = n % 5 === 0 ? accent : 'rgba(255,255,255,0.85)';
           ctx.fill();
-        });
-
-        if (ptr.down) {
-          const mx = (pts[4][0] + pts[8][0]) / 2;
-          const my = (pts[4][1] + pts[8][1]) / 2;
-          ctx.beginPath();
-          ctx.arc(mx, my, 18 + Math.sin(t * 12) * 4, 0, Math.PI * 2);
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
         }
       } else if (tab === 'signal') {
         // Osciloscopio multi-armónico limpio
@@ -297,7 +302,7 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
   const tabs: { id: StageTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'refraction', label: 'Refracción 160', icon: Activity },
     { id: 'pads', label: 'Sintetizador Touch', icon: Zap },
-    { id: 'hands', label: 'Manos 3D', icon: Hand },
+    { id: 'orbit', label: 'Órbita 25 Nodos', icon: Layers },
     { id: 'signal', label: 'Señal 7.8 ms', icon: Radio },
   ];
 
@@ -350,7 +355,8 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
           </div>
         </div>
 
-        {/* Consola Cinema Única */}
+        {/* Consola Cinema Única con entrada 3D en perspectiva ligada al scroll */}
+        <Scene3D intensity={1.1}>
         <div className="lp-instrument-frame">
           <div className="lp-instrument-header">
             <span>
@@ -358,23 +364,31 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
                 ? 'CONICAL DEFLECTOR · 160 BANDS'
                 : tab === 'pads'
                 ? `NATIVE WEB AUDIO SYNTH · HITS ${hitCount}`
-                : tab === 'hands'
-                ? 'MEDIAPIPE OPTICAL RIG · 21 NODES'
+                : tab === 'orbit'
+                ? 'TOPOGRAPHIC ORBIT · 25 NODES'
                 : 'SYNCHRONOUS DSP PIPELINE · 48 KHZ'}
             </span>
             <span ref={readoutRef} className="tabular-nums text-white/75">
               {tab === 'refraction'
-                ? 'MUEVE EL CURSOR'
+                ? 'MUEVE O HAZ CLIC'
                 : tab === 'pads'
                 ? '0 MS LATENCIA'
-                : tab === 'hands'
-                ? 'MANTÉN PULSADO: PINCH'
+                : tab === 'orbit'
+                ? 'INCLINA CON EL CURSOR'
                 : '7.8 MS ROUND-TRIP'}
             </span>
           </div>
 
+          <AnimatePresence mode="wait" initial={false}>
           {tab === 'pads' ? (
-            <div className="p-6 sm:p-10 grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-5 min-h-[380px] sm:min-h-[430px] items-stretch">
+            <motion.div
+              key="stage-pads"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={IOS_SPRING.snappy}
+              className="p-6 sm:p-10 grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-5 min-h-[380px] sm:min-h-[430px] items-stretch"
+            >
               {[
                 { id: 'kick', label: '808 Sub', note: 'C1 · 34 Hz', dot: focusedDisc.accent, fn: () => padSynth.kick() },
                 { id: 'snare', label: 'Snare', note: 'WHITE NOISE', dot: '#ffffff', fn: () => padSynth.noiseHit(1200, 0.16, 0.45) },
@@ -385,13 +399,15 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
               ].map((pad) => {
                 const pressed = activePad === pad.id;
                 return (
-                  <button
+                  <motion.button
                     key={pad.id}
                     type="button"
+                    whileTap={{ scale: 0.95 }}
+                    transition={IOS_SPRING.snappy}
                     onClick={() => triggerPad(pad.id, pad.fn)}
-                    className={`rounded-[20px] border p-5 sm:p-6 flex flex-col justify-between items-start text-left cursor-pointer select-none ios-press ${
+                    className={`relative overflow-hidden rounded-[20px] border p-5 sm:p-6 flex flex-col justify-between items-start text-left cursor-pointer select-none ${
                       pressed
-                        ? 'bg-white text-[#05080f] border-white'
+                        ? 'bg-white text-[#05080f] border-white shadow-[0_12px_30px_rgba(255,255,255,0.18)]'
                         : 'bg-white/[0.045] hover:bg-white/[0.085] border-white/[0.10] hover:border-white/[0.24] text-white'
                     }`}
                   >
@@ -406,12 +422,19 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
                         {pad.note}
                       </div>
                     </div>
-                  </button>
+                  </motion.button>
                 );
               })}
-            </div>
+            </motion.div>
           ) : (
-            <div className={`grid grid-cols-1 ${tab === 'signal' ? 'lg:grid-cols-12' : ''} min-h-[380px] sm:min-h-[430px]`}>
+            <motion.div
+              key={`stage-${tab}`}
+              initial={{ opacity: 0, scale: 0.985 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.985 }}
+              transition={IOS_SPRING.snappy}
+              className={`grid grid-cols-1 ${tab === 'signal' ? 'lg:grid-cols-12' : ''} min-h-[380px] sm:min-h-[430px]`}
+            >
               <div
                 className={`relative ${tab === 'signal' ? 'lg:col-span-7' : ''} h-[380px] sm:h-[430px] bg-[#04060c] cursor-crosshair select-none`}
                 onMouseMove={(e) => {
@@ -423,15 +446,21 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
                   pointerRef.current.active = true;
                   if (readoutRef.current && tab === 'refraction') {
                     readoutRef.current.textContent = `DEFLEXIÓN ${(x * 100).toFixed(0)}%`;
-                  } else if (readoutRef.current && tab === 'hands') {
-                    readoutRef.current.textContent = `X ${(x - 0.5).toFixed(2)} · Y ${(y - 0.5).toFixed(2)}`;
+                  } else if (readoutRef.current && tab === 'orbit') {
+                    readoutRef.current.textContent = `ÓRBITA ${(x * 360).toFixed(0)}°`;
                   }
                 }}
-                onMouseDown={() => {
+                onMouseDown={(e) => {
                   pointerRef.current.down = true;
-                  if (tab === 'hands') {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const rx = (e.clientX - r.left) / r.width;
+                  const ry = (e.clientY - r.top) / r.height;
+                  if (tab === 'refraction') {
+                    ripplesRef.current.push({ x: rx, y: ry, r: 10, alpha: 0.9 });
+                    padSynth.tone(220 + rx * 440, 0.28);
+                  } else if (tab === 'orbit') {
                     padSynth.chord();
-                    if (readoutRef.current) readoutRef.current.textContent = 'PINCH DETECTADO';
+                    if (readoutRef.current) readoutRef.current.textContent = 'PULSO ARMÓNICO';
                   }
                 }}
                 onMouseUp={() => {
@@ -460,9 +489,11 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
                   ))}
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
         </div>
+        </Scene3D>
       </div>
     </section>
   );

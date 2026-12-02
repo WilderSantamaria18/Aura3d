@@ -1,56 +1,71 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useLyrics } from '../../hooks/useLyrics';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
 /**
- * FloatingLyricsStrip — Franja Cinética de Letras Flotantes (estilo iBaila / Apple Music)
+ * FloatingLyricsStrip — Fuente única de letras flotantes sobre el escenario 3D.
  *
- * Muestra la línea activa ascendiendo con nitidez óptica y un avance sutil de la siguiente
- * línea directamente sobre el escenario 3D, sin cajas modales opacas ni blur animado.
+ * Política de exclusividad estricta: nunca se duplica con LyricsOverlay, Karaoke
+ * pantalla completa, Cover Flow Visualizer ni Video Theater. Usa AnimatePresence
+ * mode="wait" para evitar que dos versos se superpongan durante el cambio de línea.
  */
 export const FloatingLyricsStrip: React.FC = () => {
-  const floatingLyricsStrip = useAestheticStore((s) => s.floatingLyricsStrip);
-  const hasStarted = usePlayerStore((s) => s.hasStarted);
-  const isLyricsOpen = usePlayerStore((s) => s.isLyricsOpen);
-  const isKaraokeFullscreen = usePlayerStore((s) => s.isKaraokeFullscreen);
+  const { floatingLyricsStrip, isCoverFlowOpen } = useAestheticStore(
+    useShallow((s) => ({
+      floatingLyricsStrip: s.floatingLyricsStrip,
+      isCoverFlowOpen: s.isCoverFlowOpen,
+    }))
+  );
+
+  const { hasStarted, isPlaying, isLyricsOpen, isKaraokeFullscreen, isVideoTheaterOpen } = usePlayerStore(
+    useShallow((s) => ({
+      hasStarted: s.hasStarted,
+      isPlaying: s.isPlaying,
+      isLyricsOpen: s.isLyricsOpen,
+      isKaraokeFullscreen: s.isKaraokeFullscreen,
+      isVideoTheaterOpen: s.isVideoTheaterOpen,
+    }))
+  );
+
   const { lyricsData, activeLineIndex, activeLine } = useLyrics();
 
-  // No duplicar cuando el panel completo o karaoke está abierto
-  if (!floatingLyricsStrip || !hasStarted || isLyricsOpen || isKaraokeFullscreen) return null;
-  if (!lyricsData.lines.length || !activeLine) return null;
+  if (
+    !floatingLyricsStrip ||
+    !hasStarted ||
+    !isPlaying ||
+    isLyricsOpen ||
+    isKaraokeFullscreen ||
+    isCoverFlowOpen ||
+    isVideoTheaterOpen
+  ) {
+    return null;
+  }
 
-  const nextLine =
-    activeLineIndex >= 0 && activeLineIndex + 1 < lyricsData.lines.length
-      ? lyricsData.lines[activeLineIndex + 1]
-      : null;
+  const activeText = activeLine?.text?.trim();
+  if (!lyricsData.lines.length || !activeText) return null;
 
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-32 sm:bottom-36 left-0 right-0 z-30 pointer-events-none select-none flex flex-col items-center px-6 text-center"
+      className="fixed bottom-28 sm:bottom-32 left-0 right-0 z-30 pointer-events-none select-none flex justify-center px-5 text-center"
     >
-      <div className="max-w-[760px] w-full flex flex-col items-center gap-1.5">
-        <AnimatePresence mode="popLayout" initial={false}>
+      <div className="max-w-[760px] w-full flex flex-col items-center">
+        <AnimatePresence mode="wait" initial={false}>
           <motion.p
-            key={`line-${activeLineIndex}-${activeLine.text}`}
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -14, scale: 0.97 }}
+            key={`line-${activeLineIndex}-${activeText}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
             transition={IOS_SPRING.snappy}
-            className="font-aesthetic text-[22px] sm:text-[28px] md:text-[34px] leading-snug text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
+            className="font-aesthetic text-[20px] sm:text-[26px] md:text-[32px] leading-snug text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.88)]"
           >
-            {activeLine.text}
+            {activeText}
           </motion.p>
         </AnimatePresence>
-
-        {nextLine && (
-          <p className="font-editorial-serif italic text-[17px] sm:text-[20px] text-white/58 truncate max-w-[620px] drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
-            {nextLine.text}
-          </p>
-        )}
       </div>
     </div>
   );

@@ -575,54 +575,55 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               </button>
             </div>
 
-            {/* Apple Music Sing Karaoke Mode Quick Pill (Fullscreen) */}
+            {/* Apple Music Sing Karaoke Mode Quick Pill (Fullscreen — sin blurs anidados ni bounce) */}
             <button
               type="button"
               onClick={toggleVocalMode}
-              className={`px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all text-xs font-mono select-none active:scale-95 border backdrop-blur-2xl ${
-                vocalMode === 'karaoke'
-                  ? 'bg-cyan-500/30 border-cyan-400 text-white shadow-[0_0_20px_rgba(0,229,255,0.5)]'
-                  : vocalMode === 'acappella'
-                  ? 'bg-purple-500/30 border-purple-400 text-white shadow-[0_0_20px_rgba(168,85,247,0.5)]'
-                  : 'bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white border-white/15'
+              className={`h-9 px-3.5 rounded-full flex items-center gap-1.5 transition-colors text-[12px] font-semibold select-none cursor-pointer ios-press ${
+                vocalMode === 'karaoke' || vocalMode === 'acappella'
+                  ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
+                  : 'ios-glass-tile text-white/80 hover:text-white'
               }`}
               title="Modo Karaoke / Pista Instrumental (Atenuar voz)"
             >
               {vocalMode === 'karaoke' ? (
                 <>
-                  <Mic className="w-3.5 h-3.5 text-cyan-300 animate-bounce" style={{ animationDuration: '1s' }} />
-                  <span className="font-sans font-medium text-white hidden sm:inline">Sing: Karaoke</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+                  <Mic className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Karaoke activo</span>
                 </>
               ) : vocalMode === 'acappella' ? (
                 <>
-                  <Volume2 className="w-3.5 h-3.5 text-purple-300" />
-                  <span className="font-sans font-medium text-white hidden sm:inline">Solo Voz</span>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Solo voz</span>
                 </>
               ) : (
                 <>
-                  <MicOff className="w-3.5 h-3.5 text-white/60" />
-                  <span className="font-sans font-medium hidden sm:inline">Karaoke</span>
+                  <MicOff className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Karaoke</span>
                 </>
               )}
             </button>
 
             {/* Settings Modal Button */}
             <button
+              type="button"
               onClick={() => setIsSettingsModalOpen(true)}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/80 hover:text-white flex items-center justify-center border border-white/15 border-t-white/30 backdrop-blur-2xl transition-all shadow-lg active:scale-95"
+              className="w-9 h-9 rounded-full ios-glass-tile ios-press text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
               title="Ajustes de Letras"
+              aria-label="Ajustes de Letras"
             >
-              <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Settings className="w-4 h-4" />
             </button>
 
             {/* Exit Fullscreen Button */}
             <button
+              type="button"
               onClick={onToggleFullscreen}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/80 hover:text-white flex items-center justify-center border border-white/15 border-t-white/30 backdrop-blur-2xl transition-all shadow-lg active:scale-95"
+              className="w-9 h-9 rounded-full ios-glass-tile ios-press text-white/85 hover:text-white flex items-center justify-center cursor-pointer"
               title="Salir de pantalla completa"
+              aria-label="Salir de pantalla completa"
             >
-              <X className="w-4 h-4 sm:w-5 sm:h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -663,42 +664,17 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 </p>
               )}
 
-              {/* Dynamic Badges: Camelot Key + Live Equalizer Spectrum Bars + Hi-Res */}
+              {/* Dynamic Badges: Camelot Key + Hi-Res (sin blurs anidados ni pulse innecesario) */}
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <div
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold border backdrop-blur-xl shadow-sm"
-                  style={{
-                    backgroundColor: `${activeColor}18`,
-                    borderColor: `${activeColor}40`,
-                    color: activeColor,
-                    boxShadow: `0 0 16px ${activeColor}25`,
-                  }}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold ios-glass-tile text-white/90"
                   title="Clave Armónica Camelot & BPM"
                 >
-                  <Sparkles className="w-3 h-3 animate-pulse" />
-                  <span>{harmonics.camelotKey} • {Math.round(harmonics.bpm)} BPM</span>
+                  <Sparkles className="w-3 h-3" style={{ color: activeColor }} />
+                  <span>{harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM</span>
                 </div>
 
-                {/* Live Audio Equalizer Spectrum Bars */}
-                <div
-                  className="flex items-end gap-1 h-5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 backdrop-blur-md"
-                  title="Espectro en Tiempo Real"
-                >
-                  {[0.55, 0.95, 0.4, 1.0, 0.65].map((h, bi) => (
-                    <div
-                      key={bi}
-                      className={`w-1 rounded-full transition-all duration-150 ${isPlaying ? 'animate-pulse' : ''}`}
-                      style={{
-                        height: isPlaying ? `${Math.max(25, h * 100)}%` : '25%',
-                        backgroundColor: activeColor,
-                        boxShadow: `0 0 6px ${activeColor}`,
-                        animationDelay: `${bi * 0.12}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono text-white/40 border border-white/10 backdrop-blur-md">
+                <span className="px-2.5 py-1 rounded-full text-[10.5px] font-mono text-white/55 ios-glass-tile">
                   Spatial Hi-Res
                 </span>
               </div>
@@ -706,8 +682,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               {/* Video Theater Trigger if track has video */}
               {isVideoTrack && (
                 <button
+                  type="button"
                   onClick={() => setVideoTheaterOpen(true)}
-                  className="mt-3 w-full py-2 px-3 rounded-2xl bg-white/[0.08] hover:bg-white/[0.16] text-white text-xs font-medium border border-white/15 flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md backdrop-blur-xl"
+                  className="mt-3 w-full py-2.5 px-3 rounded-2xl ios-glass-tile ios-press text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Video className="w-4 h-4 text-cyan-400" />
                   <span>Ver Video Musical</span>
@@ -1042,154 +1019,131 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       />
 
       <div
-        className="w-full h-full rounded-[30px] sm:rounded-[36px] bg-black/30 backdrop-blur-[64px] saturate-[200%] border border-white/15 border-t-white/30 flex flex-col relative transition-all duration-300 overflow-hidden pointer-events-auto shadow-[0_28px_80px_rgba(0,0,0,0.85),inset_0_1px_1.5px_rgba(255,255,255,0.22)]"
+        className="w-full h-full rounded-[28px] ios-glass-sheet flex flex-col relative overflow-hidden pointer-events-auto"
         style={{
-          boxShadow: '0 28px 80px rgba(0,0,0,0.85), inset 0 1.5px 2px rgba(255,255,255,0.22)',
           fontFamily: currentFontFamily,
         }}
       >
-        {/* Specular Liquid Edge Ambient Highlights */}
-        <div className="absolute inset-0 pointer-events-none rounded-[30px] sm:rounded-[36px] shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.22)]" />
-        <div
-          className="absolute top-0 inset-x-12 h-px pointer-events-none"
-          style={{
-            background: `linear-gradient(to right, transparent, ${activeColor}80, transparent)`,
-          }}
-        />
-
-        {/* Ambient Back Glow Behind Panel */}
-        <div
-          className="absolute -top-20 -left-20 w-64 h-64 rounded-full pointer-events-none opacity-20 blur-3xl transition-all duration-1000"
-          style={{ backgroundColor: activeColor }}
-        />
-        <div
-          className="absolute -bottom-20 -right-20 w-64 h-64 rounded-full pointer-events-none opacity-20 blur-3xl transition-all duration-1000"
-          style={{ backgroundColor: secondaryColor }}
-        />
-
-        {/* ── Window Chrome & Apple Drag Grabber ── */}
-        <header className="relative z-20 px-4 sm:px-5 pt-2 pb-2.5 flex flex-col gap-1.5 bg-black/25 backdrop-blur-md border-b border-white/[0.07]">
+        {/* ── Window Chrome & Apple Drag Grabber (sin backdrop-blur anidado) ── */}
+        <header className="relative z-20 px-4 pt-2 pb-2.5 flex flex-col gap-2 bg-white/[0.02] border-b border-white/[0.08]">
           {/* Centered iOS Grabber Pill */}
           <div
-            className="w-full flex items-center justify-center py-1 cursor-grab active:cursor-grabbing group"
+            className="w-full flex items-center justify-center py-0.5 cursor-grab active:cursor-grabbing group"
             onMouseDown={onDragStart}
             title="Arrastrar panel por la pantalla"
           >
             <div className="w-10 h-1 rounded-full bg-white/30 group-hover:bg-white/60 transition-colors" />
           </div>
 
-          {/* Main Top Header Bar (Apple Music Navigation Bar) */}
-          <div className="flex items-center justify-between gap-3">
+          {/* Main Top Header Bar (Apple iOS Sheet Navigation) */}
+          <div className="flex items-center justify-between gap-2.5">
             {/* Left: Track Information */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-white flex-shrink-0 border shadow-sm"
-                style={{
-                  backgroundColor: `${activeColor}20`,
-                  borderColor: `${activeColor}40`,
-                  color: activeColor,
-                }}
-              >
-                <Disc3 className="w-4 h-4 animate-spin-slow" />
+              <div className="w-8 h-8 rounded-2xl ios-glass-tile flex items-center justify-center text-white/90 shrink-0">
+                <Disc3 className="w-4 h-4" />
               </div>
 
               <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs sm:text-[13px] font-semibold text-white tracking-tight truncate">
-                    {title}
-                  </span>
-                  <span
-                    className="w-1.5 h-1.5 rounded-full flex-shrink-0 animate-pulse"
-                    style={{ backgroundColor: activeColor }}
-                    title="Sincronización activa"
-                  />
-                </div>
-                <span className="text-[10.5px] sm:text-[11px] text-white/50 font-medium truncate">
+                <span className="font-aesthetic text-[14px] text-white leading-tight truncate">
+                  {title}
+                </span>
+                <span className="font-editorial-serif italic text-[13px] text-white/60 leading-tight truncate">
                   {artist}
                 </span>
               </div>
             </div>
 
-            {/* Right: Consolidated iOS Action Buttons */}
+            {/* Right: Clear iOS Action Buttons */}
             <div
-              className="flex items-center gap-1.5 flex-shrink-0"
+              className="flex items-center gap-1 flex-shrink-0"
               onMouseDown={(e) => e.stopPropagation()}
             >
-              {/* Apple Music Sing Karaoke Trigger (Docked) */}
+              {/* Karaoke Toggle */}
               <button
                 type="button"
                 onClick={toggleVocalMode}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all active:scale-95 border ${
-                  vocalMode === 'karaoke'
-                    ? 'bg-cyan-500/30 text-cyan-200 border-cyan-400 shadow-[0_0_12px_rgba(0,229,255,0.4)]'
-                    : vocalMode === 'acappella'
-                    ? 'bg-purple-500/30 text-purple-200 border-purple-400 shadow-[0_0_12px_rgba(168,85,247,0.4)]'
-                    : 'bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white border-white/15 border-t-white/25'
+                aria-pressed={vocalMode === 'karaoke' || vocalMode === 'acappella'}
+                aria-label="Modo Karaoke"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                  vocalMode === 'karaoke' || vocalMode === 'acappella'
+                    ? 'bg-white text-[#05080f]'
+                    : 'ios-glass-tile text-white/75 hover:text-white'
                 }`}
                 title={
                   vocalMode === 'karaoke'
-                    ? 'Modo Karaoke Activo (Voz suprimida) — Clic para cambiar'
+                    ? 'Karaoke activo (voz atenuada)'
                     : vocalMode === 'acappella'
-                    ? 'Modo Solo Voz (Acappella) — Clic para desactivar'
-                    : 'Activar Modo Karaoke (Atenuar voz para cantar)'
+                      ? 'Solo voz activo'
+                      : 'Activar modo Karaoke'
                 }
               >
                 {vocalMode === 'karaoke' ? (
-                  <Mic className="w-3.5 h-3.5 text-cyan-300" />
+                  <Mic className="w-3.5 h-3.5" />
                 ) : (
-                  <MicOff className="w-3.5 h-3.5 text-white/50" />
+                  <MicOff className="w-3.5 h-3.5" />
                 )}
               </button>
 
-              {/* Settings / Typography Drawer Button */}
+              {/* Tipografía & Posición */}
               <button
+                type="button"
                 onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all active:scale-95 border ${
+                aria-pressed={isSettingsOpen}
+                aria-label="Tipografía y posición"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
                   isSettingsOpen
-                    ? 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40 shadow-[0_0_10px_rgba(0,240,255,0.3)]'
-                    : 'bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white border-white/15 border-t-white/25'
+                    ? 'bg-white text-[#05080f]'
+                    : 'ios-glass-tile text-white/75 hover:text-white'
                 }`}
-                title="Ajustes de tipografía, tamaño y posición"
+                title="Tipografía, tamaño y posición"
               >
                 <Type className="w-3.5 h-3.5" />
               </button>
 
-              {/* Settings Modal Button */}
+              {/* Ajustes avanzados */}
               <button
+                type="button"
                 onClick={() => setIsSettingsModalOpen(true)}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white flex items-center justify-center border border-white/15 border-t-white/25 transition-all active:scale-95 shadow-sm"
-                title="Ajustes de Letras (Kawarp, Lenis, Romanización)"
+                aria-label="Ajustes de letras"
+                className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer"
+                title="Ajustes de Letras"
               >
                 <Settings className="w-3.5 h-3.5" />
               </button>
 
-              {/* Fullscreen Apple Music Karaoke Trigger */}
+              {/* Pantalla completa */}
               {onToggleFullscreen && (
                 <button
+                  type="button"
                   onClick={onToggleFullscreen}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white flex items-center justify-center border border-white/15 border-t-white/25 transition-all active:scale-95 shadow-sm"
-                  title="Pantalla Completa estilo Apple Music"
+                  aria-label="Pantalla completa"
+                  className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer"
+                  title="Pantalla completa"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                 </button>
               )}
 
-              {/* Minimize to Zen Mode */}
+              {/* Minimizar a píldora */}
               {onToggleZenMode && (
                 <button
+                  type="button"
                   onClick={onToggleZenMode}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white/70 hover:text-white flex items-center justify-center border border-white/15 border-t-white/25 transition-all active:scale-95 shadow-sm"
-                  title="Colapsar a Micro-Píldora Zen"
+                  aria-label="Minimizar letras"
+                  className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer"
+                  title="Minimizar a píldora"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
                 </button>
               )}
 
-              {/* Close Button (Apple iOS Frosted Circle) */}
+              {/* Cerrar */}
               {onClose && (
                 <button
+                  type="button"
                   onClick={onClose}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/[0.12] hover:bg-white/[0.22] text-white/90 hover:text-white flex items-center justify-center border border-white/20 border-t-white/35 transition-all active:scale-95 shadow-sm"
+                  aria-label="Cerrar letras"
+                  className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/85 hover:text-white flex items-center justify-center cursor-pointer"
                   title="Cerrar letras"
                 >
                   <X className="w-4 h-4" />

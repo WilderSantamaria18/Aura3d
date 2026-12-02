@@ -24,6 +24,7 @@ import type { ActiveLogo } from '../../../hooks/useActiveLogo';
 import type { ProEffectDef } from '../../../hooks/useProEffectsManager';
 import type { BlobShape } from '../../../types/audio';
 import { Choice, Section, SliderRow, SwitchRow } from './controls';
+import { IOSSegmentedControl } from '../../UI/IOSSegmentedControl';
 
 type TabId = 'presets' | 'shape' | 'music' | 'look' | 'layers';
 
@@ -62,34 +63,15 @@ export const RainbowCalibrationBody: React.FC<RainbowCalibrationBodyProps> = (pr
 
   return (
     <div className="space-y-3.5 text-xs text-white/90">
-      {/* 5 Tab Navigation */}
-      <div
-        role="tablist"
-        aria-label="Secciones de estudio Rainbow Void"
-        className="grid grid-cols-5 gap-1 p-1 bg-black/40 rounded-2xl border border-white/10"
-      >
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const on = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              onClick={() => setTab(t.id)}
-              className={`py-2 px-1 rounded-xl flex flex-col items-center gap-1 border transition-all cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-cyan-300 ${
-                on
-                  ? 'bg-cyan-500/25 text-white border-cyan-400/70 font-bold shadow-[0_0_12px_rgba(0,229,255,0.3)]'
-                  : 'bg-transparent text-white/50 border-transparent hover:text-white hover:bg-white/[0.06]'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 ${on ? 'text-cyan-300' : ''}`} />
-              <span className="text-[10.5px] leading-none tracking-tight">{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* 5 Tab Navigation — iOS Segmented Control */}
+      <IOSSegmentedControl
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        layoutId="rainbow-void-studio-tab"
+        ariaLabel="Secciones de estudio Rainbow Void"
+        layout="stacked"
+      />
 
       {props.proToast && (
         <div
@@ -177,7 +159,7 @@ const MASTER_PRESETS = [
     desc: 'Núcleo flotante con aura expansiva reactiva y estela de partículas cósmicas',
     icon: Sun,
     badge: 'Espacial',
-    gradient: 'from-violet-500 to-indigo-400',
+    gradient: 'from-amber-400 to-rose-400',
     settings: {
       blobShape: 'particles',
       catEarsCount: 4,

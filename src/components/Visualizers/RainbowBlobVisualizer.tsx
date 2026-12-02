@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { usePlayerStore } from '../../stores/playerStore';
+import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import {
   Sliders,
   RotateCcw,
@@ -513,23 +514,28 @@ export const RainbowBlobVisualizer: React.FC = () => {
           const palette = bs.sacredPalette ?? 'neon';
           let primaryColor = '#00F0FF';
           let secondaryColor = '#DDB7FF';
-          if (palette === 'gold') {
+          const activeStudioMood = useAestheticStore.getState().studioMood;
+          if (activeStudioMood !== 'cover' && palette !== 'custom') {
+            const m = getStudioMood(activeStudioMood);
+            primaryColor = m.primary;
+            secondaryColor = m.secondary;
+          } else if (palette === 'gold') {
             primaryColor = '#E2C889';
             secondaryColor = '#FFF2CE';
           } else if (palette === 'crystal') {
             primaryColor = '#FFFFFF';
             secondaryColor = '#B0C4DE';
           } else if (palette === 'lucid') {
-            primaryColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary) : (dynamicColor || '#00f0ff');
-            secondaryColor = isLucid ? (lucidTheme.secondary || '#a855f7') : '#ddb7ff';
+            primaryColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary) : (dynamicColor || '#38bdf8');
+            secondaryColor = isLucid ? (lucidTheme.secondary || '#fb7185') : '#f4f6fb';
           } else if (palette === 'cyberpunk') {
-            primaryColor = '#ff007f';
-            secondaryColor = '#00f2fe';
+            primaryColor = '#ff3d7f';
+            secondaryColor = '#38bdf8';
           } else if (palette === 'aurora') {
-            primaryColor = '#00ff87';
-            secondaryColor = '#60efff';
+            primaryColor = '#34c759';
+            secondaryColor = '#38bdf8';
           } else if (palette === 'custom') {
-            primaryColor = bs.haloColor1 || '#00f0ff';
+            primaryColor = bs.haloColor1 || '#38bdf8';
             secondaryColor = bs.haloColor2 || '#ffd166';
           }
 
@@ -1171,7 +1177,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
           }}
         />
 
-        {/* El Halo / Blob de Arcoíris Principal */}
+        {/* El Halo / Blob Principal (sin backdropFilter duplicado para 60fps estables) */}
         <div
           ref={haloRef}
           className="absolute rounded-full pointer-events-none transform-gpu will-change-transform"
@@ -1181,42 +1187,40 @@ export const RainbowBlobVisualizer: React.FC = () => {
             background: haloBackground,
             boxShadow: isLucid
               ? `0 0 ${Math.round(35 * (blobSettings.bloomIntensity ?? 1.0))}px ${lucidTheme.glow}`
-              : `0 0 ${Math.round(45 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(0, 242, 254, 0.25), 0 0 ${Math.round(70 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(255, 8, 138, 0.18)`,
-            backdropFilter: 'blur(18px) saturate(160%)',
+              : `0 0 ${Math.round(42 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(255, 255, 255, 0.16), 0 0 ${Math.round(68 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(56, 189, 248, 0.18)`,
           }}
         />
 
-        {/* El Círculo Interior (The Void) */}
+        {/* El Círculo Interior (The Void — bisel óptico iOS Liquid Glass) */}
         <div
           ref={circleRef}
           data-void-disc="true"
           className={`relative z-10 rounded-full flex items-center justify-center transform-gpu will-change-transform overflow-hidden ${
             isLucid
               ? 'border'
-              : 'border border-white/[0.12] shadow-[0_0_50px_rgba(0,0,0,0.95),inset_0_0_35px_rgba(0,0,0,0.95)]'
+              : 'border border-white/[0.22] shadow-[0_24px_70px_rgba(0,0,0,0.88),inset_0_1.5px_0_rgba(255,255,255,0.28)]'
           }`}
           style={{
             width: `${circleDimension}px`,
             height: `${circleDimension}px`,
-            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#070a16') : blobSettings.circleColor,
-            // Base oscura bajo el cristal Lucid: el aura no atraviesa el disco y el centro queda limpio
-            backgroundImage: !isSunset && isLucid ? 'linear-gradient(rgba(3, 5, 12, 0.82), rgba(3, 5, 12, 0.82))' : undefined,
-            borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.14)',
+            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#070a16') : 'rgba(6, 8, 15, 0.84)',
+            backgroundImage: !isSunset
+              ? 'linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(6, 8, 15, 0.78) 45%, rgba(4, 5, 10, 0.94) 100%)'
+              : undefined,
+            borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.22)',
             backdropFilter: isSunset ? 'none' : 'blur(20px) saturate(150%)',
           }}
         >
-          {/* Hardware Ring / Bezel que rodea el logo */}
+          {/* Hardware Ring / Bezel de precisión que rodea el logo */}
           {!isSunset && (
             <>
-              {/* Outer illuminated precision rim */}
               <div
                 className="absolute inset-[2.5%] rounded-full border pointer-events-none transition-colors duration-300"
                 style={{
-                  borderColor: isLucid ? `${lucidTheme.primary}40` : 'rgba(255, 255, 255, 0.12)',
-                  boxShadow: isLucid ? `inset 0 0 12px ${lucidTheme.glow}` : 'inset 0 0 10px rgba(0, 242, 254, 0.08)',
+                  borderColor: isLucid ? `${lucidTheme.primary}40` : 'rgba(255, 255, 255, 0.14)',
+                  boxShadow: isLucid ? `inset 0 0 12px ${lucidTheme.glow}` : 'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
                 }}
               />
-              {/* Subtle intermediate grooved ring */}
               <div
                 className="absolute inset-[5%] rounded-full border pointer-events-none"
                 style={{
@@ -1226,7 +1230,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
             </>
           )}
 
-          {/* Aurora Boreal animada sutil dentro del círculo */}
+          {/* Reflejo cromático sutil dentro del disco */}
           {!isSunset && (
             <div
               ref={auroraRef}
@@ -1234,9 +1238,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
               style={{
                 background: isLucid
                   ? `radial-gradient(circle at 40% 35%, ${lucidTheme.primary}35 0%, ${lucidTheme.secondary}18 50%, transparent 80%)`
-                  : 'radial-gradient(circle at 40% 35%, rgba(0, 242, 254, 0.22) 0%, rgba(138, 43, 226, 0.16) 45%, rgba(255, 8, 138, 0.10) 75%, transparent 95%)',
-                filter: 'blur(22px)',
-                opacity: 0.32,
+                  : 'radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.16) 0%, rgba(56, 189, 248, 0.12) 48%, transparent 82%)',
+                opacity: 0.36,
               }}
             />
           )}
@@ -1246,76 +1249,65 @@ export const RainbowBlobVisualizer: React.FC = () => {
         </div>
       </div>
 
-      {/* Panel de Control Editable (Z-Index: 50, pointer-events: auto) */}
+      {/* Panel de Control Editable — Inspector iOS Liquid Glass */}
       {isBlobPanelOpen && (
         <div
-          className={`fixed top-14 sm:top-16 right-3 sm:right-6 left-3 sm:left-auto sm:w-[440px] z-50 rounded-[28px] p-4 sm:p-5 shadow-[0_32px_90px_rgba(0,0,0,0.96),inset_0_1px_1.5px_rgba(255,255,255,0.22)] space-y-4 max-h-[calc(100vh-5rem)] overflow-y-auto custom-scrollbar animate-in slide-in-from-top-2 duration-200 pointer-events-auto bg-[#090c18]/96 backdrop-blur-3xl border border-white/20 border-t-white/35 text-white font-sans ${
+          className={`fixed top-16 sm:top-[76px] right-3 sm:right-5 left-3 sm:left-auto sm:w-[420px] z-50 ios-glass-sheet rounded-[28px] p-4 sm:p-5 space-y-4 max-h-[calc(100dvh-6rem)] overflow-y-auto custom-scrollbar pointer-events-auto text-white font-sans ${
             isLucid ? 'lucid-panel' : ''
           }`}
-          style={
-            isLucid
-              ? {
-                  backgroundColor: 'rgba(9, 12, 24, 0.96)',
-                  borderColor: `${lucidPrimaryColor}60`,
-                  boxShadow: `0 0 35px ${lucidTheme.glow}, 0 32px 90px rgba(0,0,0,0.96)`,
-                }
-              : undefined
-          }
         >
-          <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.10]">
-            <div className="flex items-center gap-2.5">
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center border border-cyan-400/40 bg-cyan-500/20 shadow-[0_0_12px_rgba(0,229,255,0.3)]"
-                style={{
-                  backgroundColor: isLucid ? `${lucidPrimaryColor}25` : undefined,
-                  borderColor: isLucid ? `${lucidPrimaryColor}50` : undefined,
-                }}
-              >
+          <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.09]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
                 <Palette
                   className="w-4 h-4 text-cyan-300"
                   style={{ color: isLucid ? lucidPrimaryColor : '#00e5ff' }}
                 />
               </div>
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-2">
-                  <h4 className="text-white text-sm font-bold tracking-tight">
-                    Estudio Rainbow Void
+                  <h4 className="font-aesthetic text-white text-[17px] truncate">
+                    Rainbow Void
                   </h4>
-                  <span className="text-[9px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    2D Shaders
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/15">
+                    2D
                   </span>
                 </div>
-                <span className="text-[10.5px] text-white/50">Mándala, Shaders, Reactividad y Bloom</span>
+                <span className="font-editorial-serif italic text-[14px] text-white/65 truncate">
+                  Mándala, shaders y reactividad
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleSaveFavoritePreset}
-                className={`w-7.5 h-7.5 rounded-xl flex items-center justify-center transition-all active:scale-95 border cursor-pointer ${
-                  savedPresetSuccess
-                    ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/40 font-bold shadow-[0_0_10px_rgba(52,199,89,0.3)]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] text-white/70 hover:text-white border-white/10 border-t-white/20'
+                className={`w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile cursor-pointer ${
+                  savedPresetSuccess ? 'is-active text-emerald-300' : 'text-white/75 hover:text-white'
                 }`}
                 title="Guardar combinación favorita en LocalStorage"
+                aria-label="Guardar combinación favorita"
               >
-                {savedPresetSuccess ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Save className="w-3.5 h-3.5" />}
+                {savedPresetSuccess ? <Check className="w-4 h-4 text-emerald-300" /> : <Save className="w-4 h-4" />}
               </button>
 
               <button
+                type="button"
                 onClick={handleResetFixedCalibration}
-                className="w-7.5 h-7.5 rounded-xl flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.12] text-white/70 hover:text-white border border-white/10 border-t-white/20 transition-all active:scale-95 cursor-pointer"
+                className="w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile text-white/75 hover:text-white cursor-pointer"
                 title="Restablecer valores de calibración"
+                aria-label="Restablecer calibración"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setBlobPanelOpen(false)}
-                className="w-7.5 h-7.5 rounded-xl flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.12] text-white/70 hover:text-white border border-white/10 border-t-white/20 transition-all active:scale-95 cursor-pointer"
+                className="w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile text-white/75 hover:text-white cursor-pointer"
                 aria-label="Cerrar panel"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>

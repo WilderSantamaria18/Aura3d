@@ -23,6 +23,7 @@ import { StereoVuMeter } from '../Player/StereoVuMeter';
 import { LissajousGoniometer } from '../Player/LissajousGoniometer';
 import { WaterfallSpectrogram } from '../Visualizers/WaterfallSpectrogram';
 import { triggerVisualShockwave } from './VisualFeedbackRipple';
+import { IOSSegmentedControl } from './IOSSegmentedControl';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
 
 interface EQPreset {
@@ -712,35 +713,18 @@ export const EqualizerModal: React.FC = () => {
                 </span>
 
                 {/* Segmented View Mode Toggle: Dual / Spline / Vector-Scope */}
-                <div className="inline-flex rounded-lg p-0.5 bg-white/[0.06] border border-white/10 text-[9px] font-mono">
-                  <button
-                    type="button"
-                    onClick={() => setVisViewMode('split')}
-                    className={`px-2 py-0.5 rounded-[6px] transition-colors cursor-pointer ${
-                      visViewMode === 'split' ? 'bg-white/20 text-white font-bold' : 'text-white/50 hover:text-white'
-                    }`}
-                  >
-                    Dual
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVisViewMode('spline')}
-                    className={`px-2 py-0.5 rounded-[6px] transition-colors cursor-pointer ${
-                      visViewMode === 'spline' ? 'bg-white/20 text-white font-bold' : 'text-white/50 hover:text-white'
-                    }`}
-                  >
-                    Curva RTA
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVisViewMode('goniometer')}
-                    className={`px-2 py-0.5 rounded-[6px] transition-colors cursor-pointer ${
-                      visViewMode === 'goniometer' ? 'bg-white/20 text-white font-bold' : 'text-white/50 hover:text-white'
-                    }`}
-                  >
-                    Vector-Scope
-                  </button>
-                </div>
+                <IOSSegmentedControl
+                  options={[
+                    { id: 'split', label: 'Dual' },
+                    { id: 'spline', label: 'Curva RTA' },
+                    { id: 'goniometer', label: 'Vector-Scope' },
+                  ]}
+                  value={visViewMode}
+                  onChange={setVisViewMode}
+                  layoutId="eq-vis-view-mode"
+                  ariaLabel="Modo de visualización del ecualizador"
+                  className="w-[240px]"
+                />
               </div>
 
               <div className="flex items-center gap-3">
@@ -766,7 +750,7 @@ export const EqualizerModal: React.FC = () => {
                     />
                     {tooltipInfo && (
                       <div
-                        className="absolute pointer-events-none px-2.5 py-1 rounded-[8px] bg-black/85 backdrop-blur-md border border-white/20 text-[10px] font-mono shadow-2xl -translate-x-1/2 z-20 whitespace-nowrap"
+                        className="absolute pointer-events-none px-2.5 py-1 rounded-xl bg-black/92 border border-white/20 text-[10px] font-mono shadow-2xl -translate-x-1/2 z-20 whitespace-nowrap"
                         style={{
                           left: `${tooltipInfo.x}px`,
                           top: `${tooltipInfo.y}px`,
@@ -1077,7 +1061,7 @@ export const EqualizerModal: React.FC = () => {
               {/* Espectrograma FFT Neón en Cascada detrás de los deslizadores */}
               <WaterfallSpectrogram className="z-0" opacity={0.38} height={215} />
 
-              <div className="relative z-10 grid grid-cols-5 sm:grid-cols-10 divide-x divide-white/[0.06] overflow-hidden bg-black/20 backdrop-blur-[3px]">
+              <div className="relative z-10 grid grid-cols-5 sm:grid-cols-10 divide-x divide-white/[0.06] overflow-hidden bg-black/28">
               {eqBands.map((band, idx) => {
                 const cat = BAND_CATEGORIES[idx] || { tag: 'MID' };
 

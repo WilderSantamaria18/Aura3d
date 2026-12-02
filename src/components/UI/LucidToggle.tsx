@@ -19,6 +19,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { IOSSegmentedControl } from './IOSSegmentedControl';
 
 export interface LucidToggleProps {
   isOpen?: boolean;
@@ -234,44 +235,44 @@ export const LucidToggle: React.FC<LucidToggleProps> = ({
         </button>
       </div>
 
-      {/* Floating Modal / Popover: Colores Lúcidos (iOS Liquid Glass Card) */}
+      {/* Floating Modal / Popover: Colores Lúcidos (iOS Liquid Glass Sheet) */}
       {isPaletteOpen && (
         <div
-          className="absolute top-full mt-2.5 right-0 z-50 w-92 max-w-[calc(100vw-1.5rem)] liquid-glass liquid-glass--card space-y-3.5 animate-in fade-in zoom-in-95 duration-200 select-none text-white font-sans shadow-2xl border border-white/20"
+          className="absolute top-full mt-2.5 right-0 z-50 w-92 max-w-[calc(100vw-1.5rem)] ios-glass-sheet rounded-[26px] p-4 space-y-3.5 animate-in fade-in zoom-in-95 duration-200 select-none text-white font-sans"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
+            <div className="flex items-center gap-2.5">
               <div
-                className="w-6 h-6 rounded-full flex items-center justify-center border border-white/15 shadow-sm"
+                className="w-8 h-8 rounded-2xl ios-glass-tile flex items-center justify-center"
                 style={{
-                  backgroundColor: `${lucidPrimaryColor}25`,
+                  backgroundColor: `${lucidPrimaryColor}22`,
                 }}
               >
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                <Sparkles className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h4 className="text-xs sm:text-sm font-semibold tracking-tight text-white leading-none">
+                <h4 className="font-aesthetic text-[16px] text-white leading-tight">
                   Colores Lúcidos
                 </h4>
-                <p className="text-[9px] text-white/45 mt-0.5">
+                <p className="font-editorial-serif italic text-[13px] text-white/58 leading-tight">
                   Estilo cromático y óptico de Aura3D
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="text-[9px] font-mono font-medium text-white/60 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10">
+              <span className="text-[10px] font-mono font-semibold tabular-nums text-white/75 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10">
                 {LUCID_THEMES.length + customLucidThemes.length} Temas
               </span>
               <button
                 type="button"
                 onClick={closePalette}
-                className="w-6 h-6 rounded-full flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.12] text-white/60 hover:text-white border border-white/10 transition-all active:scale-95 cursor-pointer"
+                className="w-8 h-8 rounded-full flex items-center justify-center ios-glass-tile ios-press text-white/70 hover:text-white cursor-pointer"
                 aria-label="Cerrar paleta"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -339,49 +340,23 @@ export const LucidToggle: React.FC<LucidToggleProps> = ({
             </div>
           )}
 
-          {/* Segmented Control (3 Pestañas) */}
-          <div className="p-1 rounded-2xl bg-black/40 border border-white/10 backdrop-blur-xl grid grid-cols-3 gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('palettes')}
-              className={`py-1.5 px-2 rounded-xl text-[10.5px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                activeTab === 'palettes'
-                  ? 'bg-white/20 text-white shadow-sm border border-white/15'
-                  : 'text-white/50 hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <Palette className="w-3 h-3" />
-              <span>Paletas</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('custom')}
-              className={`py-1.5 px-2 rounded-xl text-[10.5px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                activeTab === 'custom'
-                  ? 'bg-white/20 text-white shadow-sm border border-white/15'
-                  : 'text-white/50 hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <Sliders className="w-3 h-3" />
-              <span>Personalizar</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('saved')}
-              className={`py-1.5 px-2 rounded-xl text-[10.5px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                activeTab === 'saved'
-                  ? 'bg-white/20 text-white shadow-sm border border-white/15'
-                  : 'text-white/50 hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <Bookmark className="w-3 h-3" />
-              <span>
-                Guardados {customLucidThemes.length > 0 && `(${customLucidThemes.length})`}
-              </span>
-            </button>
-          </div>
+          {/* Segmented Control (3 Pestañas iOS) */}
+          <IOSSegmentedControl
+            options={[
+              { id: 'palettes', label: 'Paletas', icon: Palette },
+              { id: 'custom', label: 'Personalizar', icon: Sliders },
+              {
+                id: 'saved',
+                label: 'Guardados',
+                icon: Bookmark,
+                badge: customLucidThemes.length > 0 ? customLucidThemes.length : undefined,
+              },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+            layoutId="lucid-toggle-tab"
+            ariaLabel="Secciones de colores lúcidos"
+          />
 
           {/* TAB 1: Paletas Duotono Curadas */}
           {activeTab === 'palettes' && (

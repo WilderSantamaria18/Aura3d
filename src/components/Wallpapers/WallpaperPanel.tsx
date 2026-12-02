@@ -213,9 +213,13 @@ export const WallpaperPanel: React.FC = () => {
               )}
             </div>
 
-            {/* Navigation Tabs */}
-            <div className="px-4 pt-3 pb-2 border-b border-white/[0.06]">
-              <div className="glass-input !rounded-2xl flex items-center p-1 overflow-x-auto custom-scrollbar">
+            {/* Navigation Tabs — iOS Liquid Pill */}
+            <div className="px-4 pt-3 pb-2.5 border-b border-white/[0.06]">
+              <div
+                role="tablist"
+                aria-label="Secciones de fondos de pantalla"
+                className="flex items-center gap-0.5 p-1 rounded-full bg-black/35 border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-x-auto custom-scrollbar"
+              >
                 {TABS.map((tab) => {
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
@@ -223,19 +227,21 @@ export const WallpaperPanel: React.FC = () => {
                     <button
                       key={tab.id}
                       type="button"
+                      role="tab"
+                      aria-selected={isActive}
                       onClick={() => setActiveTab(tab.id as any)}
-                      className={`relative flex-1 py-1.5 px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                        isActive ? 'text-white font-bold' : 'text-white/65 hover:text-white'
+                      className={`relative flex-1 py-1.5 px-2.5 rounded-full text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
+                        isActive ? 'text-[#05080f]' : 'text-white/65 hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <motion.div
                           layoutId="wallpaper-active-tab"
-                          className="absolute inset-0 rounded-xl bg-gradient-to-b from-white/30 to-white/10 border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_14px_-4px_rgba(0,0,0,0.5)] z-0"
-                          transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                          className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)] z-0"
+                          transition={IOS_SPRING.snappy}
                         />
                       )}
-                      <Icon className="w-3.5 h-3.5 relative z-10" />
+                      <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
                       <span className="relative z-10">{tab.label}</span>
                     </button>
                   );

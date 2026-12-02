@@ -15,6 +15,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useTrackLogoStore } from '../../stores/trackLogoStore';
 import { useActiveLogo } from '../../hooks/useActiveLogo';
 import { LogoDisc } from './LogoDisc';
+import { IOSSegmentedControl } from './IOSSegmentedControl';
 import {
   DEFAULT_LOGO_APPEARANCE,
   NEON_TINTS,
@@ -157,18 +158,18 @@ export const LogoCropFilterModal: React.FC<LogoCropFilterModalProps> = ({ isOpen
       <div
         role="dialog"
         aria-label="Logo de la canción"
-        className="fixed top-12 sm:top-14 right-3 sm:right-5 left-3 sm:left-auto sm:w-[385px] max-h-[min(660px,calc(100vh-4.5rem))] z-50 rounded-[24px] p-4 shadow-[0_28px_70px_rgba(0,0,0,0.95)] flex flex-col gap-3 pointer-events-auto liquid-glass liquid-glass-card border border-white/15 border-t-white/30 text-white font-sans select-none overflow-y-auto custom-scrollbar"
+        className="fixed top-12 sm:top-14 right-3 sm:right-5 left-3 sm:left-auto sm:w-[388px] max-h-[min(660px,calc(100vh-4.5rem))] z-50 rounded-[26px] p-4 flex flex-col gap-3 pointer-events-auto ios-glass-sheet text-white font-sans select-none overflow-y-auto custom-scrollbar"
       >
         {/* Cabecera */}
         <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-white/[0.08]">
           <div className="min-w-0">
-            <h3 className="text-white font-medium text-[14px] tracking-tight">Logo de la canción</h3>
-            {sourceCopy && <p className="text-[11px] text-white/55 mt-0.5 leading-snug">{sourceCopy}</p>}
+            <h3 className="font-aesthetic text-white text-[17px] leading-tight">Logo de la canción</h3>
+            {sourceCopy && <p className="font-editorial-serif italic text-[13.5px] text-white/60 mt-0.5 leading-snug">{sourceCopy}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 shrink-0 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white/70 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 shrink-0 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer"
             aria-label="Cerrar editor"
           >
             <X className="w-3.5 h-3.5" />
@@ -177,27 +178,16 @@ export const LogoCropFilterModal: React.FC<LogoCropFilterModalProps> = ({ isOpen
 
         {/* Alcance del cambio */}
         {logo.track && (
-          <div role="radiogroup" aria-label="Aplicar a" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/35">
-            {(
-              [
-                { id: 'track', label: 'Solo esta canción' },
-                { id: 'all', label: 'Todas las canciones' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                role="radio"
-                aria-checked={scope === opt.id}
-                type="button"
-                onClick={() => setScope(opt.id)}
-                className={`py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
-                  scope === opt.id ? 'bg-white/[0.14] text-white' : 'text-white/55 hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <IOSSegmentedControl
+            options={[
+              { id: 'track', label: 'Solo esta canción' },
+              { id: 'all', label: 'Todas las canciones' },
+            ]}
+            value={scope}
+            onChange={setScope}
+            layoutId="logo-crop-scope"
+            ariaLabel="Aplicar cambio a"
+          />
         )}
 
         {/* Vista previa: mismo componente que el visualizador */}
@@ -245,32 +235,17 @@ export const LogoCropFilterModal: React.FC<LogoCropFilterModalProps> = ({ isOpen
         )}
         <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
 
-        {/* Pestañas */}
-        <div role="tablist" className="grid grid-cols-2 p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-          {(
-            [
-              { id: 'crop', label: 'Ajustar', icon: Move },
-              { id: 'filters', label: 'Filtros', icon: Palette },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center justify-center gap-2 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-pointer ${
-                  activeTab === tab.id ? 'bg-white/10 text-white' : 'text-white/50 hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Pestañas iOS */}
+        <IOSSegmentedControl
+          options={[
+            { id: 'crop', label: 'Ajustar', icon: Move },
+            { id: 'filters', label: 'Filtros', icon: Palette },
+          ]}
+          value={activeTab}
+          onChange={setActiveTab}
+          layoutId="logo-crop-tab"
+          ariaLabel="Edición del logo"
+        />
 
         {activeTab === 'crop' && (
           <div className="space-y-3">

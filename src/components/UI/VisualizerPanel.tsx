@@ -1,17 +1,15 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { StorageService } from '../../services/storageService';
+import { Check, ChevronDown, Layers, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { ATMOSPHERE_LABELS, ATMOSPHERE_POLICY } from '../../config/vizAtmosphere';
 import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
-import { LUCID_THEMES } from '../../types/audio';
+import { STUDIO_MOODS, useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
 import {
   effectiveValue,
   getVizSchema,
   matchPreset,
   presetSettings,
-  schemaDefaults,
   valueControls,
   clampToControl,
   type ActionControl,
@@ -24,23 +22,20 @@ import {
   type VizGroup,
   type VizModeSchema,
 } from '../../config/vizControls';
+import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 
 /**
- * Panel de ajustes de los visualizadores (todos excepto Rainbow Void).
- *  - Escritorio: panel lateral a la derecha. Móvil: hoja inferior. No hay telón: la escena se sigue viendo y reaccionando.
- *  - Tres niveles: presets y calidad (esenciales), grupos de parámetros (avanzado) y color.
- *  - Se puede plegar a una píldora y recuperar con ratón, toque o teclado.
+ * Panel de ajustes de los visualizadores (Synthwave 3D, Terreno 3D, etc.) con diseño iOS Liquid Glass.
+ *  - Escritorio: panel lateral flotante a la derecha. Móvil: hoja inferior. Sin telón para mantener la escena viva.
+ *  - Tres pestañas con pill deslizante iOS: Esencial (presets/vista), Ajustes (parámetros del modo), Entorno (paleta/atmósfera/calidad).
+ *  - Se puede plegar a una píldora flotante y recuperar con ratón, toque o teclado.
  */
 
-const surface = 'bg-[var(--surface-overlay)] border-[var(--border-medium)]';
+type PanelTabId = 'esencial' | 'ajustes' | 'entorno';
+
 const focusRing =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]';
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70';
 
-/**
- * Huecos que dejan la cabecera (arriba) y la cápsula de reproducción (abajo), para que el panel quede
- * entre ambas y nunca tape botones de la interfaz. Se mide en vivo porque la cabecera cambia de altura
- * según el ancho de pantalla y la cápsula se oculta en modo Zen.
- */
 function useChromeInsets(active: boolean): { top: number; bottom: number } {
   const [insets, setInsets] = useState({ top: 76, bottom: 12 });
   useEffect(() => {
@@ -78,7 +73,8 @@ const formatValue = (c: RangeControl, v: number) => {
   return `${v.toFixed(1)}×`;
 };
 
-// ── Controles ────────────────────────────────────────────────────────────────
+// ── Controles iOS Liquid Glass ───────────────────────────────────────────────
+
 const RangeRow: React.FC<{
   control: RangeControl;
   value: number;
@@ -89,12 +85,15 @@ const RangeRow: React.FC<{
   const describedBy = [control.hint ? `${id}-hint` : '', disabledReason ? `${id}-why` : ''].filter(Boolean).join(' ') || undefined;
   const disabled = !!disabledReason;
   return (
-    <div className={`py-2 ${disabled ? 'opacity-55' : ''}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-[13px] font-medium text-[var(--text-secondary)]">
+    <div className={`py-2 ${disabled ? 'opacity-50' : ''}`}>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-[12.5px] font-medium text-white/85">
           {control.label}
         </label>
-        <output htmlFor={id} className="font-mono text-[12px] tabular-nums text-[var(--text-primary)]">
+        <output
+          htmlFor={id}
+          className="font-mono text-[11px] font-semibold tabular-nums text-white/95 bg-white/[0.08] border border-white/[0.1] px-2 py-0.5 rounded-full"
+        >
           {formatValue(control, value)}
         </output>
       </div>
@@ -108,16 +107,18 @@ const RangeRow: React.FC<{
         disabled={disabled}
         aria-describedby={describedBy}
         onChange={(e) => onChange(clampToControl(control, parseFloat(e.target.value)))}
+        onDoubleClick={() => onChange(control.def)}
+        title="Doble clic para restablecer valor"
         style={{ ['--viz-fill' as string]: `${((value - control.min) / (control.max - control.min)) * 100}%` }}
-        className={`viz-range mt-1 w-full cursor-pointer disabled:cursor-not-allowed ${focusRing}`}
+        className={`viz-range mt-1.5 w-full cursor-pointer disabled:cursor-not-allowed ${focusRing}`}
       />
       {control.hint && (
-        <p id={`${id}-hint`} className="text-[11px] leading-snug text-[var(--text-muted)]">
+        <p id={`${id}-hint`} className="mt-1 text-[11px] leading-snug text-white/45">
           {control.hint}
         </p>
       )}
       {disabledReason && (
-        <p id={`${id}-why`} className="mt-0.5 text-[11px] leading-snug text-[var(--accent-amber)]">
+        <p id={`${id}-why`} className="mt-0.5 text-[11px] leading-snug text-amber-300/90">
           {disabledReason}
         </p>
       )}
@@ -134,7 +135,7 @@ const ToggleRow: React.FC<{
   const id = useId();
   const disabled = !!disabledReason;
   return (
-    <div className={`py-1.5 ${disabled ? 'opacity-55' : ''}`}>
+    <div className={`py-1.5 ${disabled ? 'opacity-50' : ''}`}>
       <button
         type="button"
         role="switch"
@@ -142,22 +143,24 @@ const ToggleRow: React.FC<{
         aria-describedby={`${id}-d`}
         disabled={disabled}
         onClick={() => onChange(!value)}
-        className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[var(--radius-control)] px-2 text-left hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed ${focusRing}`}
+        className={`flex min-h-[42px] w-full items-center justify-between gap-3 rounded-2xl px-2 py-1 text-left transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed cursor-pointer ${focusRing}`}
       >
-        <span className="text-[13px] font-medium text-[var(--text-secondary)]">{control.label}</span>
+        <span className="text-[12.5px] font-medium text-white/88">{control.label}</span>
         <span
           aria-hidden="true"
-          className={`relative h-5 w-9 flex-shrink-0 rounded-full border transition-colors ${
-            value ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/30' : 'border-[var(--border-medium)] bg-[var(--surface-hover)]'
+          className={`relative h-[26px] w-[44px] flex-shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+            value ? 'bg-[#34c759]' : 'bg-white/[0.16]'
           }`}
         >
           <span
-            className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-[var(--text-primary)] transition-all ${value ? 'left-[18px]' : 'left-0.5'}`}
+            className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+              value ? 'translate-x-[18px]' : 'translate-x-0'
+            }`}
           />
         </span>
       </button>
-      <p id={`${id}-d`} className="px-2 text-[11px] leading-snug text-[var(--text-muted)]">
-        {disabledReason ? <span className="text-[var(--accent-amber)]">{disabledReason}</span> : control.hint}
+      <p id={`${id}-d`} className="px-2 text-[11px] leading-snug text-white/45">
+        {disabledReason ? <span className="text-amber-300/90">{disabledReason}</span> : control.hint}
       </p>
     </div>
   );
@@ -184,31 +187,35 @@ const ChoiceGrid: React.FC<{
         title={o.hint ? `${o.label} — ${o.hint}` : o.label}
         disabled={disabled}
         onClick={() => onChange(o.value)}
-        className={`flex min-h-[44px] rounded-[var(--radius-control)] border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed flex-col justify-center ${focusRing} ${
+        className={`flex min-h-[42px] flex-col justify-center rounded-2xl border px-2.5 py-1.5 text-left transition-all cursor-pointer disabled:cursor-not-allowed ios-press ${focusRing} ${
           selected
-            ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12 text-[var(--text-primary)]'
-            : 'border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+            ? 'bg-white text-[#05080f] border-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
+            : 'ios-glass-tile text-white/75 hover:text-white'
         }`}
       >
         <span className="flex items-center gap-1.5 text-[11.5px] font-semibold leading-tight">
           {o.label}
-          {selected && <Check aria-hidden="true" className="ml-auto h-3 w-3 text-[var(--accent-cyan)]" />}
+          {selected && <Check aria-hidden="true" className="ml-auto h-3 w-3 text-[#05080f]" />}
         </span>
-        {o.hint && <span className="text-[10.5px] leading-tight text-[var(--text-muted)]">{o.hint}</span>}
+        {o.hint && (
+          <span className={`text-[10.5px] leading-tight mt-0.5 ${selected ? 'text-[#05080f]/65' : 'text-white/45'}`}>
+            {o.hint}
+          </span>
+        )}
       </button>
     );
   };
 
   return (
-    <div className={`py-2 ${disabled ? 'opacity-55' : ''}`}>
-      <div id={id} className="mb-1.5 text-[13px] font-medium text-[var(--text-secondary)]">
+    <div className={`py-2 ${disabled ? 'opacity-50' : ''}`}>
+      <div id={id} className="mb-1.5 text-[12.5px] font-medium text-white/85">
         {control.label}
       </div>
       <div role="radiogroup" aria-labelledby={id} aria-describedby={disabled ? `${id}-why` : undefined}>
         {control.families ? (
           control.families.map((f) => (
-            <div key={f.id} className="mb-2">
-              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">{f.label}</div>
+            <div key={f.id} className="mb-2.5">
+              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/45">{f.label}</div>
               <div className={`grid ${cols} gap-1.5`}>{control.options.filter((o) => o.family === f.id).map(renderOption)}</div>
             </div>
           ))
@@ -217,7 +224,7 @@ const ChoiceGrid: React.FC<{
         )}
       </div>
       {disabledReason && (
-        <p id={`${id}-why`} className="mt-0.5 text-[11px] leading-snug text-[var(--accent-amber)]">
+        <p id={`${id}-why`} className="mt-0.5 text-[11px] leading-snug text-amber-300/90">
           {disabledReason}
         </p>
       )}
@@ -225,15 +232,13 @@ const ChoiceGrid: React.FC<{
   );
 };
 
-// Instrucciones que se adaptan al dispositivo
 const NoteRow: React.FC<{ control: NoteControl; coarse: boolean }> = ({ control, coarse }) => (
   <div className="py-1.5">
-    <div className="text-[13px] font-medium text-[var(--text-secondary)]">{control.label}</div>
-    <p className="text-[11px] leading-snug text-[var(--text-muted)]">{coarse ? control.coarse : control.fine}</p>
+    <div className="text-[12.5px] font-medium text-white/85">{control.label}</div>
+    <p className="text-[11px] leading-snug text-white/48">{coarse ? control.coarse : control.fine}</p>
   </div>
 );
 
-// Seguimiento de manos/cuerpo: distingue «no compatible», «requiere permiso», «listo» y «activo» con capacidades reales
 type TrackingState = 'unsupported' | 'denied' | 'prompt' | 'ready' | 'active';
 const TrackingRow: React.FC<{ control: TrackingControl; active: boolean; onToggle: () => void }> = ({ control, active, onToggle }) => {
   const [perm, setPerm] = useState<'unknown' | 'granted' | 'denied' | 'prompt'>('unknown');
@@ -251,7 +256,7 @@ const TrackingRow: React.FC<{ control: TrackingControl; active: boolean; onToggl
         sync();
         s.addEventListener('change', sync);
       })
-      .catch(() => undefined); // Safari/Firefox no exponen el permiso de cámara: queda «requiere permiso»
+      .catch(() => undefined);
     return () => {
       cancelled = true;
       status?.removeEventListener('change', sync);
@@ -277,22 +282,30 @@ const TrackingRow: React.FC<{ control: TrackingControl; active: boolean; onToggl
   return (
     <div className="py-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-[var(--text-secondary)]">{control.label}</span>
+        <span className="text-[12.5px] font-medium text-white/85">{control.label}</span>
         <span
           data-testid="tracking-state"
-          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-            state === 'active' ? 'bg-[var(--accent-emerald)]/20 text-[var(--accent-emerald)]' : disabled ? 'bg-[var(--surface-active)] text-[var(--text-muted)]' : 'bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]'
+          className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+            state === 'active'
+              ? 'bg-[#34c759]/20 text-[#34c759]'
+              : disabled
+                ? 'bg-white/[0.08] text-white/45'
+                : 'bg-amber-400/15 text-amber-300'
           }`}
         >
           {label[state]}
         </span>
       </div>
-      <p className="text-[11px] leading-snug text-[var(--text-muted)]">{explain[state]}</p>
+      <p className="mt-0.5 text-[11px] leading-snug text-white/48">{explain[state]}</p>
       <button
         type="button"
         disabled={disabled}
         onClick={onToggle}
-        className={`mt-1.5 min-h-[44px] w-full rounded-[var(--radius-control)] border border-[var(--border-medium)] text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-45 ${focusRing}`}
+        className={`mt-2 min-h-[42px] w-full rounded-2xl text-[12.5px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ios-press ${focusRing} ${
+          active
+            ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
+            : 'ios-glass-tile text-white/85 hover:text-white'
+        }`}
       >
         {active ? 'Desactivar seguimiento' : 'Activar seguimiento'}
       </button>
@@ -305,40 +318,40 @@ const ActionRow: React.FC<{ control: ActionControl }> = ({ control }) => (
     <button
       type="button"
       onClick={() => window.dispatchEvent(new CustomEvent(control.event))}
-      className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-medium)] text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${focusRing}`}
+      className={`flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl ios-glass-tile text-[12.5px] font-semibold text-white/85 hover:text-white cursor-pointer ios-press ${focusRing}`}
     >
       <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
       {control.label}
     </button>
-    {control.hint && <p className="mt-1 px-1 text-[11px] leading-snug text-[var(--text-muted)]">{control.hint}</p>}
+    {control.hint && <p className="mt-1 px-1 text-[11px] leading-snug text-white/48">{control.hint}</p>}
   </div>
 );
 
-const Section: React.FC<{ group: VizGroup; defaultOpen: boolean; children: React.ReactNode }> = ({ group, defaultOpen, children }) => {
+const GroupedCard: React.FC<{ group: VizGroup; defaultOpen: boolean; children: React.ReactNode }> = ({ group, defaultOpen, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return (
-    <section className="border-t border-[var(--border-subtle)]">
+    <section className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] overflow-hidden">
       <h3>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((o) => !o)}
-          className={`flex min-h-[44px] w-full items-center justify-between px-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] ${focusRing}`}
+          className={`flex min-h-[42px] w-full items-center justify-between px-3.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60 hover:text-white transition-colors cursor-pointer ${focusRing}`}
         >
-          {group.title}
-          <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+          <span>{group.title}</span>
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-white/50 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
       </h3>
-      <div id={id} hidden={!open} className="px-4 pb-2">
+      <div id={id} hidden={!open} className="px-3.5 pb-3 pt-0.5 border-t border-white/[0.06]">
         {children}
       </div>
     </section>
   );
 };
 
-// ── Panel ────────────────────────────────────────────────────────────────────
+// ── Panel Principal ──────────────────────────────────────────────────────────
 export const VisualizerPanel: React.FC = () => {
   const {
     visualizerMode,
@@ -352,12 +365,6 @@ export const VisualizerPanel: React.FC = () => {
     effectiveTier,
     setPerformanceTier,
     mouseEffectsEnabled,
-    isLucid,
-    toggleLucidMode,
-    lucidTheme,
-    setLucidTheme,
-    vrMode,
-    setVrMode,
   } = usePlayerStore(
     useShallow((s) => ({
       visualizerMode: s.visualizerMode,
@@ -371,19 +378,30 @@ export const VisualizerPanel: React.FC = () => {
       effectiveTier: s.effectiveTier,
       setPerformanceTier: s.setPerformanceTier,
       mouseEffectsEnabled: s.mouseEffectsEnabled,
-      isLucid: s.isLucid,
-      toggleLucidMode: s.toggleLucidMode,
-      lucidTheme: s.lucidTheme,
-      setLucidTheme: s.setLucidTheme,
-      vrMode: s.vrMode,
-      setVrMode: s.setVrMode,
+    }))
+  );
+
+  const {
+    studioMood,
+    setStudioMood,
+    livingAlbumBackdrop,
+    toggleLivingAlbumBackdrop,
+    edgeLightMode,
+    setEdgeLightMode,
+  } = useAestheticStore(
+    useShallow((s) => ({
+      studioMood: s.studioMood,
+      setStudioMood: s.setStudioMood,
+      livingAlbumBackdrop: s.livingAlbumBackdrop,
+      toggleLivingAlbumBackdrop: s.toggleLivingAlbumBackdrop,
+      edgeLightMode: s.edgeLightMode,
+      setEdgeLightMode: s.setEdgeLightMode,
     }))
   );
 
   const schema: VizModeSchema | null = getVizSchema(visualizerMode);
   const [collapsed, setCollapsed] = useState(false);
-  // En pantallas estrechas los grupos arrancan plegados para dejar ver la escena
-  const isNarrow = useMemo(() => typeof window !== 'undefined' && window.innerWidth < 768, []);
+  const [activeTab, setActiveTab] = useState<PanelTabId>('esencial');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const insets = useChromeInsets(isOpen && !!schema);
@@ -398,7 +416,6 @@ export const VisualizerPanel: React.FC = () => {
     return { ...(blobSettings as unknown as Record<string, unknown>), mouseEffectsEnabled, coarsePointer };
   }, [blobSettings, mouseEffectsEnabled, coarsePointer]);
 
-  /** Escribe un valor de control en blobSettings */
   const writeControl = useCallback(
     (key: string, value: unknown, _fromStore?: boolean) => {
       updateBlobSettings({ [key]: value } as never);
@@ -413,16 +430,28 @@ export const VisualizerPanel: React.FC = () => {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
-  // Al abrir, el foco pasa al panel para que el teclado empiece ahí; al cerrar vuelve a donde estaba
+  const hasPresets = !!schema && schema.presets.length > 0;
+  const hasEssentials = hasPresets || !!schema?.cameras;
+
   useEffect(() => {
     if (!isOpen || !schema) return;
     const previous = document.activeElement as HTMLElement | null;
     setCollapsed(false);
+    setActiveTab(hasEssentials ? 'esencial' : 'ajustes');
     headingRef.current?.focus({ preventScroll: true });
     return () => previous?.focus?.({ preventScroll: true });
-  }, [isOpen, schema?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, schema?.mode, hasEssentials]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hasPresets = !!schema && schema.presets.length > 0;
+  const tabOptions: IOSSegmentOption<PanelTabId>[] = useMemo(() => {
+    const list: IOSSegmentOption<PanelTabId>[] = [];
+    if (hasEssentials) {
+      list.push({ id: 'esencial', label: 'Esencial', icon: Sparkles });
+    }
+    list.push({ id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal });
+    list.push({ id: 'entorno', label: 'Entorno', icon: Layers });
+    return list;
+  }, [hasEssentials]);
+
   const active = schema && hasPresets ? matchPreset(schema, ctx, cameraPreset) : null;
 
   const applyPreset = useCallback(
@@ -454,10 +483,11 @@ export const VisualizerPanel: React.FC = () => {
 
   if (!isOpen || !schema || blobSettings?.isUiHidden) return null;
 
-  const isDefault = valueControls(schema).every((c) => {
-    const v = effectiveValue(c, ctx);
-    return typeof v === 'number' ? Math.abs(v - (c.def as number)) < 1e-6 : v === c.def;
-  }) && (!schema.defaultCamera || cameraPreset === schema.defaultCamera);
+  const isDefault =
+    valueControls(schema).every((c) => {
+      const v = effectiveValue(c, ctx);
+      return typeof v === 'number' ? Math.abs(v - (c.def as number)) < 1e-6 : v === c.def;
+    }) && (!schema.defaultCamera || cameraPreset === schema.defaultCamera);
 
   if (collapsed) {
     return (
@@ -466,11 +496,11 @@ export const VisualizerPanel: React.FC = () => {
         onClick={() => setCollapsed(false)}
         aria-label={`Abrir ajustes de ${schema.title}`}
         style={{ bottom: insets.bottom, ['--viz-top' as string]: `${insets.top}px` }}
-        className={`fixed right-3 z-40 flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-[12px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-card)] pointer-events-auto md:!bottom-auto md:top-[var(--viz-top)] ${surface} ${focusRing}`}
+        className={`fixed right-3 z-40 flex min-h-[44px] items-center gap-2.5 rounded-full px-4 text-[12.5px] font-semibold text-white ios-glass-chrome ios-press cursor-pointer pointer-events-auto md:!bottom-auto md:top-[var(--viz-top)] ${focusRing}`}
       >
-        <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-[var(--accent-cyan)]" />
-        {schema.title}
-        {hasPresets && <span className="text-[var(--text-muted)]">· {active ? active.name : 'Personalizado'}</span>}
+        <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-white/85" />
+        <span className="font-aesthetic text-[13.5px]">{schema.title}</span>
+        {hasPresets && <span className="text-white/55 font-normal">· {active ? active.name : 'Personalizado'}</span>}
       </button>
     );
   }
@@ -490,32 +520,34 @@ export const VisualizerPanel: React.FC = () => {
         }
       }}
       style={{ bottom: insets.bottom, ['--viz-top' as string]: `${insets.top}px` }}
-      className={`pointer-events-auto md:top-[var(--viz-top)] fixed inset-x-2 z-40 flex max-h-[42dvh] flex-col rounded-[var(--radius-modal)] border font-sans text-[var(--text-primary)] shadow-[var(--shadow-card)] md:inset-x-auto md:right-3 md:max-h-none md:w-[352px] ${surface}`}
+      className="pointer-events-auto md:top-[var(--viz-top)] fixed inset-x-2 z-40 flex max-h-[54dvh] flex-col rounded-[28px] ios-glass-sheet font-sans text-white md:inset-x-auto md:right-3 md:max-h-none md:w-[364px] overflow-hidden"
     >
-      {/* Cabecera */}
-      <div className="flex items-start justify-between gap-2 px-4 pb-2 pt-3">
+      {/* Cabecera iOS Editorial */}
+      <div className="flex items-start justify-between gap-2 px-4 pb-3 pt-4 border-b border-white/[0.08]">
         <div className="min-w-0">
-          <h2 ref={headingRef} tabIndex={-1} className="truncate text-[15px] font-semibold tracking-tight outline-none">
+          <h2 ref={headingRef} tabIndex={-1} className="truncate font-aesthetic text-[18px] text-white leading-tight outline-none">
             {schema.title}
           </h2>
-          <p className="text-[11px] text-[var(--text-muted)]">Ajustes del visualizador</p>
+          <p className="font-editorial-serif italic text-[14px] text-white/60 leading-snug mt-0.5">
+            Ajustes del visualizador
+          </p>
         </div>
-        <div className="flex flex-shrink-0 items-center gap-1">
+        <div className="flex flex-shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={toggleFullscreen}
             aria-label={fullscreenLabel}
             title={fullscreenLabel}
-            className={`flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${focusRing}`}
+            className={`flex h-9 w-9 items-center justify-center rounded-full ios-glass-tile text-white/75 hover:text-white cursor-pointer ios-press ${focusRing}`}
           >
-            {isFullscreen ? <Minimize2 aria-hidden="true" className="h-4 w-4" /> : <Maximize2 aria-hidden="true" className="h-4 w-4" />}
+            {isFullscreen ? <Minimize2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />}
           </button>
           <button
             type="button"
             onClick={() => setCollapsed(true)}
             aria-label="Ocultar panel y ver la escena"
             title="Ocultar panel"
-            className={`flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${focusRing}`}
+            className={`flex h-9 w-9 items-center justify-center rounded-full ios-glass-tile text-white/75 hover:text-white cursor-pointer ios-press ${focusRing}`}
           >
             <ChevronDown aria-hidden="true" className="h-4 w-4 md:-rotate-90" />
           </button>
@@ -523,256 +555,325 @@ export const VisualizerPanel: React.FC = () => {
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Cerrar ajustes"
-            className={`flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${focusRing}`}
+            className={`flex h-9 w-9 items-center justify-center rounded-full ios-glass-tile text-white/75 hover:text-white cursor-pointer ios-press ${focusRing}`}
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {/* Esenciales: presets (solo en modos que los definen) */}
-        {hasPresets && (
-        <div className="px-4 pb-3">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span id="viz-preset-label" className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
-              Preset
-            </span>
-            <span
-              data-testid="preset-state"
-              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                active ? 'bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)]' : 'bg-[var(--surface-active)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {active ? active.name : 'Personalizado'}
-            </span>
-          </div>
-          <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-3 gap-1.5 md:grid-cols-1">
-            {schema.presets.map((p) => {
-              const selected = active?.id === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => applyPreset(p.id)}
-                  title={p.desc}
-                  className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-control)] border px-2 py-1.5 text-center transition-colors md:justify-between md:px-3 md:text-left ${focusRing} ${
-                    selected
-                      ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12'
-                      : 'border-[var(--border-subtle)] hover:bg-[var(--surface-hover)]'
-                  }`}
-                >
-                  <span className="min-w-0">
-                    <span className="block text-[13px] font-semibold leading-tight">{p.name}</span>
-                    <span className="hidden text-[11px] leading-tight text-[var(--text-muted)] md:block">{p.desc}</span>
+      {/* Navegación por Pestañas iOS */}
+      <div className="px-4 pt-3 pb-2.5 border-b border-white/[0.06]">
+        <IOSSegmentedControl
+          options={tabOptions}
+          value={activeTab}
+          onChange={setActiveTab}
+          layoutId="visualizer-panel-tab"
+          ariaLabel="Secciones de ajustes del visualizador"
+        />
+      </div>
+
+      {/* Cuerpo */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 custom-scrollbar pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+        {/* TAB: ESENCIAL (Presets + Vista/Cámara) */}
+        {activeTab === 'esencial' && (
+          <>
+            {hasPresets && (
+              <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3.5">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span id="viz-preset-label" className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55">
+                    Preset de escena
                   </span>
-                  {selected && <Check aria-hidden="true" className="hidden h-4 w-4 flex-shrink-0 text-[var(--accent-cyan)] md:block" />}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-muted)] md:hidden">{(active ?? schema.presets[0]) && active ? active.desc : 'Ningún preset coincide con los ajustes actuales'}</p>
-        </div>
-        )}
-
-        {/* Cámara (solo modos con vistas) */}
-        {schema.cameras && (
-          <Section group={{ id: 'view', title: 'Vista', controls: [] }} defaultOpen>
-            <div role="radiogroup" aria-label="Cámara" className="grid grid-cols-5 gap-1 md:grid-cols-5">
-              {schema.cameras.map((c) => {
-                const selected = cameraPreset === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    title={c.hint}
-                    onClick={() => setCameraPreset(c.id)}
-                    className={`min-h-[44px] rounded-[var(--radius-control)] border px-1 text-[11px] font-medium transition-colors ${focusRing} ${
-                      selected
-                        ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12 text-[var(--text-primary)]'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+                  <span
+                    data-testid="preset-state"
+                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                      active ? 'bg-white text-[#05080f]' : 'bg-white/[0.1] text-white/80'
                     }`}
                   >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-muted)]" aria-live="polite">
-              {schema.cameras.find((c) => c.id === cameraPreset)?.hint}
-            </p>
-          </Section>
-        )}
-
-        {/* Avanzado: grupos del modo */}
-        {schema.groups.map((g, i) => (
-          <Section key={g.id} group={g} defaultOpen={i === 0 && !isNarrow}>
-            {g.controls.map((c) => {
-              if (c.kind === 'action') return <ActionRow key={c.key} control={c} />;
-              if (c.kind === 'note') return <NoteRow key={c.key} control={c} coarse={coarsePointer} />;
-              if (c.kind === 'tracking') return <TrackingRow key={c.key} control={c} active={vrMode} onToggle={() => setVrMode(!vrMode)} />;
-              const why = c.disabledReason?.(ctx) ?? null;
-              const v = effectiveValue(c, ctx);
-              if (c.kind === 'range')
-                return <RangeRow key={c.key} control={c} value={v as number} disabledReason={why} onChange={(n) => writeControl(c.key, n, c.store)} />;
-              if (c.kind === 'toggle')
-                return <ToggleRow key={c.key} control={c} value={v as boolean} disabledReason={why} onChange={(b) => writeControl(c.key, b, c.store)} />;
-              return (
-                <ChoiceGrid
-                  key={c.key}
-                  control={c}
-                  value={String(v)}
-                  disabledReason={why}
-                  onChange={(val) => writeControl(c.key, c.numeric ? Number(val) : val, c.store)}
-                />
-              );
-            })}
-          </Section>
-        ))}
-
-        {/* Color */}
-        <Section group={{ id: 'palette', title: 'Paleta', controls: [] }} defaultOpen={false}>
-          <ToggleRow
-            control={{ kind: 'toggle', key: 'lucid', label: 'Modo Lúcido', def: false, hint: 'Temas de color fijos en lugar de los que propone la canción.' }}
-            value={isLucid}
-            disabledReason={null}
-            onChange={() => toggleLucidMode()}
-          />
-          {isLucid && (
-            <div role="radiogroup" aria-label="Tema Lúcido" className="mt-1 grid grid-cols-2 gap-1.5">
-              {LUCID_THEMES.map((t) => {
-                const selected = lucidTheme.id === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setLucidTheme(t)}
-                    className={`flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border px-2 text-left text-[12px] ${focusRing} ${
-                      selected
-                        ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12'
-                        : 'border-[var(--border-subtle)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    <span aria-hidden="true" className="flex -space-x-1">
-                      <span className="h-3.5 w-3.5 rounded-full border border-black/40" style={{ backgroundColor: t.primary }} />
-                      <span className="h-3.5 w-3.5 rounded-full border border-black/40" style={{ backgroundColor: t.secondary }} />
-                    </span>
-                    <span className="truncate">{t.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </Section>
-
-        {/* Fondo: atmósferas que combinan con este visualizador */}
-        {schema && ATMOSPHERE_POLICY[schema.mode] && (
-          <Section group={{ id: 'background', title: 'Fondo', controls: [] }} defaultOpen={false}>
-            {(() => {
-              const policy = ATMOSPHERE_POLICY[schema.mode]!;
-              const current = (blobSettings?.backgroundAtmosphere ?? 'none') as BackgroundAtmosphere;
-              const options: BackgroundAtmosphere[] = ['none', ...policy.recommended];
-              if (!options.includes(current)) options.push(current);
-              return (
-                <div className="py-2">
-                  <div id="viz-atmo-label" className="mb-1.5 text-[13px] font-medium text-[var(--text-secondary)]">
-                    Atmósfera
-                  </div>
-                  <div role="radiogroup" aria-labelledby="viz-atmo-label" className="grid grid-cols-2 gap-1.5">
-                    {options.map((o) => {
-                      const selected = current === o;
-                      return (
-                        <button
-                          key={o}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          onClick={() => updateBlobSettings({ backgroundAtmosphere: o })}
-                          className={`flex min-h-[44px] flex-col justify-center rounded-[var(--radius-control)] border px-2.5 py-1.5 text-left ${focusRing} ${
-                            selected
-                              ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12'
-                              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
-                          }`}
-                        >
-                          <span className="text-[12px] font-semibold leading-tight">{ATMOSPHERE_LABELS[o]}</span>
-                          {policy.recommended.includes(o) && <span className="text-[10.5px] leading-tight text-[var(--text-muted)]">Recomendada</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-muted)]">{policy.note}</p>
+                    {active ? active.name : 'Personalizado'}
+                  </span>
                 </div>
-              );
-            })()}
-          </Section>
+                <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-3 gap-1.5 md:grid-cols-1">
+                  {schema.presets.map((p) => {
+                    const selected = active?.id === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => applyPreset(p.id)}
+                        title={p.desc}
+                        className={`flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border px-2.5 py-2 text-center transition-all cursor-pointer md:justify-between md:px-3.5 md:text-left ios-press ${focusRing} ${
+                          selected
+                            ? 'bg-white text-[#05080f] border-white shadow-[0_8px_20px_-6px_rgba(0,0,0,0.5)]'
+                            : 'ios-glass-tile text-white/80 hover:text-white'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold leading-tight">{p.name}</span>
+                          <span className={`hidden text-[11px] leading-tight mt-0.5 md:block ${selected ? 'text-[#05080f]/65' : 'text-white/48'}`}>
+                            {p.desc}
+                          </span>
+                        </span>
+                        {selected && <Check aria-hidden="true" className="hidden h-4 w-4 flex-shrink-0 text-[#05080f] md:block" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[11px] leading-snug text-white/50 md:hidden">
+                  {active ? active.desc : 'Ningún preset coincide con los ajustes actuales'}
+                </p>
+              </div>
+            )}
+
+            {schema.cameras && (
+              <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3.5">
+                <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55">
+                  Ángulo de cámara
+                </div>
+                <div role="radiogroup" aria-label="Cámara" className="grid grid-cols-5 gap-1.5">
+                  {schema.cameras.map((c) => {
+                    const selected = cameraPreset === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        title={c.hint}
+                        onClick={() => setCameraPreset(c.id)}
+                        className={`min-h-[42px] rounded-xl border px-1 text-[11px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
+                          selected
+                            ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[11px] leading-snug text-white/50" aria-live="polite">
+                  {schema.cameras.find((c) => c.id === cameraPreset)?.hint}
+                </p>
+              </div>
+            )}
+          </>
         )}
 
-        {/* Comodidad y rendimiento (comunes) */}
-        <Section group={{ id: 'system', title: 'Calidad y comodidad', controls: [] }} defaultOpen={false}>
-          <div className="py-2">
-            <div id="viz-quality-label" className="mb-1.5 text-[13px] font-medium text-[var(--text-secondary)]">
-              Calidad gráfica
-            </div>
-            <div role="radiogroup" aria-labelledby="viz-quality-label" className="grid grid-cols-3 gap-1.5">
-              {(['high', 'medium', 'eco'] as const).map((t) => {
-                const selected = performanceTier === t;
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setPerformanceTier(t)}
-                    className={`min-h-[44px] rounded-[var(--radius-control)] border text-[12px] font-medium ${focusRing} ${
-                      selected
-                        ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/12'
-                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    {t === 'high' ? 'Alta' : t === 'medium' ? 'Media' : 'Eco'}
-                  </button>
-                );
-              })}
-            </div>
-            {effectiveTier !== performanceTier && (
-              <p className="mt-1 text-[11px] leading-snug text-[var(--accent-amber)]">
-                La calidad automática está limitando a «{effectiveTier === 'medium' ? 'Media' : effectiveTier === 'eco' ? 'Eco' : 'Alta'}» para mantener la fluidez.
-              </p>
-            )}
+        {/* TAB: AJUSTES (Grupos del visualizador) */}
+        {activeTab === 'ajustes' && (
+          <div className="space-y-2.5">
+            {schema.groups.map((g, i) => (
+              <GroupedCard key={g.id} group={g} defaultOpen={i < 2}>
+                {g.controls.map((c) => {
+                  if (c.kind === 'action') return <ActionRow key={c.key} control={c} />;
+                  if (c.kind === 'note') return <NoteRow key={c.key} control={c} coarse={coarsePointer} />;
+                  if (c.kind === 'tracking') return null;
+                  const why = c.disabledReason?.(ctx) ?? null;
+                  const v = effectiveValue(c, ctx);
+                  if (c.kind === 'range')
+                    return <RangeRow key={c.key} control={c} value={v as number} disabledReason={why} onChange={(n) => writeControl(c.key, n, c.store)} />;
+                  if (c.kind === 'toggle')
+                    return <ToggleRow key={c.key} control={c} value={v as boolean} disabledReason={why} onChange={(b) => writeControl(c.key, b, c.store)} />;
+                  return (
+                    <ChoiceGrid
+                      key={c.key}
+                      control={c}
+                      value={String(v)}
+                      disabledReason={why}
+                      onChange={(val) => writeControl(c.key, c.numeric ? Number(val) : val, c.store)}
+                    />
+                  );
+                })}
+              </GroupedCard>
+            ))}
           </div>
-          <ToggleRow
-            control={{
-              kind: 'toggle',
-              key: 'vizReducedMotion',
-              label: 'Movimiento reducido',
-              def: false,
-              hint: 'Modera balanceos, torsión y cambios de campo de visión. La respuesta luminosa se mantiene.',
-            }}
-            value={(blobSettings?.vizReducedMotion ?? (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) as boolean}
-            disabledReason={null}
-            onChange={(b) => updateBlobSettings({ vizReducedMotion: b })}
-          />
-        </Section>
+        )}
+
+        {/* TAB: ENTORNO (Paleta + Fondo + Calidad y comodidad) */}
+        {activeTab === 'entorno' && (
+          <div className="space-y-2.5">
+            {/* Ambiente de Color (Studio Moods en lugar de Lucid) */}
+            <GroupedCard group={{ id: 'palette', title: 'Ambiente de color', controls: [] }} defaultOpen>
+              <div role="radiogroup" aria-label="Ambiente de color" className="py-1.5 grid grid-cols-2 gap-1.5">
+                {STUDIO_MOODS.map((m) => {
+                  const selected = studioMood === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setStudioMood(m.id)}
+                      title={m.desc}
+                      className={`flex min-h-[42px] items-center gap-2 rounded-2xl border px-2.5 text-left text-[12px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
+                        selected
+                          ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                          : 'ios-glass-tile text-white/80 hover:text-white'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 rounded-full border border-black/30 shrink-0"
+                        style={{
+                          background:
+                            m.id === 'cover'
+                              ? 'conic-gradient(#ffb340, #fb7185, #38bdf8, #34c759, #ffb340)'
+                              : `linear-gradient(135deg, ${m.primary}, ${m.secondary})`,
+                        }}
+                      />
+                      <span className="truncate">{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <ToggleRow
+                control={{
+                  kind: 'toggle',
+                  key: 'livingBackdrop',
+                  label: 'Fondo vivo de portada (Kawarp)',
+                  def: true,
+                  hint: 'Mezcla la carátula difuminada detrás del visualizador.',
+                }}
+                value={livingAlbumBackdrop}
+                disabledReason={null}
+                onChange={() => toggleLivingAlbumBackdrop()}
+              />
+
+              <div className="pt-1.5">
+                <div className="mb-1.5 text-[12px] font-medium text-white/80">Luces de borde (Edge Light)</div>
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-black/35 border border-white/[0.08]">
+                  {(
+                    [
+                      { id: 'perimeter25', label: '25' },
+                      { id: 'orbit', label: 'Órbita' },
+                      { id: 'pulse', label: 'Pulso' },
+                      { id: 'off', label: 'Off' },
+                    ] as { id: EdgeLightMode; label: string }[]
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setEdgeLightMode(mode.id)}
+                      className={`h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                        edgeLightMode === mode.id ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </GroupedCard>
+
+            {/* Fondo / Atmósfera */}
+            {ATMOSPHERE_POLICY[schema.mode] && (
+              <GroupedCard group={{ id: 'background', title: 'Atmósfera de fondo', controls: [] }} defaultOpen>
+                {(() => {
+                  const policy = ATMOSPHERE_POLICY[schema.mode]!;
+                  const current = (blobSettings?.backgroundAtmosphere ?? 'none') as BackgroundAtmosphere;
+                  const options: BackgroundAtmosphere[] = ['none', ...policy.recommended];
+                  if (!options.includes(current)) options.push(current);
+                  return (
+                    <div className="py-1.5">
+                      <div role="radiogroup" aria-label="Atmósfera" className="grid grid-cols-2 gap-1.5">
+                        {options.map((o) => {
+                          const selected = current === o;
+                          return (
+                            <button
+                              key={o}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => updateBlobSettings({ backgroundAtmosphere: o })}
+                              className={`flex min-h-[44px] flex-col justify-center rounded-2xl border px-3 py-1.5 text-left transition-all cursor-pointer ios-press ${focusRing} ${
+                                selected
+                                  ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                                  : 'ios-glass-tile text-white/80 hover:text-white'
+                              }`}
+                            >
+                              <span className="text-[12px] font-semibold leading-tight">{ATMOSPHERE_LABELS[o]}</span>
+                              {policy.recommended.includes(o) && (
+                                <span className={`text-[10.5px] leading-tight mt-0.5 ${selected ? 'text-[#05080f]/65' : 'text-white/45'}`}>
+                                  Recomendada
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-2 text-[11px] leading-snug text-white/48">{policy.note}</p>
+                    </div>
+                  );
+                })()}
+              </GroupedCard>
+            )}
+
+            {/* Calidad y comodidad */}
+            <GroupedCard group={{ id: 'system', title: 'Calidad y comodidad', controls: [] }} defaultOpen>
+              <div className="py-1.5">
+                <div id="viz-quality-label" className="mb-1.5 text-[12.5px] font-medium text-white/85">
+                  Calidad gráfica
+                </div>
+                <div role="radiogroup" aria-labelledby="viz-quality-label" className="grid grid-cols-3 gap-1.5">
+                  {(['high', 'medium', 'eco'] as const).map((t) => {
+                    const selected = performanceTier === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setPerformanceTier(t)}
+                        className={`min-h-[40px] rounded-xl border text-[12px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
+                          selected
+                            ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
+                        }`}
+                      >
+                        {t === 'high' ? 'Alta' : t === 'medium' ? 'Media' : 'Eco'}
+                      </button>
+                    );
+                  })}
+                </div>
+                {effectiveTier !== performanceTier && (
+                  <p className="mt-1.5 text-[11px] leading-snug text-amber-300/90">
+                    La calidad automática está limitando a «{effectiveTier === 'medium' ? 'Media' : effectiveTier === 'eco' ? 'Eco' : 'Alta'}» para mantener la fluidez.
+                  </p>
+                )}
+              </div>
+              <ToggleRow
+                control={{
+                  kind: 'toggle',
+                  key: 'vizReducedMotion',
+                  label: 'Movimiento reducido',
+                  def: false,
+                  hint: 'Modera balanceos, torsión y cambios de campo de visión. La respuesta luminosa se mantiene.',
+                }}
+                value={(blobSettings?.vizReducedMotion ?? (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) as boolean}
+                disabledReason={null}
+                onChange={(b) => updateBlobSettings({ vizReducedMotion: b })}
+              />
+            </GroupedCard>
+          </div>
+        )}
       </div>
 
       {/* Pie: restaurar */}
-      <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-4 py-2">
+      <div className="flex items-center justify-between gap-2 border-t border-white/[0.08] px-4 py-2.5 bg-black/15">
         <button
           type="button"
           onClick={reset}
           disabled={isDefault}
-          className={`flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-45 ${focusRing}`}
+          className={`flex min-h-[38px] items-center gap-2 rounded-full px-3.5 text-[12px] font-semibold ios-glass-tile text-white/80 hover:text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ios-press ${focusRing}`}
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
           Restaurar {schema.title}
         </button>
-        <span className="text-[10.5px] text-[var(--text-muted)]">Esc cierra</span>
+        <span className="text-[11px] font-mono text-white/40">Esc cierra</span>
       </div>
     </aside>
   );

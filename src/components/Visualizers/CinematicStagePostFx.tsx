@@ -13,13 +13,10 @@
  *  6. Atmospheric Floating Lyrics Projection (visionOS Glass).
  */
 
-import React, { useRef, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useRef, useEffect } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { AudioEngine } from '../../services/audioEngine';
 import { hexToRgba } from '../../types/audio';
-import { useLyrics } from '../../hooks/useLyrics';
-import { useLyricSync } from '../../hooks/useLyricSync';
 
 interface DustParticle {
   x: number;
@@ -57,22 +54,6 @@ export const CinematicStagePostFx: React.FC = () => {
   const isLucid = usePlayerStore((s) => s.isLucid);
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
-  const isLyricsOpen = usePlayerStore((s) => s.isLyricsOpen);
-  const isKaraokeFullscreen = usePlayerStore((s) => s.isKaraokeFullscreen);
-
-  // Atmospheric lyrics in 3D stage
-  const { lyricsData } = useLyrics();
-  const emptyRefList = useMemo(() => [], []);
-  const { activeLineIndex } = useLyricSync(lyricsData.lines, emptyRefList);
-  const currentLyricLine =
-    activeLineIndex >= 0 && lyricsData.lines[activeLineIndex]
-      ? lyricsData.lines[activeLineIndex].text
-      : null;
-  const showAtmosphericLyrics =
-    isPlaying &&
-    !isLyricsOpen &&
-    !isKaraokeFullscreen &&
-    Boolean(currentLyricLine && currentLyricLine.trim());
 
   // DOM & Canvas Refs
   const bloomRef = useRef<HTMLDivElement>(null);
@@ -509,38 +490,11 @@ export const CinematicStagePostFx: React.FC = () => {
       {/* ── 7. Cinematic Warp Flash (Scene Metamorphosis Bloom) ── */}
       <div
         ref={flashRef}
-        className="absolute inset-0 pointer-events-none transition-all duration-500 ease-out opacity-0 mix-blend-screen"
+        className="absolute inset-0 pointer-events-none transition-opacity duration-500 ease-out opacity-0 mix-blend-screen"
         style={{
-          background: `radial-gradient(circle at center, ${hexToRgba(primaryColor, 0.65)} 0%, ${hexToRgba(secondaryColor, 0.25)} 50%, transparent 75%)`,
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
+          background: `radial-gradient(circle at center, ${hexToRgba(primaryColor, 0.58)} 0%, ${hexToRgba(secondaryColor, 0.22)} 50%, transparent 75%)`,
         }}
       />
-
-      {/* ── 8. Atmospheric 3D Floating Lyrics Projection (visionOS Glass Aesthetic) ── */}
-      <AnimatePresence mode="wait">
-        {showAtmosphericLyrics && (
-          <motion.div
-            key={`atmo-lyric-${activeLineIndex}-${currentLyricLine}`}
-            initial={{ opacity: 0, y: 14, filter: 'blur(10px)', scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)', scale: 1 }}
-            exit={{ opacity: 0, y: -12, filter: 'blur(8px)', scale: 0.98 }}
-            transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute top-16 sm:top-20 inset-x-4 flex justify-center pointer-events-none z-30 select-none text-center"
-          >
-            <div className="max-w-2xl px-5 py-2.5 rounded-2xl bg-black/35 backdrop-blur-xl border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.7)]">
-              <p
-                className="text-base sm:text-xl font-bold tracking-tight text-white leading-snug drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
-                style={{
-                  textShadow: `0 0 24px ${primaryColor}66, 0 2px 10px rgba(0,0,0,0.8)`,
-                }}
-              >
-                {currentLyricLine}
-              </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

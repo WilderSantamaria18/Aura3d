@@ -152,7 +152,7 @@ export const LandingMinimal: React.FC = () => {
         <KineticLyricsWall focusedDisc={focusedDisc} isPlaying={isPlaying} />
 
         {/* Acto 4 + Acto 5: Anatomía Interactiva del Estudio + Cierre Monolito */}
-        <StudioAnatomyBand focusedDisc={focusedDisc} onEnterStudio={handleEnter} />
+        <StudioAnatomyBand focusedDisc={focusedDisc} isPlaying={isPlaying} onEnterStudio={handleEnter} />
       </main>
 
       {/* Fundido suave al entrar al estudio 3D */}

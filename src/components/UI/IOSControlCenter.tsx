@@ -4,33 +4,28 @@ import {
   Headphones,
   Waves,
   Sparkles,
-  Sun,
-  Moon,
-  Monitor,
-  Camera,
-  Piano,
   Image,
   Maximize,
   Minimize,
-  Mic,
-  Cast,
   Disc3,
   Keyboard,
   Clock,
-  SlidersHorizontal,
   Gauge,
-  Layers,
+  Globe,
   AlignCenter,
   ScanLine,
+  EyeOff,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { useTranslation } from 'react-i18next';
+import { changeLanguage } from '../../i18n';
 import { usePlayerStore } from '../../stores/playerStore';
-import { useAestheticStore } from '../../stores/aestheticStore';
+import {
+  STUDIO_MOODS,
+  useAestheticStore,
+  type EdgeLightMode,
+} from '../../stores/aestheticStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
-import { useRecorderStore } from '../../store/recorderStore';
-import { useThemeManager } from '../../services/themeService';
-import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { IOS_SPRING, iosPopoverVariants } from '../../motion/iosSprings';
 
 interface IOSControlCenterProps {
@@ -41,10 +36,11 @@ interface IOSControlCenterProps {
 }
 
 /**
- * IOSControlCenter — Centro de Control modular estilo iOS 18 / 26 Liquid Glass.
+ * IOSControlCenter — Centro de Estilo y Ajustes iOS Liquid Glass.
  *
- * Agrupa DSP espacial, tema/apariencia, entradas de audio y herramientas de estudio
- * en una cuadrícula Bento táctil sin `backdrop-filter` anidados.
+ * Reemplaza el antiguo Modo Lúcido con 6 Studio Moods curados + modo adaptativo por
+ * portada, controles directos de Edge Light 25, Portada Viva Kawarp, Letras Flotantes,
+ * audio espacial (8D / Reverb / Crossfade) y sistema. Sin cámara, EQ ni capturas.
  */
 export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   isOpen,
@@ -52,12 +48,14 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   isFullscreen,
   onToggleFullscreen,
 }) => {
-  const { mode: themeMode, setThemeMode, accent: currentAccent, setAccentColor, availableAccents } = useThemeManager();
+  const { i18n } = useTranslation();
+  const currentLang = i18n.language?.startsWith('en') ? 'en' : 'es';
+
   const {
     edgeLightMode,
-    cycleEdgeLightMode,
-    isCoverFlowOpen,
-    toggleCoverFlow,
+    setEdgeLightMode,
+    studioMood,
+    setStudioMood,
     livingAlbumBackdrop,
     toggleLivingAlbumBackdrop,
     floatingLyricsStrip,
@@ -65,17 +63,15 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   } = useAestheticStore(
     useShallow((s) => ({
       edgeLightMode: s.edgeLightMode,
-      cycleEdgeLightMode: s.cycleEdgeLightMode,
-      isCoverFlowOpen: s.isCoverFlowOpen,
-      toggleCoverFlow: s.toggleCoverFlow,
+      setEdgeLightMode: s.setEdgeLightMode,
+      studioMood: s.studioMood,
+      setStudioMood: s.setStudioMood,
       livingAlbumBackdrop: s.livingAlbumBackdrop,
       toggleLivingAlbumBackdrop: s.toggleLivingAlbumBackdrop,
       floatingLyricsStrip: s.floatingLyricsStrip,
       toggleFloatingLyricsStrip: s.toggleFloatingLyricsStrip,
     }))
   );
-  const { toggleMicrophone, startSystemCapture, isCapturing } = useAudioPlayerActions();
-  const { connectSpotify, disconnectSpotify } = useSpotifyPlayer();
 
   const {
     is8DAudioActive,
@@ -84,18 +80,10 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     toggleCrossfade,
     reverbPreset,
     setReverbPreset,
-    masteringPreset,
-    setMasteringPreset,
-    isMicActive,
-    isSpotifyConnected,
-    isCameraStudioOpen,
-    toggleCameraStudio,
-    isAirInstrumentsActive,
-    setAirInstrumentsActive,
     sleepTimerMinutes,
     setSleepTimer,
     performanceTier,
-    cyclePerformanceTier,
+    setPerformanceTier,
     updateBlobSettings,
     toggleShortcutsModal,
     setCommandPaletteOpen,
@@ -107,18 +95,10 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
       toggleCrossfade: s.toggleCrossfade,
       reverbPreset: s.reverbPreset,
       setReverbPreset: s.setReverbPreset,
-      masteringPreset: s.masteringPreset,
-      setMasteringPreset: s.setMasteringPreset,
-      isMicActive: s.isMicActive,
-      isSpotifyConnected: s.isSpotifyConnected,
-      isCameraStudioOpen: s.isCameraStudioOpen,
-      toggleCameraStudio: s.toggleCameraStudio,
-      isAirInstrumentsActive: s.isAirInstrumentsActive,
-      setAirInstrumentsActive: s.setAirInstrumentsActive,
       sleepTimerMinutes: s.sleepTimerMinutes,
       setSleepTimer: s.setSleepTimer,
       performanceTier: s.performanceTier,
-      cyclePerformanceTier: s.cyclePerformanceTier,
+      setPerformanceTier: s.setPerformanceTier,
       updateBlobSettings: s.updateBlobSettings,
       toggleShortcutsModal: s.toggleShortcutsModal,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
@@ -131,29 +111,25 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     setReverbPreset(order[(idx + 1) % order.length]);
   };
 
-  const cycleMastering = () => {
-    const order = ['off', 'smart_loudness', 'punchy_club', 'warm_tape', 'vocal_clarity'] as const;
-    const idx = order.indexOf(masteringPreset);
-    setMasteringPreset(order[(idx + 1) % order.length]);
-  };
-
   return (
     <AnimatePresence>
       {isOpen && (
         <motion.div
           role="dialog"
-          aria-label="Centro de Control iOS"
+          aria-label="Estilo y ajustes del estudio"
           variants={iosPopoverVariants}
           initial="initial"
           animate="animate"
           exit="exit"
-          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-3 w-auto sm:w-[344px] ios-glass-sheet rounded-[28px] p-3.5 z-50 text-white select-none font-sans flex flex-col gap-3"
+          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[368px] max-h-[84dvh] overflow-y-auto custom-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
         >
-          {/* Header */}
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
-              <span className="font-aesthetic text-[15px] text-white">Centro de Control</span>
+          {/* Cabecera */}
+          <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
+            <div>
+              <h3 className="font-aesthetic text-[17px] text-white leading-tight">Estilo y Ajustes</h3>
+              <p className="font-editorial-serif italic text-[13.5px] text-white/60 leading-snug">
+                Color, atmósfera y reproducción
+              </p>
             </div>
             <button
               type="button"
@@ -161,34 +137,177 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 setCommandPaletteOpen(true);
                 onClose();
               }}
-              className="ios-glass-tile rounded-full px-2.5 py-1 text-[11px] font-mono text-white/75 hover:text-white flex items-center gap-1 cursor-pointer"
-              title="Abrir Spotlight / Paleta de comandos (⌘K)"
+              className="h-8 px-3 rounded-full ios-glass-tile ios-press text-[11px] font-mono font-semibold text-white/80 hover:text-white cursor-pointer"
+              title="Abrir búsqueda rápida de comandos (Ctrl+K)"
             >
-              <span>⌘K</span>
+              ⌘K
             </button>
           </div>
 
-          {/* Bloque 1: Cuadrícula Bento 2×2 — DSP Rápido */}
+          {/* 1. Paleta Editorial (Reemplaza Lucid con opciones curadas + Adaptativo por Portada) */}
+          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/55">
+                Ambiente de color
+              </span>
+              <span className="text-[11px] text-white/60">
+                {STUDIO_MOODS.find((m) => m.id === studioMood)?.label}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {STUDIO_MOODS.map((mood) => {
+                const selected = studioMood === mood.id;
+                return (
+                  <button
+                    key={mood.id}
+                    type="button"
+                    onClick={() => setStudioMood(mood.id)}
+                    title={mood.desc}
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition-colors cursor-pointer ios-press ${
+                      selected
+                        ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                        : 'ios-glass-tile text-white/80 hover:text-white'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/25"
+                      style={{
+                        background:
+                          mood.id === 'cover'
+                            ? 'conic-gradient(#ffb340, #fb7185, #38bdf8, #34c759, #ffb340)'
+                            : `linear-gradient(135deg, ${mood.primary}, ${mood.secondary})`,
+                      }}
+                    />
+                    <span className="text-[11.5px] font-semibold truncate">{mood.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Escenario Visual: Switches Verdes Apple + Selector Edge Light */}
+          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/55 block">
+              Escenario visual
+            </span>
+
+            {/* Fondo Vivo (Kawarp) */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={livingAlbumBackdrop}
+              onClick={toggleLivingAlbumBackdrop}
+              className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Image className="w-4 h-4 text-white/75 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-semibold text-white">Fondo vivo de portada</div>
+                  <div className="text-[11px] text-white/50 truncate">Difuminado Kawarp detrás del visualizador</div>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+                  livingAlbumBackdrop ? 'bg-[#34c759]' : 'bg-white/[0.16]'
+                }`}
+              >
+                <span
+                  className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+                    livingAlbumBackdrop ? 'translate-x-[18px]' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            {/* Letras Flotantes */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={floatingLyricsStrip}
+              onClick={toggleFloatingLyricsStrip}
+              className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlignCenter className="w-4 h-4 text-white/75 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-semibold text-white">Letras flotantes</div>
+                  <div className="text-[11px] text-white/50 truncate">Muestra el verso actual sobre la escena</div>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+                  floatingLyricsStrip ? 'bg-[#34c759]' : 'bg-white/[0.16]'
+                }`}
+              >
+                <span
+                  className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+                    floatingLyricsStrip ? 'translate-x-[18px]' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </button>
+
+            {/* Edge Light 25 Nodos */}
+            <div className="pt-1.5 border-t border-white/[0.06] space-y-1.5">
+              <div className="flex items-center gap-2 px-1 text-[12px] font-semibold text-white/85">
+                <ScanLine className="w-3.5 h-3.5 text-white/70" />
+                <span>Luces de borde (Edge Light)</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-black/35 border border-white/[0.08]">
+                {(
+                  [
+                    { id: 'perimeter25', label: '25 Nodos' },
+                    { id: 'orbit', label: 'Órbita' },
+                    { id: 'pulse', label: 'Pulso' },
+                    { id: 'off', label: 'Off' },
+                  ] as { id: EdgeLightMode; label: string }[]
+                ).map((mode) => {
+                  const active = edgeLightMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setEdgeLightMode(mode.id)}
+                      className={`relative h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                        active ? 'text-[#05080f]' : 'text-white/65 hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="ios-cc-edgelight-pill"
+                          transition={IOS_SPRING.snappy}
+                          className="absolute inset-0 rounded-full bg-white"
+                        />
+                      )}
+                      <span className="relative z-10">{mode.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Audio Espacial & Acciones Rápidas */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={toggle8DAudio}
               aria-pressed={is8DAudioActive}
-              className={`ios-glass-tile rounded-[18px] p-3 min-h-[60px] flex items-center gap-2.5 text-left cursor-pointer ${
-                is8DAudioActive ? 'is-active' : ''
+              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+                is8DAudioActive
+                  ? 'bg-white text-[#05080f] border-white'
+                  : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  is8DAudioActive ? 'bg-cyan-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Headphones className="w-4 h-4" />
-              </div>
+              <Headphones className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight text-white truncate">Audio 8D</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5">
-                  {is8DAudioActive ? 'Activo' : 'Desactivado'}
+                <div className="text-[12px] font-semibold leading-tight">Audio 8D</div>
+                <div className={`text-[10.5px] leading-tight mt-0.5 ${is8DAudioActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                  {is8DAudioActive ? 'Activo' : 'Apagado'}
                 </div>
               </div>
             </button>
@@ -197,44 +316,17 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               type="button"
               onClick={cycleReverb}
               aria-pressed={reverbPreset !== 'off'}
-              className={`ios-glass-tile rounded-[18px] p-3 min-h-[60px] flex items-center gap-2.5 text-left cursor-pointer ${
-                reverbPreset !== 'off' ? 'is-active' : ''
+              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+                reverbPreset !== 'off'
+                  ? 'bg-white text-[#05080f] border-white'
+                  : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  reverbPreset !== 'off' ? 'bg-cyan-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Waves className="w-4 h-4" />
-              </div>
+              <Waves className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight text-white truncate">Reverb</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5 capitalize truncate">
+                <div className="text-[12px] font-semibold leading-tight">Reverb</div>
+                <div className={`text-[10.5px] leading-tight mt-0.5 capitalize truncate ${reverbPreset !== 'off' ? 'text-[#05080f]/65' : 'text-white/50'}`}>
                   {reverbPreset === 'off' ? 'Directo' : reverbPreset}
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={cycleMastering}
-              aria-pressed={masteringPreset !== 'off'}
-              className={`ios-glass-tile rounded-[18px] p-3 min-h-[60px] flex items-center gap-2.5 text-left cursor-pointer ${
-                masteringPreset !== 'off' ? 'is-active' : ''
-              }`}
-            >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  masteringPreset !== 'off' ? 'bg-emerald-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight text-white truncate">Mastering</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5 truncate">
-                  {masteringPreset === 'off' ? 'Bypass' : masteringPreset.replace('_', ' ')}
                 </div>
               </div>
             </button>
@@ -243,338 +335,132 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               type="button"
               onClick={toggleCrossfade}
               aria-pressed={isCrossfadeActive}
-              className={`ios-glass-tile rounded-[18px] p-3 min-h-[60px] flex items-center gap-2.5 text-left cursor-pointer ${
-                isCrossfadeActive ? 'is-active' : ''
+              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+                isCrossfadeActive
+                  ? 'bg-white text-[#05080f] border-white'
+                  : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  isCrossfadeActive ? 'bg-violet-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Disc3 className="w-4 h-4" />
-              </div>
+              <Disc3 className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold leading-tight text-white truncate">Crossfade</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5">
+                <div className="text-[12px] font-semibold leading-tight">Crossfade</div>
+                <div className={`text-[10.5px] leading-tight mt-0.5 ${isCrossfadeActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
                   {isCrossfadeActive ? 'Suave' : 'Apagado'}
                 </div>
               </div>
             </button>
-          </div>
-
-          {/* Bloque 1b: Experiencia Visual iBaila (Edge Light 25, Cover Flow, Portada Viva, Letras Strip) */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={cycleEdgeLightMode}
-              aria-pressed={edgeLightMode !== 'off'}
-              className={`ios-glass-tile rounded-[18px] p-2.5 min-h-[54px] flex items-center gap-2.5 text-left cursor-pointer ${
-                edgeLightMode !== 'off' ? 'is-active' : ''
-              }`}
-              title="Cambiar modo de iluminación perimetral de 25 nodos"
-            >
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                  edgeLightMode !== 'off' ? 'bg-cyan-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <ScanLine className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold leading-tight text-white truncate">Edge Light 25</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5 capitalize truncate">
-                  {edgeLightMode === 'perimeter25' ? '25 Nodos' : edgeLightMode === 'orbit' ? 'Órbita' : edgeLightMode === 'pulse' ? 'Pulso' : 'Off'}
-                </div>
-              </div>
-            </button>
 
             <button
               type="button"
               onClick={() => {
-                toggleCoverFlow();
+                useWallpaperStore.getState().setPanelOpen(true);
                 onClose();
               }}
-              aria-pressed={isCoverFlowOpen}
-              className={`ios-glass-tile rounded-[18px] p-2.5 min-h-[54px] flex items-center gap-2.5 text-left cursor-pointer ${
-                isCoverFlowOpen ? 'is-active' : ''
-              }`}
-              title="Abrir carrusel 3D Cover Flow (Atajo: C)"
+              className="min-h-[54px] rounded-2xl ios-glass-tile px-3 py-2 flex items-center gap-2.5 text-left text-white/85 hover:text-white transition-colors cursor-pointer ios-press"
             >
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                  isCoverFlowOpen ? 'bg-amber-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Layers className="w-4 h-4" />
-              </div>
+              <Sparkles className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12px] font-semibold leading-tight text-white truncate">Cover Flow 3D</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5 truncate">Atajo C</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleLivingAlbumBackdrop}
-              aria-pressed={livingAlbumBackdrop}
-              className={`ios-glass-tile rounded-[18px] p-2.5 min-h-[54px] flex items-center gap-2.5 text-left cursor-pointer ${
-                livingAlbumBackdrop ? 'is-active' : ''
-              }`}
-              title="Activar fondo vivo con la carátula en movimiento"
-            >
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                  livingAlbumBackdrop ? 'bg-emerald-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <Image className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold leading-tight text-white truncate">Portada Viva</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5">
-                  {livingAlbumBackdrop ? 'Activa' : 'Apagada'}
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleFloatingLyricsStrip}
-              aria-pressed={floatingLyricsStrip}
-              className={`ios-glass-tile rounded-[18px] p-2.5 min-h-[54px] flex items-center gap-2.5 text-left cursor-pointer ${
-                floatingLyricsStrip ? 'is-active' : ''
-              }`}
-              title="Mostrar franja flotante minimalista de letras sobre la escena"
-            >
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                  floatingLyricsStrip ? 'bg-cyan-400 text-black' : 'bg-white/10 text-white/80'
-                }`}
-              >
-                <AlignCenter className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold leading-tight text-white truncate">Letras Strip</div>
-                <div className="text-[11px] text-white/60 leading-tight mt-0.5">
-                  {floatingLyricsStrip ? 'Flotando' : 'Ocultas'}
-                </div>
+                <div className="text-[12px] font-semibold leading-tight">Fondos 4K</div>
+                <div className="text-[10.5px] text-white/50 leading-tight mt-0.5">Galería e IA</div>
               </div>
             </button>
           </div>
 
-          {/* Bloque 2: Apariencia iOS (Dark / Auto / Light) + Acentos */}
-          <div className="ios-glass-tile rounded-[20px] p-2.5 flex flex-col gap-2.5">
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-black/25">
-              {(
-                [
-                  { id: 'dark', label: 'Oscuro', icon: Moon },
-                  { id: 'auto', label: 'Auto', icon: Monitor },
-                  { id: 'light', label: 'Claro', icon: Sun },
-                ] as const
-              ).map((opt) => {
-                const Icon = opt.icon;
-                const active = themeMode === opt.id;
-                return (
+          {/* 4. Calidad Gráfica y Temporizador */}
+          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white/85">
+                <Gauge className="w-3.5 h-3.5 text-white/70" />
+                Calidad
+              </span>
+              <div className="flex gap-1 p-0.5 rounded-full bg-black/35 border border-white/[0.08]">
+                {(['high', 'medium', 'eco'] as const).map((tier) => (
                   <button
-                    key={opt.id}
+                    key={tier}
                     type="button"
-                    onClick={() => setThemeMode(opt.id)}
-                    className={`relative h-8 rounded-full flex items-center justify-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
-                      active ? 'text-white' : 'text-white/60 hover:text-white/90'
+                    onClick={() => setPerformanceTier(tier)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                      performanceTier === tier ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
                     }`}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="ios-cc-theme-pill"
-                        transition={IOS_SPRING.snappy}
-                        className="absolute inset-0 rounded-full bg-white/16 border border-white/20"
-                      />
-                    )}
-                    <Icon className="w-3.5 h-3.5 relative z-10" />
-                    <span className="relative z-10">{opt.label}</span>
+                    {tier === 'high' ? 'Alta' : tier === 'medium' ? 'Media' : 'Eco'}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
 
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11.5px] text-white/65 font-medium">Acento</span>
-              <div className="flex items-center gap-2">
-                {availableAccents.map((acc) => {
-                  const selected = currentAccent === acc.id;
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => setAccentColor(acc.id)}
-                      aria-label={`Color de acento ${acc.label}`}
-                      className={`w-6 h-6 rounded-full ios-press cursor-pointer border-2 ${
-                        selected ? 'border-white scale-110' : 'border-transparent opacity-80 hover:opacity-100'
-                      }`}
-                      style={{ backgroundColor: acc.hex }}
-                    />
-                  );
-                })}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white/85">
+                <Clock className="w-3.5 h-3.5 text-white/70" />
+                Temporizador
+              </span>
+              <div className="flex gap-1 p-0.5 rounded-full bg-black/35 border border-white/[0.08]">
+                {[0, 15, 30].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => setSleepTimer(mins)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                      sleepTimerMinutes === mins ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    {mins === 0 ? 'Off' : `${mins}m`}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Bloque 3: Entradas y Estudio (Botones circulares 44px tipo iOS) */}
-          <div className="grid grid-cols-5 gap-2">
-            {[
-              {
-                label: 'Mic',
-                icon: Mic,
-                active: isMicActive,
-                onClick: () => toggleMicrophone(),
-              },
-              {
-                label: 'Sistema',
-                icon: Cast,
-                active: isCapturing,
-                onClick: () => startSystemCapture(),
-              },
-              {
-                label: 'Spotify',
-                icon: Disc3,
-                active: isSpotifyConnected,
-                onClick: () => (isSpotifyConnected ? disconnectSpotify() : connectSpotify()),
-              },
-              {
-                label: 'Cámara',
-                icon: Camera,
-                active: isCameraStudioOpen,
-                onClick: () => {
-                  toggleCameraStudio();
-                  onClose();
-                },
-              },
-              {
-                label: 'Air',
-                icon: Piano,
-                active: isAirInstrumentsActive,
-                onClick: () => {
-                  setAirInstrumentsActive(!isAirInstrumentsActive);
-                  onClose();
-                },
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={item.onClick}
-                  aria-pressed={item.active}
-                  className="flex flex-col items-center gap-1 cursor-pointer group"
-                >
-                  <span
-                    className={`w-11 h-11 rounded-full flex items-center justify-center ios-glass-tile ${
-                      item.active ? 'is-active text-cyan-300' : 'text-white/80 group-hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  <span className="text-[11px] text-white/70 font-medium">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Bloque 4: Accesos rápidos inferiores */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                useWallpaperStore.getState().togglePanel();
-                onClose();
-              }}
-              className="ios-glass-tile rounded-[16px] px-3 h-11 flex items-center gap-2 text-[12px] font-medium text-white/85 hover:text-white cursor-pointer"
-            >
-              <Image className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="truncate">Wallpapers</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                useRecorderStore.getState().openModal('cards');
-                onClose();
-              }}
-              className="ios-glass-tile rounded-[16px] px-3 h-11 flex items-center gap-2 text-[12px] font-medium text-white/85 hover:text-white cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
-              <span className="truncate">Social 9:16</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={cyclePerformanceTier}
-              className="ios-glass-tile rounded-[16px] px-3 h-11 flex items-center justify-between text-[12px] font-medium text-white/85 hover:text-white cursor-pointer"
-              title="Cambiar nivel gráfico GPU"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <Gauge className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>GPU</span>
-              </span>
-              <span className="text-[11px] font-mono uppercase text-cyan-300">{performanceTier}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = sleepTimerMinutes === 0 ? 15 : sleepTimerMinutes === 15 ? 30 : 0;
-                setSleepTimer(next);
-              }}
-              className="ios-glass-tile rounded-[16px] px-3 h-11 flex items-center justify-between text-[12px] font-medium text-white/85 hover:text-white cursor-pointer"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Sleep</span>
-              </span>
-              <span className="text-[11px] font-mono text-amber-300">
-                {sleepTimerMinutes === 0 ? 'Off' : `${sleepTimerMinutes}m`}
-              </span>
-            </button>
-          </div>
-
-          {/* Footer: Modo Galería, Pantalla Completa, Atajos */}
-          <div className="flex items-center justify-between pt-2 border-t border-white/10">
+          {/* 5. Pie de utilidades rápidas */}
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={() => {
                 updateBlobSettings({ isUiHidden: true });
                 onClose();
               }}
-              className="text-[12px] font-medium text-white/75 hover:text-cyan-300 ios-press px-2 py-1 rounded-lg cursor-pointer"
+              className="h-10 rounded-2xl ios-glass-tile ios-press flex flex-col items-center justify-center gap-0.5 text-white/80 hover:text-white cursor-pointer"
+              title="Ocultar interfaz (G)"
             >
-              Modo Galería (G)
+              <EyeOff className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-semibold">Ocultar</span>
             </button>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  toggleShortcutsModal();
-                  onClose();
-                }}
-                aria-label="Atajos de teclado"
-                className="w-9 h-9 rounded-full ios-glass-tile flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-              >
-                <Keyboard className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleFullscreen();
-                  onClose();
-                }}
-                aria-label="Pantalla completa"
-                className="w-9 h-9 rounded-full ios-glass-tile flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-              >
-                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-              </button>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleFullscreen();
+                onClose();
+              }}
+              className="h-10 rounded-2xl ios-glass-tile ios-press flex flex-col items-center justify-center gap-0.5 text-white/80 hover:text-white cursor-pointer"
+              title="Pantalla completa (F)"
+            >
+              {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+              <span className="text-[10px] font-semibold">Pantalla</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                toggleShortcutsModal();
+                onClose();
+              }}
+              className="h-10 rounded-2xl ios-glass-tile ios-press flex flex-col items-center justify-center gap-0.5 text-white/80 hover:text-white cursor-pointer"
+              title="Atajos de teclado (?)"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-semibold">Atajos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => changeLanguage(currentLang === 'es' ? 'en' : 'es')}
+              className="h-10 rounded-2xl ios-glass-tile ios-press flex flex-col items-center justify-center gap-0.5 text-white/80 hover:text-white cursor-pointer"
+              title="Cambiar idioma"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-mono font-semibold uppercase">{currentLang}</span>
+            </button>
           </div>
         </motion.div>
       )}

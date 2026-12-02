@@ -315,23 +315,6 @@ export const UniversalCommandPalette: React.FC = () => {
       },
     },
     {
-      id: 'tool_lucid_wallpaper_sync',
-      title: 'Combinar Colores Lúcidos con Fondo de Pantalla (Armonía Neón)',
-      category: 'Herramientas',
-      icon: Sparkles,
-      action: () => {
-        usePlayerStore.getState().combineWithWallpaper();
-      },
-      badge: 'Neón 4K',
-    },
-    {
-      id: 'tool_eq',
-      title: 'Abrir Ecualizador Paramétrico FabFilter Pro-Q',
-      category: 'Herramientas',
-      icon: Sliders,
-      action: () => setEqualizerOpen(true),
-    },
-    {
       id: 'tool_stats',
       title: 'Ver Estadísticas de Escucha & Concentración',
       category: 'Herramientas',
@@ -351,13 +334,6 @@ export const UniversalCommandPalette: React.FC = () => {
       category: 'Herramientas',
       icon: Music,
       action: () => setSidebarOpen(true),
-    },
-    {
-      id: 'tool_story_card',
-      title: 'Crear Tarjeta Estética para Historias 9:16 (Instagram / TikTok)',
-      category: 'Herramientas',
-      icon: Sparkles,
-      action: () => setStoryCardOpen(true),
     },
     {
       id: 'tool_infinite_radio',

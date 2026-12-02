@@ -1,9 +1,20 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
-import { Play, Pause, ChevronLeft, ChevronRight, X, AlignLeft, Sparkles } from 'lucide-react';
+import {
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  X,
+  AlignLeft,
+  Sparkles,
+  Disc3,
+  Radio,
+} from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from './CoverFlowKawarpBackdrop';
+import { IOSSegmentedControl } from '../UI/IOSSegmentedControl';
 
 export interface CoverFlowLyricLine {
   time: number;
@@ -18,8 +29,15 @@ export interface CoverFlowItem {
   coverUrl?: string;
   accent: string;
   secondary: string;
+  sourceType?: 'local' | 'spotify' | 'youtube' | 'radio' | string;
   /** Estrofas opcionales (usadas en demos sin archivo .lrc) */
   demoLyrics?: string[];
+}
+
+export interface CoverFlowSourceInfo {
+  isSpotifyActive: boolean;
+  isSpotifyConnected: boolean;
+  onConnectSpotify?: () => void;
 }
 
 interface CoverFlowCarouselProps {
@@ -28,6 +46,14 @@ interface CoverFlowCarouselProps {
   isPlaying?: boolean;
   onSelectCenter?: (item: CoverFlowItem, index: number) => void;
   onPlayItem?: (item: CoverFlowItem, index: number) => void;
+  onSkipNext?: () => void;
+  onSkipPrev?: () => void;
+  /** Progreso en segundos (usado en el deck minimalista del modo overlay) */
+  currentTime?: number;
+  duration?: number;
+  onSeekTime?: (time: number) => void;
+  /** Estado de detección Spotify */
+  sourceInfo?: CoverFlowSourceInfo;
   /** 'overlay' = Visualizador completo fullscreen en el estudio; 'embedded' = Escaparate interactivo en Landing */
   variant?: 'overlay' | 'embedded';
   /** En modo embedded, omite el fondo Kawarp interno cuando el padre ya pinta su propio fondo Kawarp a pantalla completa */
@@ -37,8 +63,15 @@ interface CoverFlowCarouselProps {
   lyricsLines?: CoverFlowLyricLine[];
   activeLyricIndex?: number;
   onSeekLyric?: (time: number) => void;
-  /** Proveedor externo de FFT para modo Landing demo */
+  /** Proveedor externo de FFT / pulso musical (Spotify o Landing demo) */
   getSignal?: () => { bass: number; mids: number; treble: number; energy: number; raw?: Uint8Array };
+}
+
+function formatClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 /**
@@ -81,7 +114,7 @@ function buildEditorialCoverUri(item: CoverFlowItem, index: number): string {
 }
 
 /**
- * Espectro minimalista de líneas finas integrado en la base del Cover Flow.
+ * Espectro minimalista líquido (onda simétrica de filamentos finos) integrado en Cover Flow.
  * Pause-on-Idle estricto: dibuja una línea serena en pausa y detiene el bucle RAF.
  */
 const MinimalFlowSpectrum: React.FC<{
@@ -99,7 +132,7 @@ const MinimalFlowSpectrum: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const BAR_COUNT = 44;
+    const BAR_COUNT = 48;
     const heights = new Float32Array(BAR_COUNT);
     let rafId = 0;
     let isRunning = false;
@@ -109,7 +142,7 @@ const MinimalFlowSpectrum: React.FC<{
     const fit = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = canvas.clientWidth || 320;
-      h = canvas.clientHeight || 36;
+      h = canvas.clientHeight || 34;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -118,73 +151,75 @@ const MinimalFlowSpectrum: React.FC<{
 
     const drawStatic = () => {
       ctx.clearRect(0, 0, w, h);
-      const gap = 5;
-      const bw = Math.max(2, (w - gap * (BAR_COUNT - 1)) / BAR_COUNT);
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      const cy = h / 2;
+      const gap = w / BAR_COUNT;
+      const bw = Math.max(1.5, gap * 0.42);
       for (let i = 0; i < BAR_COUNT; i++) {
-        const x = i * (bw + gap);
-        ctx.fillRect(x, h / 2 - 1, bw, 2);
+        const edgeFade = Math.sin((i / (BAR_COUNT - 1)) * Math.PI);
+        const bh = 2 + edgeFade * 3.5;
+        const x = i * gap + (gap - bw) * 0.5;
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, cy - bh / 2, bw, bh, bw / 2);
+        } else {
+          ctx.rect(x, cy - bh / 2, bw, bh);
+        }
+        ctx.fill();
       }
     };
 
-    const loop = () => {
-      rafId = 0;
-      if (document.hidden) {
+    const loop = (now: number) => {
+      if (!propsRef.current.active || document.hidden) {
         isRunning = false;
-        return;
-      }
-
-      const cur = propsRef.current;
-      let raw: Uint8Array | undefined;
-      let bass = 0;
-      if (cur.active) {
-        if (cur.getSignal) {
-          const s = cur.getSignal();
-          raw = s.raw;
-          bass = s.bass;
-        } else {
-          const f = AudioEngine.getInstance().getFrequencyData();
-          raw = f.raw;
-          bass = f.bass || 0;
-        }
-      }
-
-      let maxH = 0;
-      for (let i = 0; i < BAR_COUNT; i++) {
-        let target = 0;
-        if (cur.active && raw && raw.length > 0) {
-          // Simetría desde el centro hacia los extremos (estética minimalista de instrumento)
-          const centerDist = Math.abs(i - (BAR_COUNT - 1) / 2) / ((BAR_COUNT - 1) / 2);
-          const bin = Math.min(raw.length - 1, Math.floor(Math.pow(centerDist, 1.25) * raw.length * 0.55));
-          target = (raw[bin] / 255) * 0.92 + bass * 0.14 * (1 - centerDist);
-        }
-        heights[i] += (target - heights[i]) * (target > heights[i] ? 0.36 : 0.14);
-        if (heights[i] > maxH) maxH = heights[i];
-      }
-
-      if (!cur.active && maxH < 0.008) {
         drawStatic();
-        isRunning = false;
         return;
       }
+
+      const sig = propsRef.current.getSignal
+        ? propsRef.current.getSignal()
+        : (() => {
+            const f = AudioEngine.getInstance().getFrequencyData();
+            return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.energy, raw: f.raw };
+          })();
 
       ctx.clearRect(0, 0, w, h);
-      const gap = 5;
-      const bw = Math.max(2, (w - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+      const gap = w / BAR_COUNT;
+      const bw = Math.max(1.8, gap * 0.44);
+      const t = now * 0.004;
+      const cy = h / 2;
+
       for (let i = 0; i < BAR_COUNT; i++) {
-        const x = i * (bw + gap);
-        const bh = Math.max(2.5, heights[i] * (h - 4));
-        const y = (h - bh) / 2;
-        const alpha = 0.28 + heights[i] * 0.72;
-        ctx.fillStyle = i % 3 === 0 ? cur.accent : `rgba(255,255,255,${alpha.toFixed(2)})`;
-        ctx.globalAlpha = alpha;
-        if (typeof ctx.roundRect === 'function') {
-          ctx.beginPath();
-          ctx.roundRect(x, y, bw, bh, bw / 2);
-          ctx.fill();
+        const norm = i / (BAR_COUNT - 1);
+        // Espejo simétrico desde el centro para una silueta líquida auténtica
+        const sym = Math.abs(norm - 0.5) * 2;
+        const edgeFade = Math.pow(Math.sin(norm * Math.PI), 0.75);
+        let target = 0.08;
+
+        if (sig.raw && sig.raw.length > 0) {
+          const binIdx = Math.min(sig.raw.length - 1, Math.floor(sym * sig.raw.length * 0.55));
+          target = sig.raw[binIdx] / 255;
         } else {
-          ctx.fillRect(x, y, bw, bh);
+          const wave = 0.5 + 0.5 * Math.sin(t + i * 0.42);
+          target = (sig.bass * (1 - sym) + sig.mids * 0.55 + sig.treble * sym) * (0.45 + wave * 0.55);
         }
+
+        const shaped = Math.min(1, Math.max(0.08, target * edgeFade * 1.15));
+        heights[i] += (shaped - heights[i]) * 0.24;
+
+        const bh = Math.max(2.5, heights[i] * (h - 4));
+        const x = i * gap + (gap - bw) * 0.5;
+        const y = cy - bh / 2;
+
+        ctx.fillStyle = heights[i] > 0.46 ? propsRef.current.accent : 'rgba(255,255,255,0.88)';
+        ctx.globalAlpha = 0.28 + heights[i] * 0.72;
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, y, bw, bh, bw / 2);
+        } else {
+          ctx.rect(x, y, bw, bh);
+        }
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
       rafId = requestAnimationFrame(loop);
@@ -207,11 +242,12 @@ const MinimalFlowSpectrum: React.FC<{
     };
   }, [active]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="w-[240px] sm:w-[340px] h-8 block" />;
+  return <canvas ref={canvasRef} aria-hidden="true" className="w-[230px] sm:w-[320px] h-8 block" />;
 });
 
 /**
- * CoverFlowCarousel — Visualizador Minimalista Completo 3D + Kawarp Líquido + Letras Aesthetic en Negrita
+ * CoverFlowCarousel — Visualizador Minimalista 3D con detección Spotify, vinilo cinético,
+ * fondo Kawarp líquido y controles iOS Liquid Glass sin estética genérica.
  */
 export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   items,
@@ -219,6 +255,12 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   isPlaying = false,
   onSelectCenter,
   onPlayItem,
+  onSkipNext,
+  onSkipPrev,
+  currentTime = 0,
+  duration = 0,
+  onSeekTime,
+  sourceInfo,
   variant = 'embedded',
   transparentBg = false,
   onClose,
@@ -234,10 +276,14 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   }, [items, activeId]);
 
   const [centerIndex, setCenterIndex] = useState(initialIndex);
-  const [showLyricsSplit, setShowLyricsSplit] = useState(variant === 'overlay');
+  const [viewMode, setViewMode] = useState<'flow' | 'lyrics'>(variant === 'overlay' ? 'lyrics' : 'flow');
   const [demoLineIdx, setDemoLineIdx] = useState(0);
   const wheelLockRef = useRef(0);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const haloRef = useRef<HTMLDivElement | null>(null);
+  const vinylRef = useRef<HTMLDivElement | null>(null);
+
+  const showLyricsSplit = viewMode === 'lyrics';
 
   useEffect(() => {
     if (!activeId) return;
@@ -270,6 +316,53 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const centeredCoverUri = resolvedCovers[centerIndex] || resolvedCovers[0];
   const isCurrentActive = centeredItem ? centeredItem.id === activeId : false;
 
+  // Pulso orgánico de la funda y giro físico del vinilo (GPU-only, 0 re-renders, Pause-on-Idle)
+  useEffect(() => {
+    if (!isPlaying || !isCurrentActive) {
+      if (haloRef.current) {
+        haloRef.current.style.transform = 'scale(1)';
+        haloRef.current.style.opacity = '0.28';
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let angle = 0;
+    let smoothEnergy = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const sig = getSignal
+        ? getSignal()
+        : (() => {
+            const f = AudioEngine.getInstance().getFrequencyData();
+            return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.energy };
+          })();
+
+      const energy = Math.min(1, sig.bass * 0.65 + sig.energy * 0.45);
+      smoothEnergy += (energy - smoothEnergy) * 0.16;
+
+      if (haloRef.current) {
+        const s = 1 + smoothEnergy * 0.14;
+        haloRef.current.style.transform = `scale(${s.toFixed(3)})`;
+        haloRef.current.style.opacity = (0.3 + smoothEnergy * 0.45).toFixed(3);
+      }
+
+      if (vinylRef.current) {
+        angle = (angle + dt * (28 + smoothEnergy * 24)) % 360;
+        vinylRef.current.style.transform = `translate3d(26%, 0, -24px) rotate(${angle.toFixed(1)}deg)`;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, isCurrentActive, getSignal]);
+
   // Avance cadenciado para estrofas demo cuando no hay archivo .lrc real
   const fallbackDemoLines = useMemo(() => {
     if (centeredItem?.demoLyrics?.length) return centeredItem.demoLyrics;
@@ -299,27 +392,37 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   useEffect(() => {
     if (variant !== 'overlay') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose?.();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        goTo(centerIndex + 1);
+        if (sourceInfo?.isSpotifyActive && centerIndex >= items.length - 1 && onSkipNext) {
+          onSkipNext();
+        } else {
+          goTo(centerIndex + 1);
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        goTo(centerIndex - 1);
+        if (sourceInfo?.isSpotifyActive && centerIndex <= 0 && onSkipPrev) {
+          onSkipPrev();
+        } else {
+          goTo(centerIndex - 1);
+        }
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         const item = items[centerIndex];
         if (item) onPlayItem?.(item, centerIndex);
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
-        setShowLyricsSplit((v) => !v);
+        setViewMode((m) => (m === 'lyrics' ? 'flow' : 'lyrics'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [variant, centerIndex, goTo, items, onPlayItem, onClose]);
+  }, [variant, centerIndex, goTo, items, onPlayItem, onClose, sourceInfo?.isSpotifyActive, onSkipNext, onSkipPrev]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
@@ -354,21 +457,48 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const activeLineText = displayLyrics[effectiveLyricIndex]?.text || centeredItem.title;
 
   const isOverlay = variant === 'overlay';
-  const coverSpreadBase = isOverlay && !showLyricsSplit ? 176 : 136;
-  const coverSpreadStep = isOverlay && !showLyricsSplit ? 90 : 72;
+  const coverSpreadBase = isOverlay && !showLyricsSplit ? 184 : 140;
+  const coverSpreadStep = isOverlay && !showLyricsSplit ? 92 : 74;
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+
+  const handlePrevTransport = () => {
+    if (sourceInfo?.isSpotifyActive && onSkipPrev) {
+      onSkipPrev();
+    } else if (centerIndex > 0) {
+      const targetIdx = centerIndex - 1;
+      goTo(targetIdx);
+      const prevItem = items[targetIdx];
+      if (prevItem) onPlayItem?.(prevItem, targetIdx);
+    } else if (onSkipPrev) {
+      onSkipPrev();
+    }
+  };
+
+  const handleNextTransport = () => {
+    if (sourceInfo?.isSpotifyActive && onSkipNext) {
+      onSkipNext();
+    } else if (centerIndex < items.length - 1) {
+      const targetIdx = centerIndex + 1;
+      goTo(targetIdx);
+      const nextItem = items[targetIdx];
+      if (nextItem) onPlayItem?.(nextItem, targetIdx);
+    } else if (onSkipNext) {
+      onSkipNext();
+    }
+  };
 
   const carouselStage = (
     <div className="relative flex flex-col items-center justify-center w-full">
-      {/* Carrusel 3D táctil */}
+      {/* Carrusel 3D táctil con vinilo físico emergente */}
       <motion.div
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.18}
         onDragEnd={handleDragEnd}
         className={`relative w-full flex items-center justify-center overflow-visible cursor-grab active:cursor-grabbing ${
-          isOverlay && !showLyricsSplit ? 'h-[310px] sm:h-[380px]' : 'h-[265px] sm:h-[310px]'
+          isOverlay && !showLyricsSplit ? 'h-[290px] sm:h-[360px]' : 'h-[250px] sm:h-[300px]'
         }`}
-        style={{ perspective: 1300 }}
+        style={{ perspective: 1350 }}
       >
         {items.map((item, idx) => {
           const offset = idx - centerIndex;
@@ -377,7 +507,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
           const isCenter = offset === 0;
           const x = isCenter ? 0 : Math.sign(offset) * (coverSpreadBase + (abs - 1) * coverSpreadStep);
-          const rotateY = isCenter ? 0 : offset > 0 ? -48 : 48;
+          const rotateY = isCenter ? 0 : offset > 0 ? -46 : 46;
           const scale = isCenter ? 1 : Math.max(0.66, 0.82 - (abs - 1) * 0.08);
           const opacity = isCenter ? 1 : Math.max(0.24, 0.72 - (abs - 1) * 0.24);
           const zIndex = 30 - abs * 5;
@@ -398,10 +528,50 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               aria-label={isCenter ? `Reproducir ${item.title}` : `Centrar ${item.title}`}
               className={`absolute rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer group ${
                 isOverlay && !showLyricsSplit
-                  ? 'w-[220px] h-[220px] sm:w-[276px] sm:h-[276px]'
-                  : 'w-[186px] h-[186px] sm:w-[224px] sm:h-[224px]'
+                  ? 'w-[215px] h-[215px] sm:w-[272px] sm:h-[272px]'
+                  : 'w-[184px] h-[184px] sm:w-[224px] sm:h-[224px]'
               }`}
             >
+              {/* Halo orgánico reactivo detrás de la portada central */}
+              {isCenter && (
+                <div
+                  ref={haloRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-4 rounded-[34px] transition-opacity duration-500"
+                  style={{
+                    background: `radial-gradient(circle, ${item.accent}55 0%, transparent 68%)`,
+                    opacity: isPlaying && isCurrentActive ? 0.42 : 0.18,
+                    willChange: 'transform, opacity',
+                  }}
+                />
+              )}
+
+              {/* Disco de vinilo físico que asoma al reproducir la portada central */}
+              {isCenter && (
+                <div
+                  ref={vinylRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none hidden sm:flex absolute inset-[5%] rounded-full items-center justify-center transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    isPlaying && isCurrentActive ? 'opacity-95' : 'opacity-0'
+                  }`}
+                  style={{
+                    transform: isPlaying && isCurrentActive ? 'translate3d(26%, 0, -24px)' : 'translate3d(0%, 0, -24px)',
+                    background:
+                      'repeating-radial-gradient(circle at center, #0e1015 0px, #0e1015 2px, #171a22 2.5px, #0c0e13 4px)',
+                    boxShadow: '0 18px 42px rgba(0,0,0,0.75), inset 0 0 0 1px rgba(255,255,255,0.12)',
+                    willChange: 'transform',
+                  }}
+                >
+                  <div
+                    className="w-[34%] h-[34%] rounded-full border border-white/25 overflow-hidden relative flex items-center justify-center"
+                    style={{ background: item.accent }}
+                  >
+                    <img src={imgSrc} alt="" draggable={false} className="w-full h-full object-cover opacity-85" />
+                    <span className="absolute w-3 h-3 rounded-full bg-[#06080d] border border-white/30" />
+                  </div>
+                </div>
+              )}
+
               {/* Portada principal */}
               <div
                 className="relative w-full h-full rounded-[24px] overflow-hidden border shadow-[0_28px_68px_-14px_rgba(0,0,0,0.88)]"
@@ -443,8 +613,16 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   }}
                 />
 
-                {/* Botón táctil minimalista Play/Pause sobre la portada central */}
-                {isCenter && (
+                {/* Insignia sutil de fuente sobre la portada central cuando es Spotify */}
+                {isCenter && item.sourceType === 'spotify' && (
+                  <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 flex items-center gap-1.5 text-[10px] font-semibold text-white">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                    <span>Spotify</span>
+                  </div>
+                )}
+
+                {/* Botón táctil minimalista Play/Pause sobre portada central en modo embedded */}
+                {isCenter && !isOverlay && (
                   <div className="absolute bottom-3.5 right-3.5 w-11 h-11 rounded-full bg-white text-[#05080f] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
                     {isCurrentActive && isPlaying ? (
                       <Pause className="w-4 h-4 fill-current" />
@@ -458,7 +636,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               {/* Reflexión en suelo */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 right-0 top-[calc(100%+7px)] h-[58px] rounded-[24px] overflow-hidden opacity-24"
+                className="pointer-events-none absolute left-0 right-0 top-[calc(100%+7px)] h-[54px] rounded-[24px] overflow-hidden opacity-24"
                 style={{
                   transform: 'scaleY(-1)',
                   maskImage: 'linear-gradient(to top, rgba(0,0,0,0.75), transparent 82%)',
@@ -472,59 +650,37 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         })}
       </motion.div>
 
-      {/* Tipografía Aesthetic en Negrita + Controles Minimalistas */}
-      <div className="relative z-20 mt-4 flex flex-col items-center text-center px-4 max-w-[680px]">
-        <div className="flex items-center gap-4 sm:gap-6">
-          <button
-            type="button"
-            onClick={() => goTo(centerIndex - 1)}
-            disabled={centerIndex === 0}
-            aria-label="Portada anterior"
-            className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-white/80 hover:text-white disabled:opacity-25 cursor-pointer"
+      {/* Metadatos Editoriales en Negrita + Espectro Líquido */}
+      <div className="relative z-20 mt-3 flex flex-col items-center text-center px-4 max-w-[660px] w-full">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={centeredItem.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={IOS_SPRING.snappy}
+            className="w-full"
           >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+            <h3 className="font-aesthetic text-[24px] sm:text-[32px] leading-[1.06] text-white tracking-[-0.035em] drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)] truncate">
+              {centeredItem.title}
+            </h3>
+            <p className="font-editorial-serif italic text-[18px] sm:text-[21px] text-white/75 mt-1 truncate">
+              {centeredItem.artist}
+            </p>
+          </motion.div>
+        </AnimatePresence>
 
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={centeredItem.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={IOS_SPRING.snappy}
-              className="min-w-[200px] sm:min-w-[300px]"
-            >
-              <h3 className="font-aesthetic text-[26px] sm:text-[34px] leading-[1.04] text-white tracking-[-0.035em] drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]">
-                {centeredItem.title}
-              </h3>
-              <p className="font-editorial-serif italic text-[19px] sm:text-[22px] text-white/75 mt-1">
-                {centeredItem.artist}
-              </p>
-            </motion.div>
-          </AnimatePresence>
-
-          <button
-            type="button"
-            onClick={() => goTo(centerIndex + 1)}
-            disabled={centerIndex === items.length - 1}
-            aria-label="Siguiente portada"
-            className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-white/80 hover:text-white disabled:opacity-25 cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Línea cinética en negrita cuando está en modo Pure Flow o Embedded */}
+        {/* Línea cinética única cuando está en modo Pure Flow o Embedded (mode="wait": cero superposición) */}
         {(!isOverlay || !showLyricsSplit) && (
-          <div className="mt-4 min-h-[34px] flex items-center justify-center">
-            <AnimatePresence mode="popLayout" initial={false}>
+          <div className="mt-3 min-h-[32px] flex items-center justify-center">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.p
                 key={`solo-lyric-${effectiveLyricIndex}-${activeLineText}`}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
+                exit={{ opacity: 0, y: -8 }}
                 transition={IOS_SPRING.snappy}
-                className="font-aesthetic text-[17px] sm:text-[21px] text-white/92 tracking-[-0.025em] drop-shadow-[0_4px_18px_rgba(0,0,0,0.7)]"
+                className="font-aesthetic text-[16px] sm:text-[20px] text-white/90 tracking-[-0.02em] drop-shadow-[0_4px_18px_rgba(0,0,0,0.7)]"
               >
                 {activeLineText}
               </motion.p>
@@ -532,8 +688,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           </div>
         )}
 
-        {/* Espectro minimalista reactivo integrado */}
-        <div className="mt-4">
+        {/* Espectro minimalista líquido reactivo (Local + Spotify BPM-reactive) */}
+        <div className="mt-3">
           <MinimalFlowSpectrum
             active={isPlaying && isCurrentActive}
             accent={centeredItem.accent}
@@ -546,9 +702,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
   // Panel de letras minimalistas en negrita (modo visualizador completo Split)
   const lyricsColumn = (
-    <div className="relative z-20 flex flex-col justify-center h-[320px] lg:h-[520px] w-full max-w-[520px] mx-auto px-4 sm:px-6 overflow-hidden">
+    <div className="relative z-20 flex flex-col justify-center h-[280px] lg:h-[480px] w-full max-w-[520px] mx-auto px-4 sm:px-6 overflow-hidden">
       <div
-        className="h-full overflow-y-auto scrollbar-none py-24 flex flex-col gap-5"
+        className="h-full overflow-y-auto scrollbar-none py-20 flex flex-col gap-5"
         style={{
           maskImage: 'linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)',
           WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)',
@@ -568,10 +724,10 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               }}
               className={`text-left cursor-pointer transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${
                 isActive
-                  ? 'font-aesthetic text-[28px] sm:text-[36px] leading-[1.12] text-white scale-[1.02] opacity-100 drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]'
+                  ? 'font-aesthetic text-[26px] sm:text-[34px] leading-[1.12] text-white scale-[1.02] opacity-100 drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]'
                   : isPast
-                  ? 'font-aesthetic text-[22px] sm:text-[26px] leading-[1.18] text-white/32 hover:text-white/60 scale-100'
-                  : 'font-aesthetic text-[22px] sm:text-[26px] leading-[1.18] text-white/46 hover:text-white/75 scale-100'
+                    ? 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/30 hover:text-white/60 scale-100'
+                    : 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/46 hover:text-white/75 scale-100'
               }`}
             >
               {line.text}
@@ -613,7 +769,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     );
   }
 
-  // MODO OVERLAY: Visualizador Completo Fullscreen Minimalista con Kawarp + Letras en Negrita
+  // MODO OVERLAY: Visualizador Completo Fullscreen Minimalista iOS Liquid + Spotify
   return (
     <AnimatePresence>
       <motion.div
@@ -637,36 +793,61 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           getSignal={getSignal}
         />
 
-        {/* Barra superior ultra-minimalista */}
-        <div className="relative z-20 flex items-center justify-between px-5 sm:px-8 pt-5 sm:pt-7">
-          <div className="flex items-center gap-2.5">
-            <span className="font-aesthetic text-[15px] tracking-[-0.02em] text-white/90">
-              Aura3D Flow
+        {/* Barra superior iOS Liquid Minimalista */}
+        <div className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-8 pt-4 sm:pt-6">
+          <div className="ios-glass-chrome rounded-full px-3.5 py-1.5 flex items-center gap-2.5 min-w-0">
+            <Disc3 className="w-4 h-4 text-white/90 shrink-0" />
+            <span className="font-aesthetic text-[14.5px] tracking-[-0.02em] text-white whitespace-nowrap">
+              Cover Flow
             </span>
-            <span className="font-mono text-[11px] text-white/55 tabular-nums">
-              {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
-            </span>
+            <span className="text-white/25 hidden sm:inline">·</span>
+            {sourceInfo?.isSpotifyActive ? (
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1DB954] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                Spotify en vivo
+              </span>
+            ) : sourceInfo?.isSpotifyConnected ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/65 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]/80" />
+                Spotify listo
+              </span>
+            ) : sourceInfo?.onConnectSpotify ? (
+              <button
+                type="button"
+                onClick={sourceInfo.onConnectSpotify}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/75 hover:text-[#1DB954] transition-colors cursor-pointer whitespace-nowrap"
+                title="Conectar Spotify para detectar tu música en vivo"
+              >
+                <Radio className="w-3 h-3 text-[#1DB954]" />
+                <span className="hidden sm:inline">Conectar Spotify</span>
+              </button>
+            ) : (
+              <span className="font-mono text-[11px] text-white/55 tabular-nums">
+                {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowLyricsSplit((v) => !v)}
-              aria-pressed={showLyricsSplit}
-              className={`h-9 px-3.5 rounded-full ios-glass-chrome flex items-center gap-2 text-[12px] font-semibold cursor-pointer ios-press ${
-                showLyricsSplit ? 'text-white border-white/30' : 'text-white/70 hover:text-white'
-              }`}
-              title="Alternar letras en pantalla (L)"
-            >
-              {showLyricsSplit ? <AlignLeft className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>{showLyricsSplit ? 'Letras' : 'Pure Flow'}</span>
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="ios-glass-chrome rounded-full p-1">
+              <IOSSegmentedControl
+                options={[
+                  { id: 'flow', label: 'Pure Flow', icon: Sparkles },
+                  { id: 'lyrics', label: 'Letras', icon: AlignLeft },
+                ]}
+                value={viewMode}
+                onChange={setViewMode}
+                layoutId="coverflow-view-mode"
+                ariaLabel="Modo de vista Cover Flow"
+                className="!bg-transparent !border-0 !p-0 !shadow-none w-[178px] sm:w-[200px]"
+              />
+            </div>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar Cover Flow Visualizer"
-              className="w-9 h-9 rounded-full ios-glass-chrome flex items-center justify-center text-white/80 hover:text-white cursor-pointer ios-press"
+              aria-label="Salir de Cover Flow"
+              className="w-10 h-10 rounded-full ios-glass-chrome flex items-center justify-center text-white/85 hover:text-white cursor-pointer ios-press"
               title="Salir (Esc)"
             >
               <X className="w-4 h-4" />
@@ -676,8 +857,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
         {/* Escenario principal: Pure Flow o Split con Letras en Negrita */}
         <div
-          className={`relative z-10 flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-8 flex items-center justify-center ${
-            showLyricsSplit ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8' : ''
+          className={`relative z-10 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-4 sm:px-8 flex items-center justify-center ${
+            showLyricsSplit ? 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-8' : ''
           }`}
         >
           <div className={showLyricsSplit ? 'lg:col-span-7 flex items-center justify-center' : 'w-full'}>
@@ -686,13 +867,83 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           {showLyricsSplit && <div className="lg:col-span-5">{lyricsColumn}</div>}
         </div>
 
-        {/* Pie minimalista con pistas de interacción */}
-        <div className="relative z-20 pb-5 sm:pb-7 px-6 flex items-center justify-center gap-5 text-[11px] font-mono text-white/50">
-          <span>Arrastra o usa ← →</span>
-          <span className="opacity-40">·</span>
-          <span>Espacio reproducir</span>
-          <span className="opacity-40 hidden sm:inline">·</span>
-          <span className="hidden sm:inline">L letras</span>
+        {/* Deck de Transporte Minimalista iOS Liquid Glass (sin estilo genérico) */}
+        <div className="relative z-20 pb-5 sm:pb-7 px-4 flex flex-col items-center gap-2">
+          <div className="ios-glass-chrome rounded-full px-4 sm:px-5 py-2.5 w-full max-w-[460px] flex flex-col gap-2">
+            {/* Barra de progreso hairline interactiva */}
+            {duration > 0 && (
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[10.5px] tabular-nums text-white/55 w-9 text-right">
+                  {formatClock(currentTime)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Posición de reproducción"
+                  onClick={(e) => {
+                    if (!onSeekTime || duration <= 0) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+                    onSeekTime(pct * duration);
+                  }}
+                  className="relative flex-1 h-4 flex items-center cursor-pointer group"
+                >
+                  <span className="w-full h-[3px] rounded-full bg-white/18 overflow-hidden block">
+                    <span
+                      className="block h-full rounded-full bg-white transition-[width] duration-150"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </span>
+                </button>
+                <span className="font-mono text-[10.5px] tabular-nums text-white/55 w-9">
+                  {formatClock(duration)}
+                </span>
+              </div>
+            )}
+
+            {/* Controles de transporte táctiles (44px) */}
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-[10.5px] tabular-nums text-white/50 min-w-[54px]">
+                {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+              </span>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handlePrevTransport}
+                  aria-label="Canción anterior"
+                  className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-white/80 hover:text-white cursor-pointer ios-press"
+                >
+                  <SkipBack className="w-4 h-4 fill-current" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onPlayItem?.(centeredItem, centerIndex)}
+                  aria-label={isCurrentActive && isPlaying ? 'Pausar' : 'Reproducir'}
+                  className="w-11 h-11 rounded-full bg-white text-[#05080f] flex items-center justify-center shadow-[0_8px_22px_rgba(0,0,0,0.45)] cursor-pointer ios-press"
+                >
+                  {isCurrentActive && isPlaying ? (
+                    <Pause className="w-4 h-4 fill-current" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current translate-x-0.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNextTransport}
+                  aria-label="Siguiente canción"
+                  className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-white/80 hover:text-white cursor-pointer ios-press"
+                >
+                  <SkipForward className="w-4 h-4 fill-current" />
+                </button>
+              </div>
+
+              <span className="font-mono text-[10px] text-white/45 text-right min-w-[54px] truncate">
+                {centeredItem.subtitle || (sourceInfo?.isSpotifyActive ? 'SPOTIFY' : 'FLOW')}
+              </span>
+            </div>
+          </div>
         </div>
       </motion.div>
     </AnimatePresence>

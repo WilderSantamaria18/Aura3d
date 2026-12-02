@@ -852,7 +852,7 @@ export const MiniPlayer: React.FC = () => {
               <div className="flex items-center justify-between gap-1.5 px-3.5 pt-4 pb-2">
                 <div className="flex items-center gap-2 min-w-0 overflow-hidden">
                   <div className="w-2 h-2 rounded-full" style={{ backgroundColor: accentColor }} />
-                  <span className="text-[11.5px] font-bold tracking-normal uppercase text-white/85 whitespace-nowrap">
+                  <span className="font-aesthetic text-[13.5px] text-white whitespace-nowrap">
                     Aura Player
                   </span>
                   {sourceBadge}
@@ -907,7 +907,11 @@ export const MiniPlayer: React.FC = () => {
 
               {/* iOS Segmented Control (Tabs) */}
               <div className="px-4 py-2">
-                <div className="glass-input relative flex items-center p-1 focus-within:!shadow-[var(--glass-shadow)] focus-within:!border-white/[0.14] focus-within:!border-t-white/40">
+                <div
+                  role="tablist"
+                  aria-label="Secciones de Aura Player"
+                  className="relative flex items-center gap-0.5 p-1 rounded-full bg-black/35 border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                >
                   {(
                     [
                       { id: 'player', label: 'Reproductor', icon: Disc3, badge: 0 },
@@ -922,6 +926,8 @@ export const MiniPlayer: React.FC = () => {
                       <button
                         key={tab.id}
                         type="button"
+                        role="tab"
+                        aria-selected={isActive}
                         aria-label={tab.label}
                         title={tab.label}
                         onClick={() => {
@@ -930,31 +936,31 @@ export const MiniPlayer: React.FC = () => {
                             setTimeout(() => searchInputRef.current?.focus(), 120);
                           }
                         }}
-                        className={`relative flex-1 py-2.5 min-h-[40px] transition-colors flex items-center justify-center rounded-full z-10 group ${
+                        className={`relative flex-1 py-2 min-h-[38px] transition-colors flex items-center justify-center rounded-full z-10 group cursor-pointer ${
                           isActive
-                            ? 'text-white'
-                            : 'text-white/45 hover:text-white/85'
+                            ? 'text-[#05080f]'
+                            : 'text-white/55 hover:text-white'
                         }`}
                       >
                         {isActive && (
                           <motion.div
                             layoutId="miniplayer-tab"
-                            className="absolute inset-0 rounded-full bg-gradient-to-b from-white/30 to-white/10 border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_14px_-4px_rgba(0,0,0,0.5)]"
-                            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                            className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]"
+                            transition={IOS_SPRING.snappy}
                           />
                         )}
                         <div className="relative flex items-center justify-center">
                           <Icon
-                            className={`w-[18px] h-[18px] relative z-10 transition-transform duration-200 ${
-                              isActive ? 'scale-110 drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]' : 'group-hover:scale-105'
+                            className={`w-[17px] h-[17px] relative z-10 transition-transform duration-200 ${
+                              isActive ? 'scale-105' : 'group-hover:scale-105'
                             }`}
                           />
                           {tab.badge > 0 && (
                             <span
-                              className={`absolute -top-1 -right-2 min-w-[13px] h-[13px] px-0.5 rounded-full text-[8.5px] font-mono font-bold flex items-center justify-center border z-20 pointer-events-none transition-colors ${
+                              className={`absolute -top-1.5 -right-2.5 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-mono font-bold tabular-nums flex items-center justify-center z-20 pointer-events-none transition-colors ${
                                 isActive
-                                  ? 'bg-cyan-400 text-black border-cyan-300 shadow-[0_0_6px_rgba(0,229,255,0.6)]'
-                                  : 'bg-white/20 text-white/90 border-white/30'
+                                  ? 'bg-[#05080f] text-white'
+                                  : 'bg-white/20 text-white/95'
                               }`}
                             >
                               {tab.badge > 99 ? '99+' : tab.badge}

@@ -381,38 +381,38 @@ export const PlaylistSidebar: React.FC = () => {
             aria-label="Biblioteca de Audio de Estudio"
             className="fixed left-4 top-[80px] bottom-4 w-[clamp(320px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-[80px] max-sm:w-auto"
           >
-            {/* Drag & Drop Visual Overlay Feedback */}
+            {/* Drag & Drop Visual Overlay Feedback (sin backdrop-blur anidado) */}
             {isDragging && (
-              <div className="absolute inset-0 z-50 liquid-glass-drawer border-2 border-dashed border-cyan-400/70 flex items-center justify-center bg-cyan-400/[0.08] backdrop-blur-md pointer-events-none animate-in fade-in duration-150">
-                <div className="text-center p-6 rounded-3xl bg-black/50 border border-white/20 shadow-2xl">
-                  <Upload className="w-12 h-12 text-cyan-400 mx-auto mb-3" />
-                  <p className="text-sm font-bold text-white tracking-tight">Suelta para importar a la estación</p>
-                  <p className="text-xs text-white/50 mt-1 font-mono">FLAC · WAV · MP3 · AAC · M4A</p>
+              <div className="absolute inset-0 z-50 border-2 border-dashed border-white/60 flex items-center justify-center bg-black/82 pointer-events-none">
+                <div className="text-center p-6 rounded-3xl bg-white/[0.06] border border-white/20">
+                  <Upload className="w-10 h-10 text-white mx-auto mb-3" />
+                  <p className="font-aesthetic text-[16px] text-white">Suelta para importar a la estación</p>
+                  <p className="text-xs text-white/55 mt-1 font-mono">FLAC · WAV · MP3 · AAC · M4A</p>
                 </div>
               </div>
             )}
 
-            {/* Header: Dynamic Island Style Studio Title */}
+            {/* Header: iOS Editorial Sheet Title */}
             <div className="px-5 pt-5 pb-4 flex items-center justify-between border-b border-white/[0.08] bg-white/[0.02]">
-              <div className="flex items-center gap-3">
-                <div className="glass-item is-active !rounded-2xl w-11 h-11 flex items-center justify-center text-cyan-300">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="ios-glass-tile rounded-2xl w-10 h-10 flex items-center justify-center text-white shrink-0">
                   <ListMusic className="w-5 h-5" aria-hidden="true" />
                 </div>
-                <div>
-                  <h3 className="font-aesthetic text-white text-[18px] flex items-center gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-aesthetic text-white text-[18px] leading-tight flex items-center gap-2">
                     Biblioteca
-                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-cyan-400/10 border border-cyan-400/30 text-cyan-300">
+                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.14] text-white/80">
                       STUDIO
                     </span>
                   </h3>
-                  <p className="font-editorial-serif italic text-[14.5px] text-white/65 mt-0.5">Cola, favoritos y emisoras 24/7</p>
+                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">Cola, favoritos y emisoras 24/7</p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
-                className="glass-btn w-9 h-9 text-white/70 hover:text-white flex items-center justify-center"
+                className="w-9 h-9 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Cerrar biblioteca"
                 title="Cerrar (Esc)"
               >
@@ -443,11 +443,11 @@ export const PlaylistSidebar: React.FC = () => {
               }
             />
 
-            {/* Action Bar: Local Import Pill */}
-            <div className="px-4 pt-3 pb-1 flex items-center gap-2.5">
-              <label className="glass-btn flex-1 min-h-[44px] flex items-center justify-center gap-2 py-2 px-4 text-[13px] font-medium text-white">
-                <Upload className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
-                <span className="truncate">Importar Audio Local</span>
+            {/* Action Bar: Responsive iOS Action Pills (etiquetas claras en móvil y escritorio) */}
+            <div className="px-4 pt-3 pb-1 flex flex-wrap items-center gap-2">
+              <label className="flex-1 min-w-[140px] min-h-[42px] rounded-full ios-glass-tile ios-press flex items-center justify-center gap-2 py-2 px-3.5 text-[12.5px] font-semibold text-white cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-white/85 shrink-0" />
+                <span className="truncate">Importar audio</span>
                 <input
                   type="file"
                   accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac"
@@ -462,15 +462,15 @@ export const PlaylistSidebar: React.FC = () => {
                   type="button"
                   onClick={handleDjSmartSort}
                   disabled={isDjSorting}
-                  className={`glass-btn min-h-[44px] px-3.5 text-[12px] font-mono tracking-wider flex items-center gap-1.5 transition-all ${
+                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isDjSorting
-                      ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(6,182,212,0.4)]'
-                      : 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400/60 shadow-[0_0_12px_rgba(6,182,212,0.15)]'
+                      ? 'bg-white text-[#05080f]'
+                      : 'ios-glass-tile text-white/85 hover:text-white'
                   }`}
-                  title="DJ Smart Sort: Reorganizar automáticamente por Rueda de Camelot y progresión de BPM (1 Clic)"
+                  title="DJ Smart Sort: Reorganizar por armonía Camelot y BPM"
                 >
-                  <Disc3 className={`w-3.5 h-3.5 text-cyan-300 ${isDjSorting ? 'animate-spin' : ''}`} />
-                  <span className="hidden sm:inline font-semibold">DJ Sort</span>
+                  <Disc3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>DJ Sort</span>
                 </button>
               )}
 
@@ -478,16 +478,16 @@ export const PlaylistSidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={toggleInfiniteRadio}
-                  className={`glass-btn min-h-[44px] px-3.5 text-[12px] font-mono tracking-wider flex items-center gap-1.5 transition-all ${
+                  aria-pressed={isInfiniteRadioActive}
+                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isInfiniteRadioActive
-                      ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.3)]'
-                      : 'text-white/50 hover:text-white/80'
+                      ? 'bg-white text-[#05080f] shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                      : 'ios-glass-tile text-white/75 hover:text-white'
                   }`}
                   title={isInfiniteRadioActive ? 'Radio Infinita activa: reproduce temas similares sin parar' : 'Activar Radio Infinita'}
                 >
-                  <Sparkles className={`w-3.5 h-3.5 ${isInfiniteRadioActive ? 'text-cyan-300 animate-spin-slow' : 'text-white/40'}`} />
-                  <span className="hidden sm:inline">Radio Infinita</span>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isInfiniteRadioActive ? 'bg-cyan-400 animate-pulse' : 'bg-white/20'}`} />
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Radio Infinita</span>
                 </button>
               )}
 
@@ -495,46 +495,46 @@ export const PlaylistSidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleClearQueueClick}
-                  className={`glass-btn min-h-[44px] px-4 text-[12px] font-mono tracking-wider flex items-center gap-1.5 ${
+                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isConfirmingClear
-                      ? 'is-danger text-rose-200 animate-pulse'
-                      : 'text-white/70 hover:text-rose-300'
+                      ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                      : 'ios-glass-tile text-white/75 hover:text-rose-200'
                   }`}
                   title="Limpiar cola de reproducción"
                 >
                   {isConfirmingClear ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-rose-400" />
-                      <span>¿Confirmar?</span>
+                      <Check className="w-3.5 h-3.5 text-rose-300" />
+                      <span>Confirmar</span>
                     </>
                   ) : (
                     <>
                       <Eraser className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Limpiar</span>
+                      <span>Limpiar</span>
                     </>
                   )}
                 </button>
               )}
             </div>
 
-            {/* Energy & Harmonic Filters Pill Bar (Queue Tab) */}
+            {/* Energy & Harmonic Filters Pill Bar (Queue Tab — sin emojis) */}
             {activeTab === 'queue' && queue.length > 0 && (
               <div className="px-4 pt-2 pb-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'all', label: 'Todos' },
-                  { id: 'harmonic', label: '✦ Armónicos' },
-                  { id: 'high_energy', label: '⚡ Alta Energía' },
-                  { id: 'chill', label: '🌊 Chill' },
-                  { id: 'peak_time', label: '🔥 Peak Time' },
+                  { id: 'harmonic', label: 'Armónicos' },
+                  { id: 'high_energy', label: 'Alta Energía' },
+                  { id: 'chill', label: 'Chill' },
+                  { id: 'peak_time', label: 'Peak Time' },
                 ].map((f) => (
                   <button
                     key={f.id}
                     type="button"
                     onClick={() => setEnergyFilter(f.id as EnergyFilterType)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono whitespace-nowrap transition-all duration-200 border cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-colors border cursor-pointer ios-press ${
                       energyFilter === f.id
-                        ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-[0_0_10px_rgba(6,182,212,0.25)] font-semibold'
-                        : 'bg-white/[0.04] border-white/10 text-white/50 hover:text-white/80 hover:bg-white/[0.08]'
+                        ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                        : 'ios-glass-tile text-white/70 hover:text-white'
                     }`}
                   >
                     {f.label}

@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { usePlayerStore } from '../../stores/playerStore';
+import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { useAIAudioEngine } from '../../hooks/useAIAudioEngine';
 import { useShallow } from 'zustand/react/shallow';
 import { useMotionScaleRef } from '../../hooks/useMotionScale';
@@ -463,12 +464,26 @@ export const TerrainVisualizer: React.FC = () => {
     };
   }, [getSmoothedData]);
 
-  const primaryColor = isLucid
-    ? lucidPrimaryColor || lucidTheme.primary || '#00f2fe'
-    : aiPrimary || '#00f2fe';
-  const secondaryColor = isLucid
-    ? lucidSecondaryColor || lucidTheme.secondary || '#ff088a'
-    : aiSecondary || '#ff088a';
+  const { studioMood, livingAlbumBackdrop } = useAestheticStore(
+    useShallow((s) => ({
+      studioMood: s.studioMood,
+      livingAlbumBackdrop: s.livingAlbumBackdrop,
+    }))
+  );
+  const activeMood = getStudioMood(studioMood);
+
+  const primaryColor =
+    studioMood !== 'cover'
+      ? activeMood.primary
+      : isLucid
+        ? lucidPrimaryColor || lucidTheme.primary || '#38bdf8'
+        : aiPrimary || '#38bdf8';
+  const secondaryColor =
+    studioMood !== 'cover'
+      ? activeMood.secondary
+      : isLucid
+        ? lucidSecondaryColor || lucidTheme.secondary || '#fb7185'
+        : aiSecondary || '#fb7185';
 
   // La resolución sí puede cambiar en caliente, así que sigue al nivel efectivo (calidad automática);
   // 'antialias' se fija al crear el contexto WebGL y se queda con la elección del usuario.
@@ -476,7 +491,11 @@ export const TerrainVisualizer: React.FC = () => {
     effectiveTier === 'eco' ? 0.85 : effectiveTier === 'medium' ? 1.0 : [1, 1.5];
 
   return (
-    <div className="absolute inset-0 w-full h-full overflow-hidden bg-[#03050d] pointer-events-auto select-none">
+    <div
+      className={`absolute inset-0 w-full h-full overflow-hidden pointer-events-auto select-none ${
+        livingAlbumBackdrop ? 'bg-transparent' : 'bg-[#03050d]'
+      }`}
+    >
       <Canvas
         data-visualizer="true"
         camera={{ position: [0, 1.6, 3.5], fov: 65, near: 0.1, far: 180 }}
@@ -490,33 +509,28 @@ export const TerrainVisualizer: React.FC = () => {
         onCreated={({ gl, scene }) => {
           gl.domElement.dataset.visualizer = 'true';
           gl.setClearColor(0x03050d, 0);
-          scene.fog = new THREE.FogExp2(0x03050d, 0.022);
+          scene.fog = new THREE.FogExp2(0x04060e, 0.018);
         }}
       >
         <TerrainCameraController audioRef={audioDataRef} motionRef={motionRef} elevation={blobSettings?.terrainElevation ?? 1.0} />
 
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[0, 8, 4]} intensity={0.9} color={primaryColor} />
-        {(blobSettings?.terrainStyle === 'surface' || blobSettings?.terrainStyle === 'dual_mesh') && (
-          <>
-            {/* Luz rasante lateral: las crestas proyectan sombra de forma y se lee el volumen */}
-            <directionalLight position={[-9, 3, -10]} intensity={1.6} color={secondaryColor} />
-            <hemisphereLight args={[primaryColor, '#05060f', 0.35]} />
-          </>
-        )}
+        <ambientLight intensity={0.68} />
+        <directionalLight position={[0, 8, 4]} intensity={1.05} color={primaryColor} />
+        <directionalLight position={[-9, 3, -10]} intensity={1.45} color={secondaryColor} />
+        <hemisphereLight args={[primaryColor, '#05060f', 0.42]} />
 
         <HorizonSun
           primaryColor={primaryColor}
           secondaryColor={secondaryColor}
           audioRef={audioDataRef}
-          style={blobSettings?.terrainSunStyle ?? 'classic'}
+          style={blobSettings?.terrainSunStyle ?? 'corona'}
         />
 
         <AudioTerrainMesh
           primaryColor={primaryColor}
           secondaryColor={secondaryColor}
           audioRef={audioDataRef}
-          style={blobSettings?.terrainStyle ?? 'wireframe'}
+          style={blobSettings?.terrainStyle ?? 'dual_mesh'}
           elevation={blobSettings?.terrainElevation ?? 1.0}
           roughness={blobSettings?.terrainRoughness ?? 1.0}
           speed={blobSettings?.terrainSpeed ?? 1.0}
@@ -525,11 +539,13 @@ export const TerrainVisualizer: React.FC = () => {
         />
       </Canvas>
 
-      {/* Cyberpunk Horizon & Edge Vignette */}
+      {/* Viñeta cinematográfica sutil para enmarcar el horizonte sobre el Kawarp */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background: 'linear-gradient(to top, rgba(3, 5, 13, 0.8) 0%, transparent 40%, rgba(3, 5, 13, 0.6) 100%)',
+          background: livingAlbumBackdrop
+            ? 'linear-gradient(to top, rgba(4, 6, 14, 0.62) 0%, transparent 45%, rgba(4, 6, 14, 0.36) 100%)'
+            : 'linear-gradient(to top, rgba(3, 5, 13, 0.8) 0%, transparent 40%, rgba(3, 5, 13, 0.6) 100%)',
         }}
       />
     </div>

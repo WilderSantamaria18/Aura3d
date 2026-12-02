@@ -17,6 +17,7 @@ import {
   MousePointer,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { IOSSegmentedControl } from './IOSSegmentedControl';
 
 export interface BackgroundAtmospherePopoverProps {
   isOpen?: boolean;
@@ -150,36 +151,42 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
           />
 
           <div
-            className={`fixed inset-x-3 top-14 max-w-[400px] mx-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-[380px] sm:max-w-[calc(100vw-24px)] max-h-[min(520px,calc(100vh-4.5rem))] overflow-y-auto liquid-glass-scrollbar liquid-glass liquid-glass--card z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 select-none text-white font-sans transition-opacity duration-200 ${
+            className={`fixed inset-x-3 top-14 max-w-[400px] mx-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-[388px] sm:max-w-[calc(100vw-24px)] max-h-[min(540px,calc(100vh-4.5rem))] overflow-y-auto custom-scrollbar ios-glass-sheet rounded-[26px] p-4 z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 select-none text-white font-sans transition-opacity duration-200 ${
               isPreviewing ? 'opacity-25 hover:opacity-100' : 'opacity-100'
             }`}
             style={
               isLucid
                 ? {
                     borderColor: `${accentColor}40`,
-                    boxShadow: `0 24px 60px rgba(0,0,0,0.95), 0 0 30px ${lucidTheme.glow}`,
                   }
                 : undefined
             }
           >
             {/* Header with Title & Quick Controls */}
-            <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4" style={{ color: accentColor }} />
-                <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                  Fondo & Atmósfera
-                </span>
+            <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-2xl ios-glass-tile flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" style={{ color: accentColor }} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-aesthetic text-[16px] text-white leading-tight truncate">
+                    Fondo & Atmósfera
+                  </h3>
+                  <p className="font-editorial-serif italic text-[13px] text-white/55 leading-tight">
+                    Capas, efectos y dinámica visual
+                  </p>
+                </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {/* Peek / Preview Button */}
                 <button
                   type="button"
                   onClick={() => setIsPreviewing(!isPreviewing)}
-                  className={`p-1.5 rounded-lg text-xs transition-colors ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
                     isPreviewing
-                      ? 'bg-cyan-500/20 text-cyan-300'
-                      : 'text-white/50 hover:text-white hover:bg-white/10'
+                      ? 'bg-white text-[#05080f]'
+                      : 'ios-glass-tile text-white/70 hover:text-white'
                   }`}
                   title={isPreviewing ? 'Restaurar opacidad del panel' : 'Ver fondo completo (panel translúcido)'}
                   aria-label="Ver fondo completo"
@@ -194,61 +201,43 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     setIsOpen(false);
                     setIsPreviewing(false);
                   }}
-                  className="p-1.5 text-white/50 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+                  className="w-8 h-8 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/70 hover:text-white cursor-pointer"
                   aria-label="Cerrar panel de fondo"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* Navigation Tabs */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-              <button
-                type="button"
-                onClick={() => setActiveTab('image')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-mono transition-all ${
-                  activeTab === 'image'
-                    ? 'bg-cyan-500/20 text-cyan-300 font-semibold shadow-sm border border-cyan-500/30'
-                    : 'text-white/60 hover:text-white hover:bg-white/[0.04] border border-transparent'
-                }`}
-              >
-                <Image className="w-3 h-3" />
-                <span>Imagen</span>
-                {blobSettings.customBackgroundImage && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('atmosphere')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-mono transition-all ${
-                  activeTab === 'atmosphere'
-                    ? 'bg-cyan-500/20 text-cyan-300 font-semibold shadow-sm border border-cyan-500/30'
-                    : 'text-white/60 hover:text-white hover:bg-white/[0.04] border border-transparent'
-                }`}
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>Efectos</span>
-                {blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none' && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('dynamics')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-mono transition-all ${
-                  activeTab === 'dynamics'
-                    ? 'bg-cyan-500/20 text-cyan-300 font-semibold shadow-sm border border-cyan-500/30'
-                    : 'text-white/60 hover:text-white hover:bg-white/[0.04] border border-transparent'
-                }`}
-              >
-                <SlidersHorizontal className="w-3 h-3" />
-                <span>Dinámica</span>
-              </button>
-            </div>
+            {/* Navigation Tabs — iOS Liquid Pill */}
+            <IOSSegmentedControl
+              options={[
+                {
+                  id: 'image',
+                  label: 'Imagen',
+                  icon: Image,
+                  dotColor: blobSettings.customBackgroundImage ? '#34c759' : undefined,
+                },
+                {
+                  id: 'atmosphere',
+                  label: 'Efectos',
+                  icon: Sparkles,
+                  dotColor:
+                    blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
+                      ? accentColor
+                      : undefined,
+                },
+                {
+                  id: 'dynamics',
+                  label: 'Dinámica',
+                  icon: SlidersHorizontal,
+                },
+              ]}
+              value={activeTab}
+              onChange={setActiveTab}
+              layoutId="atmosphere-popover-tab"
+              ariaLabel="Secciones de fondo y atmósfera"
+            />
 
             {/* Hidden Image Input */}
             <input

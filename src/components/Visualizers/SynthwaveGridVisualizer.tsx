@@ -1,7 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { usePlayerStore } from '../../stores/playerStore';
-import { useAestheticStore } from '../../stores/aestheticStore';
+import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
 import { clampDelta, frameScale, rateForDt, smoothToward } from '../../utils/frameTiming';
 import { useMotionScaleRef } from '../../hooks/useMotionScale';
@@ -62,6 +62,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
   const mouseEffectsEnabled = usePlayerStore((s) => s.mouseEffectsEnabled);
   const motionRef = useMotionScaleRef();
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const studioMood = useAestheticStore((s) => s.studioMood);
   const hasAtmosphere =
     livingAlbumBackdrop ||
     Boolean(blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none');
@@ -75,6 +76,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
     lucidTheme,
     lucidPrimaryColor,
     lucidSecondaryColor,
+    studioMood,
     settings: blobSettings,
     mouse: mouseEffectsEnabled,
     translucentSky: hasAtmosphere,
@@ -196,49 +198,71 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       const horizonY = H * 0.5 + (mouseY - 0.5) * H * 0.08 * cursor;
       const vanishingX = W / 2 + (mouseX - 0.5) * W * 0.12 * cursor;
 
-      let primaryColor = '#ff007f';
-      let secondaryColor = '#00f5ff';
-      let tertiaryColor = '#ffe600';
-      let skyTop = '#020008';
-      let skyMid = '#09011a';
-      let skyBottom = '#3b0244';
-      if (c.isLucid) {
-        primaryColor = c.lucidPrimaryColor || c.lucidTheme.primary || '#ff007f';
-        secondaryColor = c.lucidSecondaryColor || c.lucidTheme.secondary || '#00f5ff';
-        tertiaryColor = c.lucidTheme.secondary || '#ffe600';
+      let primaryColor = '#ff3d7f';
+      let secondaryColor = '#38bdf8';
+      let tertiaryColor = '#ffd166';
+      let skyTop = '#04050d';
+      let skyMid = '#0b0a1c';
+      let skyBottom = '#2c0b3a';
+      if (c.studioMood !== 'cover') {
+        const mood = getStudioMood(c.studioMood);
+        primaryColor = mood.primary;
+        secondaryColor = mood.secondary;
+        tertiaryColor = '#ffffff';
+      } else if (c.isLucid) {
+        primaryColor = c.lucidPrimaryColor || c.lucidTheme.primary || '#ff3d7f';
+        secondaryColor = c.lucidSecondaryColor || c.lucidTheme.secondary || '#38bdf8';
+        tertiaryColor = c.lucidTheme.secondary || '#ffd166';
       } else if (synthTheme === 'cyber') {
-        primaryColor = '#00ff66';
-        secondaryColor = '#00ffff';
-        tertiaryColor = '#ff00aa';
-        skyTop = '#000803';
-        skyMid = '#011a09';
-        skyBottom = '#02381e';
+        primaryColor = '#34c759';
+        secondaryColor = '#38bdf8';
+        tertiaryColor = '#f4f6fb';
+        skyTop = '#020805';
+        skyMid = '#051a10';
+        skyBottom = '#0b3824';
       } else if (synthTheme === 'vaporwave') {
         primaryColor = '#f3c4fb';
         secondaryColor = '#a1c4fd';
         tertiaryColor = '#ffb38a';
-        skyTop = '#150a21';
-        skyMid = '#221133';
-        skyBottom = '#482759';
+        skyTop = '#120a1d';
+        skyMid = '#1d102e';
+        skyBottom = '#3e2350';
       } else if (synthTheme === 'sunset_overdrive') {
-        primaryColor = '#ff4800';
-        secondaryColor = '#ffcc00';
-        tertiaryColor = '#ff0055';
-        skyTop = '#0d0100';
-        skyMid = '#260400';
-        skyBottom = '#540800';
+        primaryColor = '#ff6b35';
+        secondaryColor = '#ffb340';
+        tertiaryColor = '#ff2d55';
+        skyTop = '#0c0302';
+        skyMid = '#220804';
+        skyBottom = '#4c1408';
       }
 
-      // ── 1. Cielo (translúcido cuando el fondo Kawarp de portada está activo) ──
+      // ── 1. Cielo + bruma luminosa en el horizonte (integrado con Kawarp) ──
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, skyTop);
-      skyGrad.addColorStop(0.5, skyMid);
-      skyGrad.addColorStop(0.85, skyBottom);
-      skyGrad.addColorStop(1, '#000000');
+      skyGrad.addColorStop(0.55, skyMid);
+      skyGrad.addColorStop(0.88, skyBottom);
+      skyGrad.addColorStop(1, '#04050c');
       ctx.save();
-      if (c.translucentSky) ctx.globalAlpha = 0.44;
+      if (c.translucentSky) ctx.globalAlpha = 0.36;
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
+      ctx.restore();
+
+      // Bruma volumétrica horizontal sobre la línea del horizonte que respira con los graves
+      const horizonMist = ctx.createRadialGradient(
+        vanishingX,
+        horizonY,
+        12,
+        vanishingX,
+        horizonY,
+        W * (0.48 + bass * 0.14)
+      );
+      horizonMist.addColorStop(0, `${primaryColor}58`);
+      horizonMist.addColorStop(0.45, `${secondaryColor}22`);
+      horizonMist.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.fillStyle = horizonMist;
+      ctx.fillRect(0, horizonY - H * 0.28, W, H * 0.42);
       ctx.restore();
 
       // ── 2. Estrellas y meteoros ──────────────────────────────────────────
@@ -427,11 +451,11 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         ctx.restore();
       }
 
-      // ── 5. Suelo ─────────────────────────────────────────────────────────
+      // ── 5. Suelo con translucidez atmosférica para integrarse al Kawarp ──
       const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-      groundGrad.addColorStop(0, '#03010a');
-      groundGrad.addColorStop(0.35, '#0d011e');
-      groundGrad.addColorStop(1, '#010005');
+      groundGrad.addColorStop(0, 'rgba(6, 5, 16, 0.88)');
+      groundGrad.addColorStop(0.38, 'rgba(11, 7, 24, 0.78)');
+      groundGrad.addColorStop(1, 'rgba(3, 4, 10, 0.94)');
       ctx.fillStyle = groundGrad;
       ctx.fillRect(0, horizonY, W, H - horizonY);
 
