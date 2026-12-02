@@ -11,7 +11,6 @@ import {
   EyeOff,
   Check,
   Ban,
-  SlidersHorizontal,
   CloudFog,
   Wand2,
 } from 'lucide-react';
@@ -35,12 +34,8 @@ export const WallpaperPanel: React.FC = () => {
   const currentWallpaper = useWallpaperStore((s) => s.currentWallpaper);
   const setCurrentWallpaper = useWallpaperStore((s) => s.setCurrentWallpaper);
   const clearWallpaper = useWallpaperStore((s) => s.clearWallpaper);
-  const applicationSettings = useWallpaperStore((s) => s.applicationSettings);
-  const updateApplicationSettings = useWallpaperStore((s) => s.updateApplicationSettings);
 
   const customBg = usePlayerStore((s) => s.blobSettings?.customBackgroundImage);
-  const isLucid = usePlayerStore((s) => s.isLucid);
-  const lucidTheme = usePlayerStore((s) => s.lucidTheme);
 
   const [previewItem, setPreviewItem] = useState<WallpaperPreset | WallpaperGenerationResult | null>(null);
   const [isPeeking, setIsPeeking] = useState(false);

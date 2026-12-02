@@ -59,17 +59,27 @@ export const VideoTheaterModal: React.FC = () => {
   const artist = currentTrack?.artist || 'YouTube';
 
   // ── Auto-hide controls on mouse idle ──────────────────────────────────────
-  const resetControlsTimer = useCallback(() => {
-    setControlsVisible(true);
+  const scheduleHideControls = useCallback(() => {
     if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
     hideControlsTimer.current = setTimeout(() => {
       if (isPlaying) setControlsVisible(false);
     }, 3500);
   }, [isPlaying]);
 
+  const resetControlsTimer = useCallback(() => {
+    setControlsVisible(true);
+    scheduleHideControls();
+  }, [scheduleHideControls]);
+
+  const [prevTheaterOpen, setPrevTheaterOpen] = useState(isVideoTheaterOpen);
+  if (prevTheaterOpen !== isVideoTheaterOpen) {
+    setPrevTheaterOpen(isVideoTheaterOpen);
+    if (isVideoTheaterOpen) setControlsVisible(true);
+  }
+
   useEffect(() => {
-    resetControlsTimer();
     if (!isVideoTheaterOpen) return;
+    scheduleHideControls();
 
     // El iframe vive en un portal hermano (z-85), no dentro de esta capa de controles.
     // Se escucha el movimiento global para que los controles reaparezcan también cuando el
@@ -80,7 +90,7 @@ export const VideoTheaterModal: React.FC = () => {
       window.removeEventListener('pointermove', onPointerMove);
       if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
     };
-  }, [isVideoTheaterOpen, resetControlsTimer]);
+  }, [isVideoTheaterOpen, scheduleHideControls, resetControlsTimer]);
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
@@ -101,11 +111,17 @@ export const VideoTheaterModal: React.FC = () => {
   }, [isVideoTheaterOpen, setVideoTheaterOpen, togglePlay]);
 
   // ── Real-time audio reactive ambilight loop ───────────────────────────────
+  const effectiveAmbScale = isVideoTheaterOpen && ambilightMode === 'reactive' ? ambScale : 1;
+  const effectiveAmbOpacity =
+    isVideoTheaterOpen && ambilightMode === 'reactive'
+      ? ambOpacity
+      : ambilightMode === 'static'
+        ? 0.65
+        : 0;
+
   useEffect(() => {
     if (!isVideoTheaterOpen || ambilightMode !== 'reactive') {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      setAmbScale(1);
-      setAmbOpacity(ambilightMode === 'static' ? 0.65 : 0);
       return;
     }
 
@@ -164,8 +180,8 @@ export const VideoTheaterModal: React.FC = () => {
             <div
               className="absolute inset-0 m-auto w-[min(94vw,1040px)] aspect-video pointer-events-none transition-transform duration-75"
               style={{
-                transform: `scale(${ambScale})`,
-                opacity: ambOpacity,
+                transform: `scale(${effectiveAmbScale})`,
+                opacity: effectiveAmbOpacity,
               }}
             >
               {/* Primary diffuse chromatic aura */}

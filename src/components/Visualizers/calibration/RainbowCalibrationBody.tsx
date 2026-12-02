@@ -8,11 +8,8 @@ import {
   Upload,
   Zap,
   Sparkles,
-  RotateCw,
-  Eye,
   Disc3,
   Sun,
-  Shield,
   Circle,
   Gem,
 } from 'lucide-react';

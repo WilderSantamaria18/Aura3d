@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import {
   AlertCircle,
-  ChevronDown,
   CloudRain,
   Coffee,
   Flame,

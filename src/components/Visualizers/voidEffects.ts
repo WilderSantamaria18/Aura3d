@@ -24,7 +24,6 @@ import {
   hash01,
   line,
   mixRGB,
-  noteColor,
   parseColor,
   rgba,
   spec,

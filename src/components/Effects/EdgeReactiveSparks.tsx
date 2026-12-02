@@ -40,11 +40,13 @@ export const EdgeReactiveSparks: React.FC = () => {
   const lastKickTimeRef = useRef<number>(0);
 
   const isPlayingRef = useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
   const paletteRef = useRef(palette);
-  paletteRef.current = palette;
   const currentTrackIdRef = useRef(currentTrack?.id);
-  currentTrackIdRef.current = currentTrack?.id;
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+    paletteRef.current = palette;
+    currentTrackIdRef.current = currentTrack?.id;
+  }, [isPlaying, palette, currentTrack?.id]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

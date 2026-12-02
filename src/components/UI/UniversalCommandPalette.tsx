@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Search,
   Headphones,
-  Sliders,
   Radio,
   Tv,
   Clock,
@@ -11,22 +10,12 @@ import {
   Grid,
   Mountain,
   Music,
-  Maximize,
-  Minimize,
   Waves,
-  X,
-  Keyboard,
-  Compass,
   Gauge,
   Disc3,
   Bookmark,
-  Shuffle,
-  Repeat,
-  Volume2,
-  VolumeX,
   Mic,
   Image,
-  Activity,
   Layers,
   AlignCenter,
   ScanLine,
@@ -62,8 +51,6 @@ export const UniversalCommandPalette: React.FC = () => {
     toggleUnderwater,
     dspSpeedMode,
     setDspSpeedMode,
-    binauralMode,
-    setBinauralMode,
     masteringPreset,
     setMasteringPreset,
     isRetroCrtActive,
@@ -72,15 +59,7 @@ export const UniversalCommandPalette: React.FC = () => {
     toggleAudioRibbons,
     visualizerMode,
     setVisualizerMode,
-    setEqualizerOpen,
     setSidebarOpen,
-    toggleShuffle,
-    isShuffled,
-    repeatMode,
-    setRepeatMode,
-    isMuted,
-    volume,
-    setVolume,
     setSessionStatsOpen,
     setLoopPointA,
     setLoopPointB,
@@ -92,7 +71,6 @@ export const UniversalCommandPalette: React.FC = () => {
     isInfiniteRadioActive,
     vocalMode,
     setVocalMode,
-    setStoryCardOpen,
   } = usePlayerStore(
     useShallow((s) => ({
       isCommandPaletteOpen: s.isCommandPaletteOpen,
@@ -103,8 +81,6 @@ export const UniversalCommandPalette: React.FC = () => {
       toggleUnderwater: s.toggleUnderwater,
       dspSpeedMode: s.dspSpeedMode,
       setDspSpeedMode: s.setDspSpeedMode,
-      binauralMode: s.binauralMode,
-      setBinauralMode: s.setBinauralMode,
       masteringPreset: s.masteringPreset,
       setMasteringPreset: s.setMasteringPreset,
       isRetroCrtActive: s.isRetroCrtActive,
@@ -113,15 +89,7 @@ export const UniversalCommandPalette: React.FC = () => {
       toggleAudioRibbons: s.toggleAudioRibbons,
       visualizerMode: s.visualizerMode,
       setVisualizerMode: s.setVisualizerMode,
-      setEqualizerOpen: s.setEqualizerOpen,
       setSidebarOpen: s.setSidebarOpen,
-      toggleShuffle: s.toggleShuffle,
-      isShuffled: s.isShuffled,
-      repeatMode: s.repeatMode,
-      setRepeatMode: s.setRepeatMode,
-      isMuted: s.isMuted,
-      volume: s.volume,
-      setVolume: s.setVolume,
       setSessionStatsOpen: s.setSessionStatsOpen,
       setLoopPointA: s.setLoopPointA,
       setLoopPointB: s.setLoopPointB,
@@ -133,20 +101,31 @@ export const UniversalCommandPalette: React.FC = () => {
       isInfiniteRadioActive: s.isInfiniteRadioActive,
       vocalMode: s.vocalMode,
       setVocalMode: s.setVocalMode,
-      setStoryCardOpen: s.setStoryCardOpen,
     }))
   );
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(isCommandPaletteOpen);
+  if (prevOpen !== isCommandPaletteOpen) {
+    setPrevOpen(isCommandPaletteOpen);
+    if (isCommandPaletteOpen) {
+      setQuery('');
+      setSelectedIndex(0);
+    }
+  }
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (prevQuery !== query) {
+    setPrevQuery(query);
+    setSelectedIndex(0);
+  }
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isCommandPaletteOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+      const id = window.setTimeout(() => inputRef.current?.focus(), 50);
+      return () => window.clearTimeout(id);
     }
   }, [isCommandPaletteOpen]);
 
@@ -501,13 +480,14 @@ export const UniversalCommandPalette: React.FC = () => {
     setLoopPointA,
     setLoopPointB,
     clearLoop,
-    setEqualizerOpen,
     setSessionStatsOpen,
     setSidebarOpen,
     toggleInfiniteRadio,
     setVisualizerMode,
     toggleRetroCrt,
     toggleAudioRibbons,
+    vocalMode,
+    setVocalMode,
   ]);
 
   const filtered = useMemo(() => {
@@ -519,10 +499,6 @@ export const UniversalCommandPalette: React.FC = () => {
         c.category.toLowerCase().includes(q)
     );
   }, [commands, query]);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {

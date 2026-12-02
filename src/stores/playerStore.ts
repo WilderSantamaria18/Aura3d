@@ -2,20 +2,11 @@ import { create } from 'zustand';
 import type {
   Track,
   Playlist,
-  EqualizerBand,
-  VisualizerMode,
   VisualizerShape,
-  BlobShape,
-  WaveEffectMode,
-  BlobCustomSettings,
-  LucidTheme,
   ReverbPreset,
   MasteringLimiterPreset,
   VocalMode,
-  LyricsPanelState,
   RomanizationMode,
-  KawarpSettings,
-  LenisSettings,
 } from '../types/audio';
 import { LUCID_THEMES, PROFESSIONAL_PALETTES, createLucidTheme } from '../types/audio';
 import { StorageService, DEFAULT_BLOB_SETTINGS } from '../services/storageService';

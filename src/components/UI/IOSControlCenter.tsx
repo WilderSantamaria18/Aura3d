@@ -145,12 +145,12 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           </div>
 
           {/* 1. Paleta Editorial (Reemplaza Lucid con opciones curadas + Adaptativo por Portada) */}
-          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
+          <div className="rounded-[22px] liquify-card p-3 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/55">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/60">
                 Ambiente de color
               </span>
-              <span className="text-[11px] text-white/60">
+              <span className="text-[11px] font-editorial-serif italic text-white/75">
                 {STUDIO_MOODS.find((m) => m.id === studioMood)?.label}
               </span>
             </div>
@@ -164,10 +164,10 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                     type="button"
                     onClick={() => setStudioMood(mood.id)}
                     title={mood.desc}
-                    className={`min-h-[42px] px-2.5 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition-colors cursor-pointer ios-press ${
+                    className={`min-h-[42px] px-2.5 py-1.5 rounded-2xl flex items-center gap-2 text-left transition-all cursor-pointer ios-press ${
                       selected
-                        ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
-                        : 'ios-glass-tile text-white/80 hover:text-white'
+                        ? 'ios-pill-active'
+                        : 'ios-glass-tile text-white/82 hover:text-white'
                     }`}
                   >
                     <span
@@ -188,8 +188,8 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           </div>
 
           {/* 2. Escenario Visual: Switches Verdes Apple + Selector Edge Light */}
-          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/55 block">
+          <div className="rounded-[22px] liquify-card p-3 space-y-2.5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.13em] text-white/60 block">
               Escenario visual
             </span>
 
@@ -252,12 +252,12 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
             </button>
 
             {/* Edge Light 25 Nodos */}
-            <div className="pt-1.5 border-t border-white/[0.06] space-y-1.5">
+            <div className="pt-1.5 border-t border-white/[0.08] space-y-1.5">
               <div className="flex items-center gap-2 px-1 text-[12px] font-semibold text-white/85">
                 <ScanLine className="w-3.5 h-3.5 text-white/70" />
                 <span>Luces de borde (Edge Light)</span>
               </div>
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-black/35 border border-white/[0.08]">
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-full liquify-segment-track">
                 {(
                   [
                     { id: 'perimeter25', label: '25 Nodos' },
@@ -273,14 +273,14 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       type="button"
                       onClick={() => setEdgeLightMode(mode.id)}
                       className={`relative h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                        active ? 'text-[#05080f]' : 'text-white/65 hover:text-white'
+                        active ? 'text-[#05080f] font-bold' : 'text-white/70 hover:text-white'
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="ios-cc-edgelight-pill"
                           transition={IOS_SPRING.snappy}
-                          className="absolute inset-0 rounded-full bg-white"
+                          className="absolute inset-0 rounded-full ios-pill-active"
                         />
                       )}
                       <span className="relative z-10">{mode.label}</span>
@@ -297,16 +297,16 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               type="button"
               onClick={toggle8DAudio}
               aria-pressed={is8DAudioActive}
-              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+              className={`min-h-[54px] rounded-2xl px-3 py-2 flex items-center gap-2.5 text-left transition-all cursor-pointer ios-press ${
                 is8DAudioActive
-                  ? 'bg-white text-[#05080f] border-white'
+                  ? 'ios-pill-active'
                   : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
               <Headphones className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
                 <div className="text-[12px] font-semibold leading-tight">Audio 8D</div>
-                <div className={`text-[10.5px] leading-tight mt-0.5 ${is8DAudioActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                <div className={`text-[10.5px] leading-tight mt-0.5 ${is8DAudioActive ? 'text-[#05080f]/65' : 'text-white/55'}`}>
                   {is8DAudioActive ? 'Activo' : 'Apagado'}
                 </div>
               </div>
@@ -316,16 +316,16 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               type="button"
               onClick={cycleReverb}
               aria-pressed={reverbPreset !== 'off'}
-              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+              className={`min-h-[54px] rounded-2xl px-3 py-2 flex items-center gap-2.5 text-left transition-all cursor-pointer ios-press ${
                 reverbPreset !== 'off'
-                  ? 'bg-white text-[#05080f] border-white'
+                  ? 'ios-pill-active'
                   : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
               <Waves className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
                 <div className="text-[12px] font-semibold leading-tight">Reverb</div>
-                <div className={`text-[10.5px] leading-tight mt-0.5 capitalize truncate ${reverbPreset !== 'off' ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                <div className={`text-[10.5px] leading-tight mt-0.5 capitalize truncate ${reverbPreset !== 'off' ? 'text-[#05080f]/65' : 'text-white/55'}`}>
                   {reverbPreset === 'off' ? 'Directo' : reverbPreset}
                 </div>
               </div>
@@ -335,16 +335,16 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               type="button"
               onClick={toggleCrossfade}
               aria-pressed={isCrossfadeActive}
-              className={`min-h-[54px] rounded-2xl border px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ios-press ${
+              className={`min-h-[54px] rounded-2xl px-3 py-2 flex items-center gap-2.5 text-left transition-all cursor-pointer ios-press ${
                 isCrossfadeActive
-                  ? 'bg-white text-[#05080f] border-white'
+                  ? 'ios-pill-active'
                   : 'ios-glass-tile text-white/85 hover:text-white'
               }`}
             >
               <Disc3 className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
                 <div className="text-[12px] font-semibold leading-tight">Crossfade</div>
-                <div className={`text-[10.5px] leading-tight mt-0.5 ${isCrossfadeActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                <div className={`text-[10.5px] leading-tight mt-0.5 ${isCrossfadeActive ? 'text-[#05080f]/65' : 'text-white/55'}`}>
                   {isCrossfadeActive ? 'Suave' : 'Apagado'}
                 </div>
               </div>
@@ -356,31 +356,31 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 useWallpaperStore.getState().setPanelOpen(true);
                 onClose();
               }}
-              className="min-h-[54px] rounded-2xl ios-glass-tile px-3 py-2 flex items-center gap-2.5 text-left text-white/85 hover:text-white transition-colors cursor-pointer ios-press"
+              className="min-h-[54px] rounded-2xl ios-glass-tile px-3 py-2 flex items-center gap-2.5 text-left text-white/85 hover:text-white transition-all cursor-pointer ios-press"
             >
               <Sparkles className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
                 <div className="text-[12px] font-semibold leading-tight">Fondos 4K</div>
-                <div className="text-[10.5px] text-white/50 leading-tight mt-0.5">Galería e IA</div>
+                <div className="text-[10.5px] text-white/55 leading-tight mt-0.5">Galería e IA</div>
               </div>
             </button>
           </div>
 
           {/* 4. Calidad Gráfica y Temporizador */}
-          <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3 space-y-2.5">
+          <div className="rounded-[22px] liquify-card p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white/85">
                 <Gauge className="w-3.5 h-3.5 text-white/70" />
                 Calidad
               </span>
-              <div className="flex gap-1 p-0.5 rounded-full bg-black/35 border border-white/[0.08]">
+              <div className="flex gap-1 p-0.5 rounded-full liquify-segment-track">
                 {(['high', 'medium', 'eco'] as const).map((tier) => (
                   <button
                     key={tier}
                     type="button"
                     onClick={() => setPerformanceTier(tier)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                      performanceTier === tier ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
+                      performanceTier === tier ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                     }`}
                   >
                     {tier === 'high' ? 'Alta' : tier === 'medium' ? 'Media' : 'Eco'}
@@ -389,19 +389,19 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
               <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white/85">
                 <Clock className="w-3.5 h-3.5 text-white/70" />
                 Temporizador
               </span>
-              <div className="flex gap-1 p-0.5 rounded-full bg-black/35 border border-white/[0.08]">
+              <div className="flex gap-1 p-0.5 rounded-full liquify-segment-track">
                 {[0, 15, 30].map((mins) => (
                   <button
                     key={mins}
                     type="button"
                     onClick={() => setSleepTimer(mins)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
-                      sleepTimerMinutes === mins ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-all ${
+                      sleepTimerMinutes === mins ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                     }`}
                   >
                     {mins === 0 ? 'Off' : `${mins}m`}

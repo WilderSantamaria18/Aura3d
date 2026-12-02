@@ -16,7 +16,6 @@ import {
   type ChoiceControl,
   type NoteControl,
   type RangeControl,
-  type TrackingControl,
   type ToggleControl,
   type VizContext,
   type VizGroup,
@@ -239,80 +238,6 @@ const NoteRow: React.FC<{ control: NoteControl; coarse: boolean }> = ({ control,
   </div>
 );
 
-type TrackingState = 'unsupported' | 'denied' | 'prompt' | 'ready' | 'active';
-const TrackingRow: React.FC<{ control: TrackingControl; active: boolean; onToggle: () => void }> = ({ control, active, onToggle }) => {
-  const [perm, setPerm] = useState<'unknown' | 'granted' | 'denied' | 'prompt'>('unknown');
-  const supported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
-
-  useEffect(() => {
-    if (!supported || !navigator.permissions?.query) return;
-    let status: PermissionStatus | null = null;
-    let cancelled = false;
-    const sync = () => status && !cancelled && setPerm(status.state as 'granted' | 'denied' | 'prompt');
-    navigator.permissions
-      .query({ name: 'camera' as PermissionName })
-      .then((s) => {
-        status = s;
-        sync();
-        s.addEventListener('change', sync);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-      status?.removeEventListener('change', sync);
-    };
-  }, [supported]);
-
-  const state: TrackingState = !supported ? 'unsupported' : active ? 'active' : perm === 'denied' ? 'denied' : perm === 'granted' ? 'ready' : 'prompt';
-  const label: Record<TrackingState, string> = {
-    unsupported: 'No compatible',
-    denied: 'Permiso denegado',
-    prompt: 'Requiere permiso',
-    ready: 'Listo',
-    active: 'Activo',
-  };
-  const explain: Record<TrackingState, string> = {
-    unsupported: 'Este navegador o dispositivo no da acceso a la cámara.',
-    denied: 'Habilita la cámara para este sitio en los ajustes del navegador.',
-    prompt: 'Al activarlo el navegador pedirá permiso para usar la cámara.',
-    ready: control.hint ?? '',
-    active: 'La cámara está siguiendo tus manos o tu cuerpo.',
-  };
-  const disabled = state === 'unsupported' || state === 'denied';
-  return (
-    <div className="py-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12.5px] font-medium text-white/85">{control.label}</span>
-        <span
-          data-testid="tracking-state"
-          className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
-            state === 'active'
-              ? 'bg-[#34c759]/20 text-[#34c759]'
-              : disabled
-                ? 'bg-white/[0.08] text-white/45'
-                : 'bg-amber-400/15 text-amber-300'
-          }`}
-        >
-          {label[state]}
-        </span>
-      </div>
-      <p className="mt-0.5 text-[11px] leading-snug text-white/48">{explain[state]}</p>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onToggle}
-        className={`mt-2 min-h-[42px] w-full rounded-2xl text-[12.5px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ios-press ${focusRing} ${
-          active
-            ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
-            : 'ios-glass-tile text-white/85 hover:text-white'
-        }`}
-      >
-        {active ? 'Desactivar seguimiento' : 'Activar seguimiento'}
-      </button>
-    </div>
-  );
-};
-
 const ActionRow: React.FC<{ control: ActionControl }> = ({ control }) => (
   <div className="py-1.5">
     <button
@@ -331,20 +256,20 @@ const GroupedCard: React.FC<{ group: VizGroup; defaultOpen: boolean; children: R
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return (
-    <section className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] overflow-hidden">
+    <section className="rounded-[22px] liquify-card overflow-hidden">
       <h3>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((o) => !o)}
-          className={`flex min-h-[42px] w-full items-center justify-between px-3.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60 hover:text-white transition-colors cursor-pointer ${focusRing}`}
+          className={`flex min-h-[42px] w-full items-center justify-between px-3.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/62 hover:text-white transition-colors cursor-pointer ${focusRing}`}
         >
           <span>{group.title}</span>
-          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-white/50 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-white/55 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
       </h3>
-      <div id={id} hidden={!open} className="px-3.5 pb-3 pt-0.5 border-t border-white/[0.06]">
+      <div id={id} hidden={!open} className="px-3.5 pb-3 pt-0.5 border-t border-white/[0.08]">
         {children}
       </div>
     </section>
@@ -402,7 +327,9 @@ export const VisualizerPanel: React.FC = () => {
   const schema: VizModeSchema | null = getVizSchema(visualizerMode);
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<PanelTabId>('esencial');
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(
+    () => typeof document !== 'undefined' && !!document.fullscreenElement
+  );
   const asideRef = useRef<HTMLElement>(null);
   const insets = useChromeInsets(isOpen && !!schema);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -426,21 +353,28 @@ export const VisualizerPanel: React.FC = () => {
   useEffect(() => {
     const onChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onChange);
-    onChange();
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
   const hasPresets = !!schema && schema.presets.length > 0;
   const hasEssentials = hasPresets || !!schema?.cameras;
 
+  const openSyncKey = `${isOpen ? '1' : '0'}:${schema?.mode ?? ''}:${hasEssentials ? '1' : '0'}`;
+  const [prevOpenSyncKey, setPrevOpenSyncKey] = useState(openSyncKey);
+  if (prevOpenSyncKey !== openSyncKey) {
+    setPrevOpenSyncKey(openSyncKey);
+    if (isOpen && schema) {
+      setCollapsed(false);
+      setActiveTab(hasEssentials ? 'esencial' : 'ajustes');
+    }
+  }
+
   useEffect(() => {
     if (!isOpen || !schema) return;
     const previous = document.activeElement as HTMLElement | null;
-    setCollapsed(false);
-    setActiveTab(hasEssentials ? 'esencial' : 'ajustes');
     headingRef.current?.focus({ preventScroll: true });
     return () => previous?.focus?.({ preventScroll: true });
-  }, [isOpen, schema?.mode, hasEssentials]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen, schema]);
 
   const tabOptions: IOSSegmentOption<PanelTabId>[] = useMemo(() => {
     const list: IOSSegmentOption<PanelTabId>[] = [];
@@ -604,10 +538,10 @@ export const VisualizerPanel: React.FC = () => {
                         aria-checked={selected}
                         onClick={() => applyPreset(p.id)}
                         title={p.desc}
-                        className={`flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border px-2.5 py-2 text-center transition-all cursor-pointer md:justify-between md:px-3.5 md:text-left ios-press ${focusRing} ${
+                        className={`flex min-h-[44px] items-center justify-center gap-2 rounded-2xl px-2.5 py-2 text-center transition-all cursor-pointer md:justify-between md:px-3.5 md:text-left ios-press ${focusRing} ${
                           selected
-                            ? 'bg-white text-[#05080f] border-white shadow-[0_8px_20px_-6px_rgba(0,0,0,0.5)]'
-                            : 'ios-glass-tile text-white/80 hover:text-white'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/82 hover:text-white'
                         }`}
                       >
                         <span className="min-w-0">
@@ -628,8 +562,8 @@ export const VisualizerPanel: React.FC = () => {
             )}
 
             {schema.cameras && (
-              <div className="rounded-[20px] bg-white/[0.035] border border-white/[0.08] p-3.5">
-                <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55">
+              <div className="rounded-[22px] liquify-card p-3.5">
+                <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">
                   Ángulo de cámara
                 </div>
                 <div role="radiogroup" aria-label="Cámara" className="grid grid-cols-5 gap-1.5">
@@ -643,10 +577,10 @@ export const VisualizerPanel: React.FC = () => {
                         aria-checked={selected}
                         title={c.hint}
                         onClick={() => setCameraPreset(c.id)}
-                        className={`min-h-[42px] rounded-xl border px-1 text-[11px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
+                        className={`min-h-[42px] rounded-xl px-1 text-[11px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
                           selected
-                            ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
-                            : 'ios-glass-tile text-white/75 hover:text-white'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/78 hover:text-white'
                         }`}
                       >
                         {c.label}
@@ -708,10 +642,10 @@ export const VisualizerPanel: React.FC = () => {
                       aria-checked={selected}
                       onClick={() => setStudioMood(m.id)}
                       title={m.desc}
-                      className={`flex min-h-[42px] items-center gap-2 rounded-2xl border px-2.5 text-left text-[12px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
+                      className={`flex min-h-[42px] items-center gap-2 rounded-2xl px-2.5 text-left text-[12px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
                         selected
-                          ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
-                          : 'ios-glass-tile text-white/80 hover:text-white'
+                          ? 'ios-pill-active'
+                          : 'ios-glass-tile text-white/82 hover:text-white'
                       }`}
                     >
                       <span
@@ -745,7 +679,7 @@ export const VisualizerPanel: React.FC = () => {
 
               <div className="pt-1.5">
                 <div className="mb-1.5 text-[12px] font-medium text-white/80">Luces de borde (Edge Light)</div>
-                <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-black/35 border border-white/[0.08]">
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-full liquify-segment-track">
                   {(
                     [
                       { id: 'perimeter25', label: '25' },
@@ -758,8 +692,8 @@ export const VisualizerPanel: React.FC = () => {
                       key={mode.id}
                       type="button"
                       onClick={() => setEdgeLightMode(mode.id)}
-                      className={`h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                        edgeLightMode === mode.id ? 'bg-white text-[#05080f]' : 'text-white/60 hover:text-white'
+                      className={`h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
+                        edgeLightMode === mode.id ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                       }`}
                     >
                       {mode.label}
@@ -789,10 +723,10 @@ export const VisualizerPanel: React.FC = () => {
                               role="radio"
                               aria-checked={selected}
                               onClick={() => updateBlobSettings({ backgroundAtmosphere: o })}
-                              className={`flex min-h-[44px] flex-col justify-center rounded-2xl border px-3 py-1.5 text-left transition-all cursor-pointer ios-press ${focusRing} ${
+                              className={`flex min-h-[44px] flex-col justify-center rounded-2xl px-3 py-1.5 text-left transition-all cursor-pointer ios-press ${focusRing} ${
                                 selected
-                                  ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
-                                  : 'ios-glass-tile text-white/80 hover:text-white'
+                                  ? 'ios-pill-active'
+                                  : 'ios-glass-tile text-white/82 hover:text-white'
                               }`}
                             >
                               <span className="text-[12px] font-semibold leading-tight">{ATMOSPHERE_LABELS[o]}</span>

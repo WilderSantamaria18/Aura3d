@@ -24,7 +24,6 @@ import {
   Upload,
   Mic,
   MicOff,
-  Music,
   Disc3,
   Play,
   Settings,
@@ -183,9 +182,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const harmonics = useMemo(() => camelotWheelService.getTrackHarmonics(currentTrack), [currentTrack]);
   const isVideoTrack = Boolean(
     currentTrack &&
-      (currentTrack.sourceType === 'youtube' ||
-        Boolean(currentTrack.youtubeId) ||
-        currentTrack.id?.startsWith('yt_'))
+    (currentTrack.sourceType === 'youtube' ||
+      Boolean(currentTrack.youtubeId) ||
+      currentTrack.id?.startsWith('yt_'))
   );
   const duration = usePlayerStore((s) => s.duration);
   const playerCurrentTime = usePlayerStore((s) => s.currentTime);
@@ -195,15 +194,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
     (isLucid
       ? lucidTheme?.primary || '#00f0ff'
       : autoMode
-      ? dominantColors?.primary || dynamicColor || '#00f0ff'
-      : '#00f0ff');
+        ? dominantColors?.primary || dynamicColor || '#00f0ff'
+        : '#00f0ff');
   const secondaryColor =
     secondaryAccentColorProp ||
     (isLucid
       ? lucidTheme?.secondary || '#8c38ff'
       : autoMode
-      ? dominantColors?.secondary || '#8c38ff'
-      : '#8c38ff');
+        ? dominantColors?.secondary || '#8c38ff'
+        : '#8c38ff');
 
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -212,26 +211,29 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const lenisRef = useRef<Lenis | null>(null);
 
   // ── Fullscreen UI auto-hide (configurable delay + cursor hide) ───────────
-  const [isUiVisible, setIsUiVisible] = useState(true);
+  const [isFullscreenUiVisible, setIsFullscreenUiVisible] = useState(true);
+  const isUiVisible = !isFullscreen || isFullscreenUiVisible;
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (!isFullscreen) {
-      setIsUiVisible(true);
       if (typeof document !== 'undefined') document.body.style.cursor = 'default';
       return;
     }
-    const showUi = () => {
-      setIsUiVisible(true);
-      if (typeof document !== 'undefined') document.body.style.cursor = 'default';
+    const scheduleHide = () => {
       clearTimeout(hideTimeoutRef.current);
       hideTimeoutRef.current = setTimeout(() => {
-        setIsUiVisible(false);
+        setIsFullscreenUiVisible(false);
         if (typeof document !== 'undefined') document.body.style.cursor = 'none';
       }, lyricsHideDelay || 3000);
     };
+    const showUi = () => {
+      setIsFullscreenUiVisible(true);
+      if (typeof document !== 'undefined') document.body.style.cursor = 'default';
+      scheduleHide();
+    };
     window.addEventListener('mousemove', showUi);
-    showUi();
+    scheduleHide();
     return () => {
       window.removeEventListener('mousemove', showUi);
       clearTimeout(hideTimeoutRef.current);
@@ -268,7 +270,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
     setSelectedFont(font);
     try {
       localStorage.setItem('aura3d_lyrics_font', font);
-    } catch {}
+    } catch { }
   };
 
   const handleFontSizeChange = (delta: number) => {
@@ -276,7 +278,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       const next = Math.max(-2, Math.min(3, prev + delta));
       try {
         localStorage.setItem('aura3d_lyrics_fontsize', next.toString());
-      } catch {}
+      } catch { }
       return next;
     });
   };
@@ -375,6 +377,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
   // ── Romanization & Furigana Cache ────────────────────────────────────────
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
+  const romanizedRequestedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (romanizationMode === 'off' || !lyrics.length) return;
@@ -385,7 +388,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
     for (let i = start; i < end; i++) {
       const line = lyrics[i];
-      if (!line?.text || romanizedMap[i]) continue;
+      const cacheKey = `${romanizationMode}:${i}:${line?.text ?? ''}`;
+      if (!line?.text || romanizedRequestedRef.current.has(cacheKey)) continue;
+      romanizedRequestedRef.current.add(cacheKey);
 
       romanizeLine(line.text, romanizationMode, 'ja').then((res) => {
         if (!cancelled && res) {
@@ -542,11 +547,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 <button
                   key={f.id}
                   onClick={() => handleFontChange(f.id)}
-                  className={`px-3 py-1 rounded-full text-xs cursor-pointer transition-colors ${
-                    selectedFont === f.id
-                      ? 'bg-white text-[#05080f] font-bold'
-                      : 'text-white/60 hover:text-white'
-                  }`}
+                  className={`px-3 py-1 rounded-full text-xs cursor-pointer transition-colors ${selectedFont === f.id
+                    ? 'bg-white text-[#05080f] font-bold'
+                    : 'text-white/60 hover:text-white'
+                    }`}
                   style={{ fontFamily: f.fontFamily }}
                 >
                   {f.shortLabel}
@@ -579,11 +583,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             <button
               type="button"
               onClick={toggleVocalMode}
-              className={`h-9 px-3.5 rounded-full flex items-center gap-1.5 transition-colors text-[12px] font-semibold select-none cursor-pointer ios-press ${
-                vocalMode === 'karaoke' || vocalMode === 'acappella'
-                  ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
-                  : 'ios-glass-tile text-white/80 hover:text-white'
-              }`}
+              className={`h-9 px-3.5 rounded-full flex items-center gap-1.5 transition-colors text-[12px] font-semibold select-none cursor-pointer ios-press ${vocalMode === 'karaoke' || vocalMode === 'acappella'
+                ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
+                : 'ios-glass-tile text-white/80 hover:text-white'
+                }`}
               title="Modo Karaoke / Pista Instrumental (Atenuar voz)"
             >
               {vocalMode === 'karaoke' ? (
@@ -813,13 +816,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                       onClick={() => handleLineSeek(line.time)}
                       onMouseEnter={() => setHoveredLineIndex(index)}
                       onMouseLeave={() => setHoveredLineIndex(null)}
-                      className={`group relative cursor-pointer transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] py-4 px-5 sm:px-6 rounded-3xl ${
-                        isActive
-                          ? 'scale-[1.03] -translate-y-1 bg-white/[0.08] backdrop-blur-2xl border border-white/15'
-                          : isHovered
+                      className={`group relative cursor-pointer transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] py-4 px-5 sm:px-6 rounded-3xl ${isActive
+                        ? 'scale-[1.03] -translate-y-1 bg-white/[0.08] backdrop-blur-2xl border border-white/15'
+                        : isHovered
                           ? 'scale-[1.015] bg-white/[0.04]'
                           : ''
-                      }`}
+                        }`}
                       style={{
                         opacity: isActive ? 1 : isHovered ? 0.95 : Math.max(0.18, 0.72 - distance * 0.15),
                         filter: isActive || isHovered ? 'none' : `blur(${Math.min(4.5, distance * 1.15)}px)`,
@@ -845,16 +847,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                             return (
                               <span
                                 key={wi}
-                                className={`relative inline-block text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold transition-all duration-150 transform ${
-                                  isCurrent ? 'scale-[1.05] -translate-y-1' : ''
-                                }`}
+                                className={`relative inline-block text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold transition-all duration-150 transform ${isCurrent ? 'scale-[1.05] -translate-y-1' : ''
+                                  }`}
                                 style={{
                                   color: isPast || isCurrent ? '#ffffff' : isNext ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.32)',
                                   textShadow: isCurrent
                                     ? `0 0 35px ${activeColor}, 0 0 70px ${secondaryColor}90`
                                     : isPast
-                                    ? '0 0 18px rgba(255,255,255,0.35)'
-                                    : 'none',
+                                      ? '0 0 18px rgba(255,255,255,0.35)'
+                                      : 'none',
                                 }}
                               >
                                 {word.text}
@@ -886,19 +887,18 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                       ) : (
                         // Line-level verse in Cinema Mode
                         <h2
-                          className={`text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight transition-all duration-300 ${
-                            isActive ? '' : 'text-white/60 group-hover:text-white'
-                          }`}
+                          className={`text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight transition-all duration-300 ${isActive ? '' : 'text-white/60 group-hover:text-white'
+                            }`}
                           style={
                             isActive
                               ? {
-                                  backgroundImage: `linear-gradient(105deg, #ffffff 0%, #ffffff 30%, color-mix(in srgb, ${activeColor} 65%, white) 65%, color-mix(in srgb, ${secondaryColor} 55%, white) 100%)`,
-                                  WebkitBackgroundClip: 'text',
-                                  backgroundClip: 'text',
-                                  WebkitTextFillColor: 'transparent',
-                                  color: 'transparent',
-                                  filter: `drop-shadow(0 0 26px ${activeColor}99) drop-shadow(0 0 50px ${secondaryColor}55)`,
-                                }
+                                backgroundImage: `linear-gradient(105deg, #ffffff 0%, #ffffff 30%, color-mix(in srgb, ${activeColor} 65%, white) 65%, color-mix(in srgb, ${secondaryColor} 55%, white) 100%)`,
+                                WebkitBackgroundClip: 'text',
+                                backgroundClip: 'text',
+                                WebkitTextFillColor: 'transparent',
+                                color: 'transparent',
+                                filter: `drop-shadow(0 0 26px ${activeColor}99) drop-shadow(0 0 50px ${secondaryColor}55)`,
+                              }
                               : undefined
                           }
                         >
@@ -1019,7 +1019,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       />
 
       <div
-        className="w-full h-full rounded-[28px] ios-glass-sheet flex flex-col relative overflow-hidden pointer-events-auto"
+        className="w-full h-full rounded-[28px] liquify-lyrics-card flex flex-col relative overflow-hidden pointer-events-auto"
         style={{
           fontFamily: currentFontFamily,
         }}
@@ -1062,13 +1062,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <button
                 type="button"
                 onClick={toggleVocalMode}
-                aria-pressed={vocalMode === 'karaoke' || vocalMode === 'acappella'}
+                aria-pressed={vocalMode !== 'off'}
                 aria-label="Modo Karaoke"
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                  vocalMode === 'karaoke' || vocalMode === 'acappella'
-                    ? 'bg-white text-[#05080f]'
-                    : 'ios-glass-tile text-white/75 hover:text-white'
-                }`}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${vocalMode !== 'off'
+                  ? 'bg-white text-[#05080f]'
+                  : 'ios-glass-tile text-white/75 hover:text-white'
+                  }`}
                 title={
                   vocalMode === 'karaoke'
                     ? 'Karaoke activo (voz atenuada)'
@@ -1090,11 +1089,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 onClick={() => setIsSettingsOpen(!isSettingsOpen)}
                 aria-pressed={isSettingsOpen}
                 aria-label="Tipografía y posición"
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                  isSettingsOpen
-                    ? 'bg-white text-[#05080f]'
-                    : 'ios-glass-tile text-white/75 hover:text-white'
-                }`}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${isSettingsOpen
+                  ? 'bg-white text-[#05080f]'
+                  : 'ios-glass-tile text-white/75 hover:text-white'
+                  }`}
                 title="Tipografía, tamaño y posición"
               >
                 <Type className="w-3.5 h-3.5" />
@@ -1207,11 +1205,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         <button
                           key={f.id}
                           onClick={() => handleFontChange(f.id)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium tracking-tight flex-shrink-0 transition-all ${
-                            isActive
-                              ? 'bg-white/20 text-white font-bold border border-white/25 shadow-sm'
-                              : 'bg-white/[0.04] text-white/60 hover:text-white hover:bg-white/10 border border-white/[0.06]'
-                          }`}
+                          className={`px-2.5 py-1 rounded-full text-xs font-medium tracking-tight flex-shrink-0 transition-all ${isActive
+                            ? 'bg-white/20 text-white font-bold border border-white/25 shadow-sm'
+                            : 'bg-white/[0.04] text-white/60 hover:text-white hover:bg-white/10 border border-white/[0.06]'
+                            }`}
                           style={{ fontFamily: f.fontFamily }}
                         >
                           {f.label}
@@ -1260,11 +1257,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => onPositionChange('dock-right')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${
-                            position === 'dock-right'
-                              ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                              : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
-                          }`}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'dock-right'
+                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
+                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                            }`}
                           title="Dock Derecha"
                         >
                           <PanelRight className="w-3 h-3" />
@@ -1272,11 +1268,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         </button>
                         <button
                           onClick={() => onPositionChange('dock-left')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${
-                            position === 'dock-left'
-                              ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                              : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
-                          }`}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'dock-left'
+                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
+                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                            }`}
                           title="Dock Izquierda"
                         >
                           <PanelLeft className="w-3 h-3" />
@@ -1284,11 +1279,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         </button>
                         <button
                           onClick={() => onPositionChange('center')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${
-                            position === 'center'
-                              ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                              : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
-                          }`}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'center'
+                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
+                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                            }`}
                           title="Centro"
                         >
                           <AlignLeft className="w-3 h-3" />
@@ -1435,12 +1429,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                     fontSizeOffset === -2
                       ? 'text-xs py-1.5 px-3'
                       : fontSizeOffset === -1
-                      ? 'text-xs sm:text-sm py-2 px-3'
-                      : fontSizeOffset === 1
-                      ? 'text-base sm:text-lg py-3 px-3.5'
-                      : fontSizeOffset >= 2
-                      ? 'text-lg sm:text-xl py-3.5 px-4'
-                      : 'text-sm sm:text-base py-2.5 px-3';
+                        ? 'text-xs sm:text-sm py-2 px-3'
+                        : fontSizeOffset === 1
+                          ? 'text-base sm:text-lg py-3 px-3.5'
+                          : fontSizeOffset >= 2
+                            ? 'text-lg sm:text-xl py-3.5 px-4'
+                            : 'text-sm sm:text-base py-2.5 px-3';
 
                   return (
                     <div
@@ -1458,9 +1452,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                           handleLineSeek(line.time);
                         }
                       }}
-                      className={`group relative rounded-2xl cursor-pointer transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${baseSizeClass} ${
-                        isHovered && !isActive ? 'bg-white/[0.04]' : ''
-                      }`}
+                      className={`group relative rounded-2xl cursor-pointer transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${baseSizeClass} ${isHovered && !isActive ? 'bg-white/[0.04]' : ''
+                        }`}
                       style={{
                         opacity: isActive ? 1 : isHovered ? 0.95 : lineStyle.opacity,
                         filter: isActive || isHovered ? 'none' : lineStyle.blur > 0 ? `blur(${lineStyle.blur}px)` : 'none',
@@ -1471,156 +1464,152 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
                       }}
                     >
-                  {/* Active line: glass background + specular border */}
-                  {isActive && (
-                    <div className="absolute inset-0 rounded-xl bg-white/[0.04] border border-white/[0.06] pointer-events-none" />
-                  )}
-
-                  {/* Left Neon Accent Beacon */}
-                  {isActive && (
-                    <div
-                      className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full"
-                      style={{
-                        backgroundColor: activeColor,
-                        boxShadow: `0 0 10px ${activeColor}, 0 0 20px ${activeColor}50`,
-                      }}
-                    />
-                  )}
-
-                  {/* Timestamp seek badge on hover (Docked mode) */}
-                  {isHovered && !isActive && (
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-cyan-300 border border-white/15 opacity-90 shadow-sm pointer-events-none animate-fadeIn">
-                      <Play className="w-2.5 h-2.5 fill-current" />
-                      <span>{formatTimestamp(line.time)}</span>
-                    </span>
-                  )}
-
-                  <div className={`flex flex-col gap-1 ${isActive ? 'pl-2' : ''}`}>
-                    {/* Word-by-word or full line text */}
-                    <div className="flex items-baseline justify-between gap-3">
-                      {isActive && hasWords ? (
-                        // ── Word-by-word karaoke render (Docked) with Liquid Glow & Anticipation ──
-                        <p
-                          className="leading-snug flex-1 text-white tracking-tight"
-                          style={{ fontWeight: lineStyle.fontWeight }}
-                        >
-                          {eLine!.words!.map((word, wi) => {
-                            const isPast = wi < activeWordIndex;
-                            const isCurrent = wi === activeWordIndex;
-                            const isNext = wi === activeWordIndex + 1;
-                            return (
-                              <span
-                                key={wi}
-                                className={`relative inline-block mr-[0.25em] transition-all duration-150 transform ${
-                                  isCurrent ? 'scale-[1.03] -translate-y-0.5' : ''
-                                }`}
-                                style={{
-                                  color: isPast || isCurrent ? '#ffffff' : isNext ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.35)',
-                                  textShadow: isCurrent
-                                    ? `0 0 24px ${activeColor}, 0 0 48px ${secondaryColor}80`
-                                    : isPast
-                                    ? '0 0 12px rgba(255,255,255,0.3)'
-                                    : 'none',
-                                }}
-                              >
-                                {word.text}
-                                {/* Fill underline for current word */}
-                                {isCurrent && (
-                                  <span
-                                    className="absolute bottom-0 left-0 h-[2.5px] rounded-full transition-all duration-75"
-                                    style={{
-                                      width: 'calc(var(--word-progress, 0) * 100%)',
-                                      background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                                      boxShadow: `0 0 8px ${activeColor}`,
-                                    }}
-                                  />
-                                )}
-                              </span>
-                            );
-                          })}
-                        </p>
-                      ) : (
-                        // ── Line-level render ──
-                        <div className="flex-1">
-                          {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
-                            <p
-                              className={`transition-[color,text-shadow] duration-300 leading-snug ${
-                                isActive
-                                  ? 'text-white tracking-tight lyrics-active-glow'
-                                  : 'text-white group-hover:text-white'
-                              }`}
-                              style={{
-                                fontWeight: lineStyle.fontWeight,
-                                textShadow: isActive ? lineStyle.textShadow : 'none',
-                                ['--accent-color' as string]: activeColor,
-                                ['--accent-color-dim' as string]: `${activeColor}66`,
-                              }}
-                            >
-                              <ruby>
-                                {romanizedMap[index].furigana!.map((seg, si) => (
-                                  <React.Fragment key={si}>
-                                    {seg.kanji}
-                                    <rt className="text-[10px] text-cyan-300/80 font-normal select-none mx-0.5">{seg.reading}</rt>
-                                  </React.Fragment>
-                                ))}
-                              </ruby>
-                            </p>
-                          ) : (
-                            <p
-                              className={`transition-[color,text-shadow] duration-300 leading-snug ${
-                                isActive
-                                  ? 'text-white tracking-tight lyrics-active-glow'
-                                  : 'text-white group-hover:text-white'
-                              }`}
-                              style={{
-                                fontWeight: lineStyle.fontWeight,
-                                textShadow: isActive ? lineStyle.textShadow : 'none',
-                                ['--accent-color' as string]: activeColor,
-                                ['--accent-color-dim' as string]: `${activeColor}66`,
-                              }}
-                            >
-                              {line.text}
-                            </p>
-                          )}
-                          {romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
-                            <span className="text-[11px] font-mono text-cyan-300/70 tracking-normal block mt-0.5">
-                              {romanizedMap[index].romanized}
-                            </span>
-                          )}
-                        </div>
+                      {/* Active line: glass background + specular border */}
+                      {isActive && (
+                        <div className="absolute inset-0 rounded-xl bg-white/[0.04] border border-white/[0.06] pointer-events-none" />
                       )}
 
-                      {/* Timestamp */}
-                      <span
-                        className={`text-[10px] font-mono flex-shrink-0 transition-opacity ${
-                          isActive
-                            ? 'text-cyan-300 font-semibold'
-                            : 'text-white/40 opacity-0 group-hover:opacity-100'
-                        }`}
-                      >
-                        {formatTimestamp(line.time)}
-                      </span>
-                    </div>
-
-                    {/* Active line: full-width progress bar (YouTube Music style) */}
-                    {isActive && (
-                      <div className="w-full h-[2px] rounded-full bg-white/10 overflow-hidden mt-1">
+                      {/* Left Neon Accent Beacon */}
+                      {isActive && (
                         <div
-                          className="h-full rounded-full"
+                          className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full"
                           style={{
-                            width: 'calc(var(--line-progress, 0) * 100%)',
-                            background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                            boxShadow: `0 0 8px ${activeColor}`,
+                            backgroundColor: activeColor,
+                            boxShadow: `0 0 10px ${activeColor}, 0 0 20px ${activeColor}50`,
                           }}
                         />
+                      )}
+
+                      {/* Timestamp seek badge on hover (Docked mode) */}
+                      {isHovered && !isActive && (
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-cyan-300 border border-white/15 opacity-90 shadow-sm pointer-events-none animate-fadeIn">
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          <span>{formatTimestamp(line.time)}</span>
+                        </span>
+                      )}
+
+                      <div className={`flex flex-col gap-1 ${isActive ? 'pl-2' : ''}`}>
+                        {/* Word-by-word or full line text */}
+                        <div className="flex items-baseline justify-between gap-3">
+                          {isActive && hasWords ? (
+                            // ── Word-by-word karaoke render (Docked) with Liquid Glow & Anticipation ──
+                            <p
+                              className="leading-snug flex-1 text-white tracking-tight"
+                              style={{ fontWeight: lineStyle.fontWeight }}
+                            >
+                              {eLine!.words!.map((word, wi) => {
+                                const isPast = wi < activeWordIndex;
+                                const isCurrent = wi === activeWordIndex;
+                                const isNext = wi === activeWordIndex + 1;
+                                return (
+                                  <span
+                                    key={wi}
+                                    className={`relative inline-block mr-[0.25em] transition-all duration-150 transform ${isCurrent ? 'scale-[1.03] -translate-y-0.5' : ''
+                                      }`}
+                                    style={{
+                                      color: isPast || isCurrent ? '#ffffff' : isNext ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.35)',
+                                      textShadow: isCurrent
+                                        ? `0 0 24px ${activeColor}, 0 0 48px ${secondaryColor}80`
+                                        : isPast
+                                          ? '0 0 12px rgba(255,255,255,0.3)'
+                                          : 'none',
+                                    }}
+                                  >
+                                    {word.text}
+                                    {/* Fill underline for current word */}
+                                    {isCurrent && (
+                                      <span
+                                        className="absolute bottom-0 left-0 h-[2.5px] rounded-full transition-all duration-75"
+                                        style={{
+                                          width: 'calc(var(--word-progress, 0) * 100%)',
+                                          background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
+                                          boxShadow: `0 0 8px ${activeColor}`,
+                                        }}
+                                      />
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </p>
+                          ) : (
+                            // ── Line-level render ──
+                            <div className="flex-1">
+                              {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
+                                <p
+                                  className={`transition-[color,text-shadow] duration-300 leading-snug ${isActive
+                                    ? 'text-white tracking-tight lyrics-active-glow'
+                                    : 'text-white group-hover:text-white'
+                                    }`}
+                                  style={{
+                                    fontWeight: lineStyle.fontWeight,
+                                    textShadow: isActive ? lineStyle.textShadow : 'none',
+                                    ['--accent-color' as string]: activeColor,
+                                    ['--accent-color-dim' as string]: `${activeColor}66`,
+                                  }}
+                                >
+                                  <ruby>
+                                    {romanizedMap[index].furigana!.map((seg, si) => (
+                                      <React.Fragment key={si}>
+                                        {seg.kanji}
+                                        <rt className="text-[10px] text-cyan-300/80 font-normal select-none mx-0.5">{seg.reading}</rt>
+                                      </React.Fragment>
+                                    ))}
+                                  </ruby>
+                                </p>
+                              ) : (
+                                <p
+                                  className={`transition-[color,text-shadow] duration-300 leading-snug ${isActive
+                                    ? 'text-white tracking-tight lyrics-active-glow'
+                                    : 'text-white group-hover:text-white'
+                                    }`}
+                                  style={{
+                                    fontWeight: lineStyle.fontWeight,
+                                    textShadow: isActive ? lineStyle.textShadow : 'none',
+                                    ['--accent-color' as string]: activeColor,
+                                    ['--accent-color-dim' as string]: `${activeColor}66`,
+                                  }}
+                                >
+                                  {line.text}
+                                </p>
+                              )}
+                              {romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
+                                <span className="text-[11px] font-mono text-cyan-300/70 tracking-normal block mt-0.5">
+                                  {romanizedMap[index].romanized}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Timestamp */}
+                          <span
+                            className={`text-[10px] font-mono flex-shrink-0 transition-opacity ${isActive
+                              ? 'text-cyan-300 font-semibold'
+                              : 'text-white/40 opacity-0 group-hover:opacity-100'
+                              }`}
+                          >
+                            {formatTimestamp(line.time)}
+                          </span>
+                        </div>
+
+                        {/* Active line: full-width progress bar (YouTube Music style) */}
+                        {isActive && (
+                          <div className="w-full h-[2px] rounded-full bg-white/10 overflow-hidden mt-1">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: 'calc(var(--line-progress, 0) * 100%)',
+                                background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
+                                boxShadow: `0 0 8px ${activeColor}`,
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </>
-        )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </div>
         </div>
 
@@ -1628,9 +1617,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <footer className="relative z-20 px-4 sm:px-5 py-2.5 bg-black/30 backdrop-blur-xl border-t border-white/[0.08] flex items-center justify-between text-[11px] text-white/60 font-medium">
           <div className="flex items-center gap-2">
             <span
-              className={`w-2 h-2 rounded-full transition-colors ${
-                isPlaying ? 'animate-pulse' : 'opacity-40'
-              }`}
+              className={`w-2 h-2 rounded-full transition-colors ${isPlaying ? 'animate-pulse' : 'opacity-40'
+                }`}
               style={{
                 backgroundColor: isPlaying ? activeColor : '#ffffff',
                 boxShadow: isPlaying ? `0 0 6px ${activeColor}` : 'none',

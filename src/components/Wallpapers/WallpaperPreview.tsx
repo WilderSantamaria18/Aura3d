@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Check, Download, Heart, Sliders, Layers } from 'lucide-react';
+import { X, Sparkles, Check, Download } from 'lucide-react';
 import type { WallpaperPreset, WallpaperGenerationResult } from '../../types/wallpaper';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 
@@ -22,14 +22,12 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
   const [viewMode, setViewMode] = React.useState<'original' | 'cover'>(
     item?.aspectRatio && item.aspectRatio !== '16:9' ? 'original' : 'cover'
   );
-
-  React.useEffect(() => {
-    if (item?.aspectRatio && item.aspectRatio !== '16:9') {
-      setViewMode('original');
-    } else {
-      setViewMode('cover');
-    }
-  }, [item?.id, item?.aspectRatio]);
+  const [prevItemKey, setPrevItemKey] = React.useState(`${item?.id ?? ''}:${item?.aspectRatio ?? ''}`);
+  const itemKey = `${item?.id ?? ''}:${item?.aspectRatio ?? ''}`;
+  if (prevItemKey !== itemKey) {
+    setPrevItemKey(itemKey);
+    setViewMode(item?.aspectRatio && item.aspectRatio !== '16:9' ? 'original' : 'cover');
+  }
 
   if (!item) return null;
 

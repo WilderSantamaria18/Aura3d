@@ -108,7 +108,9 @@ export const UnifiedStudioStage: React.FC<UnifiedStudioStageProps> = ({ focusedD
   const ripplesRef = useRef<Array<{ x: number; y: number; r: number; alpha: number }>>([]);
   const readoutRef = useRef<HTMLSpanElement | null>(null);
   const propsRef = useRef({ accent: focusedDisc.accent, isPlaying });
-  propsRef.current = { accent: focusedDisc.accent, isPlaying };
+  useEffect(() => {
+    propsRef.current = { accent: focusedDisc.accent, isPlaying };
+  }, [focusedDisc.accent, isPlaying]);
 
   // Pausa real cuando la sección sale del viewport
   useEffect(() => {

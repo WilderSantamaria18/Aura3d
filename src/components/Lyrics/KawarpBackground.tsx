@@ -8,7 +8,7 @@
  * Implements resilient performance degradation (eco-throttle) rather than permanent freezing.
  */
 
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { usePlayerStore } from '../../stores/playerStore';
 
@@ -39,8 +39,8 @@ export const KawarpBackground: React.FC<KawarpBackgroundProps> = ({
 
   const rafRef = useRef<number>(0);
   const frameCountRef = useRef(0);
-  const lastFpsCheckRef = useRef(performance.now());
-  const mountTimeRef = useRef(performance.now());
+  const lastFpsCheckRef = useRef(0);
+  const mountTimeRef = useRef(0);
   const lowFpsCountRef = useRef(0);
   const [isEcoMode, setIsEcoMode] = useState(false);
 
@@ -60,91 +60,95 @@ export const KawarpBackground: React.FC<KawarpBackgroundProps> = ({
 
   const lastFrameTimeRef = useRef(0);
 
-  const animate = useCallback(() => {
-    const now = performance.now();
-
-    // In Eco Mode, throttle to ~30 FPS to preserve mobile/low-end GPU frame budget
-    if (isEcoMode && now - lastFrameTimeRef.current < 32) {
-      rafRef.current = requestAnimationFrame(animate);
-      return;
-    }
-    lastFrameTimeRef.current = now;
-
-    const speed = (kawarpSettings?.motionSpeed ?? 0.85) * (isEcoMode ? 0.6 : 1);
-    const t = now * 0.00085 * speed;
-    frameCountRef.current++;
-
-    // Graceful FPS monitoring: wait 3.5s after mounting to avoid initial DOM warmup dips
-    const elapsed = now - lastFpsCheckRef.current;
-    if (elapsed >= 2000) {
-      const currentFps = (frameCountRef.current / elapsed) * 1000;
-      frameCountRef.current = 0;
-      lastFpsCheckRef.current = now;
-
-      if (now - mountTimeRef.current > 3500) {
-        if (currentFps < 25) {
-          lowFpsCountRef.current++;
-          if (lowFpsCountRef.current >= 3 && !isEcoMode) {
-            setIsEcoMode(true);
-          }
-        } else if (currentFps > 45 && lowFpsCountRef.current > 0) {
-          lowFpsCountRef.current = 0;
-          if (isEcoMode) setIsEcoMode(false);
-        }
-      }
-    }
-
-    const { bass, mids, energy } = getSmoothedData();
-    const intensity = kawarpSettings?.warpIntensity ?? 0.55;
-
-    // Orb 1: Primary hue (Top-Left Lissajous + Sub-Bass pulse)
-    if (orb1Ref.current) {
-      const tx = (Math.sin(t * 0.38) * 45 + Math.cos(t * 0.22) * 25) * intensity;
-      const ty = (Math.cos(t * 0.32) * 40 + Math.sin(t * 0.44) * 20) * intensity;
-      const sc = 1 + bass * 0.22 * intensity;
-      const rot = Math.sin(t * 0.15) * 25;
-      orb1Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc}) rotate(${rot}deg)`;
-      orb1Ref.current.style.opacity = String(Math.min(0.85, opacity * (0.8 + bass * 0.45)));
-    }
-
-    // Orb 2: Secondary hue (Bottom-Right Lissajous + Vocal Mids bloom)
-    if (orb2Ref.current) {
-      const tx = (Math.cos(t * 0.28) * 55 + Math.sin(t * 0.18) * 30) * intensity;
-      const ty = (Math.sin(t * 0.35) * 45 + Math.cos(t * 0.42) * 25) * intensity;
-      const sc = 1 + mids * 0.2 * intensity;
-      const rot = Math.cos(t * 0.12) * -20;
-      orb2Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc}) rotate(${rot}deg)`;
-      orb2Ref.current.style.opacity = String(Math.min(0.8, opacity * (0.75 + mids * 0.4)));
-    }
-
-    // Orb 3: Harmonic Tertiary (Top-Right organic orbital float + Highs shimmer)
-    if (orb3Ref.current) {
-      const tx = (Math.sin(t * 0.45) * 40 + Math.cos(t * 0.3) * 20) * intensity;
-      const ty = (Math.cos(t * 0.4) * 35 + Math.sin(t * 0.26) * 25) * intensity;
-      const sc = 1 + energy * 0.16 * intensity;
-      orb3Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`;
-      orb3Ref.current.style.opacity = String(Math.min(0.7, opacity * (0.7 + energy * 0.35)));
-    }
-
-    // Orb 4: Core Volumetric Glow (Center-Bottom gentle breathing heart)
-    if (orb4Ref.current) {
-      const tx = Math.sin(t * 0.2) * 20 * intensity;
-      const ty = Math.cos(t * 0.24) * 15 * intensity;
-      const sc = 1 + (bass * 0.15 + energy * 0.1) * intensity;
-      orb4Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`;
-      orb4Ref.current.style.opacity = String(Math.min(0.65, opacity * (0.65 + bass * 0.35)));
-    }
-
-    rafRef.current = requestAnimationFrame(animate);
-  }, [getSmoothedData, opacity, kawarpSettings, isEcoMode]);
-
   useEffect(() => {
     if (!visible || !kawarpSettings?.enabled) return;
+    const startNow = performance.now();
+    lastFpsCheckRef.current = startNow;
+    mountTimeRef.current = startNow;
+
+    const animate = () => {
+      const now = performance.now();
+
+      // In Eco Mode, throttle to ~30 FPS to preserve mobile/low-end GPU frame budget
+      if (isEcoMode && now - lastFrameTimeRef.current < 32) {
+        rafRef.current = requestAnimationFrame(animate);
+        return;
+      }
+      lastFrameTimeRef.current = now;
+
+      const speed = (kawarpSettings?.motionSpeed ?? 0.85) * (isEcoMode ? 0.6 : 1);
+      const t = now * 0.00085 * speed;
+      frameCountRef.current++;
+
+      // Graceful FPS monitoring: wait 3.5s after mounting to avoid initial DOM warmup dips
+      const elapsed = now - lastFpsCheckRef.current;
+      if (elapsed >= 2000) {
+        const currentFps = (frameCountRef.current / elapsed) * 1000;
+        frameCountRef.current = 0;
+        lastFpsCheckRef.current = now;
+
+        if (now - mountTimeRef.current > 3500) {
+          if (currentFps < 25) {
+            lowFpsCountRef.current++;
+            if (lowFpsCountRef.current >= 3 && !isEcoMode) {
+              setIsEcoMode(true);
+            }
+          } else if (currentFps > 45 && lowFpsCountRef.current > 0) {
+            lowFpsCountRef.current = 0;
+            if (isEcoMode) setIsEcoMode(false);
+          }
+        }
+      }
+
+      const { bass, mids, energy } = getSmoothedData();
+      const intensity = kawarpSettings?.warpIntensity ?? 0.55;
+
+      // Orb 1: Primary hue (Top-Left Lissajous + Sub-Bass pulse)
+      if (orb1Ref.current) {
+        const tx = (Math.sin(t * 0.38) * 45 + Math.cos(t * 0.22) * 25) * intensity;
+        const ty = (Math.cos(t * 0.32) * 40 + Math.sin(t * 0.44) * 20) * intensity;
+        const sc = 1 + bass * 0.22 * intensity;
+        const rot = Math.sin(t * 0.15) * 25;
+        orb1Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc}) rotate(${rot}deg)`;
+        orb1Ref.current.style.opacity = String(Math.min(0.85, opacity * (0.8 + bass * 0.45)));
+      }
+
+      // Orb 2: Secondary hue (Bottom-Right Lissajous + Vocal Mids bloom)
+      if (orb2Ref.current) {
+        const tx = (Math.cos(t * 0.28) * 55 + Math.sin(t * 0.18) * 30) * intensity;
+        const ty = (Math.sin(t * 0.35) * 45 + Math.cos(t * 0.42) * 25) * intensity;
+        const sc = 1 + mids * 0.2 * intensity;
+        const rot = Math.cos(t * 0.12) * -20;
+        orb2Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc}) rotate(${rot}deg)`;
+        orb2Ref.current.style.opacity = String(Math.min(0.8, opacity * (0.75 + mids * 0.4)));
+      }
+
+      // Orb 3: Harmonic Tertiary (Top-Right organic orbital float + Highs shimmer)
+      if (orb3Ref.current) {
+        const tx = (Math.sin(t * 0.45) * 40 + Math.cos(t * 0.3) * 20) * intensity;
+        const ty = (Math.cos(t * 0.4) * 35 + Math.sin(t * 0.26) * 25) * intensity;
+        const sc = 1 + energy * 0.16 * intensity;
+        orb3Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`;
+        orb3Ref.current.style.opacity = String(Math.min(0.7, opacity * (0.7 + energy * 0.35)));
+      }
+
+      // Orb 4: Core Volumetric Glow (Center-Bottom gentle breathing heart)
+      if (orb4Ref.current) {
+        const tx = Math.sin(t * 0.2) * 20 * intensity;
+        const ty = Math.cos(t * 0.24) * 15 * intensity;
+        const sc = 1 + (bass * 0.15 + energy * 0.1) * intensity;
+        orb4Ref.current.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`;
+        orb4Ref.current.style.opacity = String(Math.min(0.65, opacity * (0.65 + bass * 0.35)));
+      }
+
+      rafRef.current = requestAnimationFrame(animate);
+    };
+
     rafRef.current = requestAnimationFrame(animate);
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [visible, kawarpSettings?.enabled, animate]);
+  }, [visible, getSmoothedData, opacity, kawarpSettings, isEcoMode]);
 
   if (!visible) return null;
 

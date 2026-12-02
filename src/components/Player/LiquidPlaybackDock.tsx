@@ -3,6 +3,7 @@ import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
 import { Controls } from './Controls';
 import { ProgressBar } from './ProgressBar';
 import { ZenTrackCapsule } from './ZenTrackCapsule';
+import { DockSpectrumCrest } from './DockSpectrumCrest';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_SPRING } from '../../motion/iosSprings';
@@ -72,15 +73,18 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = ({
             onDragEnd={handleDockDragEnd}
             onMouseEnter={() => setIsDockHovered(true)}
             onMouseLeave={() => setIsDockHovered(false)}
-            className="w-[clamp(304px,82vw,660px)] px-3.5 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome rounded-[26px] group/capsule select-none relative overflow-hidden touch-pan-x"
+            className="w-[clamp(304px,82vw,660px)] px-3.5 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome rounded-[28px] group/capsule select-none relative overflow-visible touch-pan-x"
             style={{
-              background: `linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(12, 16, 28, 0.80) 100%), ${palette.meshGradient}`,
-              borderColor: isLucid ? lucidTheme.borderColor : palette.border,
-              boxShadow: `0 20px 56px -14px rgba(0, 0, 0, 0.78), 0 0 24px ${
+              borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',
+              borderTopColor: 'rgba(255, 255, 255, 0.30)',
+              boxShadow: `0 22px 58px -16px rgba(0, 0, 0, 0.80), 0 0 28px ${
                 isLucid ? lucidTheme.glow : palette.glow
-              }, inset 0 1px 1px rgba(255, 255, 255, 0.28), inset 0 -1px 1px rgba(0, 0, 0, 0.35)`,
+              }, var(--liquify-shadow)`,
             }}
           >
+            {/* Espectro de barra continua estilo Liquify Playbar Visualizer */}
+            <DockSpectrumCrest />
+
             {/* iOS Grabber Pill — indica que se puede deslizar hacia abajo para colapsar a Zen */}
             <button
               type="button"

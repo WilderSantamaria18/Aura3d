@@ -5,6 +5,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
 import { waveformService } from '../../services/waveformService';
 
@@ -36,6 +37,7 @@ export const ProgressBar: React.FC = React.memo(() => {
 
   const { seek: engineSeek } = useAudioPlayerActions();
   const { seek: spotifySeek } = useSpotifyPlayer();
+  const palette = useChameleonPalette();
 
   const barRef = useRef<HTMLDivElement>(null);
   const baseCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -49,9 +51,11 @@ export const ProgressBar: React.FC = React.memo(() => {
   const dragRef = useRef<{ active: boolean; time: number }>({ active: false, time: 0 });
   const lastSecondRef = useRef(-1);
   const durationRef = useRef(duration);
-  durationRef.current = duration;
+  useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
 
-  const activeColor = isLucid ? lucidPrimary || lucidThemePrimary || '#00e5ff' : '#00e5ff';
+  const activeColor = isLucid ? lucidPrimary || lucidThemePrimary || palette.primary : palette.primary || '#ffffff';
 
   const waveformData = useMemo(() => {
     const trackKey = currentTrack ? `${currentTrack.id || currentTrack.title}_${currentTrack.artist}` : 'auralis_studio_default';

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Heart, Eye, Check, Sparkles, Download } from 'lucide-react';
+import { Heart, Eye, Sparkles, Download } from 'lucide-react';
 import type { WallpaperPreset, WallpaperGenerationResult } from '../../types/wallpaper';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { triggerVisualShockwave } from '../UI/VisualFeedbackRipple';

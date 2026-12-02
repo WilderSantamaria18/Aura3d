@@ -42,7 +42,7 @@ export function IOSSegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`relative flex items-center gap-0.5 p-1 bg-black/35 border border-white/[0.10] select-none ${
+      className={`relative flex items-center gap-0.5 p-1 liquify-segment-track select-none ${
         isStacked ? 'rounded-[18px]' : 'rounded-full'
       } ${className}`}
     >
@@ -60,13 +60,13 @@ export function IOSSegmentedControl<T extends string>({
               isStacked
                 ? 'flex-col gap-1 py-2 px-1.5 rounded-[14px] min-h-[46px]'
                 : 'gap-1.5 py-2 px-2.5 rounded-full min-h-[36px] whitespace-nowrap'
-            } ${isActive ? 'text-[#05080f] font-semibold' : 'text-white/65 hover:text-white'}`}
+            } ${isActive ? 'text-[#05080f] font-bold' : 'text-white/70 hover:text-white'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={layoutId}
                 transition={IOS_SPRING.snappy}
-                className={`absolute inset-0 bg-white shadow-[0_4px_14px_-4px_rgba(0,0,0,0.45)] ${
+                className={`absolute inset-0 ios-pill-active ${
                   isStacked ? 'rounded-[14px]' : 'rounded-full'
                 }`}
               />

@@ -94,20 +94,6 @@ export const HeaderBar: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    if (isBlobPanelOpen) {
-      setActiveMenu(null);
-      if (isLyricsOpen) setLyricsOpen(false);
-    }
-  }, [isBlobPanelOpen]);
-
-  useEffect(() => {
-    if (isLyricsOpen) {
-      setActiveMenu(null);
-      if (isBlobPanelOpen) setBlobPanelOpen(false);
-    }
-  }, [isLyricsOpen]);
-
   useEffect(() => pictureInPictureService.subscribe(setIsPipActive), []);
 
   useEffect(() => {
@@ -147,12 +133,12 @@ export const HeaderBar: React.FC = () => {
   const activeStageId = isCoverFlowOpen ? 'coverflow' : visualizerMode;
   const hasActiveSource = isSpotifyConnected || isMicActive || isPipActive;
 
-  // Estilo unificado de botones iOS Liquid Glass
+  // Estilo unificado de botones Liquify + Editorial iOS Liquid Glass
   const navPillClass = (active: boolean) =>
-    `h-9 px-3 rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ios-press whitespace-nowrap ${
+    `h-9 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-all cursor-pointer ios-press whitespace-nowrap ${
       active
-        ? 'bg-white text-[#05080f] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]'
-        : 'text-white/80 hover:text-white hover:bg-white/[0.09]'
+        ? 'ios-pill-active'
+        : 'text-white/82 hover:text-white hover:bg-white/[0.11]'
     }`;
 
   return (
@@ -198,7 +184,14 @@ export const HeaderBar: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setLyricsOpen(!isLyricsOpen)}
+              onClick={() => {
+                const next = !isLyricsOpen;
+                setLyricsOpen(next);
+                if (next) {
+                  setActiveMenu(null);
+                  if (isBlobPanelOpen) setBlobPanelOpen(false);
+                }
+              }}
               aria-pressed={isLyricsOpen}
               aria-label="Abrir panel de letras"
               title="Letras sincronizadas"
@@ -212,9 +205,9 @@ export const HeaderBar: React.FC = () => {
 
         {/* ── 2. CENTRO: Selector Segmentado iOS de Visualizadores ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-1 pointer-events-auto">
-          {/* Desktop (lg+): 4 modos con píldora blanca deslizante */}
+          {/* Desktop (lg+): 4 modos con píldora editorial blanca deslizante */}
           <div
-            className="hidden lg:flex items-center p-0.5 rounded-full bg-black/35 border border-white/[0.08]"
+            className="hidden lg:flex items-center p-0.5 rounded-full liquify-segment-track"
             role="tablist"
             aria-label="Visualizadores"
           >
@@ -239,15 +232,15 @@ export const HeaderBar: React.FC = () => {
                       setVisualizerMode(stage.id);
                     }
                   }}
-                  className={`relative h-8 px-3.5 rounded-full flex items-center gap-1.5 text-[12.5px] font-semibold cursor-pointer transition-colors ${
-                    isActive ? 'text-[#05080f]' : 'text-white/70 hover:text-white'
+                  className={`relative h-8 px-3.5 rounded-full flex items-center gap-1.5 text-[12.5px] tracking-[-0.015em] cursor-pointer transition-colors ${
+                    isActive ? 'text-[#05080f] font-bold' : 'text-white/74 hover:text-white font-semibold'
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="ios-viz-pill"
                       transition={IOS_SPRING.snappy}
-                      className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]"
+                      className="absolute inset-0 rounded-full ios-pill-active"
                     />
                   )}
                   <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
@@ -358,8 +351,17 @@ export const HeaderBar: React.FC = () => {
             type="button"
             onClick={() => {
               if (isCoverFlowOpen) setCoverFlowOpen(false);
-              if (visualizerMode === 'blob') setBlobPanelOpen(!isBlobPanelOpen);
-              else toggleVisualizerSettings();
+              if (visualizerMode === 'blob') {
+                const next = !isBlobPanelOpen;
+                setBlobPanelOpen(next);
+                if (next) {
+                  setActiveMenu(null);
+                  if (isLyricsOpen) setLyricsOpen(false);
+                }
+              } else {
+                setActiveMenu(null);
+                toggleVisualizerSettings();
+              }
             }}
             aria-pressed={activeVizSettings}
             aria-label="Personalizar visualizador actual"

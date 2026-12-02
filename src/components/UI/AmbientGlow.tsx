@@ -32,11 +32,13 @@ export const AmbientGlow: React.FC = React.memo(() => {
   const activeColor = isLucid ? lucidPrimary : aiColor || '#00e5ff';
 
   const beatPulseRef = useRef(beatPulse);
-  beatPulseRef.current = beatPulse;
   const activeColorRef = useRef(activeColor);
-  activeColorRef.current = activeColor;
   const visualizerModeRef = useRef(visualizerMode);
-  visualizerModeRef.current = visualizerMode;
+  useEffect(() => {
+    beatPulseRef.current = beatPulse;
+    activeColorRef.current = activeColor;
+    visualizerModeRef.current = visualizerMode;
+  }, [beatPulse, activeColor, visualizerMode]);
 
   // Ambient Space Dust Loop con Pause-on-Idle real: solo corre en escenas 3D activas y pestaña visible
   useEffect(() => {

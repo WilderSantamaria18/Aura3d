@@ -81,9 +81,8 @@
   --duration-base: 250ms;
   --duration-slow: 400ms;
   --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Curva spring real (con rebote). Antes era idéntica a --ease-smooth, así que
-     la 'recuperación spring' que documenta DESIGN.md §9.2 no existía. */
-  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  /* Curva de desaceleración orgánica estilo iOS (sin rebote artificial) */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* ── 7. Chameleon Glass & Variables Dinámicas Globales ── */
@@ -220,80 +219,213 @@
   --saturate-elev: 150%;
 }
 
-/* ── Unified iOS Liquid Glass Surfaces (Chrome / Sheet / Tile) ── */
+/* ── Unified Liquify + Editorial iOS 26 Liquid Glass Surfaces ── */
+:root {
+  --liquify-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --liquify-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.48),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --liquify-shadow-soft:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
 .ios-glass-chrome {
-  backdrop-filter: var(--liquid-blur);
-  -webkit-backdrop-filter: var(--liquid-blur);
+  backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
   background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.10) 0%,
-    var(--glass-tint-active, rgba(0, 229, 255, 0.04)) 32%,
-    rgba(14, 18, 30, 0.72) 100%
+    148deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(16, 20, 32, 0.42) 48%,
+    rgba(8, 11, 20, 0.56) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-top-color: rgba(255, 255, 255, 0.24);
-  box-shadow: var(--shadow-mid-dark), var(--edge-highlight-dark);
+  border: none;
+  box-shadow:
+    0 18px 46px -14px rgba(0, 0, 0, 0.68),
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    var(--liquify-shadow);
   contain: layout style;
 }
 
 .ios-glass-sheet {
-  backdrop-filter: var(--liquid-blur-elevated);
-  -webkit-backdrop-filter: var(--liquid-blur-elevated);
+  backdrop-filter: blur(42px) saturate(195%) brightness(1.02);
+  -webkit-backdrop-filter: blur(42px) saturate(195%) brightness(1.02);
   background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    var(--glass-tint-active, rgba(0, 229, 255, 0.05)) 26%,
-    rgba(12, 16, 28, 0.84) 100%
+    158deg,
+    rgba(255, 255, 255, 0.10) 0%,
+    rgba(14, 18, 30, 0.58) 42%,
+    rgba(8, 10, 18, 0.72) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-top-color: rgba(255, 255, 255, 0.28);
-  box-shadow: var(--shadow-near-dark), var(--edge-highlight-dark);
+  border: none;
+  box-shadow:
+    0 30px 76px -18px rgba(0, 0, 0, 0.80),
+    0 4px 14px rgba(0, 0, 0, 0.36),
+    var(--liquify-shadow);
   contain: layout style;
+}
+
+/* Tarjeta interna óptica (sin backdrop-filter anidado, con bisel Liquify) */
+.liquify-card {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  box-shadow: var(--liquify-shadow-soft);
+}
+
+/* Pista transparente óptica para controles segmentados */
+.liquify-segment-track {
+  background: rgba(6, 9, 16, 0.34);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* Insignia óptica compacta sobre portadas/medios */
+.liquify-badge {
+  background: rgba(8, 10, 18, 0.46);
+  backdrop-filter: blur(14px) saturate(165%);
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
+  box-shadow: var(--liquify-shadow-soft);
+}
+
+/* Tarjeta óptica de letras sincronizadas (inspirada en Liquify) */
+.liquify-lyrics-card {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(10, 13, 22, 0.24) 55%,
+    rgba(6, 8, 15, 0.38) 100%
+  );
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow:
+    0 24px 64px -18px rgba(0, 0, 0, 0.62),
+    var(--liquify-shadow);
+}
+
+/* Letras Liquify: crecimiento/encogimiento elástico + desenfoque progresivo de profundidad */
+@keyframes liquify-lyric-grow {
+  from { transform: scale(0.90); opacity: 0.55; }
+  to { transform: scale(1.035); opacity: 1; }
+}
+
+@keyframes liquify-lyric-shrink {
+  from { transform: scale(1.04); }
+  to { transform: scale(1); }
+}
+
+.liquify-lyric-line {
+  opacity: var(--lyric-opacity, 0.45);
+  filter: blur(var(--lyric-blur, 0px));
+  transition:
+    opacity 360ms var(--liquify-ease),
+    filter 360ms var(--liquify-ease),
+    transform 400ms var(--liquify-ease),
+    color 280ms ease;
+  will-change: transform, opacity;
+}
+
+.liquify-lyric-line:hover {
+  opacity: 0.92;
+  filter: blur(0px);
+}
+
+.liquify-lyric-line--active {
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1.035);
+  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.62), 0 0 24px rgba(255, 255, 255, 0.16);
+  animation: liquify-lyric-grow 400ms var(--liquify-ease) both;
+}
+
+.liquify-lyric-line--past:has(+ .liquify-lyric-line--active) {
+  animation: liquify-lyric-shrink 400ms var(--liquify-ease) both;
 }
 
 /* Tiles internos: NUNCA abren un segundo backdrop-filter anidado */
 .ios-glass-tile {
-  background: rgba(255, 255, 255, 0.065);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-top-color: rgba(255, 255, 255, 0.16);
-  transition: transform 180ms var(--ease-spring),
-              background-color 150ms ease,
-              border-color 150ms ease,
-              opacity 150ms ease;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.035) 100%
+  );
+  border: none;
+  box-shadow: var(--liquify-shadow-soft);
+  transition: transform 180ms var(--liquify-ease),
+              background-color 160ms ease,
+              box-shadow 180ms ease,
+              color 160ms ease,
+              opacity 160ms ease;
 }
 
 .ios-glass-tile:hover {
-  background: rgba(255, 255, 255, 0.105);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.145) 0%,
+    rgba(255, 255, 255, 0.075) 100%
+  );
+  box-shadow:
+    0 8px 20px -10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
 .ios-glass-tile:active {
-  transform: scale(0.965);
+  transform: scale(0.96);
 }
 
 .ios-glass-tile.is-active {
-  background: rgba(0, 229, 255, 0.16);
-  border-color: rgba(0, 229, 255, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 10px 24px -10px rgba(0, 0, 0, 0.55),
+    var(--liquify-shadow);
+}
+
+/* Botón pill editorial blanco (mismo ADN que .lp-btn--primary del Landing) */
+.ios-pill-active {
+  font-family: 'Bricolage Grotesque', 'Inter', -apple-system, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  background: #f5f7fc;
+  color: #05080f;
+  box-shadow:
+    0 10px 24px -8px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
 .ios-grabber {
   width: 36px;
   height: 5px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.30);
+  background: rgba(255, 255, 255, 0.34);
   flex-shrink: 0;
 }
 
 .ios-press {
-  transition: transform 160ms var(--ease-spring),
+  transition: transform 170ms var(--liquify-ease),
               background-color 150ms ease,
               color 150ms ease,
-              border-color 150ms ease;
+              box-shadow 170ms ease;
 }
 
 .ios-press:active {
   transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquify-lyric-line,
+  .liquify-lyric-line--active,
+  .liquify-lyric-line--past:has(+ .liquify-lyric-line--active) {
+    animation: none;
+    transition: none;
+  }
 }
 
 [data-theme="light"] .ios-glass-chrome {
@@ -2406,34 +2538,43 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.035) 100%);
+  border: none;
+  box-shadow: var(--liquify-shadow-soft);
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 160ms ease, box-shadow 180ms ease, color 160ms ease, transform 180ms var(--liquify-ease);
 }
 .dock-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.075) 100%);
+  box-shadow: var(--liquify-shadow);
 }
 .dock-btn:active {
   transform: scale(0.92);
 }
 .dock-btn.is-active {
-  color: #fff;
-  background: linear-gradient(160deg, rgba(var(--glass-accent, 0, 229, 255), 0.34), rgba(var(--glass-accent, 0, 229, 255), 0.12));
-  border-color: rgba(var(--glass-accent, 0, 229, 255), 0.45);
+  color: #05080f;
+  background: #f5f7fc;
+  box-shadow:
+    0 8px 20px -6px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 255, 255, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 .dock-btn:focus-visible,
 .dock-play:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline: 2px solid rgba(255, 255, 255, 0.72);
   outline-offset: 2px;
 }
 
 .dock-play {
-  color: #000;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 6px 20px -4px var(--dock-play-glow, rgba(255, 255, 255, 0.5)), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  color: #05080f;
+  background: #f5f7fc;
+  border: none;
+  box-shadow:
+    0 12px 28px -6px var(--dock-play-glow, rgba(255, 255, 255, 0.36)),
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.94),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition: transform 180ms var(--liquify-ease), box-shadow 180ms ease;
 }
 .dock-play:hover {
   transform: scale(1.06);
@@ -2444,8 +2585,8 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
 
 .dock-cover {
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.7);
+  border: none;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.78), var(--liquify-shadow);
 }
 
 @media (prefers-reduced-transparency: reduce) {

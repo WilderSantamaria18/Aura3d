@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useMemo } from 'react';
+import React, { useRef, useState, useMemo } from 'react';
 import { X, Download, Share2, Sparkles, Film, Check, Disc3, Loader2 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAIAudioEngine } from '../../hooks/useAIAudioEngine';
@@ -27,8 +27,8 @@ export const AuralisStoryCardModal: React.FC = () => {
   const [videoProgress, setVideoProgress] = useState(0);
   const previewCardRef = useRef<HTMLDivElement>(null);
 
-  const stats = useMemo(() => sessionStatsService.getStats(), [isStoryCardOpen]);
-  const harmonicKey = useMemo(() => harmonicAnalysisService.getLastResult(), [isStoryCardOpen]);
+  const stats = sessionStatsService.getStats();
+  const harmonicKey = harmonicAnalysisService.getLastResult();
 
   const activeColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary || '#00e5ff') : '#00e5ff';
   const activeSecondary = isLucid ? (lucidTheme.secondary || '#ff0055') : '#ff0055';

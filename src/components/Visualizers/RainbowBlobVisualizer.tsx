@@ -1,15 +1,12 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlayerStore } from '../../stores/playerStore';
 import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import {
-  Sliders,
   RotateCcw,
   X,
   Palette,
-  Sparkles,
-  Upload,
-  Trash2,
   Ghost,
   Radio,
   Disc3,
@@ -17,14 +14,8 @@ import {
   Activity,
   Zap,
   Globe2,
-  Edit3,
-  ChevronDown,
   Save,
   Check,
-  Sun,
-  Layers,
-  Compass,
-  Disc,
 } from 'lucide-react';
 import { LogoCropFilterModal } from '../UI/LogoCropFilterModal';
 import { LogoDisc } from '../UI/LogoDisc';
@@ -42,13 +33,11 @@ import {
 } from '../../utils/kickSpring';
 import { DEFAULT_VOID_EFFECT, isVoidEffectId, migrateVoidEffectId, resolveVoidFx } from '../../config/visualPresets';
 import { RainbowCalibrationBody } from './calibration/RainbowCalibrationBody';
-import { VoidFxCustomizer } from '../UI/VoidFxCustomizer';
 import { drawVoidEffect, createVoidFxState, type VoidFxState } from './voidEffects';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
-import type { VisualizerShape, BackgroundAtmosphere } from '../../types/audio';
 import { DEFAULT_BLOB_SETTINGS } from '../../services/storageService';
 import { useFPSMonitor } from '../../hooks/useFPSMonitor';
-import { useProEffectsManager, MAX_ACTIVE_PRO_EFFECTS } from '../../hooks/useProEffectsManager';
+import { useProEffectsManager } from '../../hooks/useProEffectsManager';
 import {
   renderKickShockwave,
   renderChromaticRing,
@@ -78,22 +67,23 @@ const LOGO_PRESETS = [
 
 
 
-interface SpikeParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  alpha: number;
-  size: number;
-  hue: number;
-}
-
 interface VoidStar {
   x: number; // Normalized -1 to 1
   y: number;
   size: number;
   phase: number;
 }
+
+const DEFAULT_VOID_STARS: VoidStar[] = Array.from({ length: 28 }, (_, i) => {
+  const angle = ((i * 137.508) % 360) * (Math.PI / 180);
+  const r = Math.sqrt(((i + 0.5) / 28)) * 0.85;
+  return {
+    x: Math.cos(angle) * r,
+    y: Math.sin(angle) * r,
+    size: 0.9 + ((i * 7) % 10) * 0.16,
+    phase: (i * 0.83) % (Math.PI * 2),
+  };
+});
 
 const clamp = (val: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, val));
@@ -129,7 +119,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
     setBlobBassBoomIntensity,
     blobScale,
     musicSensitivity,
-    currentTrack,
     isMicActive,
     isPlaying,
     autoMode,
@@ -137,7 +126,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
     isLucid,
     lucidTheme,
     lucidPrimaryColor,
-    isUiIdle,
   } = usePlayerStore(
     useShallow((s) => ({
       blobSettings: s.blobSettings,
@@ -154,7 +142,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
       setBlobBassBoomIntensity: s.setBlobBassBoomIntensity,
       blobScale: s.blobScale,
       musicSensitivity: s.musicSensitivity,
-      currentTrack: s.currentTrack,
       isMicActive: s.isMicActive,
       isPlaying: s.isPlaying,
       autoMode: s.autoMode,
@@ -162,13 +149,13 @@ export const RainbowBlobVisualizer: React.FC = () => {
       isLucid: s.isLucid,
       lucidTheme: s.lucidTheme,
       lucidPrimaryColor: s.lucidPrimaryColor,
-      isUiIdle: s.isUiIdle,
     }))
   );
 
   // Smoothing 0.2 synchronized with audio engine
   // timeBased: suavizado, auto-gain y detector de bombo en función del tiempo real (no del nº de frames)
   const { getSmoothedData } = useVisualizer(0.2, { timeBased: true });
+  const albumPalette = useChameleonPalette();
 
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [tempImageForCrop, setTempImageForCrop] = useState<string | null>(null);
@@ -180,7 +167,9 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const [proEffectToast, setProEffectToast] = useState<string | null>(null);
 
   const blobSettingsRef = useRef(blobSettings);
-  blobSettingsRef.current = blobSettings;
+  useEffect(() => {
+    blobSettingsRef.current = blobSettings;
+  }, [blobSettings]);
 
   const {
     effects: proEffectsList,
@@ -197,7 +186,9 @@ export const RainbowBlobVisualizer: React.FC = () => {
   // Calidad efectiva (elección del usuario limitada por la calidad automática por FPS)
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
   const qualityRef = useRef(QUALITY_PROFILES[effectiveTier]);
-  qualityRef.current = QUALITY_PROFILES[effectiveTier];
+  useEffect(() => {
+    qualityRef.current = QUALITY_PROFILES[effectiveTier];
+  }, [effectiveTier]);
 
   const { recordFrame } = useFPSMonitor({
     thresholdFps: 45,
@@ -212,6 +203,10 @@ export const RainbowBlobVisualizer: React.FC = () => {
       }
     },
   });
+  const recordFrameRef = useRef(recordFrame);
+  useEffect(() => {
+    recordFrameRef.current = recordFrame;
+  }, [recordFrame]);
 
   // Buffers persistentes para Efectos Pro (Cero allocations en 60 FPS)
   const shockwavesRef = useRef<Shockwave[]>([]);
@@ -222,7 +217,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
   useEffect(() => {
     const cores = navigator.hardwareConcurrency || 4;
-    const memory = (navigator as any).deviceMemory || 4;
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 4;
     if (cores < 4 || memory < 4) {
       hardwareMultiplier.current = 0.5;
       auraStateRef.current.res = 160;
@@ -230,10 +225,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const trails = apexTrailsRef.current;
     return () => {
       shockwavesRef.current = [];
       crystalShardsRef.current = [];
-      apexTrailsRef.current.clear();
+      trails.clear();
     };
   }, []);
 
@@ -248,19 +244,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const auroraRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Internal twinkling stars for DHONKIO mode
-  const voidStars = useRef<VoidStar[]>(
-    Array.from({ length: 28 }, () => {
-      const angle = Math.random() * Math.PI * 2;
-      const r = Math.sqrt(Math.random()) * 0.85;
-      return {
-        x: Math.cos(angle) * r,
-        y: Math.sin(angle) * r,
-        size: 0.8 + Math.random() * 1.8,
-        phase: Math.random() * Math.PI * 2,
-      };
-    })
-  );
+  // Internal twinkling stars for DHONKIO mode (deterministas, sin Math.random en render)
+  const voidStars = useRef<VoidStar[]>(DEFAULT_VOID_STARS);
 
   // Estado persistente de los efectos minimalistas (p. ej. anillos de Marea)
   const voidFxState = useRef<VoidFxState>(createVoidFxState());
@@ -274,9 +259,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const smoothedBassRef = useRef(0);
   const smoothedMidsRef = useRef(0);
   const smoothedEnergyRef = useRef(0);
-
-  // Peak hold array for 64-band spectrum
-  const peakHoldCaps = useRef<number[]>(new Array(64).fill(0));
 
   // Kick Spring Physics & Parametric Morphing
   const kickSpringRef = useRef(createKickSpring());
@@ -508,7 +490,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
           const baseCircleRadius = (bs.circleSize / 2) * u * escala;
 
           // Monitoreo de FPS por frame
-          recordFrame(now);
+          recordFrameRef.current(now);
 
           // Sacred Palette Global para Efectos Pro y Formas
           const palette = bs.sacredPalette ?? 'neon';
@@ -968,15 +950,18 @@ export const RainbowBlobVisualizer: React.FC = () => {
     blobSettings.kickPower,
   ]);
 
+  const activeVoidPrimary = isLucid ? lucidPrimaryColor || lucidTheme.primary : albumPalette.primary;
+  const activeVoidSecondary = isLucid ? lucidTheme.secondary : albumPalette.secondary;
+
   const haloBackground = isLucid
-    ? `conic-gradient(from 0deg, ${lucidTheme.primary}, ${lucidTheme.secondary}, #ff007f, ${lucidTheme.primary})`
+    ? `conic-gradient(from 0deg, ${lucidTheme.primary}, ${lucidTheme.secondary}, ${lucidTheme.primary})`
     : autoMode
-    ? `conic-gradient(from 0deg, ${dynamicColor}, ${dynamicColor}88, ${dynamicColor}ee, ${dynamicColor})`
+    ? `conic-gradient(from 0deg, ${dynamicColor}, ${activeVoidSecondary}, ${dynamicColor}ee, ${dynamicColor})`
     : blobSettings.sacredPalette === 'custom' || (!blobSettings.isRainbowMode && (blobSettings.haloColor1 || blobSettings.haloColor2))
-    ? `conic-gradient(from 0deg, ${blobSettings.haloColor1 || '#00f0ff'}, ${blobSettings.haloColor2 || '#ffd166'}, ${blobSettings.haloColor1 || '#00f0ff'})`
+    ? `conic-gradient(from 0deg, ${blobSettings.haloColor1 || activeVoidPrimary}, ${blobSettings.haloColor2 || activeVoidSecondary}, ${blobSettings.haloColor1 || activeVoidPrimary})`
     : blobSettings.isRainbowMode
-    ? 'conic-gradient(from 0deg, #ff088a, #8a2be2, #00f2fe, #00ffb3, #ffe600, #ff5e00, #ff088a)'
-    : `conic-gradient(${blobSettings.haloColor1 || '#00f0ff'}, ${blobSettings.haloColor2 || '#ffd166'}, ${blobSettings.haloColor1 || '#00f0ff'})`;
+    ? `conic-gradient(from 0deg, ${activeVoidPrimary}, ${activeVoidSecondary}, #ffffff, ${activeVoidPrimary})`
+    : `conic-gradient(${blobSettings.haloColor1 || activeVoidPrimary}, ${blobSettings.haloColor2 || activeVoidSecondary}, ${blobSettings.haloColor1 || activeVoidPrimary})`;
 
   const handleCustomLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1072,7 +1057,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
             }}
           />
 
-          {/* Crisp center circular disc with vinyl grooves */}
+          {/* Crisp center circular disc with Liquify Vinyl Hub & Pause-on-Idle rotation */}
           <div
             onClick={() => {
               setTempImageForCrop(null);
@@ -1082,15 +1067,47 @@ export const RainbowBlobVisualizer: React.FC = () => {
             style={{
               width: `${discSize}px`,
               height: `${discSize}px`,
-              borderColor: isLucid ? `${lucidTheme.primary}60` : 'rgba(255, 255, 255, 0.25)',
               boxShadow: isLucid
-                ? `0 0 24px rgba(0,0,0,0.85), 0 0 16px ${lucidTheme.glow}`
-                : '0 0 25px rgba(0,0,0,0.9), 0 0 12px rgba(0, 242, 254, 0.18)',
+                ? `0 12px 32px rgba(0,0,0,0.82), 0 0 18px ${lucidTheme.glow}, var(--liquify-shadow)`
+                : `0 16px 40px rgba(0,0,0,0.86), 0 0 24px ${activeVoidPrimary}34, var(--liquify-shadow)`,
+              animationPlayState: isPlaying ? 'running' : 'paused',
             }}
-            className="relative rounded-full overflow-hidden border shadow-2xl animate-[spin_48s_linear_infinite] group-hover:scale-[1.02] transition-transform"
+            className="relative rounded-full overflow-hidden shadow-2xl animate-[spin_48s_linear_infinite] group-hover:scale-[1.02] transition-transform"
             title="Haz clic para recortar, aplicar filtros y efectos al logo/carátula"
           >
             <LogoDisc src={activeImage} size={discSize} appearance={activeLogo.appearance} />
+
+            {/* Surcos sutiles de vinilo + brillo especular diagonal */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.22) 0%, transparent 46%), repeating-radial-gradient(circle at center, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 2px, transparent 5px)',
+                boxShadow: 'var(--liquify-shadow)',
+              }}
+            />
+
+            {/* Centro de vinilo Liquify teñido con el color dominante del álbum */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center transition-colors duration-500"
+              style={{
+                width: `${Math.max(38, Math.round(discSize * 0.24))}px`,
+                height: `${Math.max(38, Math.round(discSize * 0.24))}px`,
+                backgroundColor: activeVoidPrimary,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.45)',
+              }}
+            >
+              <span
+                className="rounded-full bg-[#05080f] block"
+                style={{
+                  width: `${Math.max(14, Math.round(discSize * 0.088))}px`,
+                  height: `${Math.max(14, Math.round(discSize * 0.088))}px`,
+                  boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.9), 0 0 0 1px rgba(255,255,255,0.2)',
+                }}
+              />
+            </div>
           </div>
         </div>
       );
@@ -1132,7 +1149,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
     );
   };
 
-  const isEarLikeShape = isVoidEffectId(blobShape);
   const containerPosX = isSunset ? 50 : blobSettings.posX;
   const containerPosY = isSunset ? 43.5 : blobSettings.posY;
 
@@ -1187,50 +1203,53 @@ export const RainbowBlobVisualizer: React.FC = () => {
             background: haloBackground,
             boxShadow: isLucid
               ? `0 0 ${Math.round(35 * (blobSettings.bloomIntensity ?? 1.0))}px ${lucidTheme.glow}`
-              : `0 0 ${Math.round(42 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(255, 255, 255, 0.16), 0 0 ${Math.round(68 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(56, 189, 248, 0.18)`,
+              : `0 0 ${Math.round(36 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(255, 255, 255, 0.14), 0 0 ${Math.round(64 * (blobSettings.bloomIntensity ?? 1.0))}px ${activeVoidPrimary}38`,
           }}
         />
 
-        {/* El Círculo Interior (The Void — bisel óptico iOS Liquid Glass) */}
+        {/* El Círculo Interior (The Void — lente óptica iOS 26 Liquid Glass) */}
         <div
           ref={circleRef}
           data-void-disc="true"
           className={`relative z-10 rounded-full flex items-center justify-center transform-gpu will-change-transform overflow-hidden ${
             isLucid
               ? 'border'
-              : 'border border-white/[0.22] shadow-[0_24px_70px_rgba(0,0,0,0.88),inset_0_1.5px_0_rgba(255,255,255,0.28)]'
+              : 'border border-white/[0.26] shadow-[0_28px_72px_rgba(0,0,0,0.86),inset_0_1.5px_1px_rgba(255,255,255,0.36),inset_0_-1px_1px_rgba(0,0,0,0.45)]'
           }`}
           style={{
             width: `${circleDimension}px`,
             height: `${circleDimension}px`,
-            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#070a16') : 'rgba(6, 8, 15, 0.84)',
+            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#070a16') : 'rgba(8, 10, 18, 0.72)',
             backgroundImage: !isSunset
-              ? 'linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(6, 8, 15, 0.78) 45%, rgba(4, 5, 10, 0.94) 100%)'
+              ? `radial-gradient(ellipse 68% 30% at 50% 6%, rgba(255, 255, 255, 0.24) 0%, transparent 72%), linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(8, 10, 18, 0.72) 48%, rgba(4, 6, 12, 0.90) 100%)`
               : undefined,
-            borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.22)',
-            backdropFilter: isSunset ? 'none' : 'blur(20px) saturate(150%)',
+            borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.26)',
+            backdropFilter: isSunset ? 'none' : 'blur(26px) saturate(185%)',
+            WebkitBackdropFilter: isSunset ? 'none' : 'blur(26px) saturate(185%)',
           }}
         >
-          {/* Hardware Ring / Bezel de precisión que rodea el logo */}
+          {/* Hardware Ring / Bezel de precisión óptica iOS Liquid Glass */}
           {!isSunset && (
             <>
               <div
                 className="absolute inset-[2.5%] rounded-full border pointer-events-none transition-colors duration-300"
                 style={{
-                  borderColor: isLucid ? `${lucidTheme.primary}40` : 'rgba(255, 255, 255, 0.14)',
-                  boxShadow: isLucid ? `inset 0 0 12px ${lucidTheme.glow}` : 'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+                  borderColor: isLucid ? `${lucidTheme.primary}45` : `${activeVoidPrimary}38`,
+                  boxShadow: isLucid
+                    ? `inset 0 0 12px ${lucidTheme.glow}`
+                    : 'inset 0 1.5px 0 rgba(255, 255, 255, 0.30)',
                 }}
               />
               <div
                 className="absolute inset-[5%] rounded-full border pointer-events-none"
                 style={{
-                  borderColor: isLucid ? `${lucidTheme.secondary}25` : 'rgba(255, 255, 255, 0.06)',
+                  borderColor: isLucid ? `${lucidTheme.secondary}28` : `${activeVoidSecondary}24`,
                 }}
               />
             </>
           )}
 
-          {/* Reflejo cromático sutil dentro del disco */}
+          {/* Reflejo cromático sutil dentro de la lente */}
           {!isSunset && (
             <div
               ref={auroraRef}
@@ -1238,8 +1257,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
               style={{
                 background: isLucid
                   ? `radial-gradient(circle at 40% 35%, ${lucidTheme.primary}35 0%, ${lucidTheme.secondary}18 50%, transparent 80%)`
-                  : 'radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.16) 0%, rgba(56, 189, 248, 0.12) 48%, transparent 82%)',
-                opacity: 0.36,
+                  : `radial-gradient(circle at 38% 28%, rgba(255, 255, 255, 0.20) 0%, ${activeVoidPrimary}24 44%, ${activeVoidSecondary}12 68%, transparent 86%)`,
+                opacity: 0.42,
               }}
             />
           )}
@@ -1260,8 +1279,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
                 <Palette
-                  className="w-4 h-4 text-cyan-300"
-                  style={{ color: isLucid ? lucidPrimaryColor : '#00e5ff' }}
+                  className="w-4 h-4"
+                  style={{ color: activeVoidPrimary }}
                 />
               </div>
               <div className="flex flex-col min-w-0">

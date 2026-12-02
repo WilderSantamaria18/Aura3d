@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Cpu, Wand2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import type { WallpaperAspectRatio, WallpaperQuality, WallpaperStyle } from '../../types/wallpaper';
 
 export interface WallpaperGenerationSkeletonProps {

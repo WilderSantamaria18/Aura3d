@@ -92,7 +92,9 @@ export const PerimeterGasContourLayer: React.FC<PerimeterGasContourLayerProps> =
   }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const propsRef = useRef({ active, primaryColor, secondaryColor, accentColor, intensity, getSignal });
-    propsRef.current = { active, primaryColor, secondaryColor, accentColor, intensity, getSignal };
+    useEffect(() => {
+      propsRef.current = { active, primaryColor, secondaryColor, accentColor, intensity, getSignal };
+    }, [active, primaryColor, secondaryColor, accentColor, intensity, getSignal]);
 
     const spritesRef = useRef<{ key: string; list: HTMLCanvasElement[] }>({ key: '', list: [] });
 

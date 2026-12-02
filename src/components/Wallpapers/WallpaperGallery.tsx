@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Ban, Sparkles, Check } from 'lucide-react';
+import { Search, Ban } from 'lucide-react';
 import { useWallpaperPresets } from '../../hooks/useWallpaperPresets';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { WallpaperCard } from './WallpaperCard';

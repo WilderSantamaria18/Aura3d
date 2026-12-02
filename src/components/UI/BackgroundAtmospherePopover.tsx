@@ -54,10 +54,13 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
   const isControlled = controlledIsOpen !== undefined;
   const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
 
-  const setIsOpen = (val: boolean) => {
-    if (onOpenChange) onOpenChange(val);
-    if (!isControlled) setInternalIsOpen(val);
-  };
+  const setIsOpen = React.useCallback(
+    (val: boolean) => {
+      if (onOpenChange) onOpenChange(val);
+      if (!isControlled) setInternalIsOpen(val);
+    },
+    [onOpenChange, isControlled]
+  );
 
   const [activeTab, setActiveTab] = useState<'image' | 'atmosphere' | 'dynamics'>('image');
   const [isPreviewing, setIsPreviewing] = useState(false);
@@ -80,7 +83,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [isOpen]);
+  }, [isOpen, setIsOpen]);
 
   const hasActiveBg =
     Boolean(blobSettings.customBackgroundImage) ||

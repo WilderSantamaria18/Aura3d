@@ -89,14 +89,14 @@ export default defineConfig({
         // Las librerías pesadas van en trozos propios: se cachean aparte y no se re-descargan en cada cambio de la app
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;
-          if (/[\/]node_modules[\/](three|@react-three|three-stdlib|troika-[^\/]+|postprocessing)[\/]/.test(id)) return 'vendor-three';
-          if (/[\/]node_modules[\/]@mediapipe[\/]/.test(id)) return 'vendor-mediapipe';
-          if (/[\/]node_modules[\/](framer-motion|motion|motion-dom|motion-utils)[\/]/.test(id)) return 'vendor-motion';
-          if (/[\/]node_modules[\/](react|react-dom|scheduler|zustand)[\/]/.test(id)) return 'vendor-react';
-          if (/[\/]node_modules[\/](chart\.js|react-chartjs-2)[\/]/.test(id)) return 'vendor-charts';
-          if (/[\/]node_modules[\/](i18next|react-i18next)[\/]/.test(id)) return 'vendor-i18n';
-          if (/[\/]node_modules[\/](socket\.io-client|engine\.io-client)[\/]/.test(id)) return 'vendor-socket';
-          if (/[\/]node_modules[\/](kuroshiro|kuroshiro-analyzer-kuromoji|wanakana)[\/]/.test(id)) return 'vendor-cjk';
+          if (/[/]node_modules[/](three|@react-three|three-stdlib|troika-[^/]+|postprocessing)[/]/.test(id)) return 'vendor-three';
+          if (/[/]node_modules[/]@mediapipe[/]/.test(id)) return 'vendor-mediapipe';
+          if (/[/]node_modules[/](framer-motion|motion|motion-dom|motion-utils)[/]/.test(id)) return 'vendor-motion';
+          if (/[/]node_modules[/](react|react-dom|scheduler|zustand)[/]/.test(id)) return 'vendor-react';
+          if (/[/]node_modules[/](chart\.js|react-chartjs-2)[/]/.test(id)) return 'vendor-charts';
+          if (/[/]node_modules[/](i18next|react-i18next)[/]/.test(id)) return 'vendor-i18n';
+          if (/[/]node_modules[/](socket\.io-client|engine\.io-client)[/]/.test(id)) return 'vendor-socket';
+          if (/[/]node_modules[/](kuroshiro|kuroshiro-analyzer-kuromoji|wanakana)[/]/.test(id)) return 'vendor-cjk';
           return undefined;
         },
       },

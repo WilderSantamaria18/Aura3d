@@ -37,7 +37,9 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
   const orbRef = useRef<HTMLDivElement>(null);
 
   const stateRef = useRef({ isPlaying, getSignal });
-  stateRef.current = { isPlaying, getSignal };
+  useEffect(() => {
+    stateRef.current = { isPlaying, getSignal };
+  }, [isPlaying, getSignal]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -220,12 +222,21 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = (
         </motion.div>
       </AnimatePresence>
 
-      {/* Viñeta de contraste cinematográfica para legibilidad impecable de tipografía negrita */}
+      {/* Velo especular superior sutil (luz cenital iOS 26 Liquid Glass) */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 85% 78% at 50% 46%, rgba(5, 7, 13, 0.24) 0%, rgba(4, 6, 12, 0.68) 68%, rgba(3, 5, 10, 0.90) 100%)',
+            'radial-gradient(ellipse 72% 30% at 50% 0%, rgba(255, 255, 255, 0.06) 0%, transparent 72%)',
+        }}
+      />
+
+      {/* Viñeta de contraste cinematográfica para legibilidad impecable sin apagar el color del álbum */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 88% 80% at 50% 46%, rgba(5, 7, 13, 0.16) 0%, rgba(4, 6, 12, 0.56) 66%, rgba(3, 5, 10, 0.84) 100%)',
         }}
       />
     </div>

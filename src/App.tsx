@@ -6,7 +6,7 @@ import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { IOS_SPRING, iosSceneVariants } from './motion/iosSprings';
+import { iosSceneVariants } from './motion/iosSprings';
 import { useAutoPalette } from './hooks/useAutoPalette';
 import { useSpotifyPlayer } from './hooks/useSpotifyPlayer';
 import { usePlayerStore } from './stores/playerStore';
@@ -25,6 +25,7 @@ import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { WallpaperBackground } from './components/Wallpapers/WallpaperBackground';
 import { LivingAlbumBackdrop } from './components/Wallpapers/LivingAlbumBackdrop';
+import { LiquifyGlassFilterHost } from './components/Effects/LiquifyGlassFilterHost';
 import { VisualFeedbackRippleRoot } from './components/UI/VisualFeedbackRipple';
 
 const loadHeaderBar = () => import('./components/UI/HeaderBar').then((m) => ({ default: m.HeaderBar }));
@@ -68,6 +69,7 @@ const CinematicStagePostFx = lazy(() => import('./components/Visualizers/Cinemat
 const VideoTheaterModal = lazy(() => import('./components/Player/VideoTheaterModal'));
 const StudioCoverFlowModal = lazy(() => import('./components/Player/StudioCoverFlowModal'));
 const FloatingLyricsStrip = lazy(() => import('./components/Lyrics/FloatingLyricsStrip'));
+const NextSongGlassCard = lazy(() => import('./components/Player/NextSongGlassCard'));
 
 export const App: React.FC = () => {
   const { loadAudioFiles } = useAudioPlayerActions();
@@ -123,6 +125,9 @@ export const App: React.FC = () => {
   const setCommandPaletteOpen = usePlayerStore((s) => s.setCommandPaletteOpen);
 
   const studioMood = useAestheticStore((s) => s.studioMood);
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const isSplitLyricsActive =
+    hasStarted && isLyricsOpen && !isKaraokeFullscreen && !isCoverFlowOpen && !isSidebarOpen;
   const activeMood = getStudioMood(studioMood);
 
   // Paleta de comandos global (Ctrl+K / Cmd+K)
@@ -162,18 +167,21 @@ export const App: React.FC = () => {
   const isCinemaIdle = isUiIdle && isPlaying && !isDockHovered;
   const shouldHideUI = isUiHidden || isCinemaIdle;
 
-  const [showLanding, setShowLanding] = useState(!hasStarted);
+  const [landingDismissed, setLandingDismissed] = useState(hasStarted);
+  const [prevHasStarted, setPrevHasStarted] = useState(hasStarted);
+  if (prevHasStarted !== hasStarted) {
+    setPrevHasStarted(hasStarted);
+    if (!hasStarted) setLandingDismissed(false);
+  }
+  const showLanding = !hasStarted || !landingDismissed;
   const isTransitioning = usePlayerStore((s) => s.isTransitioning);
 
   useEffect(() => {
     document.body.classList.toggle('in-player', hasStarted);
     document.documentElement.classList.toggle('in-player', hasStarted);
-    if (hasStarted) {
-      const timer = window.setTimeout(() => setShowLanding(false), 950);
-      return () => clearTimeout(timer);
-    } else {
-      setShowLanding(true);
-    }
+    if (!hasStarted) return;
+    const timer = window.setTimeout(() => setLandingDismissed(true), 950);
+    return () => clearTimeout(timer);
   }, [hasStarted]);
 
   const cinemaEnabled =
@@ -267,7 +275,8 @@ export const App: React.FC = () => {
         background: activeBg,
       } as React.CSSProperties}
     >
-      {/* 0. Fondos 4K, Kawarp Vivo de Portada y Atmósferas */}
+      {/* 0. Fondos 4K, Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
+      <LiquifyGlassFilterHost />
       <WallpaperBackground />
       <LivingAlbumBackdrop />
       {hasStarted && (
@@ -307,9 +316,11 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Visualizador Activo a Pantalla Completa */}
+      {/* 2. Visualizador Activo (Pantalla Completa o Split-View 58% con Letras Liquify) */}
       <div
-        className={`fixed inset-0 w-full h-full min-h-[55dvh] z-10 pointer-events-none transition-opacity duration-700 ease-out ${
+        className={`fixed inset-y-0 left-0 h-full min-h-[55dvh] z-10 pointer-events-none transition-[opacity,width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+          isSplitLyricsActive ? 'w-full lg:w-[58%]' : 'w-full'
+        } ${
           hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -372,13 +383,13 @@ export const App: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* 3. Barra de Navegación Superior iOS Liquid Glass */}
+      {/* 3. Barra de Navegación Superior iOS Liquid Glass (Auto-ocultación Cinemática Zero-Chrome) */}
       {hasStarted && (
         <motion.div
           className="fixed top-0 left-0 right-0 z-50 pointer-events-none"
           initial={false}
-          animate={shouldHideUI ? { opacity: 0, y: -16 } : { opacity: 1, y: 0 }}
-          transition={IOS_SPRING.gentle}
+          animate={shouldHideUI ? { opacity: 0, y: '-100%' } : { opacity: 1, y: 0 }}
+          transition={{ duration: 0.48, ease: [0.2, 0.8, 0.2, 1] }}
           style={{ pointerEvents: 'none' }}
         >
           <Suspense fallback={null}>
@@ -387,7 +398,7 @@ export const App: React.FC = () => {
         </motion.div>
       )}
 
-      {/* 4. Dock de Reproducción Líquido */}
+      {/* 4. Dock de Reproducción Líquido + Tarjeta Flotante «Siguiente» estilo Liquify */}
       {hasStarted && (
         <Suspense fallback={null}>
           <LiquidPlaybackDock
@@ -396,6 +407,7 @@ export const App: React.FC = () => {
             isDockHovered={isDockHovered}
             setIsDockHovered={setIsDockHovered}
           />
+          <NextSongGlassCard shouldHideUI={shouldHideUI} />
         </Suspense>
       )}
 

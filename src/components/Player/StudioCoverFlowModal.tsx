@@ -55,6 +55,7 @@ export const StudioCoverFlowModal: React.FC = () => {
 
   const {
     spotifyQueue,
+    spotifyContextUri,
     spotifyPlaylists,
     activeSpotifyPlaylistId,
     activeSpotifyPlaylistName,
@@ -79,15 +80,16 @@ export const StudioCoverFlowModal: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!currentTrack || currentTrack.sourceType !== 'spotify') return;
-    setSpotifyHistory((prev) => {
-      const exists = prev.some((t) => t.id === currentTrack.id);
-      if (exists) {
-        return prev.map((t) => (t.id === currentTrack.id ? currentTrack : t));
-      }
-      return [currentTrack, ...prev].slice(0, 12);
+    return usePlayerStore.subscribe((state, prev) => {
+      const tr = state.currentTrack;
+      if (!tr || tr === prev.currentTrack || tr.sourceType !== 'spotify') return;
+      setSpotifyHistory((list) => {
+        const exists = list.some((t) => t.id === tr.id);
+        if (exists) return list.map((t) => (t.id === tr.id ? tr : t));
+        return [tr, ...list].slice(0, 12);
+      });
     });
-  }, [currentTrack]);
+  }, []);
 
   useEffect(() => {
     const cover = currentTrack?.coverUrl;
@@ -105,7 +107,8 @@ export const StudioCoverFlowModal: React.FC = () => {
     };
   }, [currentTrack?.coverUrl]);
 
-  // Combinación viva: pista activa + playlist/cola real de Spotify + historial Spotify + cola local + favoritos
+  // Combinación viva en orden ESTABLE:
+  // Cuando Spotify está activo, mostrar estrictamente la cola/playlist REAL de Spotify (sin mezclar pistas locales/YouTube)
   const sourceTracks = useMemo(() => {
     const map = new Map<string, Track>();
     const push = (t: Track | null | undefined) => {
@@ -113,16 +116,37 @@ export const StudioCoverFlowModal: React.FC = () => {
       if (!map.has(t.id)) map.set(t.id, t);
     };
 
-    push(currentTrack);
-    if (isSpotifyConnected) {
-      const spotifyDeck = activeSpotifyPlaylistId ? spotifyPlaylistTracks : spotifyQueue;
-      spotifyDeck.forEach(push);
-      spotifyHistory.forEach(push);
+    if (spotifyActive) {
+      if (activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0) {
+        spotifyPlaylistTracks.forEach(push);
+      } else {
+        // Mantener historial previo solo si no rompe el orden de la cola activa
+        spotifyQueue.forEach(push);
+        if (map.size < 3) {
+          spotifyHistory.forEach(push);
+        }
+      }
+      if (currentTrack?.id && !map.has(currentTrack.id)) {
+        return [currentTrack, ...Array.from(map.values())];
+      }
+      return Array.from(map.values());
+    }
+
+    if (isSpotifyConnected && activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0) {
+      spotifyPlaylistTracks.forEach(push);
     }
     queue.forEach(push);
     favorites.forEach(push);
+    if (isSpotifyConnected && map.size === 0) {
+      spotifyQueue.forEach(push);
+    }
+
+    if (currentTrack?.id && !map.has(currentTrack.id)) {
+      return [currentTrack, ...Array.from(map.values())];
+    }
     return Array.from(map.values());
   }, [
+    spotifyActive,
     currentTrack,
     isSpotifyConnected,
     activeSpotifyPlaylistId,
@@ -187,6 +211,20 @@ export const StudioCoverFlowModal: React.FC = () => {
     });
   }, [sourceTracks, currentTrack?.id, dominantPalette]);
 
+  // Precarga de portadas vecinas (patrón Liquify: elimina parpadeos al pasar de canción)
+  useEffect(() => {
+    if (!isCoverFlowOpen || items.length === 0) return;
+    const activeIdx = currentTrack?.id ? items.findIndex((it) => it.id === currentTrack.id) : 0;
+    const base = activeIdx >= 0 ? activeIdx : 0;
+    const neighbors = [items[base - 1], items[base + 1], items[base + 2]];
+    for (const item of neighbors) {
+      if (!item?.coverUrl) continue;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = item.coverUrl;
+    }
+  }, [isCoverFlowOpen, items, currentTrack?.id]);
+
   const lyricsLines = useMemo(
     () => lyricsData.lines.map((l) => ({ time: l.time, text: l.text })),
     [lyricsData.lines]
@@ -194,11 +232,13 @@ export const StudioCoverFlowModal: React.FC = () => {
 
   const synthRawRef = useRef<Uint8Array>(new Uint8Array(64));
   const spotifySignalRef = useRef({ spotifyActive, isPlaying, bpm: currentTrack?.bpm || 118 });
-  spotifySignalRef.current = {
-    spotifyActive,
-    isPlaying,
-    bpm: currentTrack?.bpm && currentTrack.bpm > 50 ? currentTrack.bpm : 118,
-  };
+  useEffect(() => {
+    spotifySignalRef.current = {
+      spotifyActive,
+      isPlaying,
+      bpm: currentTrack?.bpm && currentTrack.bpm > 50 ? currentTrack.bpm : 118,
+    };
+  }, [spotifyActive, isPlaying, currentTrack?.bpm]);
 
   const getHybridSignal = useCallback(() => {
     const f = AudioEngine.getInstance().getFrequencyData();
@@ -240,8 +280,8 @@ export const StudioCoverFlowModal: React.FC = () => {
           if (spotifyActive) spotifyTogglePlayPause();
           else localTogglePlayPause();
         } else if (track.sourceType === 'spotify' && track.spotifyUri && isSpotifyConnected) {
-          // Reproduce exactamente la pista elegida de la playlist/cola en Spotify Connect
-          void playUri(track.spotifyUri, activeSpotifyPlaylistUri);
+          // Reproduce exactamente la pista elegida conservando el contexto activo (playlist o álbum)
+          void playUri(track.spotifyUri, activeSpotifyPlaylistUri || spotifyContextUri);
         } else {
           void playTrack(track);
         }
@@ -260,6 +300,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       spotifyActive,
       isSpotifyConnected,
       activeSpotifyPlaylistUri,
+      spotifyContextUri,
       playUri,
       spotifyTogglePlayPause,
       localTogglePlayPause,

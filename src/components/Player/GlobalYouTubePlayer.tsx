@@ -509,8 +509,10 @@ export const GlobalYouTubeController: React.FC = () => {
   const isYT = Boolean(currentTrack && (currentTrack.sourceType === "youtube" || Boolean(videoId)) && videoId);
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
-  latest.videoId = isYT ? videoId : undefined;
-  latest.isPlaying = isPlaying;
+  useEffect(() => {
+    latest.videoId = isYT ? videoId : undefined;
+    latest.isPlaying = isPlaying;
+  }, [isYT, videoId, isPlaying]);
 
   /* ── Pista terminada → siguiente en la cola (con Radio Infinita) ── */
   const handleEnded = useCallback(async (endedVideoId?: string) => {
@@ -937,7 +939,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   const slotRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number>(0);
   const lastSampleRef = useRef(0);
-  const instanceId = useRef<string>(Math.random().toString(36).substring(2, 9));
+  const reactInstanceId = React.useId();
+  const instanceId = useRef<string>(reactInstanceId);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const videoId =

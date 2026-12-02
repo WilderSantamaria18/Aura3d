@@ -127,39 +127,39 @@ export const WallpaperBackground: React.FC = () => {
   const [loadError, setLoadError] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
-  useEffect(() => {
+  const [prevEffectiveUrl, setPrevEffectiveUrl] = useState<string | null>(effectiveUrl);
+  if (prevEffectiveUrl !== effectiveUrl) {
+    setPrevEffectiveUrl(effectiveUrl);
     if (!effectiveUrl) {
       if (baseSrc) {
         setIsClearing(true);
-        const timer = setTimeout(() => {
-          setBaseSrc(null);
-          setIncomingSrc(null);
-          setIsClearing(false);
-        }, 500);
-        return () => clearTimeout(timer);
       }
-      return;
+    } else {
+      setIsClearing(false);
+      setLoadError(false);
+      if (!baseSrc) {
+        setBaseSrc(effectiveUrl);
+        setBasePrompt(storeWallpaper?.prompt);
+        setIncomingSrc(null);
+        setIncomingLoaded(false);
+      } else if (effectiveUrl !== baseSrc) {
+        setIncomingSrc(effectiveUrl);
+        setIncomingPrompt(storeWallpaper?.prompt);
+        setIncomingLoaded(false);
+      }
     }
+  }
 
-    setIsClearing(false);
-    setLoadError(false);
-
-    // Montaje inicial
-    if (!baseSrc) {
-      setBaseSrc(effectiveUrl);
-      setBasePrompt(storeWallpaper?.prompt);
-      setIncomingSrc(null);
-      setIncomingLoaded(false);
-      return;
+  useEffect(() => {
+    if (!effectiveUrl && isClearing) {
+      const timer = setTimeout(() => {
+        setBaseSrc(null);
+        setIncomingSrc(null);
+        setIsClearing(false);
+      }, 500);
+      return () => clearTimeout(timer);
     }
-
-    // Nuevo wallpaper seleccionado mientras ya hay uno visible
-    if (effectiveUrl !== baseSrc) {
-      setIncomingSrc(effectiveUrl);
-      setIncomingPrompt(storeWallpaper?.prompt);
-      setIncomingLoaded(false);
-    }
-  }, [effectiveUrl, storeWallpaper?.prompt]);
+  }, [effectiveUrl, isClearing]);
 
   // Al completar la carga de la imagen entrante, tras el crossfade, se consolida como base
   useEffect(() => {

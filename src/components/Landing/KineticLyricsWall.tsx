@@ -20,6 +20,11 @@ interface KineticLyricsWallProps {
 export const KineticLyricsWall: React.FC<KineticLyricsWallProps> = ({ focusedDisc, isPlaying }) => {
   const [voice, setVoice] = useState<LyricVoice>('bold');
   const [activeIdx, setActiveIdx] = useState(0);
+  const [prevDiscId, setPrevDiscId] = useState(focusedDisc.id);
+  if (prevDiscId !== focusedDisc.id) {
+    setPrevDiscId(focusedDisc.id);
+    setActiveIdx(0);
+  }
   const manualLockUntilRef = useRef(0);
   const sectionRef = useRef<HTMLElement | null>(null);
   const reduceMotion = useReducedMotion();
@@ -30,10 +35,6 @@ export const KineticLyricsWall: React.FC<KineticLyricsWallProps> = ({ focusedDis
   });
 
   const auraY = useTransform(scrollYProgress, [0, 1], ['-12%', '14%']);
-
-  useEffect(() => {
-    setActiveIdx(0);
-  }, [focusedDisc.id]);
 
   // Avance automático por compás cuando el audio demo suena
   useEffect(() => {

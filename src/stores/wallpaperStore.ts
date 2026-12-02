@@ -69,7 +69,7 @@ const DEFAULT_SETTINGS: WallpaperApplicationSettings = {
 
 export const useWallpaperStore = create<WallpaperState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       isPanelOpen: false,
       setPanelOpen: (isPanelOpen) => set({ isPanelOpen }),
       togglePanel: () => set((s) => ({ isPanelOpen: !s.isPanelOpen })),

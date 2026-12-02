@@ -18,10 +18,12 @@ import {
   Check,
   ChevronLeft,
   Disc3,
-  Wand2,
+  RefreshCw,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useLiquidGlassScrollbar } from '../../hooks/useLiquidGlassScrollbar';
 import { RADIO_STATIONS } from '../../config/radioStations';
@@ -94,6 +96,39 @@ export const PlaylistSidebar: React.FC = () => {
   );
 
   const { loadFile, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
+  const {
+    isSpotifyConnected,
+    spotifyQueue,
+    spotifyQueueSource,
+    spotifyContextUri,
+    spotifyNeedsReauth,
+    isSyncingSpotifyQueue,
+    activeSpotifyPlaylistId,
+    activeSpotifyPlaylistName,
+    activeSpotifyPlaylistUri,
+    spotifyPlaylistTracks,
+    refreshSpotifyQueue,
+    connectSpotify,
+    playUri,
+  } = useSpotifyPlayer();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+  const [queueOriginPref, setQueueOriginPref] = useState<'auto' | 'spotify' | 'local'>('auto');
+  const showSpotifyQueue =
+    isSpotifyConnected &&
+    (queueOriginPref === 'spotify' ||
+      (queueOriginPref === 'auto' && (spotifyActive || queue.length === 0)));
+
+  const liveSpotifyTracks = useMemo(() => {
+    const base =
+      activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
+        ? spotifyPlaylistTracks
+        : spotifyQueue;
+    if (spotifyActive && currentTrack && !base.some((t) => t.id === currentTrack.id)) {
+      return [currentTrack, ...base];
+    }
+    return base;
+  }, [activeSpotifyPlaylistId, spotifyPlaylistTracks, spotifyQueue, spotifyActive, currentTrack]);
 
   const [activeTab, setActiveTab] = useState<SidebarTab>('queue');
   const [searchQuery, setSearchQuery] = useState('');
@@ -275,8 +310,9 @@ export const PlaylistSidebar: React.FC = () => {
   };
 
   // Tab Definitions
+  const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : queue.length;
   const tabs: TabItem<SidebarTab>[] = [
-    { id: 'queue', label: 'Cola', count: queue.length, icon: <Music className="w-3 h-3" /> },
+    { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
     { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
     { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
     { id: 'radio', label: 'Radio', icon: <Radio className="w-3 h-3" /> },
@@ -286,7 +322,7 @@ export const PlaylistSidebar: React.FC = () => {
   const filterQuery = debouncedSearch.trim().toLowerCase();
 
   const filteredQueue = useMemo(() => {
-    let list = queue;
+    let list = showSpotifyQueue ? liveSpotifyTracks : queue;
     if (filterQuery) {
       list = list.filter(
         (t) =>
@@ -295,11 +331,11 @@ export const PlaylistSidebar: React.FC = () => {
           (t.genre && t.genre.toLowerCase().includes(filterQuery))
       );
     }
-    if (energyFilter !== 'all') {
+    if (!showSpotifyQueue && energyFilter !== 'all') {
       list = camelotWheelService.filterTracksByEnergy(list, energyFilter, currentTrack);
     }
     return list;
-  }, [queue, filterQuery, energyFilter, currentTrack]);
+  }, [showSpotifyQueue, liveSpotifyTracks, queue, filterQuery, energyFilter, currentTrack]);
 
   const filteredFavorites = useMemo(() => {
     if (!filterQuery) return favorites;
@@ -554,25 +590,99 @@ export const PlaylistSidebar: React.FC = () => {
               {/* TAB 1: QUEUE */}
               {activeTab === 'queue' && (
                 <div className="space-y-2">
+                  {/* Barra de origen Spotify en vivo vs Cola local */}
+                  {isSpotifyConnected && (
+                    <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
+                          <button
+                            type="button"
+                            onClick={() => setQueueOriginPref('spotify')}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                              showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                            }`}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                            <span>Spotify</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQueueOriginPref('local')}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
+                              !showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                            }`}
+                          >
+                            Local ({queue.length})
+                          </button>
+                        </div>
+
+                        {showSpotifyQueue && (
+                          <button
+                            type="button"
+                            onClick={() => void refreshSpotifyQueue()}
+                            className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                            title="Sincronizar cola actual de Spotify"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
+                            <span>Sincronizar</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {showSpotifyQueue && (
+                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65">
+                          <span className="truncate">
+                            {activeSpotifyPlaylistName
+                              ? `Playlist: ${activeSpotifyPlaylistName}`
+                              : spotifyQueueSource === 'queue'
+                                ? 'Cola en reproducción de Spotify'
+                                : spotifyQueueSource === 'context'
+                                  ? 'Contexto actual (playlist / álbum)'
+                                  : spotifyQueueSource === 'recent'
+                                    ? 'Historial reciente de Spotify'
+                                    : 'Sincronizando reproducción de Spotify...'}
+                          </span>
+                          {spotifyNeedsReauth && (
+                            <button
+                              type="button"
+                              onClick={() => void connectSpotify()}
+                              className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
+                            >
+                              Reconectar
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {filteredQueue.length === 0 ? (
                     <EmptyState
-                      icon={filterQuery ? Music : Upload}
-                      title={filterQuery ? 'Sin coincidencias' : 'Cola de reproducción vacía'}
+                      icon={filterQuery ? Music : showSpotifyQueue ? Disc3 : Upload}
+                      title={
+                        filterQuery
+                          ? 'Sin coincidencias'
+                          : showSpotifyQueue
+                            ? 'Sin canciones en la cola de Spotify'
+                            : 'Cola de reproducción vacía'
+                      }
                       description={
                         filterQuery
                           ? `No encontramos pistas con "${filterQuery}".`
-                          : 'Arrastra tus archivos de audio aquí o carga pistas desde tu biblioteca.'
+                          : showSpotifyQueue
+                            ? 'Reproduce una canción en Spotify y pulsa «Sincronizar» para ver la cola real.'
+                            : 'Arrastra tus archivos de audio aquí o carga pistas desde tu biblioteca.'
                       }
                     />
                   ) : (
                     filteredQueue.map((track, idx) => {
                       const isTrackActive = currentTrack?.id === track.id;
-                      const isDragOver = dragOverQueueIndex === idx;
-                      const isBeingDragged = draggedQueueIndex === idx;
+                      const isDragOver = !showSpotifyQueue && dragOverQueueIndex === idx;
+                      const isBeingDragged = !showSpotifyQueue && draggedQueueIndex === idx;
 
                       return (
                         <React.Fragment key={`${track.id}_${idx}`}>
-                          {idx > 0 && energyFilter === 'all' && !filterQuery && (
+                          {!showSpotifyQueue && idx > 0 && energyFilter === 'all' && !filterQuery && (
                             <HarmonicTrackConnector
                               prevTrack={filteredQueue[idx - 1]}
                               nextTrack={track}
@@ -581,13 +691,15 @@ export const PlaylistSidebar: React.FC = () => {
                           )}
 
                           <div
-                            draggable={!debouncedSearch}
+                            draggable={!showSpotifyQueue && !debouncedSearch}
                             onDragStart={(e) => {
+                              if (showSpotifyQueue) return;
                               setDraggedQueueIndex(idx);
                               e.dataTransfer.setData('text/plain', String(idx));
                               e.dataTransfer.effectAllowed = 'move';
                             }}
                             onDragOver={(e) => {
+                              if (showSpotifyQueue) return;
                               e.preventDefault();
                               if (dragOverQueueIndex !== idx) setDragOverQueueIndex(idx);
                             }}
@@ -595,6 +707,7 @@ export const PlaylistSidebar: React.FC = () => {
                               if (dragOverQueueIndex === idx) setDragOverQueueIndex(null);
                             }}
                             onDrop={(e) => {
+                              if (showSpotifyQueue) return;
                               e.preventDefault();
                               if (draggedQueueIndex !== null && draggedQueueIndex !== idx) {
                                 reorderQueue(draggedQueueIndex, idx);
@@ -607,7 +720,7 @@ export const PlaylistSidebar: React.FC = () => {
                               setDragOverQueueIndex(null);
                             }}
                             className={`transition-all duration-200 rounded-2xl ${
-                              isDragOver ? 'ring-2 ring-cyan-400 bg-cyan-500/10 scale-[1.01]' : ''
+                              isDragOver ? 'ring-2 ring-white/60 bg-white/10 scale-[1.01]' : ''
                             } ${isBeingDragged ? 'opacity-35 scale-95' : 'opacity-100'}`}
                           >
                             <TrackItem
@@ -615,10 +728,16 @@ export const PlaylistSidebar: React.FC = () => {
                               isActive={isTrackActive}
                               isPlaying={isPlaying && isTrackActive}
                               isFavorite={isFavTrack(track.id)}
-                              onPlay={() => playTrack(track)}
+                              onPlay={() => {
+                                if (track.sourceType === 'spotify' && (track.spotifyUri || track.id) && isSpotifyConnected) {
+                                  void playUri(track.spotifyUri || track.id, activeSpotifyPlaylistUri || spotifyContextUri);
+                                } else {
+                                  void playTrack(track);
+                                }
+                              }}
                               onToggleFavorite={toggleFavorite}
-                              onPlayNext={playNext}
-                              onRemove={() => removeFromQueue(idx)}
+                              onPlayNext={showSpotifyQueue ? undefined : playNext}
+                              onRemove={showSpotifyQueue ? undefined : () => removeFromQueue(idx)}
                             />
                           </div>
                         </React.Fragment>

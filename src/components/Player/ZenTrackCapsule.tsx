@@ -3,6 +3,9 @@ import { motion, type PanInfo } from 'framer-motion';
 import { Disc, Play, Pause, ChevronUp } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { MiniSpectrumBars } from '../UI/MiniSpectrumBars';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
@@ -19,8 +22,17 @@ interface ZenTrackCapsuleProps {
 export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
   const setIsUiIdle = usePlayerStore((s) => s.setIsUiIdle);
-  const { togglePlayPause } = useAudioPlayerActions();
+  const { togglePlayPause: engineTogglePlayPause } = useAudioPlayerActions();
+  const { togglePlayPause: spotifyTogglePlayPause } = useSpotifyPlayer();
+  const palette = useChameleonPalette();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+  const handleTogglePlayPause = useCallback(() => {
+    if (spotifyActive) spotifyTogglePlayPause();
+    else engineTogglePlayPause();
+  }, [spotifyActive, spotifyTogglePlayPause, engineTogglePlayPause]);
 
   const coverUrl = currentTrack?.coverUrl;
   const title = currentTrack?.title || 'Reproducción en curso';
@@ -65,6 +77,10 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
           }
         }}
         className="ios-glass-chrome ios-press rounded-full relative overflow-hidden pl-2.5 pr-3.5 py-1.5 h-12 flex items-center gap-3 cursor-pointer group"
+        style={{
+          borderColor: palette.border,
+          boxShadow: `0 14px 36px -10px rgba(0,0,0,0.75), 0 0 20px ${palette.glow}, inset 0 1px 1px rgba(255,255,255,0.28)`,
+        }}
         title="Pulsa o desliza hacia arriba para expandir el reproductor"
       >
         {/* Cover Artwork Thumbnail with Mini Vinyl Spin */}
@@ -109,7 +125,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            togglePlayPause();
+            handleTogglePlayPause();
           }}
           className="w-9 h-9 rounded-full flex items-center justify-center text-white bg-white/12 hover:bg-white/22 ios-press border border-white/15 shrink-0 cursor-pointer"
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}

@@ -118,15 +118,6 @@ export const AtmosphereBackground: React.FC = () => {
   const customBg = blobSettings.customBackgroundImage;
   const hasAnyBackground = Boolean(customBg || currentWallpaper?.url);
 
-  const bgOpacity = blobSettings.backgroundOpacity !== undefined ? blobSettings.backgroundOpacity : 0.85;
-  const bgBlur = blobSettings.backgroundBlur !== undefined ? blobSettings.backgroundBlur : 0;
-  const effectiveBgBlur = bgBlur;
-  const bgFit = blobSettings.backgroundFit || 'cover';
-  const bgScale = blobSettings.backgroundScale || 1.0;
-  const bgContrastMode = blobSettings.backgroundContrastMode || 'text_clarity';
-  const textScrim = blobSettings.backgroundTextScrim !== undefined ? blobSettings.backgroundTextScrim : 0.65;
-  const themeTint = blobSettings.backgroundThemeTint !== undefined ? blobSettings.backgroundThemeTint : 0.35;
-
   // Atmosphere dynamic modifiers
   const atmoSpeed = blobSettings.atmosphereSpeed || 1.0;
   const atmoGlow = blobSettings.atmosphereGlow || 1.0;
@@ -278,7 +269,9 @@ export const AtmosphereBackground: React.FC = () => {
   // Calidad efectiva (elección del usuario limitada por la calidad automática por FPS)
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
   const qualityRef = useRef(QUALITY_PROFILES[effectiveTier]);
-  qualityRef.current = QUALITY_PROFILES[effectiveTier];
+  useEffect(() => {
+    qualityRef.current = QUALITY_PROFILES[effectiveTier];
+  }, [effectiveTier]);
 
   // Window resize handler
   useEffect(() => {
@@ -847,6 +840,7 @@ export const AtmosphereBackground: React.FC = () => {
     blobSettings.kickThreshold,
     blobSettings.kickPower,
     customBg,
+    hasAnyBackground,
   ]);
 
   return (

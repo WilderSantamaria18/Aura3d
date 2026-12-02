@@ -76,7 +76,9 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   const vinylAngleRef = useRef<number>(0);
   const bassScaleRef = useRef<number>(1);
   const isPlayingRef = useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
 
   useEffect(() => {
     let lastTime = performance.now();

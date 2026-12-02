@@ -12,8 +12,6 @@ import {
   Gauge,
   Compass,
   Headphones,
-  Disc3,
-  ExternalLink,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { StorageService } from '../../services/storageService';
@@ -22,7 +20,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { StereoVuMeter } from '../Player/StereoVuMeter';
 import { LissajousGoniometer } from '../Player/LissajousGoniometer';
 import { WaterfallSpectrogram } from '../Visualizers/WaterfallSpectrogram';
-import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
 

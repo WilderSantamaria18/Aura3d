@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Image as ImageIcon, Trash2, Check, Sparkles, ZoomIn } from 'lucide-react';
+import { Upload, Trash2, Check, Sparkles, ZoomIn } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { useShallow } from 'zustand/react/shallow';

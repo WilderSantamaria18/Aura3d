@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { useVisualizer } from '../../hooks/useVisualizer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlayerStore } from '../../stores/playerStore';
 import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
@@ -63,6 +64,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
   const motionRef = useMotionScaleRef();
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
   const studioMood = useAestheticStore((s) => s.studioMood);
+  const albumPalette = useChameleonPalette();
   const hasAtmosphere =
     livingAlbumBackdrop ||
     Boolean(blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none');
@@ -77,6 +79,8 @@ export const SynthwaveGridVisualizer: React.FC = () => {
     lucidPrimaryColor,
     lucidSecondaryColor,
     studioMood,
+    albumPrimary: albumPalette.primary,
+    albumSecondary: albumPalette.secondary,
     settings: blobSettings,
     mouse: mouseEffectsEnabled,
     translucentSky: hasAtmosphere,
@@ -198,12 +202,12 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       const horizonY = H * 0.5 + (mouseY - 0.5) * H * 0.08 * cursor;
       const vanishingX = W / 2 + (mouseX - 0.5) * W * 0.12 * cursor;
 
-      let primaryColor = '#ff3d7f';
-      let secondaryColor = '#38bdf8';
-      let tertiaryColor = '#ffd166';
+      let primaryColor = c.albumPrimary || '#ff3d7f';
+      let secondaryColor = c.albumSecondary || '#38bdf8';
+      let tertiaryColor = '#f8fafc';
       let skyTop = '#04050d';
       let skyMid = '#0b0a1c';
-      let skyBottom = '#2c0b3a';
+      let skyBottom = '#1f1030';
       if (c.studioMood !== 'cover') {
         const mood = getStudioMood(c.studioMood);
         primaryColor = mood.primary;
@@ -236,14 +240,14 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         skyBottom = '#4c1408';
       }
 
-      // ── 1. Cielo + bruma luminosa en el horizonte (integrado con Kawarp) ──
+      // ── 1. Cielo + bruma luminosa en el horizonte (integrado con Kawarp iOS) ──
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, skyTop);
       skyGrad.addColorStop(0.55, skyMid);
       skyGrad.addColorStop(0.88, skyBottom);
       skyGrad.addColorStop(1, '#04050c');
       ctx.save();
-      if (c.translucentSky) ctx.globalAlpha = 0.36;
+      if (c.translucentSky) ctx.globalAlpha = 0.22;
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
       ctx.restore();
@@ -451,13 +455,34 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         ctx.restore();
       }
 
-      // ── 5. Suelo con translucidez atmosférica para integrarse al Kawarp ──
+      // ── 5. Suelo de vidrio húmedo translúcido (deja respirar el Kawarp del álbum) ──
       const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-      groundGrad.addColorStop(0, 'rgba(6, 5, 16, 0.88)');
-      groundGrad.addColorStop(0.38, 'rgba(11, 7, 24, 0.78)');
-      groundGrad.addColorStop(1, 'rgba(3, 4, 10, 0.94)');
+      if (c.translucentSky) {
+        groundGrad.addColorStop(0, 'rgba(7, 8, 18, 0.56)');
+        groundGrad.addColorStop(0.42, 'rgba(9, 10, 22, 0.48)');
+        groundGrad.addColorStop(1, 'rgba(4, 5, 12, 0.78)');
+      } else {
+        groundGrad.addColorStop(0, 'rgba(6, 5, 16, 0.88)');
+        groundGrad.addColorStop(0.38, 'rgba(11, 7, 24, 0.78)');
+        groundGrad.addColorStop(1, 'rgba(3, 4, 10, 0.94)');
+      }
       ctx.fillStyle = groundGrad;
       ctx.fillRect(0, horizonY, W, H - horizonY);
+
+      // Reflejo solar especular sobre la superficie del horizonte (estética Liquid Glass)
+      const wetSunReflect = ctx.createRadialGradient(
+        vanishingX,
+        horizonY + (H - horizonY) * 0.14,
+        4,
+        vanishingX,
+        horizonY + (H - horizonY) * 0.25,
+        W * (0.28 + bass * 0.08)
+      );
+      wetSunReflect.addColorStop(0, `${primaryColor}48`);
+      wetSunReflect.addColorStop(0.45, `${secondaryColor}1e`);
+      wetSunReflect.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = wetSunReflect;
+      ctx.fillRect(0, horizonY, W, (H - horizonY) * 0.65);
 
       const kickSpeedBoost = audioData.kick ? 0.45 * (audioData.kickStrength || 1) : 0;
       const speed = BASE_SPEED * speedMult * (0.5 + 0.5 * motion) * (1 + bass * 1.6 + energy * 0.9 + kickSpeedBoost);
@@ -501,12 +526,12 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         ctx.stroke();
       }
 
-      // ── 7. Calzada: asfalto oscuro, bordes y discontinua central ─────────
+      // ── 7. Calzada: cristal obsidiana pulido, bordes especulares y guía central ──
       const leftX = ROAD_LEFT_J / GRID_LINES_X;
       const rightX = ROAD_RIGHT_J / GRID_LINES_X;
       const ROAD_STEPS = 28;
-      ctx.globalAlpha = 0.93;
-      ctx.fillStyle = '#05010f';
+      ctx.globalAlpha = c.translucentSky ? 0.66 : 0.9;
+      ctx.fillStyle = '#050610';
       ctx.beginPath();
       for (let k = 0; k <= ROAD_STEPS; k++) {
         const p = project(leftX, Math.max(0.001, k / ROAD_STEPS));
@@ -639,7 +664,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
     };
   }, [getSmoothedData, motionRef]);
 
-  const scan = blobSettings.synthwaveScanlines ?? 0.25;
+  const scan = blobSettings.synthwaveScanlines ?? 0.1;
 
   return (
     <div

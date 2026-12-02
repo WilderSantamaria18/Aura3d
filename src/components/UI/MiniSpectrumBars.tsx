@@ -74,7 +74,7 @@ export const MiniSpectrumBars: React.FC = React.memo(() => {
           style={{
             backgroundColor: barColor,
             opacity: 0.75 + (i % 2) * 0.25,
-            transform: `scaleY(${heightsRef.current[i]})`,
+            transform: 'scaleY(0.2)',
             boxShadow: `0 0 4px ${barColor}60`,
           }}
         />

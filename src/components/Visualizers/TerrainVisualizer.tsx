@@ -1,7 +1,8 @@
 import React, { useRef, useMemo, useEffect } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useVisualizer } from '../../hooks/useVisualizer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlayerStore } from '../../stores/playerStore';
 import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { useAIAudioEngine } from '../../hooks/useAIAudioEngine';
@@ -179,10 +180,12 @@ const AudioTerrainMesh: React.FC<{
     return (
       <group position={[0, -0.6, -GRID_DEPTH * 0.28]}>
         <mesh ref={meshRef} geometry={geometry}>
-          <meshBasicMaterial
+          <meshStandardMaterial
             vertexColors
+            roughness={0.32}
+            metalness={0.28}
             transparent
-            opacity={0.3}
+            opacity={0.38}
             depthWrite={false}
             polygonOffset
             polygonOffsetFactor={1}
@@ -190,7 +193,14 @@ const AudioTerrainMesh: React.FC<{
           />
         </mesh>
         <mesh geometry={geometry}>
-          <meshBasicMaterial wireframe vertexColors transparent opacity={0.9} />
+          <meshBasicMaterial
+            wireframe
+            vertexColors
+            transparent
+            opacity={0.86}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
         </mesh>
       </group>
     );
@@ -273,31 +283,41 @@ const HorizonSun: React.FC<{
     return (
       <group position={[0, 2.8, -GRID_DEPTH * 0.85]}>
         <mesh ref={meshRef}>
-          <circleGeometry args={[5.5, 32]} />
+          <circleGeometry args={[5.5, 48]} />
           <meshBasicMaterial
             color={secondaryColor}
             transparent
-            opacity={0.8}
+            opacity={0.76}
+            blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+        {/* Specular optical core (iOS Liquid Glass lens glow) */}
+        <mesh position={[0, 0.35, 0.05]}>
+          <circleGeometry args={[3.4, 48]} />
+          <meshBasicMaterial
+            color="#ffffff"
+            transparent
+            opacity={0.28}
             blending={THREE.AdditiveBlending}
           />
         </mesh>
         {/* Rotating Corona Ring 1 */}
         <mesh ref={ring1Ref} position={[0, 0, -0.05]}>
-          <ringGeometry args={[5.8, 7.2, 32]} />
+          <ringGeometry args={[5.8, 7.1, 48]} />
           <meshBasicMaterial
             color={primaryColor}
             transparent
-            opacity={0.5}
+            opacity={0.55}
             blending={THREE.AdditiveBlending}
           />
         </mesh>
         {/* Highs Flare Outer Ring 2 */}
         <mesh ref={ring2Ref} position={[0, 0, -0.1]}>
-          <ringGeometry args={[7.4, 9.2, 32]} />
+          <ringGeometry args={[7.4, 9.0, 48]} />
           <meshBasicMaterial
             color={secondaryColor}
             transparent
-            opacity={0.3}
+            opacity={0.34}
             blending={THREE.AdditiveBlending}
           />
         </mesh>
@@ -340,7 +360,6 @@ const TerrainCameraController: React.FC<{
   motionRef: React.RefObject<number>;
   elevation: number;
 }> = ({ audioRef, motionRef, elevation }) => {
-  const { camera } = useThree();
   const cameraPreset = usePlayerStore((s) => s.cameraPreset);
   const mouseEffectsEnabled = usePlayerStore((s) => s.mouseEffectsEnabled);
   const mousePos = useRef({ x: 0, y: 0 });
@@ -362,8 +381,9 @@ const TerrainCameraController: React.FC<{
     return () => window.removeEventListener('mousemove', onMove);
   }, [mouseEffectsEnabled]);
 
-  useFrame((_, delta) => {
-    if (!camera || !(camera instanceof THREE.PerspectiveCamera)) return;
+  useFrame((state, delta) => {
+    const cam = state.camera;
+    if (!cam || !(cam instanceof THREE.PerspectiveCamera)) return;
     const dt = Math.min(delta, 0.1);
     const { bass, energy } = audioRef.current;
     const motion = motionRef.current;
@@ -416,13 +436,15 @@ const TerrainCameraController: React.FC<{
       look.set(tx * 0.4, 0.4, -GRID_DEPTH * 0.4);
     }
 
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, tx, rate, dt);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, ty, rate, dt);
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, tz, rate, dt);
+    cam.position.set(
+      THREE.MathUtils.damp(cam.position.x, tx, rate, dt),
+      THREE.MathUtils.damp(cam.position.y, ty, rate, dt),
+      THREE.MathUtils.damp(cam.position.z, tz, rate, dt)
+    );
     lookRef.current.x = THREE.MathUtils.damp(lookRef.current.x, look.x, 3, dt);
     lookRef.current.y = THREE.MathUtils.damp(lookRef.current.y, look.y, 3, dt);
     lookRef.current.z = THREE.MathUtils.damp(lookRef.current.z, look.z, 3, dt);
-    camera.lookAt(lookRef.current);
+    cam.lookAt(lookRef.current);
   });
 
   return null;
@@ -443,6 +465,7 @@ export const TerrainVisualizer: React.FC = () => {
   );
   const { getSmoothedData } = useVisualizer(0.16);
   const { primaryColor: aiPrimary, secondaryColor: aiSecondary } = useAIAudioEngine();
+  const albumPalette = useChameleonPalette();
 
   const motionRef = useMotionScaleRef();
   const audioDataRef = useRef<TerrainAudio>({ bass: 0, mids: 0, highs: 0, energy: 0 });
@@ -477,13 +500,21 @@ export const TerrainVisualizer: React.FC = () => {
       ? activeMood.primary
       : isLucid
         ? lucidPrimaryColor || lucidTheme.primary || '#38bdf8'
-        : aiPrimary || '#38bdf8';
+        : albumPalette.primary || aiPrimary || '#38bdf8';
   const secondaryColor =
     studioMood !== 'cover'
       ? activeMood.secondary
       : isLucid
         ? lucidSecondaryColor || lucidTheme.secondary || '#fb7185'
-        : aiSecondary || '#fb7185';
+        : albumPalette.secondary || aiSecondary || '#fb7185';
+
+  const fogColorHex = useMemo(() => {
+    const tinted = new THREE.Color(primaryColor).multiplyScalar(0.14);
+    tinted.r = Math.max(0.015, tinted.r);
+    tinted.g = Math.max(0.02, tinted.g);
+    tinted.b = Math.max(0.04, tinted.b);
+    return tinted.getHex();
+  }, [primaryColor]);
 
   // La resolución sí puede cambiar en caliente, así que sigue al nivel efectivo (calidad automática);
   // 'antialias' se fija al crear el contexto WebGL y se queda con la elección del usuario.
@@ -506,12 +537,12 @@ export const TerrainVisualizer: React.FC = () => {
           powerPreference: 'high-performance',
           preserveDrawingBuffer: true,
         }}
-        onCreated={({ gl, scene }) => {
+        onCreated={({ gl }) => {
           gl.domElement.dataset.visualizer = 'true';
           gl.setClearColor(0x03050d, 0);
-          scene.fog = new THREE.FogExp2(0x04060e, 0.018);
         }}
       >
+        <fogExp2 attach="fog" args={[fogColorHex, livingAlbumBackdrop ? 0.013 : 0.018]} />
         <TerrainCameraController audioRef={audioDataRef} motionRef={motionRef} elevation={blobSettings?.terrainElevation ?? 1.0} />
 
         <ambientLight intensity={0.68} />

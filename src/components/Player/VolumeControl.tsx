@@ -43,9 +43,12 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
   return (
     <div className="flex items-center gap-2 group select-none">
       <button
+        type="button"
         onClick={toggleMute}
-        className="p-1.5 transition-colors rounded-lg text-white/50 hover:text-white hover:bg-white/[0.06] active:scale-95"
-        title={isMuted ? 'Desmutear' : 'Mutear'}
+        className="dock-btn w-8 h-8 text-white/65 hover:text-white"
+        title={isMuted ? 'Activar sonido' : 'Silenciar'}
+        aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
+        aria-pressed={isMuted}
       >
         {getIcon()}
       </button>
@@ -58,7 +61,8 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
           step="0.01"
           value={currentVol}
           onChange={handleVolumeChange}
-          className="w-full h-[2px] group-hover:h-[3px] bg-white/[0.12] rounded-full appearance-none cursor-pointer transition-all hover:bg-white/[0.25] accent-white"
+          aria-label="Volumen"
+          className="w-full h-1 bg-white/18 rounded-full appearance-none cursor-pointer transition-all hover:bg-white/28 accent-white"
           style={
             isLucid
               ? { accentColor: lucidTheme.primary }

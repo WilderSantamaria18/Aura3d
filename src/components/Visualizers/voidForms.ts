@@ -32,7 +32,6 @@ import {
   WHITE,
   wrapPi,
   type FormEnvelope,
-  type RGB,
   type Tip,
   type VoidFxFrame,
   type VoidFxState,
@@ -53,7 +52,6 @@ const TX = new Float32Array(MAX_PARTICLES);
 const TY = new Float32Array(MAX_PARTICLES);
 const VX = new Float32Array(16);
 const VY = new Float32Array(16);
-const AMP = new Float32Array(24);
 
 // Buffers dedicados para Spectral Crown (Fase 1) — Zero-GC
 const CROWN_MAX_HALF = 80;
@@ -970,7 +968,7 @@ const ECHO_STEPS = 96;
    · Extracción estática de 4 focos de eco para efectos Pro (Zero-GC).
    ══════════════════════════════════════════════════════════════════════════ */
 const radar: FormDrawer = (f, state, e) => {
-  const { ctx, cx, cy, r, u, t } = f;
+  const { ctx, cx, cy, r, u } = f;
   const rs = state.radar;
   const bars = updateBars(f, state, 60, e.dt);
   const fin = finish(f);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import type { Track } from '../types/audio';
 
@@ -15,8 +15,14 @@ export interface SpotifyPlaylistSummary {
   total: number;
 }
 
+export type SpotifyQueueSource = 'queue' | 'context' | 'recent' | null;
+
 interface SpotifyCatalogSnapshot {
   queueTracks: Track[];
+  queueSource: SpotifyQueueSource;
+  contextUri: string | null;
+  needsReauth: boolean;
+  isSyncingQueue: boolean;
   playlists: SpotifyPlaylistSummary[];
   activePlaylistId: string | null;
   activePlaylistName: string | null;
@@ -31,6 +37,10 @@ let isCheckingInitialStatus = false;
 // Shared singleton catalog state so Cover Flow, Biblioteca & Visualizers stay 100% synced
 let catalogSnapshot: SpotifyCatalogSnapshot = {
   queueTracks: [],
+  queueSource: null,
+  contextUri: null,
+  needsReauth: false,
+  isSyncingQueue: false,
   playlists: [],
   activePlaylistId: null,
   activePlaylistName: null,
@@ -40,6 +50,8 @@ let catalogSnapshot: SpotifyCatalogSnapshot = {
 const catalogListeners = new Set<() => void>();
 let lastQueueFetchAt = 0;
 let lastPlaylistsFetchAt = 0;
+let lastPolledUri = '';
+let lastPolledContextUri = '';
 
 function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {
   catalogSnapshot = { ...catalogSnapshot, ...patch };
@@ -158,22 +170,37 @@ let lastPollTimestamp = 0;
 async function fetchSpotifyQueueShared(force = false) {
   if (!usePlayerStore.getState().isSpotifyConnected) return;
   const now = Date.now();
-  if (!force && now - lastQueueFetchAt < 10000) return;
+  if (!force && now - lastQueueFetchAt < 6500) return;
   lastQueueFetchAt = now;
+  emitCatalogUpdate({ isSyncingQueue: true });
   try {
-    const res = await spotifyFetch('/queue');
-    if (!res.ok) return;
+    const res = await spotifyFetch(force ? '/queue?force=1' : '/queue');
+    if (!res.ok) {
+      emitCatalogUpdate({ isSyncingQueue: false });
+      return;
+    }
     const data = await res.json();
     const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
     const normalized = rawList
       .map(normalizeServerSpotifyTrack)
       .filter((t): t is Track => Boolean(t));
-    emitCatalogUpdate({ queueTracks: normalized });
+    const source: SpotifyQueueSource =
+      data?.source === 'queue' || data?.source === 'context' || data?.source === 'recent'
+        ? data.source
+        : null;
+    const contextUri = typeof data?.contextUri === 'string' ? data.contextUri : catalogSnapshot.contextUri;
+    emitCatalogUpdate({
+      queueTracks: normalized,
+      queueSource: source,
+      contextUri,
+      needsReauth: Boolean(data?.requiresReauth),
+      isSyncingQueue: false,
+    });
     if (!catalogSnapshot.activePlaylistId && normalized.length > 0) {
       syncSpotifyTracksIntoStoreQueue(normalized);
     }
   } catch {
-    /* degradación silenciosa */
+    emitCatalogUpdate({ isSyncingQueue: false });
   }
 }
 
@@ -204,15 +231,16 @@ export const useSpotifyPlayer = () => {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
 
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const errReason = new URLSearchParams(window.location.search).get('spotify_error');
+    return errReason ? `Error de autenticación Spotify: ${errReason}` : null;
+  });
   const [catalog, setCatalog] = useState<SpotifyCatalogSnapshot>(catalogSnapshot);
-
-  const prevUriRef = useRef<string>('');
 
   useEffect(() => {
     const listener = () => setCatalog(catalogSnapshot);
     catalogListeners.add(listener);
-    setCatalog(catalogSnapshot);
     return () => {
       catalogListeners.delete(listener);
     };
@@ -267,26 +295,32 @@ export const useSpotifyPlayer = () => {
       setSpotifyConnected(false);
       emitCatalogUpdate({
         queueTracks: [],
+        queueSource: null,
+        contextUri: null,
+        needsReauth: false,
+        isSyncingQueue: false,
         playlists: [],
         activePlaylistId: null,
         activePlaylistName: null,
         activePlaylistUri: null,
         playlistTracks: [],
       });
+      lastPolledUri = '';
+      lastPolledContextUri = '';
       setIsLoading(false);
     }
   }, [setSpotifyConnected]);
 
-  const pollCurrentTrack = useCallback(async () => {
+  const pollCurrentTrack = useCallback(async (force = false) => {
     if (!usePlayerStore.getState().isSpotifyConnected || isPollingInFlight) return;
     const now = Date.now();
-    if (now - lastPollTimestamp < 1800) return;
+    if (!force && now - lastPollTimestamp < 1800) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
     const requestStartedAt = performance.now();
 
     try {
-      const res = await spotifyFetch('/current');
+      const res = await spotifyFetch(force ? '/current?force=1' : '/current');
 
       if (res.status === 401) {
         setSpotifyConnected(false);
@@ -301,8 +335,16 @@ export const useSpotifyPlayer = () => {
         const data = await res.json();
         if (!data || !data.spotifyUri) return;
 
-        const uriChanged = prevUriRef.current !== data.spotifyUri;
-        prevUriRef.current = data.spotifyUri;
+        const incomingContextUri = typeof data.context?.uri === 'string' ? data.context.uri : '';
+        const uriChanged = lastPolledUri !== data.spotifyUri;
+        const contextChanged = Boolean(incomingContextUri && incomingContextUri !== lastPolledContextUri);
+        lastPolledUri = data.spotifyUri;
+        if (incomingContextUri) {
+          lastPolledContextUri = incomingContextUri;
+          if (catalogSnapshot.contextUri !== incomingContextUri) {
+            emitCatalogUpdate({ contextUri: incomingContextUri });
+          }
+        }
         remotePlaying = !!(data.isPlaying ?? data.is_playing);
 
         const responseLagMs = Math.min(400, (performance.now() - requestStartedAt) * 0.5);
@@ -325,8 +367,8 @@ export const useSpotifyPlayer = () => {
           danceability: data.danceability,
         });
 
-        // Refresca la cola de Spotify al cambiar de pista o periódicamente
-        if (uriChanged) {
+        // Refresca la cola real de Spotify inmediatamente al cambiar de pista o contexto
+        if (uriChanged || contextChanged || force) {
           void fetchSpotifyQueueShared(true);
         } else {
           void fetchSpotifyQueueShared(false);
@@ -350,8 +392,6 @@ export const useSpotifyPlayer = () => {
       usePlayerStore.getState().setHasStarted(true);
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (urlParams.get('spotify_error')) {
-      const errReason = urlParams.get('spotify_error');
-      setError(`Error de autenticación Spotify: ${errReason}`);
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
@@ -433,7 +473,7 @@ export const useSpotifyPlayer = () => {
   const play = useCallback(async () => {
     try {
       await spotifyFetch('/play', { method: 'POST' });
-      setTimeout(pollCurrentTrack, 300);
+      setTimeout(() => void pollCurrentTrack(true), 300);
     } catch (err) {
       console.error('[Spotify Play Error]', err);
     }
@@ -451,9 +491,9 @@ export const useSpotifyPlayer = () => {
           body: JSON.stringify(body),
         });
         setTimeout(() => {
-          void pollCurrentTrack();
+          void pollCurrentTrack(true);
           void fetchSpotifyQueueShared(true);
-        }, 350);
+        }, 400);
       } catch (err) {
         console.error('[Spotify Play URI Error]', err);
       }
@@ -464,7 +504,7 @@ export const useSpotifyPlayer = () => {
   const pause = useCallback(async () => {
     try {
       await spotifyFetch('/pause', { method: 'POST' });
-      setTimeout(pollCurrentTrack, 300);
+      setTimeout(() => void pollCurrentTrack(true), 300);
     } catch (err) {
       console.error('[Spotify Pause Error]', err);
     }
@@ -482,9 +522,9 @@ export const useSpotifyPlayer = () => {
     try {
       await spotifyFetch('/next', { method: 'POST' });
       setTimeout(() => {
-        void pollCurrentTrack();
+        void pollCurrentTrack(true);
         void fetchSpotifyQueueShared(true);
-      }, 400);
+      }, 450);
     } catch (err) {
       console.error('[Spotify Next Error]', err);
     }
@@ -494,9 +534,9 @@ export const useSpotifyPlayer = () => {
     try {
       await spotifyFetch('/previous', { method: 'POST' });
       setTimeout(() => {
-        void pollCurrentTrack();
+        void pollCurrentTrack(true);
         void fetchSpotifyQueueShared(true);
-      }, 400);
+      }, 450);
     } catch (err) {
       console.error('[Spotify Previous Error]', err);
     }
@@ -510,7 +550,7 @@ export const useSpotifyPlayer = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ position_ms: Math.round(positionMs) }),
         });
-        setTimeout(pollCurrentTrack, 300);
+        setTimeout(() => void pollCurrentTrack(true), 300);
       } catch (err) {
         console.error('[Spotify Seek Error]', err);
       }
@@ -523,6 +563,10 @@ export const useSpotifyPlayer = () => {
     isLoading,
     error,
     spotifyQueue: catalog.queueTracks,
+    spotifyQueueSource: catalog.queueSource,
+    spotifyContextUri: catalog.contextUri,
+    spotifyNeedsReauth: catalog.needsReauth,
+    isSyncingSpotifyQueue: catalog.isSyncingQueue,
     spotifyPlaylists: catalog.playlists,
     activeSpotifyPlaylistId: catalog.activePlaylistId,
     activeSpotifyPlaylistName: catalog.activePlaylistName,

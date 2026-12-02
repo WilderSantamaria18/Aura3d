@@ -13,7 +13,7 @@ import { useShallow } from 'zustand/react/shallow';
  * sobre cambios de estado en tiempo real en Aura3D Studio con soporte multilingüe (ES / EN).
  */
 export const AudioAnnouncer: React.FC = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [announcement, setAnnouncement] = useState<string>('');
   const lastTrackId = useRef<string | null>(null);
   const lastIsPlaying = useRef<boolean | null>(null);

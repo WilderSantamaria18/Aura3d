@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { LUCID_THEMES } from '../../types/audio';
@@ -72,28 +72,25 @@ export const LucidToggle: React.FC<LucidToggleProps> = ({
     else setInternalIsOpen((v) => !v);
   };
 
-  const closePalette = () => {
+  const closePalette = useCallback(() => {
     if (onClose) onClose();
     else setInternalIsOpen(false);
-  };
+  }, [onClose]);
 
   const [activeTab, setActiveTab] = useState<'palettes' | 'custom' | 'saved'>('palettes');
   const [hexInput1, setHexInput1] = useState(lucidPrimaryColor);
   const [hexInput2, setHexInput2] = useState(lucidSecondaryColor);
+  const [prevLucidColors, setPrevLucidColors] = useState({ p: lucidPrimaryColor, s: lucidSecondaryColor });
+  if (prevLucidColors.p !== lucidPrimaryColor || prevLucidColors.s !== lucidSecondaryColor) {
+    setPrevLucidColors({ p: lucidPrimaryColor, s: lucidSecondaryColor });
+    setHexInput1(lucidPrimaryColor);
+    setHexInput2(lucidSecondaryColor);
+  }
   const [newThemeName, setNewThemeName] = useState('');
   const [isCombining, setIsCombining] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
   const paletteRef = useRef<HTMLDivElement>(null);
-
-  // Sync inputs with store colors when they change
-  useEffect(() => {
-    setHexInput1(lucidPrimaryColor);
-  }, [lucidPrimaryColor]);
-
-  useEffect(() => {
-    setHexInput2(lucidSecondaryColor);
-  }, [lucidSecondaryColor]);
 
   // Close palette on click outside
   useEffect(() => {
@@ -106,7 +103,7 @@ export const LucidToggle: React.FC<LucidToggleProps> = ({
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isPaletteOpen]);
+  }, [isPaletteOpen, closePalette]);
 
   // Show transient toast
   const showToast = (msg: string) => {

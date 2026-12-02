@@ -1420,15 +1420,16 @@ function normalizeSpotifyTrack(item) {
 
 /**
  * GET /api/spotify/current
- * Obtiene la pista actual en reproducción en Spotify con caché de 1.5s
+ * Obtiene la pista actual en reproducción en Spotify con caché corta (soporta ?force=1)
  */
 app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const now = Date.now();
+  const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyCurrentTrackCache.get(userId);
 
-  // Devolver respuesta en caché si tiene menos de 1.5s
-  if (cached && now - cached.timestamp < 1500) {
+  // Devolver respuesta en caché si tiene menos de 1.5s y no se pidió refresco forzado
+  if (!force && cached && now - cached.timestamp < 1500) {
     if (cached.status === 204) return res.status(204).end();
     return res.status(cached.status || 200).json(cached.data);
   }
@@ -1452,7 +1453,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(204).end();
   }
 
-  const { is_playing, progress_ms, item } = result.data;
+  const { is_playing, progress_ms, item, context } = result.data;
   const artistsStr = item.artists ? item.artists.map((a) => a.name).join(', ') : 'Spotify Artist';
   const cover = item.album?.images?.[0]?.url || '';
 
@@ -1492,6 +1493,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     coverUrl: cover,
     spotifyUri: item.uri || '',
     spotify_uri: item.uri || '',
+    context: context && context.uri ? { type: context.type || '', uri: context.uri } : null,
     tempo: audioFeatures?.tempo || 124,
     bpm: audioFeatures?.tempo || 124,
     energy: audioFeatures?.energy !== undefined ? audioFeatures.energy : 0.8,
@@ -1503,47 +1505,138 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
 });
 
 /**
+ * Helper: obtiene pistas del contexto real que se está reproduciendo en Spotify
+ * (playlist o álbum) cuando /me/player/queue llega vacío o incompleto.
+ */
+async function fetchSpotifyContextTracks(userId, contextUri, currentTrackUri) {
+  if (!contextUri || typeof contextUri !== 'string') return [];
+  const playlistMatch = contextUri.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
+  const albumMatch = contextUri.match(/^spotify:album:([a-zA-Z0-9_-]+)$/);
+
+  let rawTracks = [];
+  if (playlistMatch) {
+    const res = await spotifyApiRequest(userId, `/playlists/${playlistMatch[1]}/tracks?limit=50`);
+    if (res.status === 200 && Array.isArray(res.data?.items)) {
+      rawTracks = res.data.items.map((entry) => entry?.track).filter(Boolean);
+    }
+  } else if (albumMatch) {
+    const res = await spotifyApiRequest(userId, `/albums/${albumMatch[1]}`);
+    if (res.status === 200 && res.data && Array.isArray(res.data.tracks?.items)) {
+      const albumCover = res.data.images?.[0]?.url || '';
+      const albumName = res.data.name || '';
+      rawTracks = res.data.tracks.items.map((t) => ({
+        ...t,
+        album: { name: albumName, images: albumCover ? [{ url: albumCover }] : [] },
+      }));
+    }
+  }
+
+  const normalized = [];
+  const seen = new Set();
+  for (const raw of rawTracks) {
+    const t = normalizeSpotifyTrack(raw);
+    if (t && !seen.has(t.spotifyUri)) {
+      seen.add(t.spotifyUri);
+      normalized.push(t);
+    }
+  }
+  if (!normalized.length) return [];
+
+  // Si la pista actual está en este contexto, devolver una ventana centrada en ella (hasta 3 previas + siguientes)
+  if (currentTrackUri) {
+    const idx = normalized.findIndex((t) => t.spotifyUri === currentTrackUri);
+    if (idx >= 0) {
+      const start = Math.max(0, idx - 3);
+      return normalized.slice(start, start + 30);
+    }
+  }
+  return normalized.slice(0, 30);
+}
+
+/**
  * GET /api/spotify/queue
- * Devuelve la cola activa de reproducción de Spotify (con respaldo de recientes si la cola está vacía)
+ * Devuelve la cola activa REAL de Spotify (y si llega vacía, resuelve el contexto playlist/álbum en curso)
  */
 app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const now = Date.now();
+  const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyQueueCache.get(userId);
-  if (cached && now - cached.timestamp < 5000) {
+  if (!force && cached && now - cached.timestamp < 2500) {
     return res.json(cached.data);
   }
 
-  const queueRes = await spotifyApiRequest(userId, '/me/player/queue');
-  if (queueRes.status === 401) {
+  const [queueRes, currentRes] = await Promise.all([
+    spotifyApiRequest(userId, '/me/player/queue'),
+    spotifyApiRequest(userId, '/me/player/currently-playing'),
+  ]);
+
+  if (queueRes.status === 401 || currentRes.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
+  const requiresReauth = queueRes.status === 403;
+  const activeContextUri = currentRes.status === 200 ? currentRes.data?.context?.uri || null : null;
+  const currentItemRaw =
+    (currentRes.status === 200 && currentRes.data?.item) ||
+    (queueRes.status === 200 && queueRes.data?.currently_playing) ||
+    null;
+  const currentNorm = normalizeSpotifyTrack(currentItemRaw);
+
   const seen = new Set();
   const tracks = [];
+  let source = 'queue';
+
   const pushItem = (raw) => {
-    const t = normalizeSpotifyTrack(raw);
+    const t = raw && raw.spotifyUri && raw.title ? raw : normalizeSpotifyTrack(raw);
     if (!t || seen.has(t.spotifyUri)) return;
     seen.add(t.spotifyUri);
     tracks.push(t);
   };
 
-  if (queueRes.status === 200 && queueRes.data) {
-    if (queueRes.data.currently_playing) pushItem(queueRes.data.currently_playing);
-    if (Array.isArray(queueRes.data.queue)) {
-      queueRes.data.queue.slice(0, 24).forEach(pushItem);
+  // 1. Pista actualmente sonando primero (si existe)
+  if (currentNorm) pushItem(currentNorm);
+
+  // 2. Cola real de reproducción de Spotify (/me/player/queue)
+  let upcomingFromQueue = 0;
+  if (queueRes.status === 200 && queueRes.data && Array.isArray(queueRes.data.queue)) {
+    for (const qItem of queueRes.data.queue.slice(0, 30)) {
+      const before = tracks.length;
+      pushItem(qItem);
+      if (tracks.length > before) upcomingFromQueue++;
     }
   }
 
-  // Si la cola en vivo trae pocos temas, complementar con escuchados recientemente
-  if (tracks.length < 4) {
+  // 3. Si la cola real viene vacía/restringida, cargar la playlist o álbum que el usuario está escuchando ahora mismo
+  if (upcomingFromQueue === 0 && activeContextUri) {
+    const contextTracks = await fetchSpotifyContextTracks(userId, activeContextUri, currentNorm?.spotifyUri);
+    if (contextTracks.length > 0) {
+      source = 'context';
+      seen.clear();
+      tracks.length = 0;
+      contextTracks.forEach(pushItem);
+      if (currentNorm && !seen.has(currentNorm.spotifyUri)) {
+        tracks.unshift(currentNorm);
+      }
+    }
+  }
+
+  // 4. Último respaldo solo si tampoco hubo contexto activo
+  if (tracks.length < 2) {
     const recentRes = await spotifyApiRequest(userId, '/me/player/recently-played?limit=16');
     if (recentRes.status === 200 && Array.isArray(recentRes.data?.items)) {
+      if (tracks.length <= 1) source = 'recent';
       recentRes.data.items.forEach((entry) => pushItem(entry?.track));
     }
   }
 
-  const payload = { tracks };
+  const payload = {
+    tracks,
+    source,
+    contextUri: activeContextUri,
+    currentlyPlayingUri: currentNorm?.spotifyUri || null,
+    requiresReauth,
+  };
   spotifyQueueCache.set(userId, { data: payload, timestamp: now });
   res.json(payload);
 });
@@ -1638,6 +1731,7 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   const result = await spotifyApiRequest(userId, '/me/player/play', 'PUT', hasBody ? payload : null);
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
+    spotifyQueueCache.delete(userId);
     return res.json({ success: true });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al reanudar reproducción' });
@@ -1651,6 +1745,7 @@ app.post('/api/spotify/pause', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const result = await spotifyApiRequest(userId, '/me/player/pause', 'PUT');
   if (result.status >= 200 && result.status < 300) {
+    spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al pausar reproducción' });
@@ -1664,6 +1759,8 @@ app.post('/api/spotify/next', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const result = await spotifyApiRequest(userId, '/me/player/next', 'POST');
   if (result.status >= 200 && result.status < 300) {
+    spotifyCurrentTrackCache.delete(userId);
+    spotifyQueueCache.delete(userId);
     return res.json({ success: true });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al pasar a la siguiente pista' });
@@ -1677,6 +1774,8 @@ app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const result = await spotifyApiRequest(userId, '/me/player/previous', 'POST');
   if (result.status >= 200 && result.status < 300) {
+    spotifyCurrentTrackCache.delete(userId);
+    spotifyQueueCache.delete(userId);
     return res.json({ success: true });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al volver a la pista anterior' });
@@ -1692,6 +1791,7 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
   const pos = Math.max(0, Math.round(position_ms || 0));
   const result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}`, 'PUT');
   if (result.status >= 200 && result.status < 300) {
+    spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true, position_ms: pos });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al ajustar posición' });
@@ -1704,6 +1804,9 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
 app.post('/api/spotify/disconnect', authMiddleware, (req, res) => {
   const userId = req.user.userId || req.user.id;
   userSpotifyTokens.delete(userId);
+  spotifyCurrentTrackCache.delete(userId);
+  spotifyQueueCache.delete(userId);
+  spotifyPlaylistsCache.delete(userId);
   res.json({ success: true });
 });
 

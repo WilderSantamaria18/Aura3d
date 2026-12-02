@@ -34,7 +34,6 @@ import {
   Radio,
   Upload,
   Sparkles,
-  Eye,
   Heart,
   Maximize2,
   Trash2,

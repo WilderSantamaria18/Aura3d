@@ -7,6 +7,7 @@ import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { VolumeControl } from './VolumeControl';
 
 /**
@@ -49,6 +50,7 @@ export const Controls: React.FC = React.memo(() => {
     }))
   );
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const palette = useChameleonPalette();
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const toggleCoverFlow = useAestheticStore((s) => s.toggleCoverFlow);
   // Booleano: no depende de la identidad de la lista de favoritos
@@ -96,13 +98,13 @@ export const Controls: React.FC = React.memo(() => {
     [isPlaying]
   );
 
-  const accent = autoMode ? autoPrimary : isLucid ? lucidPrimary : '#ffffff';
+  const playGlow = isLucid ? lucidPrimary : autoMode ? autoPrimary : palette.primary || '#ffffff';
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 w-full select-none">
       {/* Pista actual */}
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="dock-cover w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+        <div className="dock-cover w-10 h-10 rounded-[14px] flex items-center justify-center flex-shrink-0 overflow-hidden">
           {currentTrack?.coverUrl ? (
             <img
               src={currentTrack.coverUrl}
@@ -186,13 +188,14 @@ export const Controls: React.FC = React.memo(() => {
         </button>
 
         <button
+          type="button"
           onClick={handlePlayPause}
-          className="dock-play w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer"
-          style={{ backgroundColor: accent, ['--dock-play-glow' as string]: accent }}
+          className="dock-play w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer"
+          style={{ ['--dock-play-glow' as string]: `${playGlow}66` }}
           title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
           aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
         >
-          {isPlaying ? <Pause className="w-5 h-5 fill-current text-black" /> : <Play className="w-5 h-5 fill-current text-black translate-x-0.5" />}
+          {isPlaying ? <Pause className="w-4.5 h-4.5 fill-current text-[#05080f]" /> : <Play className="w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />}
         </button>
 
         <button
@@ -240,9 +243,10 @@ export const Controls: React.FC = React.memo(() => {
           <Layers className="w-3.5 h-3.5" />
         </button>
         <button
+          type="button"
           onClick={toggleMiniPlayer}
-          className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/55 hover:text-white'}`}
-          title={isMiniPlayerOpen ? 'Cerrar consola MiniPlayer' : 'Abrir consola MiniPlayer (YouTube, Cola y EQ)'}
+          className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
+          title={isMiniPlayerOpen ? 'Cerrar consola MiniPlayer' : 'Abrir consola MiniPlayer (YouTube y Cola)'}
           aria-label="Consola MiniPlayer"
           aria-pressed={isMiniPlayerOpen}
         >

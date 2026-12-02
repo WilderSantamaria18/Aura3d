@@ -70,7 +70,9 @@ export const EdgeLight25Layer: React.FC<EdgeLight25LayerProps> = ({
     getSignal,
     tier,
   });
-  propsRef.current = { mode, active, primaryColor, secondaryColor, accentColor, getSignal, tier };
+  useEffect(() => {
+    propsRef.current = { mode, active, primaryColor, secondaryColor, accentColor, getSignal, tier };
+  }, [mode, active, primaryColor, secondaryColor, accentColor, getSignal, tier]);
 
   useEffect(() => {
     if (mode === 'off') return;

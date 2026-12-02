@@ -101,12 +101,14 @@ export const UserProfileModal: React.FC = () => {
     }
   }, [userProfile?.isGuest, setUserProfile]);
 
-  useEffect(() => {
+  const [prevUserProfile, setPrevUserProfile] = useState(userProfile);
+  if (prevUserProfile !== userProfile) {
+    setPrevUserProfile(userProfile);
     if (userProfile && !userProfile.isGuest) {
       setEditUsername(userProfile.username);
       setSelectedGenres(userProfile.genres || []);
     }
-  }, [userProfile]);
+  }
 
   if (!isProfileModalOpen) return null;
 

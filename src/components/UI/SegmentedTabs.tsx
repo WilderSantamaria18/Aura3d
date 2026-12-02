@@ -26,7 +26,7 @@ export function SegmentedTabs<T extends string>({
     <div
       role="tablist"
       aria-label="Secciones de la biblioteca"
-      className={`relative flex items-center gap-0.5 p-1 mx-4 mt-3 rounded-full bg-black/35 border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] select-none ${className}`}
+      className={`relative flex items-center gap-0.5 p-1 mx-4 mt-3 rounded-full liquify-segment-track select-none ${className}`}
     >
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;
@@ -44,7 +44,7 @@ export function SegmentedTabs<T extends string>({
             {isActive && (
               <motion.div
                 layoutId="activeLibraryTab"
-                className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]"
+                className="absolute inset-0 rounded-full ios-pill-active"
                 transition={IOS_SPRING.snappy}
               />
             )}
