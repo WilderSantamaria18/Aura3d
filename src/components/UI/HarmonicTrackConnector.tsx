@@ -19,31 +19,31 @@ export const HarmonicTrackConnector: React.FC<HarmonicTrackConnectorProps> = ({
     switch (comp.badgeTheme) {
       case 'emerald':
         return {
-          pill: 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.25)]',
-          dot: 'bg-emerald-400 shadow-[0_0_8px_#34d399]',
+          pill: 'bg-emerald-500/12 border-emerald-400/30 text-emerald-200',
+          dot: 'bg-emerald-400',
           line: 'from-emerald-500/30 via-emerald-400/20 to-transparent',
         };
       case 'cyan':
         return {
-          pill: 'bg-cyan-500/10 border-cyan-400/30 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]',
-          dot: 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]',
-          line: 'from-cyan-500/30 via-cyan-400/20 to-transparent',
+          pill: 'liquify-badge border-white/25 text-white/90',
+          dot: 'bg-white/80',
+          line: 'from-white/25 via-white/15 to-transparent',
         };
       case 'amber':
         return {
-          pill: 'bg-amber-500/10 border-amber-400/30 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.25)]',
-          dot: 'bg-amber-400 shadow-[0_0_8px_#fbbf24]',
+          pill: 'bg-amber-500/12 border-amber-400/30 text-amber-200',
+          dot: 'bg-amber-400',
           line: 'from-amber-500/30 via-amber-400/20 to-transparent',
         };
       case 'purple':
         return {
-          pill: 'bg-purple-500/10 border-purple-400/30 text-purple-300 shadow-[0_0_12px_rgba(168,85,247,0.25)]',
-          dot: 'bg-purple-400 shadow-[0_0_8px_#c084fc]',
-          line: 'from-purple-500/30 via-purple-400/20 to-transparent',
+          pill: 'liquify-badge border-white/20 text-white/80',
+          dot: 'bg-white/70',
+          line: 'from-white/20 via-white/10 to-transparent',
         };
       default:
         return {
-          pill: 'bg-white/[0.04] border-white/10 text-white/60 shadow-none',
+          pill: 'liquify-badge border-white/12 text-white/60',
           dot: 'bg-white/40',
           line: 'from-white/10 via-white/5 to-transparent',
         };
@@ -55,13 +55,13 @@ export const HarmonicTrackConnector: React.FC<HarmonicTrackConnectorProps> = ({
   const renderIcon = () => {
     switch (comp.icon) {
       case 'sparkles':
-        return <Sparkles className="w-3 h-3 text-emerald-400 animate-pulse" />;
+        return <Sparkles className="w-3 h-3 text-emerald-300 animate-pulse" />;
       case 'zap':
-        return <Zap className="w-3 h-3 text-amber-400" />;
+        return <Zap className="w-3 h-3 text-amber-300" />;
       case 'check':
-        return <Check className="w-3 h-3 text-cyan-400" />;
+        return <Check className="w-3 h-3 text-white/85" />;
       case 'radio':
-        return <Radio className="w-3 h-3 text-purple-400" />;
+        return <Radio className="w-3 h-3 text-white/75" />;
       default:
         return <Activity className="w-3 h-3 text-white/50" />;
     }
@@ -77,9 +77,9 @@ export const HarmonicTrackConnector: React.FC<HarmonicTrackConnectorProps> = ({
       {/* Decorative connecting vertical line */}
       <div className="absolute inset-y-0 left-6 w-[1.5px] bg-gradient-to-b from-white/15 via-white/5 to-white/15 pointer-events-none" />
 
-      {/* Pill Badge */}
+      {/* Pill Badge (no nested backdrop-blur inside PlaylistSidebar sheet) */}
       <div
-        className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono tracking-tight border backdrop-blur-md transition-all duration-200 group-hover/connector:scale-[1.03] cursor-help ${theme.pill}`}
+        className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono tracking-tight border transition-all duration-200 group-hover/connector:scale-[1.03] cursor-help ${theme.pill}`}
         title={`${comp.badgeLabel} • ${comp.badgeDetail}`}
       >
         <span className="flex items-center">{renderIcon()}</span>

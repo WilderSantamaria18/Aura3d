@@ -298,8 +298,8 @@ export const UserProfileModal: React.FC = () => {
               onClick={() => setActiveTab('auth')}
               className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                 activeTab === 'auth'
-                  ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/30'
-                  : 'text-cyan-400/70 hover:text-cyan-300'
+                  ? 'ios-pill-active'
+                  : 'text-white/65 hover:text-white'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -326,9 +326,9 @@ export const UserProfileModal: React.FC = () => {
         {activeTab === 'profile' && (
           <div className="space-y-4">
             {/* Header User Card */}
-            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-[18px] liquify-card flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-cyan-400/10 border border-cyan-400/30 flex items-center justify-center text-cyan-400 text-lg font-mono font-bold">
+                <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/25 flex items-center justify-center text-white text-lg font-aesthetic font-bold">
                   {userProfile?.username?.charAt(0).toUpperCase() || 'I'}
                 </div>
                 <div>
@@ -384,8 +384,8 @@ export const UserProfileModal: React.FC = () => {
 
             {/* Profile Edit Form */}
             {isEditingProfile && !userProfile?.isGuest && (
-              <div className="p-4 rounded-xl bg-cyan-400/[0.02] border border-cyan-400/20 space-y-3">
-                <div className="text-xs font-mono text-cyan-300 font-medium uppercase tracking-wider">
+              <div className="p-4 rounded-[18px] liquify-card space-y-3">
+                <div className="text-xs font-mono text-white/85 font-medium uppercase tracking-wider">
                   Editar Datos de Cuenta
                 </div>
                 <div>
@@ -394,7 +394,7 @@ export const UserProfileModal: React.FC = () => {
                     type="text"
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-cyan-400"
+                    className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
@@ -423,10 +423,10 @@ export const UserProfileModal: React.FC = () => {
                     <button
                       key={genre}
                       onClick={() => toggleGenre(genre)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all border ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-mono transition-all border ${
                         isSelected
-                          ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40'
-                          : 'bg-white/[0.02] text-white/50 border-white/[0.06] hover:text-white/80'
+                          ? 'ios-pill-active border-white'
+                          : 'bg-white/[0.03] text-white/55 border-white/[0.08] hover:text-white/85'
                       }`}
                     >
                       {genre}
@@ -437,10 +437,10 @@ export const UserProfileModal: React.FC = () => {
             </div>
 
             {/* Quick Settings Shortcut */}
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
+            <div className="p-3.5 rounded-[16px] liquify-card flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs">
-                <Sliders className="w-4 h-4 text-cyan-400" />
-                <span className="text-white/80">Configuración Rápida de Shaders & Ecualizador</span>
+                <Sliders className="w-4 h-4 text-white/80" />
+                <span className="text-white/80">Configuración Rápida de Shaders &amp; Audio</span>
               </div>
               <div className="flex items-center gap-2">
                 <StudioButton
@@ -495,20 +495,20 @@ export const UserProfileModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPerformanceTier('eco')}
-                className={`p-3.5 rounded-xl border text-left flex flex-col justify-between transition-all ${
+                className={`p-3.5 rounded-[16px] border text-left flex flex-col justify-between transition-all ${
                   performanceTier === 'eco'
-                    ? 'bg-cyan-400/[0.08] border-cyan-400 shadow-sm'
-                    : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.04]'
+                    ? 'bg-white/12 border-white/45 shadow-[var(--liquify-shadow-soft)]'
+                    : 'liquify-card hover:bg-white/[0.05]'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-1.5">
-                      <Zap className={`w-4 h-4 ${performanceTier === 'eco' ? 'text-cyan-400' : 'text-white/40'}`} />
+                      <Zap className={`w-4 h-4 ${performanceTier === 'eco' ? 'text-white' : 'text-white/40'}`} />
                       <span className="text-xs font-mono font-bold text-white">RENDIMIENTO ALTO</span>
                     </div>
                     {performanceTier === 'eco' && (
-                      <span className="text-[9px] font-mono bg-cyan-400/20 text-cyan-300 px-1.5 py-0.5 rounded font-semibold">
+                      <span className="text-[9px] font-mono bg-white text-[#05080f] px-1.5 py-0.5 rounded font-semibold">
                         ACTIVO
                       </span>
                     )}
@@ -586,12 +586,12 @@ export const UserProfileModal: React.FC = () => {
             </div>
 
             {/* Calidad automática: baja el nivel solo si los FPS se hunden, y lo recupera */}
-            <label className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-start gap-3 cursor-pointer">
+            <label className="p-3.5 rounded-[16px] liquify-card flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={autoQuality}
                 onChange={(e) => setAutoQuality(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-cyan-400"
+                className="mt-0.5 h-4 w-4 accent-white"
               />
               <div className="flex-1">
                 <div className="text-xs font-medium text-white">Calidad automática</div>
@@ -608,9 +608,9 @@ export const UserProfileModal: React.FC = () => {
             </label>
 
             {/* System Requirements Recommendation Button */}
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">
+            <div className="p-3.5 rounded-[16px] liquify-card flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Info className="w-4 h-4 text-cyan-400" />
+                <Info className="w-4 h-4 text-white/80" />
                 <div>
                   <div className="text-xs font-medium text-white">¿Tu equipo cumple los requisitos?</div>
                   <div className="text-[11px] font-mono text-white/50">
@@ -640,7 +640,7 @@ export const UserProfileModal: React.FC = () => {
                   onClick={() => setAuthMode('login')}
                   className={`pb-1 transition-colors ${
                     authMode === 'login'
-                      ? 'text-cyan-400 border-b-2 border-cyan-400 font-semibold'
+                      ? 'text-white border-b-2 border-white font-semibold'
                       : 'text-white/40 hover:text-white/70'
                   }`}
                 >
@@ -652,7 +652,7 @@ export const UserProfileModal: React.FC = () => {
                   onClick={() => setAuthMode('register')}
                   className={`pb-1 transition-colors ${
                     authMode === 'register'
-                      ? 'text-cyan-400 border-b-2 border-cyan-400 font-semibold'
+                      ? 'text-white border-b-2 border-white font-semibold'
                       : 'text-white/40 hover:text-white/70'
                   }`}
                 >
@@ -674,7 +674,7 @@ export const UserProfileModal: React.FC = () => {
                   placeholder="ej. WilderSantamaria26"
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-cyan-400"
+                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
                 />
               </div>
             )}
@@ -689,7 +689,7 @@ export const UserProfileModal: React.FC = () => {
                 placeholder={authMode === 'register' ? 'tu@email.com' : 'usuario o email'}
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-cyan-400"
+                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
               />
             </div>
 
@@ -701,7 +701,7 @@ export const UserProfileModal: React.FC = () => {
                 placeholder="••••••••"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-cyan-400"
+                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
               />
             </div>
 

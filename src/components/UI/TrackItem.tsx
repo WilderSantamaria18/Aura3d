@@ -72,8 +72,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({
       <div
         className={`relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-white/[0.06] border transition-all duration-300 flex items-center justify-center ${
           isActive
-            ? 'border-cyan-400/60 shadow-[0_0_16px_rgba(6,182,212,0.35),0_6px_14px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.4)]'
-            : 'border-white/15 group-hover:border-white/30 shadow-[0_6px_14px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.3)]'
+            ? 'border-white/50 shadow-[var(--liquify-shadow-soft)]'
+            : 'border-white/15 group-hover:border-white/30 shadow-[0_6px_14px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.28)]'
         }`}
       >
         {track.coverUrl ? (
@@ -84,29 +84,29 @@ export const TrackItem: React.FC<TrackItemProps> = ({
             loading="lazy"
           />
         ) : (
-          <Music className={`w-4 h-4 ${isActive ? 'text-cyan-400' : 'text-white/40'}`} />
+          <Music className={`w-4 h-4 ${isActive ? 'text-white' : 'text-white/40'}`} />
         )}
 
-        {/* Mini 3-bar jumping cyan VU meter if active */}
+        {/* Mini 3-bar jumping VU meter if active */}
         {isLoading ? (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-[1px] flex items-center justify-center">
-            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none text-rose-300" aria-hidden="true" />
+          <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none text-white/85" aria-hidden="true" />
           </div>
         ) : isActive && (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
             <div className="flex items-end gap-[3px] h-4 w-4 justify-center" aria-label={isPlaying ? 'Reproduciendo' : 'En pausa'}>
               <div
-                className={`w-[3px] rounded-full bg-gradient-to-t from-cyan-500 via-cyan-300 to-white shadow-[0_0_6px_rgba(34,211,238,0.7)] ${
+                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
                   isPlaying ? 'eq-bar-1' : 'h-[30%]'
                 }`}
               />
               <div
-                className={`w-[3px] rounded-full bg-gradient-to-t from-cyan-500 via-cyan-300 to-white shadow-[0_0_6px_rgba(34,211,238,0.7)] ${
+                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
                   isPlaying ? 'eq-bar-2' : 'h-[65%]'
                 }`}
               />
               <div
-                className={`w-[3px] rounded-full bg-gradient-to-t from-cyan-500 via-cyan-300 to-white shadow-[0_0_6px_rgba(34,211,238,0.7)] ${
+                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
                   isPlaying ? 'eq-bar-3' : 'h-[25%]'
                 }`}
               />
@@ -119,8 +119,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span
-            className={`text-[14px] font-semibold truncate tracking-tight transition-colors ${
-              isActive ? 'text-cyan-300 drop-shadow-[0_0_12px_rgba(6,182,212,0.35)]' : 'text-white group-hover:text-white/95'
+            className={`text-[14px] font-aesthetic font-semibold truncate tracking-tight transition-colors ${
+              isActive ? 'text-white' : 'text-white/95 group-hover:text-white'
             }`}
           >
             {track.title}
@@ -130,8 +130,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({
           <span
             className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full border transition-colors flex-shrink-0 ${
               isActive
-                ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200'
-                : 'bg-white/[0.08] border-white/15 text-white/70'
+                ? 'bg-white text-[#05080f] border-white font-bold'
+                : 'liquify-badge text-white/75'
             }`}
           >
             {detectedFormat}
@@ -146,13 +146,13 @@ export const TrackItem: React.FC<TrackItemProps> = ({
           </span>
 
           <span className="text-white/20">•</span>
-          <span className="font-mono text-[11px] text-cyan-300/90 font-semibold" title="Tempo">
+          <span className="font-mono text-[11px] text-white/80 font-semibold tabular-nums" title="Tempo">
             {displayBpm} BPM
           </span>
 
           <span className="text-white/20">•</span>
           <span
-            className="font-mono text-[10px] text-purple-200 font-bold px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/25 tracking-wide"
+            className="liquify-badge font-mono text-[10px] text-white/80 font-semibold px-1.5 py-0.5 tracking-wide"
             title="Clave Armónica Camelot"
           >
             {displayCamelot}
@@ -201,11 +201,11 @@ export const TrackItem: React.FC<TrackItemProps> = ({
               triggerVisualShockwave({
                 x: rect.left + rect.width / 2,
                 y: rect.top + rect.height / 2,
-                color: '#00f2fe',
+                color: '#ffffff',
               });
               onPlayNext(track);
             }}
-            className="p-2 rounded-full hover:bg-white/15 text-white/60 hover:text-cyan-300 transition-all cursor-pointer btn-spring"
+            className="p-2 rounded-full hover:bg-white/15 text-white/60 hover:text-white transition-all cursor-pointer btn-spring"
             title="Reproducir a continuación"
             aria-label="Reproducir a continuación"
           >

@@ -30,13 +30,13 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
     >
       <div className="space-y-4 font-sans select-none">
         {/* Hardware Status Live Card */}
-        <div className="p-3.5 rounded-[12px] bg-cyan-400/[0.04] border border-cyan-400/20 space-y-2">
+        <div className="p-3.5 rounded-[18px] liquify-card space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-medium text-cyan-300 flex items-center gap-1.5">
+            <span className="text-xs font-mono font-medium text-white/90 flex items-center gap-1.5">
               <Monitor className="w-3.5 h-3.5" />
               Tu Hardware Detectado
             </span>
-            <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-cyan-400/10 text-cyan-300 border border-cyan-400/20">
+            <span className="liquify-badge text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 text-white/85">
               {hardware.isIntegrated ? 'GPU Integrada / Modo Ahorro' : 'GPU Dedicada / Acelerada'}
             </span>
           </div>
@@ -66,9 +66,9 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
         {/* Requirements Comparison Table - 3 Tiers */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           {/* Tier 1: Rendimiento Alto */}
-          <div className="p-3.5 rounded-[12px] bg-cyan-400/[0.03] border border-cyan-400/20 space-y-2">
-            <div className="flex items-center gap-1.5 text-cyan-300 font-mono font-semibold text-xs">
-              <span className="w-2 h-2 rounded-full bg-cyan-400" />
+          <div className="p-3.5 rounded-[16px] liquify-card space-y-2">
+            <div className="flex items-center gap-1.5 text-white font-mono font-semibold text-xs">
+              <span className="w-2 h-2 rounded-full bg-white" />
               <span>Rendimiento Alto (Eco)</span>
             </div>
             <ul className="space-y-1.5 text-white/70 font-mono text-[11px] leading-relaxed">
@@ -109,8 +109,8 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
         </div>
 
         {/* Studio Tip */}
-        <div className="p-3 rounded-[10px] bg-white/[0.02] border border-white/[0.04] text-[11px] font-mono text-white/60 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div className="p-3 rounded-[14px] liquify-card text-[11px] font-mono text-white/65 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-white/85 shrink-0" />
           <span>
             Puedes alternar entre los 3 niveles en cualquier momento desde el indicador <strong>[RENDIMIENTO]</strong> en la barra superior o desde tu perfil de estudio.
           </span>

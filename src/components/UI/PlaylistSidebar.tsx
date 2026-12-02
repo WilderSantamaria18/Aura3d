@@ -500,7 +500,7 @@ export const PlaylistSidebar: React.FC = () => {
                   disabled={isDjSorting}
                   className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isDjSorting
-                      ? 'bg-white text-[#05080f]'
+                      ? 'ios-pill-active'
                       : 'ios-glass-tile text-white/85 hover:text-white'
                   }`}
                   title="DJ Smart Sort: Reorganizar por armonía Camelot y BPM"
@@ -517,7 +517,7 @@ export const PlaylistSidebar: React.FC = () => {
                   aria-pressed={isInfiniteRadioActive}
                   className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isInfiniteRadioActive
-                      ? 'bg-white text-[#05080f] shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                      ? 'ios-pill-active'
                       : 'ios-glass-tile text-white/75 hover:text-white'
                   }`}
                   title={isInfiniteRadioActive ? 'Radio Infinita activa: reproduce temas similares sin parar' : 'Activar Radio Infinita'}
@@ -569,7 +569,7 @@ export const PlaylistSidebar: React.FC = () => {
                     onClick={() => setEnergyFilter(f.id as EnergyFilterType)}
                     className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-colors border cursor-pointer ios-press ${
                       energyFilter === f.id
-                        ? 'bg-white text-[#05080f] border-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.45)]'
+                        ? 'ios-pill-active border-white'
                         : 'ios-glass-tile text-white/70 hover:text-white'
                     }`}
                   >
@@ -757,9 +757,9 @@ export const PlaylistSidebar: React.FC = () => {
                     <div
                       role="status"
                       aria-live="polite"
-                      className="flex items-center gap-2 rounded-xl bg-cyan-400/[0.08] px-3 py-2 text-xs text-cyan-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                      className="flex items-center gap-2 liquify-card px-3 py-2 text-xs text-white/90"
                     >
-                      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-cyan-300 motion-reduce:animate-none" aria-hidden="true" />
+                      <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-white motion-reduce:animate-none" aria-hidden="true" />
                       <span className="min-w-0 truncate">{playbackMessage}</span>
                     </div>
                   )}
@@ -840,7 +840,7 @@ export const PlaylistSidebar: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setIsCreatingPlaylist(true)}
-                            className="flex items-center gap-1 text-[12px] text-cyan-300 hover:text-cyan-200 font-semibold cursor-pointer ml-1"
+                            className="flex items-center gap-1 text-[12px] text-white/80 hover:text-white font-semibold cursor-pointer ml-1"
                           >
                             <Plus className="w-3.5 h-3.5" /> Nueva
                           </button>
@@ -886,17 +886,17 @@ export const PlaylistSidebar: React.FC = () => {
                             className="track-item-glass p-3.5 min-h-[68px] flex items-center justify-between cursor-pointer group"
                           >
                             <div className="flex items-center gap-3">
-                              <div className="glass-item !rounded-xl w-11 h-11 flex items-center justify-center text-white/60 group-hover:text-cyan-300">
+                              <div className="glass-item !rounded-xl w-11 h-11 flex items-center justify-center text-white/60 group-hover:text-white">
                                 <ListMusic className="w-4 h-4" />
                               </div>
                               <div>
-                                <p className="text-[14px] font-semibold text-white tracking-tight">{pl.name}</p>
+                                <p className="text-[14px] font-aesthetic font-semibold text-white tracking-tight">{pl.name}</p>
                                 <p className="text-[12px] text-white/55 font-mono mt-0.5">
                                   {pl.tracks.length} {pl.tracks.length === 1 ? 'canción' : 'canciones'}
                                 </p>
                               </div>
                             </div>
-                            <span className="text-[10px] font-mono text-cyan-400/60 group-hover:text-cyan-300 transition-colors">
+                            <span className="text-[10px] font-mono text-white/50 group-hover:text-white transition-colors">
                               Abrir →
                             </span>
                           </div>
@@ -909,11 +909,11 @@ export const PlaylistSidebar: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSelectedPlaylistId(null)}
-                          className="text-xs text-cyan-300 hover:text-cyan-200 font-mono flex items-center gap-1 cursor-pointer"
+                          className="text-xs text-white/75 hover:text-white font-mono flex items-center gap-1 cursor-pointer"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" /> Volver a listas
                         </button>
-                        <span className="text-xs font-semibold text-white truncate max-w-[180px]">
+                        <span className="text-xs font-aesthetic font-semibold text-white truncate max-w-[180px]">
                           {activePlaylist?.name}
                         </span>
                       </div>
@@ -924,7 +924,7 @@ export const PlaylistSidebar: React.FC = () => {
                           onClick={() => addToPlaylist(activePlaylist.id, currentTrack)}
                           className="glass-btn w-full py-2.5 text-xs text-white/90 flex items-center justify-center gap-1.5 font-mono"
                         >
-                          <Plus className="w-3.5 h-3.5 text-cyan-400" /> Añadir pista actual ({currentTrack.title})
+                          <Plus className="w-3.5 h-3.5 text-white/80" /> Añadir pista actual ({currentTrack.title})
                         </button>
                       )}
 
@@ -1019,7 +1019,7 @@ export const PlaylistSidebar: React.FC = () => {
                               const p = presets.find((item) => item.id === station.suggestedPresetId);
                               if (p) PresetService.applyPreset(p);
                             }}
-                            className="text-[12px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1.5 cursor-pointer"
+                            className="text-[12px] font-mono text-white/75 hover:text-white flex items-center gap-1.5 cursor-pointer"
                           >
                             <Sparkles className="w-3 h-3" /> Preset Visual
                           </button>
@@ -1059,7 +1059,7 @@ export const PlaylistSidebar: React.FC = () => {
               <span className="text-white/20">•</span>
               <span>{formatTotalDuration(currentTabTracks)}</span>
               <span className="text-white/20">•</span>
-              <span className="text-cyan-400/80 font-bold">32-BIT FLOAT</span>
+              <span className="text-white/80 font-bold">32-BIT FLOAT</span>
             </div>
           </motion.aside>
         </>

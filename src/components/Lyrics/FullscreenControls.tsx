@@ -95,14 +95,11 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
       aria-label="Controles de reproducción en pantalla completa"
     >
       <div
-        className="flex flex-col gap-2.5 px-4 sm:px-6 py-3 rounded-3xl max-w-[95vw] sm:max-w-2xl select-none"
+        className="flex flex-col gap-2.5 px-4 sm:px-6 py-3 rounded-[28px] max-w-[95vw] sm:max-w-2xl select-none ios-glass-chrome"
         style={{
-          background: 'rgba(8, 12, 22, 0.72)',
-          backdropFilter: 'blur(36px) saturate(190%)',
-          WebkitBackdropFilter: 'blur(36px) saturate(190%)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderTop: '1px solid rgba(255, 255, 255, 0.32)',
-          boxShadow: `0 20px 50px rgba(0, 0, 0, 0.65), 0 0 30px ${isKaraokeActive ? 'rgba(0, 229, 255, 0.25)' : 'transparent'}`,
+          boxShadow: `0 22px 54px rgba(0, 0, 0, 0.72), 0 0 28px ${
+            isKaraokeActive ? `${activeColor}33` : 'transparent'
+          }, var(--liquify-shadow)`,
         }}
       >
         {/* Interactive Progress Bar Scrubber */}
@@ -139,23 +136,23 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
           {/* Left Segment: Track Meta or Micro-Sync Nudge */}
           <div className="flex items-center gap-2 min-w-0">
             {onAdjustOffset && (
-              <div className="flex items-center gap-1 bg-white/[0.05] border border-white/[0.08] rounded-xl px-1.5 py-1">
-                <Timer className="w-3 h-3 text-cyan-400 flex-shrink-0" />
+              <div className="flex items-center gap-1 liquify-card rounded-full px-2 py-1">
+                <Timer className="w-3 h-3 text-white/75 flex-shrink-0" />
                 <button
                   type="button"
                   onClick={() => onAdjustOffset(-0.1)}
-                  className="px-1.5 py-0.5 rounded-md hover:bg-white/10 text-white/70 hover:text-white font-mono text-[10px] transition-colors"
+                  className="px-1.5 py-0.5 rounded-full hover:bg-white/10 text-white/75 hover:text-white font-mono text-[10px] transition-colors cursor-pointer"
                   title="Atrasar letras 0.1s"
                 >
                   -0.1s
                 </button>
-                <span className="font-mono text-[10px] text-cyan-300 font-bold px-0.5">
+                <span className="font-mono text-[10px] text-white font-bold px-0.5 tabular-nums">
                   {lyricsOffset !== 0 ? `${lyricsOffset > 0 ? '+' : ''}${lyricsOffset.toFixed(1)}s` : '0.0s'}
                 </span>
                 <button
                   type="button"
                   onClick={() => onAdjustOffset(0.1)}
-                  className="px-1.5 py-0.5 rounded-md hover:bg-white/10 text-white/70 hover:text-white font-mono text-[10px] transition-colors"
+                  className="px-1.5 py-0.5 rounded-full hover:bg-white/10 text-white/75 hover:text-white font-mono text-[10px] transition-colors cursor-pointer"
                   title="Adelantar letras 0.1s"
                 >
                   +0.1s
@@ -163,9 +160,9 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               </div>
             )}
             {title && (
-              <div className="hidden md:flex flex-col min-w-0 max-w-[130px]">
-                <span className="text-xs text-white font-medium truncate">{title}</span>
-                <span className="text-[10px] text-white/50 truncate">{artist}</span>
+              <div className="hidden md:flex flex-col min-w-0 max-w-[140px]">
+                <span className="font-aesthetic text-[12.5px] text-white truncate">{title}</span>
+                <span className="font-editorial-serif italic text-[12px] text-white/65 truncate">{artist}</span>
               </div>
             )}
           </div>
@@ -176,7 +173,7 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               <button
                 type="button"
                 onClick={onSkipBack}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all active:scale-90"
+                className="dock-btn w-8 h-8 text-white/80 hover:text-white"
                 title="Pista anterior"
                 aria-label="Pista anterior"
               >
@@ -188,11 +185,8 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               <button
                 type="button"
                 onClick={onPlayPause}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-black font-bold transition-all active:scale-90 shadow-lg hover:scale-105"
-                style={{ 
-                  backgroundColor: activeColor,
-                  boxShadow: `0 0 20px ${activeColor}80`,
-                }}
+                className="dock-play w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-pointer"
+                style={{ ['--dock-play-glow' as string]: `${activeColor}66` }}
                 title={isPlaying ? 'Pausar' : 'Reproducir'}
                 aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
               >
@@ -204,7 +198,7 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               <button
                 type="button"
                 onClick={onSkipForward}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all active:scale-90"
+                className="dock-btn w-8 h-8 text-white/80 hover:text-white"
                 title="Siguiente pista"
                 aria-label="Siguiente pista"
               >
@@ -220,29 +214,26 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               <button
                 type="button"
                 onClick={onToggleVocalMode}
-                className={`relative px-2.5 sm:px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all text-xs font-mono select-none active:scale-95 border ${
-                  isKaraokeActive
-                    ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 shadow-[0_0_18px_rgba(0,229,255,0.45)]'
-                    : isAcappellaActive
-                    ? 'bg-purple-500/25 border-purple-400 text-purple-200 shadow-[0_0_18px_rgba(168,85,247,0.45)]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.14] text-white/70 hover:text-white border-white/10'
+                className={`relative px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all text-xs font-mono select-none ios-press cursor-pointer ${
+                  isKaraokeActive || isAcappellaActive
+                    ? 'ios-pill-active'
+                    : 'ios-glass-tile text-white/75 hover:text-white'
                 }`}
                 title="Alternar Modo Karaoke / Aislamiento de voz"
               >
                 {isKaraokeActive ? (
                   <>
-                    <Mic className="w-3.5 h-3.5 text-cyan-300 animate-bounce" style={{ animationDuration: '1s' }} />
-                    <span className="hidden sm:inline font-sans text-[11px] font-semibold text-white">Sing: Karaoke</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+                    <Mic className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline font-sans text-[11px] font-bold">Sing: Karaoke</span>
                   </>
                 ) : isAcappellaActive ? (
                   <>
-                    <Volume2 className="w-3.5 h-3.5 text-purple-300" />
-                    <span className="hidden sm:inline font-sans text-[11px] font-semibold text-white">Solo Voz</span>
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline font-sans text-[11px] font-bold">Solo Voz</span>
                   </>
                 ) : (
                   <>
-                    <MicOff className="w-3.5 h-3.5 text-white/50" />
+                    <MicOff className="w-3.5 h-3.5 text-white/60" />
                     <span className="hidden sm:inline font-sans text-[11px]">Karaoke</span>
                   </>
                 )}
@@ -254,7 +245,7 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
               <button
                 type="button"
                 onClick={onToggleFullscreen}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all active:scale-90 border border-white/10"
+                className="dock-btn w-8 h-8 text-white/80 hover:text-white"
                 title="Salir de pantalla completa (Esc)"
               >
                 <Minimize2 size={15} />

@@ -48,6 +48,11 @@ export const FloatingLyricsStrip: React.FC = () => {
   const activeText = activeLine?.text?.trim();
   if (!lyricsData.lines.length || !activeText) return null;
 
+  const nextText =
+    activeLineIndex >= 0 && activeLineIndex + 1 < lyricsData.lines.length
+      ? lyricsData.lines[activeLineIndex + 1]?.text?.trim()
+      : '';
+
   return (
     <div
       aria-live="polite"
@@ -55,16 +60,23 @@ export const FloatingLyricsStrip: React.FC = () => {
     >
       <div className="max-w-[760px] w-full flex flex-col items-center">
         <AnimatePresence mode="wait" initial={false}>
-          <motion.p
+          <motion.div
             key={`line-${activeLineIndex}-${activeText}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
             transition={IOS_SPRING.snappy}
-            className="font-aesthetic text-[20px] sm:text-[26px] md:text-[32px] leading-snug text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.88)]"
+            className="flex flex-col items-center gap-1"
           >
-            {activeText}
-          </motion.p>
+            <p className="font-aesthetic text-[21px] sm:text-[27px] md:text-[33px] leading-snug tracking-[-0.025em] text-white drop-shadow-[0_6px_26px_rgba(0,0,0,0.88)]">
+              {activeText}
+            </p>
+            {nextText && (
+              <p className="font-editorial-serif italic text-[14px] sm:text-[17px] text-white/55 drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]">
+                {nextText}
+              </p>
+            )}
+          </motion.div>
         </AnimatePresence>
       </div>
     </div>

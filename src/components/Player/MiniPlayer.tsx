@@ -45,6 +45,8 @@ import {
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayer, type YouTubeSearchResult } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
 import { audioEngine } from '../../services/audioEngine';
@@ -446,6 +448,24 @@ export const MiniPlayer: React.FC = () => {
   const jsonImportInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const {
+    isSpotifyConnected,
+    spotifyQueue,
+    spotifyPlaylistTracks,
+    activeSpotifyPlaylistId,
+    activeSpotifyPlaylistUri,
+    spotifyContextUri,
+    playUri,
+  } = useSpotifyPlayer();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const visibleQueue = spotifyActive
+    ? activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
+      ? spotifyPlaylistTracks
+      : spotifyQueue.length > 0
+        ? spotifyQueue
+        : queue
+    : queue;
+
   // ── Clear Favorites ────────────────────────────────────────────────────────
   const handleClearFavorites = () => {
     if (favorites.length === 0) return;
@@ -604,35 +624,35 @@ export const MiniPlayer: React.FC = () => {
     switch (sourceType) {
       case 'youtube':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-red-500/15 text-red-300 border border-red-500/20 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-tight bg-red-500/15 text-red-200 border border-red-400/25">
             <YouTubeIcon className="w-2.5 h-2.5 text-red-400" />
             YouTube
           </span>
         );
       case 'spotify':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-emerald-500/15 text-emerald-200 border border-emerald-400/25">
             <Music className="w-2.5 h-2.5 text-emerald-400" />
             Spotify
           </span>
         );
       case 'local':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-cyan-500/15 text-cyan-300 border border-cyan-500/20">
-            <Disc3 className="w-2.5 h-2.5 text-cyan-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight ios-glass-tile text-white/85">
+            <Disc3 className="w-2.5 h-2.5 text-white/80" />
             Local
           </span>
         );
       case 'mic':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-purple-500/15 text-purple-300 border border-purple-500/20">
-            <Radio className="w-2.5 h-2.5 text-purple-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-purple-500/15 text-purple-200 border border-purple-400/25">
+            <Radio className="w-2.5 h-2.5 text-purple-300" />
             Mic
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight bg-white/10 text-white/75 border border-white/[0.08]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium tracking-tight ios-glass-tile text-white/80">
             <Music className="w-2.5 h-2.5" />
             Audio
           </span>
@@ -668,21 +688,21 @@ export const MiniPlayer: React.FC = () => {
               className="flex items-center gap-2.5 px-3 py-1.5 h-11 rounded-full ios-glass-chrome"
             >
               {isPlaying && (
-                <div className="flex items-end gap-[1.5px] h-2.5 shrink-0 opacity-70" aria-hidden="true">
-                  <span className="w-[1.5px] h-2 rounded-full bg-cyan-400 animate-pulse" />
-                  <span className="w-[1.5px] h-2.5 rounded-full bg-cyan-400 animate-pulse [animation-delay:150ms]" />
-                  <span className="w-[1.5px] h-1.5 rounded-full bg-cyan-400 animate-pulse [animation-delay:300ms]" />
+                <div className="flex items-end gap-[1.5px] h-2.5 shrink-0 opacity-85" aria-hidden="true">
+                  <span className="w-[1.5px] h-2 rounded-full bg-white animate-pulse" />
+                  <span className="w-[1.5px] h-2.5 rounded-full bg-white animate-pulse [animation-delay:150ms]" />
+                  <span className="w-[1.5px] h-1.5 rounded-full bg-white animate-pulse [animation-delay:300ms]" />
                 </div>
               )}
 
-              <span className="text-xs font-medium text-white/90 tracking-tight truncate max-w-[130px]">
+              <span className="font-aesthetic text-[13px] text-white/95 truncate max-w-[130px]">
                 {title}
               </span>
 
               <button
                 type="button"
                 onClick={togglePlay}
-                className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center hover:scale-105 active:scale-90 transition-transform border border-white/10"
+                className="dock-btn w-7 h-7 text-white"
                 title={isPlaying ? 'Pausar' : 'Reproducir'}
               >
                 {isPlaying ? (
@@ -695,7 +715,7 @@ export const MiniPlayer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsZenMode(false)}
-                className="p-1 rounded-full text-white/40 hover:text-white hover:bg-white/10 transition-colors"
+                className="dock-btn w-7 h-7 text-white/60 hover:text-white"
                 title="Expandir a dock estándar"
               >
                 <Maximize2 className="w-3 h-3" />
@@ -759,23 +779,23 @@ export const MiniPlayer: React.FC = () => {
                   <Music className="w-3.5 h-3.5 text-white/50" />
                 )}
                 {/* Center Spindle point */}
-                <div className="absolute w-2 h-2 rounded-full bg-slate-950 border border-white/70 shadow-sm" />
+                <div className="absolute w-2 h-2 rounded-full bg-[#05080f] border border-white/70 shadow-sm" />
               </div>
 
-              {/* ── Centro: Tipografía con jerarquía impecable ── */}
+              {/* ── Centro: Tipografía editorial ── */}
               <div className="flex flex-col min-w-0 flex-1 justify-center leading-none">
-                <span className="text-[12px] font-semibold text-white/95 truncate tracking-tight group-hover:text-white transition-colors">
+                <span className="font-aesthetic text-[13px] text-white/95 truncate group-hover:text-white transition-colors">
                   {title}
                 </span>
-                <div className="flex items-center gap-1.5 mt-1 min-w-0">
-                  <span className="text-[10px] font-medium text-white/45 truncate font-sans">
+                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <span className="font-editorial-serif italic text-[12.5px] text-white/65 truncate">
                     {artist}
                   </span>
                   {isPlaying && (
-                    <div className="flex items-end gap-[1.5px] h-2.5 shrink-0 opacity-70" aria-hidden="true">
-                      <span className="w-[1.5px] h-2 rounded-full bg-cyan-400 animate-pulse" />
-                      <span className="w-[1.5px] h-2.5 rounded-full bg-cyan-400 animate-pulse [animation-delay:150ms]" />
-                      <span className="w-[1.5px] h-1.5 rounded-full bg-cyan-400 animate-pulse [animation-delay:300ms]" />
+                    <div className="flex items-end gap-[1.5px] h-2.5 shrink-0 opacity-80" aria-hidden="true">
+                      <span className="w-[1.5px] h-2 rounded-full bg-white animate-pulse" />
+                      <span className="w-[1.5px] h-2.5 rounded-full bg-white animate-pulse [animation-delay:150ms]" />
+                      <span className="w-[1.5px] h-1.5 rounded-full bg-white animate-pulse [animation-delay:300ms]" />
                     </div>
                   )}
                 </div>
@@ -841,17 +861,16 @@ export const MiniPlayer: React.FC = () => {
             className="fixed bottom-6 left-5 z-50 w-[92vw] max-w-[340px] sm:max-w-[352px] pointer-events-auto select-none"
           >
             <div
-              className="flex flex-col rounded-[26px] overflow-hidden ios-glass-sheet"
+              className="flex flex-col rounded-[28px] overflow-hidden ios-glass-sheet"
               style={{
-                background: `linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, rgba(10, 12, 20, 0.86) 100%), ${palette.meshGradient}`,
                 borderColor: isLucid ? lucidTheme.borderColor : palette.border,
               }}
             >
               {/* Header Bar */}
-              <div className="flex items-center justify-between gap-1.5 px-3.5 pt-4 pb-2">
+              <div className="flex items-center justify-between gap-1.5 px-4 pt-4 pb-2">
                 <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: accentColor }} />
-                  <span className="font-aesthetic text-[13.5px] text-white whitespace-nowrap">
+                  <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
+                  <span className="font-aesthetic text-[14.5px] text-white whitespace-nowrap">
                     Aura Player
                   </span>
                   {sourceBadge}
@@ -861,9 +880,10 @@ export const MiniPlayer: React.FC = () => {
                   {/* Favorite Toggle in Header */}
                   {currentTrack && (
                     <button
+                      type="button"
                       onClick={() => toggleFavorite(currentTrack)}
-                      className={`glass-btn w-7 h-7 flex items-center justify-center transition-colors ${
-                        isCurrentFav ? 'text-rose-400' : 'text-white/70 hover:text-white'
+                      className={`dock-btn w-7 h-7 ${
+                        isCurrentFav ? 'text-rose-400' : 'text-white/75 hover:text-white'
                       }`}
                       aria-label={isCurrentFav ? 'Quitar de favoritos' : 'Añadir a favoritos'}
                       title={isCurrentFav ? 'Quitar de favoritos' : 'Añadir a favoritos'}
@@ -872,22 +892,24 @@ export const MiniPlayer: React.FC = () => {
                     </button>
                   )}
 
-                  {/* 3-Band Quick EQ Drawer Toggle */}
+                  {/* Quick Tonal Drawer Toggle */}
                   <button
+                    type="button"
                     onClick={() => setShowToolsDrawer((prev) => !prev)}
-                    className={`glass-btn w-7 h-7 flex items-center justify-center ${
-                      showToolsDrawer ? 'is-active text-cyan-300' : 'text-white/70 hover:text-white'
+                    className={`dock-btn w-7 h-7 ${
+                      showToolsDrawer ? 'is-active' : 'text-white/75 hover:text-white'
                     }`}
                     aria-label="Ajustes Tonales Rápidos"
-                    title="Ajustes Tonales Rápidos (3-Band EQ)"
+                    title="Ajustes Tonales y Temporizador"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                   </button>
 
                   {/* Collapse Button */}
                   <button
+                    type="button"
                     onClick={() => setIsExpanded(false)}
-                    className="glass-btn w-7 h-7 flex items-center justify-center text-white/70 hover:text-white"
+                    className="dock-btn w-7 h-7 text-white/75 hover:text-white"
                     title="Minimizar a píldora"
                   >
                     <ChevronDown className="w-4 h-4" />
@@ -895,9 +917,10 @@ export const MiniPlayer: React.FC = () => {
 
                   {/* Close MiniPlayer Button */}
                   <button
+                    type="button"
                     onClick={() => setMiniPlayerOpen(false)}
-                    className="glass-btn w-7 h-7 flex items-center justify-center text-white/70 hover:text-white"
-                    title="Cerrar consola MiniPlayer"
+                    className="dock-btn w-7 h-7 text-white/75 hover:text-white"
+                    title="Cerrar consola Aura Player"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -909,13 +932,13 @@ export const MiniPlayer: React.FC = () => {
                 <div
                   role="tablist"
                   aria-label="Secciones de Aura Player"
-                  className="relative flex items-center gap-0.5 p-1 rounded-full bg-black/35 border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                  className="relative flex items-center gap-0.5 p-1 rounded-full liquify-segment-track"
                 >
                   {(
                     [
                       { id: 'player', label: 'Reproductor', icon: Disc3, badge: 0 },
                       { id: 'search', label: 'Buscar canciones', icon: Search, badge: 0 },
-                      { id: 'queue', label: `Cola (${queue.length})`, icon: ListMusic, badge: queue.length },
+                      { id: 'queue', label: `Cola (${visibleQueue.length})`, icon: ListMusic, badge: visibleQueue.length },
                       { id: 'favorites', label: `Favoritos (${favorites.length})`, icon: Heart, badge: favorites.length },
                     ] as const
                   ).map((tab) => {
@@ -938,13 +961,13 @@ export const MiniPlayer: React.FC = () => {
                         className={`relative flex-1 py-2 min-h-[38px] transition-colors flex items-center justify-center rounded-full z-10 group cursor-pointer ${
                           isActive
                             ? 'text-[#05080f]'
-                            : 'text-white/55 hover:text-white'
+                            : 'text-white/65 hover:text-white'
                         }`}
                       >
                         {isActive && (
                           <motion.div
                             layoutId="miniplayer-tab"
-                            className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)]"
+                            className="absolute inset-0 rounded-full ios-pill-active"
                             transition={IOS_SPRING.snappy}
                           />
                         )}
@@ -984,9 +1007,9 @@ export const MiniPlayer: React.FC = () => {
                   >
                     <div className="pb-3 flex flex-col gap-2.5">
                       {/* Section Title & Reset */}
-                      <div className="flex items-center justify-between text-[10px] font-mono text-white/50">
-                        <span className="uppercase tracking-widest text-[9px] font-bold text-cyan-300/80">
-                          Ajustes Tonales DSP (3-Band EQ)
+                      <div className="flex items-center justify-between text-[10px] font-mono text-white/55">
+                        <span className="uppercase tracking-widest text-[9.5px] font-bold text-white/80">
+                          Balance Tonal & Temporizador
                         </span>
                         <button
                           onClick={() => {
@@ -994,7 +1017,7 @@ export const MiniPlayer: React.FC = () => {
                             setThreeBandGain('mids', 0);
                             setThreeBandGain('treble', 0);
                           }}
-                          className="hover:text-white underline transition-colors"
+                          className="hover:text-white underline transition-colors cursor-pointer"
                         >
                           Reset (0 dB)
                         </button>
@@ -1020,10 +1043,10 @@ export const MiniPlayer: React.FC = () => {
                                 setThreeBandGain('mids', p.mids);
                                 setThreeBandGain('treble', p.treble);
                               }}
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-medium transition-all duration-200 btn-spring whitespace-nowrap ${
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-mono transition-all duration-200 ios-press whitespace-nowrap cursor-pointer ${
                                 isActive
-                                  ? 'bg-cyan-400/25 text-cyan-300 border border-cyan-400/50 shadow-[0_0_8px_rgba(0,229,255,0.3)] font-bold'
-                                  : 'bg-white/[0.06] text-white/60 hover:text-white hover:bg-white/12 border border-white/10'
+                                  ? 'ios-pill-active'
+                                  : 'ios-glass-tile text-white/70 hover:text-white'
                               }`}
                             >
                               {p.name}
@@ -1139,11 +1162,11 @@ export const MiniPlayer: React.FC = () => {
                         </div>
 
                         {/* Liquid Glass Video Action Bar */}
-                        <div className="flex items-center justify-between px-2 py-1 rounded-xl bg-white/[0.04] border border-white/[0.08] backdrop-blur-md">
+                        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-2xl liquify-card">
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => setPrefersArtwork(true)}
-                              className="flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:text-white px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all active:scale-95"
+                              className="flex items-center gap-1 text-[11px] font-semibold text-white/85 hover:text-white px-2.5 py-1 rounded-full ios-glass-tile ios-press cursor-pointer"
                               title="Cambiar a vista de carátula y vinilo"
                             >
                               <ImageIcon className="w-3 h-3" />
@@ -1153,14 +1176,14 @@ export const MiniPlayer: React.FC = () => {
                             {/* Cinema / Theater Mode Button */}
                             <button
                               onClick={() => setVideoTheaterOpen(true)}
-                              className="flex items-center gap-1 text-[11px] font-medium text-purple-300 hover:text-white px-2 py-1 rounded-lg bg-purple-500/15 border border-purple-500/30 hover:bg-purple-500/25 transition-all active:scale-95"
+                              className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full ios-pill-active ios-press cursor-pointer"
                               title="Modo Teatro Panorámico con Ambilight (T)"
                             >
-                              <Maximize2 className="w-3 h-3 text-purple-300" />
+                              <Maximize2 className="w-3 h-3" />
                               <span>Teatro</span>
                             </button>
 
-                            <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-mono font-bold text-white/75">
+                            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full liquify-badge text-[9px] font-mono font-bold text-white/85">
                               <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                               HD
                             </span>
@@ -1193,10 +1216,10 @@ export const MiniPlayer: React.FC = () => {
 
                         {/* Track Info in Video Mode */}
                         <div className="flex flex-col items-center text-center w-full px-2 mt-0.5">
-                          <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate w-full">
+                          <h3 className="font-aesthetic text-[17px] sm:text-[19px] text-white tracking-[-0.025em] truncate w-full">
                             {title}
                           </h3>
-                          <p className="text-xs font-medium text-white/60 tracking-tight truncate w-full mt-0.5">
+                          <p className="font-editorial-serif italic text-[14.5px] text-white/72 truncate w-full mt-0.5">
                             {artist}
                           </p>
                         </div>
@@ -1217,10 +1240,10 @@ export const MiniPlayer: React.FC = () => {
 
                         {/* Track Info */}
                         <div className="flex flex-col items-center text-center w-full px-2 mt-1">
-                          <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate w-full">
+                          <h3 className="font-aesthetic text-[17px] sm:text-[19px] text-white tracking-[-0.025em] truncate w-full">
                             {title}
                           </h3>
-                          <p className="text-xs font-medium text-white/60 tracking-tight truncate w-full mt-0.5">
+                          <p className="font-editorial-serif italic text-[14.5px] text-white/72 truncate w-full mt-0.5">
                             {artist}
                           </p>
                         </div>
@@ -1231,7 +1254,7 @@ export const MiniPlayer: React.FC = () => {
                     <MiniSeekBar accentColor={accentColor} isPlaying={isPlaying} seek={seek} />
 
                     {/* Dual-Channel Stereo Studio VU Meter */}
-                    <div className="px-3 py-1.5 rounded-xl bg-black/40 border border-white/10 backdrop-blur-xl shadow-inner">
+                    <div className="px-3 py-2 rounded-2xl liquify-card">
                       <StereoVuMeter orientation="horizontal" segments={14} label="Nivel Estéreo (L / R)" showLabels={true} />
                     </div>
 
@@ -1239,9 +1262,10 @@ export const MiniPlayer: React.FC = () => {
                     <div className="flex items-center justify-between px-2 pt-1">
                       {/* Shuffle */}
                       <button
+                        type="button"
                         onClick={toggleShuffle}
-                        className={`p-2 rounded-full transition-colors btn-spring ${
-                          isShuffled ? 'text-cyan-400 bg-cyan-500/15' : 'text-white/40 hover:text-white'
+                        className={`dock-btn w-9 h-9 ${
+                          isShuffled ? 'is-active' : 'text-white/60 hover:text-white'
                         }`}
                         title="Modo aleatorio"
                       >
@@ -1250,18 +1274,20 @@ export const MiniPlayer: React.FC = () => {
 
                       {/* Prev */}
                       <button
+                        type="button"
                         onClick={playPrevious}
-                        className="p-2 text-white/70 hover:text-white rounded-full hover:bg-white/10 btn-spring"
+                        className="dock-btn w-9 h-9 text-white/80 hover:text-white"
                         title="Pista anterior"
                       >
-                        <SkipBack className="w-5 h-5 fill-current" />
+                        <SkipBack className="w-4 h-4 fill-current" />
                       </button>
 
                       {/* Hero Central Play Button */}
                       <button
+                        type="button"
                         onClick={togglePlay}
-                        className="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-white text-black flex items-center justify-center btn-hero-play shadow-[0_4px_24px_rgba(255,255,255,0.4)]"
-                        style={isLucid ? { backgroundColor: lucidTheme.primary } : undefined}
+                        className="dock-play w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center cursor-pointer"
+                        style={{ ['--dock-play-glow' as string]: `${accentColor}66` }}
                         title={isPlaying ? 'Pausar' : 'Reproducir'}
                       >
                         {isPlaying ? (
@@ -1273,20 +1299,22 @@ export const MiniPlayer: React.FC = () => {
 
                       {/* Next */}
                       <button
+                        type="button"
                         onClick={playNext}
-                        className="p-2 text-white/70 hover:text-white rounded-full hover:bg-white/10 btn-spring"
+                        className="dock-btn w-9 h-9 text-white/80 hover:text-white"
                         title="Siguiente pista"
                       >
-                        <SkipForward className="w-5 h-5 fill-current" />
+                        <SkipForward className="w-4 h-4 fill-current" />
                       </button>
 
                       {/* Repeat */}
                       <button
+                        type="button"
                         onClick={cycleRepeat}
-                        className={`p-2 rounded-full transition-colors btn-spring ${
+                        className={`dock-btn w-9 h-9 ${
                           repeatMode !== 'off'
-                            ? 'text-cyan-400 bg-cyan-500/15'
-                            : 'text-white/40 hover:text-white'
+                            ? 'is-active'
+                            : 'text-white/60 hover:text-white'
                         }`}
                         title={`Repetir: ${repeatMode}`}
                       >
@@ -1298,8 +1326,8 @@ export const MiniPlayer: React.FC = () => {
                       </button>
                     </div>
 
-                    {/* Volume Control Capsule (Apple Liquid Glass) */}
-                    <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] shadow-[inset_0_1px_1px_rgba(255,255,255,0.06),0_2px_8px_rgba(0,0,0,0.25)] backdrop-blur-xl group/volume">
+                    {/* Volume Control Capsule (Liquify Optical Card) */}
+                    <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-2xl liquify-card group/volume">
                       <button
                         onClick={toggleMute}
                         className="p-1 rounded-lg text-white/60 hover:text-white hover:bg-white/10 active:scale-90 transition-all flex-shrink-0"
@@ -1342,17 +1370,17 @@ export const MiniPlayer: React.FC = () => {
                 {activeTab === 'search' && (
                   <div className="flex flex-col gap-2.5">
                     {/* Search Filter: Canciones vs Playlists */}
-                    <div className="flex items-center gap-1 p-1 bg-black/40 rounded-full border border-white/10">
+                    <div className="flex items-center gap-1 p-1 liquify-segment-track rounded-full">
                       <button
                         type="button"
                         onClick={() => {
                           setSearchFilter('video');
                           if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'video');
                         }}
-                        className={`flex-1 py-1 rounded-full text-[10px] font-semibold transition-all ${
+                        className={`flex-1 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                           searchFilter === 'video'
-                            ? 'bg-white/20 text-white shadow-sm'
-                            : 'text-white/40 hover:text-white'
+                            ? 'ios-pill-active'
+                            : 'text-white/65 hover:text-white'
                         }`}
                       >
                         Canciones
@@ -1363,10 +1391,10 @@ export const MiniPlayer: React.FC = () => {
                           setSearchFilter('playlist');
                           if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'playlist');
                         }}
-                        className={`flex-1 py-1 rounded-full text-[10px] font-semibold transition-all ${
+                        className={`flex-1 py-1.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                           searchFilter === 'playlist'
-                            ? 'bg-white/20 text-white shadow-sm'
-                            : 'text-white/40 hover:text-white'
+                            ? 'ios-pill-active'
+                            : 'text-white/65 hover:text-white'
                         }`}
                       >
                         Playlists
@@ -1375,21 +1403,21 @@ export const MiniPlayer: React.FC = () => {
 
                     {/* Spotlight-Style Search Bar */}
                     <div className="relative flex items-center">
-                      <Search className="absolute left-3.5 w-3.5 h-3.5 text-white/40 pointer-events-none" />
+                      <Search className="absolute left-3.5 w-3.5 h-3.5 text-white/45 pointer-events-none" />
                       <input
                         ref={searchInputRef}
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Buscar en YouTube Music..."
-                        className="w-full pl-9 pr-8 py-2 rounded-full bg-white/[0.07] border border-white/10 text-xs text-white placeholder-white/40 focus:outline-none focus:border-white/30 focus:bg-white/[0.12] transition-all"
+                        className="w-full pl-9 pr-8 py-2 rounded-full liquify-card text-xs text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/35 transition-all"
                       />
                       {isSearching ? (
-                        <Loader2 className="absolute right-3.5 w-3.5 h-3.5 text-cyan-400 animate-spin" />
+                        <Loader2 className="absolute right-3.5 w-3.5 h-3.5 text-white/80 animate-spin" />
                       ) : searchQuery ? (
                         <button
                           onClick={() => setSearchQuery('')}
-                          className="absolute right-3 text-white/40 hover:text-white"
+                          className="absolute right-3 text-white/45 hover:text-white cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1399,8 +1427,8 @@ export const MiniPlayer: React.FC = () => {
                     {/* Results List */}
                     <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
                       {isSearching && searchResults.length === 0 && (
-                        <div className="py-8 flex flex-col items-center justify-center gap-2 text-white/40 text-xs font-mono">
-                          <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />
+                        <div className="py-8 flex flex-col items-center justify-center gap-2 text-white/55 text-xs font-mono">
+                          <Loader2 className="w-5 h-5 text-white/80 animate-spin" />
                           <span>Buscando resultados...</span>
                         </div>
                       )}
@@ -1436,7 +1464,7 @@ export const MiniPlayer: React.FC = () => {
                               />
                               {loadingTrackId === item.id ? (
                                 <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
-                                  <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
+                                  <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
                                 </div>
                               ) : (
                                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
@@ -1446,10 +1474,10 @@ export const MiniPlayer: React.FC = () => {
                             </div>
 
                             <div className="flex flex-col min-w-0 pr-1">
-                              <span className="text-xs font-semibold text-white truncate group-hover:text-cyan-300 transition-colors">
+                              <span className="font-aesthetic text-[12.5px] text-white truncate">
                                 {item.title}
                               </span>
-                              <span className="text-[10px] text-white/50 truncate">
+                              <span className="font-editorial-serif italic text-[12px] text-white/60 truncate">
                                 {item.artist}
                               </span>
                             </div>
@@ -1465,46 +1493,54 @@ export const MiniPlayer: React.FC = () => {
                 )}
 
                 {/* ─────────────────────────────────────────────────────────────────────── */}
-                {/* TAB 3: COLA (Queue & 50+ Infinite Radio)                                */}
+                {/* TAB 3: COLA (Spotify en vivo o Cola local)                            */}
                 {/* ─────────────────────────────────────────────────────────────────────── */}
                 {activeTab === 'queue' && (
                   <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-white/[0.06]">
-                      <span className="text-xs font-bold text-white/80 flex items-center gap-1.5">
-                        <ListMusic className="w-3.5 h-3.5 text-cyan-400" /> Cola ({queue.length})
+                    <div className="flex items-center justify-between pb-1.5 border-b border-white/[0.08]">
+                      <span className="font-aesthetic text-xs text-white/90 flex items-center gap-1.5">
+                        <ListMusic className="w-3.5 h-3.5 text-white/80" />
+                        {spotifyActive ? `Spotify (${visibleQueue.length})` : `Cola (${visibleQueue.length})`}
                       </span>
                       <button
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex items-center gap-1 text-[10px] font-medium text-cyan-300 hover:text-white transition-colors"
+                        className="flex items-center gap-1 text-[11px] font-semibold text-white/75 hover:text-white transition-colors cursor-pointer"
                       >
                         <Upload className="w-3 h-3" /> Subir archivo
                       </button>
                     </div>
 
-                    {queue.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-white/40 flex flex-col items-center gap-2">
-                        <Music className="w-6 h-6 text-white/20" />
+                    {visibleQueue.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-white/45 flex flex-col items-center gap-2">
+                        <Music className="w-6 h-6 text-white/25" />
                         <span>No hay canciones en la cola</span>
                       </div>
                     ) : (
-                      <div className="flex flex-col gap-1 max-h-60 overflow-y-auto pr-1">
-                        {queue.map((track, idx) => {
-                          const isCurrent = idx === queueIndex;
+                      <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-1">
+                        {visibleQueue.map((track, idx) => {
+                          const isCurrent = currentTrack?.id ? currentTrack.id === track.id : idx === queueIndex;
                           return (
                             <div
                               key={track.id || `${idx}_${track.title}`}
                               onClick={async () => {
-                                usePlayerStore.setState({ queueIndex: idx });
-                                await playTrack(track);
+                                if (track.sourceType === 'spotify' && (track.spotifyUri || track.id) && isSpotifyConnected) {
+                                  await playUri(track.spotifyUri || track.id, activeSpotifyPlaylistUri || spotifyContextUri);
+                                } else {
+                                  usePlayerStore.setState({ queueIndex: idx });
+                                  await playTrack(track);
+                                }
                               }}
-                              className={`flex items-center justify-between p-2 rounded-2xl transition-all cursor-pointer ${
+                              className={`flex items-center justify-between p-2 rounded-2xl transition-all cursor-pointer ios-press ${
                                 isCurrent
-                                  ? 'bg-cyan-500/20 border border-cyan-500/40 text-white shadow-sm'
-                                  : 'bg-white/[0.02] hover:bg-white/[0.07] text-white/70 border border-transparent'
+                                  ? 'ios-glass-tile is-active text-white'
+                                  : 'liquify-card hover:bg-white/[0.09] text-white/75'
                               }`}
                             >
                               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <div className="relative w-8 h-8 rounded-xl overflow-hidden bg-black/40 flex-shrink-0 border border-white/10">
+                                <div
+                                  className="relative w-8 h-8 rounded-xl overflow-hidden bg-black/40 flex-shrink-0"
+                                  style={{ boxShadow: 'var(--liquify-shadow-soft)' }}
+                                >
                                   <img
                                     src={track.coverUrl || `https://img.youtube.com/vi/${track.youtubeId}/hqdefault.jpg`}
                                     alt={track.title}
@@ -1516,16 +1552,16 @@ export const MiniPlayer: React.FC = () => {
                                   />
                                 </div>
                                 <div className="flex flex-col min-w-0 pr-1">
-                                  <span className={`text-xs truncate ${isCurrent ? 'font-bold text-cyan-300' : 'font-medium text-white'}`}>
+                                  <span className={`font-aesthetic text-[12.5px] truncate ${isCurrent ? 'text-white' : 'text-white/90'}`}>
                                     {track.title}
                                   </span>
-                                  <span className="text-[10px] text-white/50 truncate">
+                                  <span className="font-editorial-serif italic text-[12px] text-white/60 truncate">
                                     {track.artist}
                                   </span>
                                 </div>
                               </div>
 
-                              <span className="text-[10px] font-mono text-white/40 ml-2">
+                              <span className="text-[10px] font-mono tabular-nums text-white/50 ml-2">
                                 {formatTime(track.duration)}
                               </span>
                             </div>
@@ -1643,7 +1679,7 @@ export const MiniPlayer: React.FC = () => {
                   <div
                     role="status"
                     aria-live="polite"
-                    className="flex items-center gap-2 rounded-xl bg-cyan-400/[0.08] px-3 py-2 text-[11px] text-cyan-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    className="flex items-center gap-2 rounded-2xl liquify-card px-3 py-2 text-[11px] text-white/85"
                   >
                     {(playbackStatus === 'searching' ||
                       playbackStatus === 'loading' ||

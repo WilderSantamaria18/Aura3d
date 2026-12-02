@@ -547,7 +547,7 @@ export const UniversalCommandPalette: React.FC = () => {
       >
         {/* Spotlight Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-4 border-b border-white/[0.09] bg-white/[0.02]">
-          <Search className="w-4 h-4 text-cyan-400 flex-shrink-0" aria-hidden="true" />
+          <Search className="w-4 h-4 text-white/75 flex-shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -608,13 +608,13 @@ export const UniversalCommandPalette: React.FC = () => {
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-8 h-8 rounded-[10px] flex items-center justify-center transition-colors flex-shrink-0 ${
-                        isSelected ? 'bg-cyan-500/20 text-cyan-300' : 'bg-white/[0.07] text-white/70'
+                        isSelected ? 'bg-white text-[#05080f]' : 'bg-white/[0.07] text-white/70'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex flex-col min-w-0">
-                      <span className="truncate text-[13px] font-medium text-white">{item.title}</span>
+                      <span className="truncate text-[13px] font-aesthetic font-medium text-white">{item.title}</span>
                       <span className="text-[11px] text-white/55 tracking-wide font-mono">
                         {item.category}
                       </span>
@@ -622,7 +622,7 @@ export const UniversalCommandPalette: React.FC = () => {
                   </div>
 
                   {item.badge && (
-                    <span className="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/18 text-cyan-200 border border-cyan-400/30 flex-shrink-0 ml-2">
+                    <span className="liquify-badge text-[11px] font-mono font-semibold px-2.5 py-0.5 text-white/90 flex-shrink-0 ml-2">
                       {item.badge}
                     </span>
                   )}

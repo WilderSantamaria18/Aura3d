@@ -120,12 +120,7 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-          className="relative w-full max-w-lg max-h-[85vh] rounded-[28px] liquid-glass--modal flex flex-col overflow-hidden shadow-[0_32px_80px_rgba(0,0,0,0.9),inset_0_1px_1.5px_rgba(255,255,255,0.25)] border border-white/15"
-          style={{
-            background: 'rgba(9, 11, 20, 0.88)',
-            backdropFilter: 'blur(52px) saturate(190%)',
-            WebkitBackdropFilter: 'blur(52px) saturate(190%)',
-          }}
+          className="relative w-full max-w-lg max-h-[85vh] rounded-[28px] ios-glass-sheet flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-label="Ajustes de Letras"
@@ -134,23 +129,19 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
           <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-white/[0.08]">
             <div className="flex items-center gap-2.5">
               <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center border"
-                style={{
-                  backgroundColor: `${accentColor}18`,
-                  borderColor: `${accentColor}35`,
-                  color: accentColor,
-                }}
+                className="w-8 h-8 rounded-xl ios-glass-tile flex items-center justify-center"
+                style={{ color: accentColor }}
               >
                 <Sliders className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-bold text-white tracking-tight">
+              <h2 className="font-aesthetic text-base text-white">
                 Ajustes de Letras
               </h2>
             </div>
 
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] text-white/70 hover:text-white transition-colors border border-white/10"
+              className="dock-btn w-8 h-8 text-white/75 hover:text-white"
               title="Cerrar"
             >
               <X className="w-4 h-4" />
@@ -160,13 +151,13 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
           {/* Search Bar */}
           <div className="px-6 pt-3 pb-2">
             <div className="relative flex items-center">
-              <Search className="absolute left-3.5 w-4 h-4 text-white/40" />
+              <Search className="absolute left-3.5 w-4 h-4 text-white/45" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar ajustes..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-white placeholder-white/40 focus:outline-none focus:border-cyan-400/50 transition-colors"
+                className="w-full pl-10 pr-4 py-2 rounded-full liquify-card text-xs text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/35 transition-all"
               />
             </div>
           </div>
@@ -176,8 +167,8 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {/* Section 1: Apariencia */}
             {matchesSearch(['apariencia', 'tipografia', 'fuente', 'tamaño', 'font']) && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                  <Type className="w-3.5 h-3.5 text-cyan-400" />
+                <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                  <Type className="w-3.5 h-3.5 text-white/75" />
                   <span>Apariencia y Tipografía</span>
                 </div>
 
@@ -189,37 +180,37 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                       <button
                         key={f.id}
                         onClick={() => onFontChange(f.id)}
-                        className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
+                        className={`p-2.5 rounded-2xl text-left flex items-center justify-between transition-all cursor-pointer ${
                           isSel
-                            ? 'bg-white/20 border-white/30 text-white font-bold shadow-sm'
-                            : 'bg-white/[0.04] border-white/[0.06] text-white/60 hover:text-white hover:bg-white/10'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
                         }`}
                         style={{ fontFamily: f.fontFamily }}
                       >
                         <span className="truncate">{f.label}</span>
-                        {isSel && <Check className="w-3.5 h-3.5 flex-shrink-0" style={{ color: accentColor }} />}
+                        {isSel && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
                       </button>
                     );
                   })}
                 </div>
 
                 {/* Font Size Stepper */}
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06]">
-                  <span className="text-white/80 font-medium">Tamaño de letra</span>
+                <div className="flex items-center justify-between p-3 rounded-2xl liquify-card">
+                  <span className="text-white/85 font-medium">Tamaño de letra</span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => onFontSizeChange(-1)}
-                      className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold text-white transition-colors"
+                      className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center font-bold text-white cursor-pointer"
                       title="Reducir"
                     >
                       A-
                     </button>
-                    <span className="w-12 text-center font-mono font-bold" style={{ color: accentColor }}>
+                    <span className="w-12 text-center font-mono font-bold text-white tabular-nums">
                       {fontSizeOffset === 0 ? '100%' : `${100 + fontSizeOffset * 15}%`}
                     </span>
                     <button
                       onClick={() => onFontSizeChange(1)}
-                      className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold text-white transition-colors"
+                      className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center font-bold text-white cursor-pointer"
                       title="Aumentar"
                     >
                       A+
@@ -233,11 +224,11 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {matchesSearch(['offset', 'sync', 'sincronia', 'retraso', 'adelanto', 'tiempo', 'calibrar']) && (
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                    <Timer className="w-3.5 h-3.5 text-cyan-400" />
+                  <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                    <Timer className="w-3.5 h-3.5 text-white/75" />
                     <span>Calibrador Temporal (Offset de Sincronía)</span>
                   </div>
-                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                  <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full ios-glass-tile text-white">
                     {lyricsOffset > 0
                       ? `+${lyricsOffset.toFixed(2)}s (Adelanto)`
                       : lyricsOffset < 0
@@ -246,43 +237,43 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                   </span>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-3">
-                  <p className="text-white/60 text-xs leading-relaxed">
+                <div className="p-3.5 rounded-2xl liquify-card space-y-3">
+                  <p className="text-white/65 text-xs leading-relaxed">
                     Si el audio y las letras van desfasados, ajusta el desfase aquí. Se guarda automáticamente para cada pista.
                   </p>
 
                   <div className="flex items-center justify-center gap-2 flex-wrap">
                     <button
                       onClick={() => adjustLyricsOffset(-0.5)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-mono font-medium transition-colors"
+                      className="px-2.5 py-1.5 rounded-full ios-glass-tile text-white/85 hover:text-white text-xs font-mono font-medium cursor-pointer"
                       title="Retrasar 0.5 segundos"
                     >
                       -0.5s
                     </button>
                     <button
                       onClick={() => adjustLyricsOffset(-0.1)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-mono font-medium transition-colors"
+                      className="px-2.5 py-1.5 rounded-full ios-glass-tile text-white/85 hover:text-white text-xs font-mono font-medium cursor-pointer"
                       title="Retrasar 0.1 segundos"
                     >
                       -0.1s
                     </button>
                     <button
                       onClick={() => setLyricsOffset(0)}
-                      className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-xs font-mono font-bold border border-cyan-500/30 transition-colors"
+                      className="px-3.5 py-1.5 rounded-full ios-pill-active text-xs font-mono cursor-pointer"
                       title="Restablecer a sincronía neutra (0.0s)"
                     >
                       Reset 0.0s
                     </button>
                     <button
                       onClick={() => adjustLyricsOffset(0.1)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-mono font-medium transition-colors"
+                      className="px-2.5 py-1.5 rounded-full ios-glass-tile text-white/85 hover:text-white text-xs font-mono font-medium cursor-pointer"
                       title="Adelantar 0.1 segundos"
                     >
                       +0.1s
                     </button>
                     <button
                       onClick={() => adjustLyricsOffset(0.5)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-mono font-medium transition-colors"
+                      className="px-2.5 py-1.5 rounded-full ios-glass-tile text-white/85 hover:text-white text-xs font-mono font-medium cursor-pointer"
                       title="Adelantar 0.5 segundos"
                     >
                       +0.5s
@@ -296,7 +287,7 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                     step="0.05"
                     value={lyricsOffset}
                     onChange={(e) => setLyricsOffset(parseFloat(e.target.value))}
-                    className="w-full accent-cyan-400"
+                    className="w-full accent-white"
                   />
                   <div className="flex justify-between text-[10px] font-mono text-white/40">
                     <span>-5.0s (Retrasar)</span>
@@ -310,21 +301,21 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {/* Section 2: Scrolling & Lenis */}
             {matchesSearch(['scrolling', 'lenis', 'desplazamiento', 'rueda', 'autoscroll']) && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                  <MousePointer2 className="w-3.5 h-3.5 text-cyan-400" />
+                <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                  <MousePointer2 className="w-3.5 h-3.5 text-white/75" />
                   <span>Desplazamiento Suave (Lenis)</span>
                 </div>
 
                 {/* Auto Scroll Toggle */}
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06]">
+                <div className="flex items-center justify-between p-3 rounded-2xl liquify-card">
                   <div>
                     <p className="text-white/90 font-medium">Auto-scroll centrado</p>
-                    <p className="text-white/40 text-[11px]">Centra la línea activa automáticamente</p>
+                    <p className="text-white/50 text-[11px]">Centra la línea activa automáticamente</p>
                   </div>
                   <button
                     onClick={() => setLyricsAutoScroll(!lyricsAutoScroll)}
-                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
-                      lyricsAutoScroll ? 'bg-cyan-500' : 'bg-white/20'
+                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer ${
+                      lyricsAutoScroll ? 'bg-[#34c759]' : 'bg-white/20'
                     }`}
                   >
                     <div
@@ -336,15 +327,15 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                 </div>
 
                 {/* Lenis Enabled Toggle */}
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06]">
+                <div className="flex items-center justify-between p-3 rounded-2xl liquify-card">
                   <div>
                     <p className="text-white/90 font-medium">Motor de inercia Lenis</p>
-                    <p className="text-white/40 text-[11px]">Interpolación física de rueda y desplazamiento</p>
+                    <p className="text-white/50 text-[11px]">Interpolación física de rueda y desplazamiento</p>
                   </div>
                   <button
                     onClick={() => updateLenisSettings({ enabled: !lenisSettings.enabled })}
-                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
-                      lenisSettings.enabled ? 'bg-cyan-500' : 'bg-white/20'
+                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer ${
+                      lenisSettings.enabled ? 'bg-[#34c759]' : 'bg-white/20'
                     }`}
                   >
                     <div
@@ -357,10 +348,10 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
 
                 {/* Lenis Duration Slider */}
                 {lenisSettings.enabled && (
-                  <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-2">
+                  <div className="p-3 rounded-2xl liquify-card space-y-2">
                     <div className="flex items-center justify-between text-white/80">
                       <span>Duración de inercia</span>
-                      <span className="font-mono text-cyan-400">{lenisSettings.duration.toFixed(1)}s</span>
+                      <span className="font-mono text-white font-semibold tabular-nums">{lenisSettings.duration.toFixed(1)}s</span>
                     </div>
                     <input
                       type="range"
@@ -369,7 +360,7 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                       step="0.1"
                       value={lenisSettings.duration}
                       onChange={(e) => updateLenisSettings({ duration: parseFloat(e.target.value) })}
-                      className="w-full accent-cyan-400"
+                      className="w-full accent-white"
                     />
                   </div>
                 )}
@@ -379,21 +370,21 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {/* Section 3: Fondo Dinámico Kawarp */}
             {matchesSearch(['kawarp', 'fondo', 'gradiente', 'warp', 'deformacion']) && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                  <Waves className="w-3.5 h-3.5 text-purple-400" />
+                <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                  <Waves className="w-3.5 h-3.5 text-white/75" />
                   <span>Fondo Dinámico Kawarp</span>
                 </div>
 
                 {/* Kawarp Toggle */}
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06]">
+                <div className="flex items-center justify-between p-3 rounded-2xl liquify-card">
                   <div>
                     <p className="text-white/90 font-medium">Efecto Kawarp audio-reactivo</p>
-                    <p className="text-white/40 text-[11px]">Deforma los gradientes con bajos y energía</p>
+                    <p className="text-white/50 text-[11px]">Deforma los gradientes con bajos y energía</p>
                   </div>
                   <button
                     onClick={() => updateKawarpSettings({ enabled: !kawarpSettings.enabled })}
-                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
-                      kawarpSettings.enabled ? 'bg-purple-500' : 'bg-white/20'
+                    className={`w-12 h-6 rounded-full transition-colors relative p-0.5 cursor-pointer ${
+                      kawarpSettings.enabled ? 'bg-[#34c759]' : 'bg-white/20'
                     }`}
                   >
                     <div
@@ -407,10 +398,10 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                 {kawarpSettings.enabled && (
                   <div className="space-y-2.5">
                     {/* Warp Intensity Slider */}
-                    <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-2">
+                    <div className="p-3 rounded-2xl liquify-card space-y-2">
                       <div className="flex items-center justify-between text-white/80">
                         <span>Intensidad de deformación</span>
-                        <span className="font-mono text-purple-400">
+                        <span className="font-mono text-white font-semibold tabular-nums">
                           {Math.round(kawarpSettings.warpIntensity * 100)}%
                         </span>
                       </div>
@@ -421,15 +412,15 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                         step="0.05"
                         value={kawarpSettings.warpIntensity}
                         onChange={(e) => updateKawarpSettings({ warpIntensity: parseFloat(e.target.value) })}
-                        className="w-full accent-purple-400"
+                        className="w-full accent-white"
                       />
                     </div>
 
                     {/* Motion Speed Slider */}
-                    <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-2">
+                    <div className="p-3 rounded-2xl liquify-card space-y-2">
                       <div className="flex items-center justify-between text-white/80">
                         <span>Velocidad de movimiento</span>
-                        <span className="font-mono text-purple-400">
+                        <span className="font-mono text-white font-semibold tabular-nums">
                           {kawarpSettings.motionSpeed.toFixed(1)}x
                         </span>
                       </div>
@@ -440,7 +431,7 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                         step="0.1"
                         value={kawarpSettings.motionSpeed}
                         onChange={(e) => updateKawarpSettings({ motionSpeed: parseFloat(e.target.value) })}
-                        className="w-full accent-purple-400"
+                        className="w-full accent-white"
                       />
                     </div>
                   </div>
@@ -451,18 +442,18 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {/* Section 4: Fullscreen Cinema Mode */}
             {matchesSearch(['fullscreen', 'cinema', 'ocultar', 'delay', 'pantalla']) && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                  <Maximize2 className="w-3.5 h-3.5 text-cyan-400" />
+                <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                  <Maximize2 className="w-3.5 h-3.5 text-white/75" />
                   <span>Modo Cinema / Fullscreen</span>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06] space-y-2">
+                <div className="p-3 rounded-2xl liquify-card space-y-2">
                   <div className="flex items-center justify-between text-white/80">
                     <div>
                       <p className="font-medium">Tiempo para auto-ocultar UI</p>
-                      <p className="text-white/40 text-[11px]">Oculta controles tras inactividad del cursor</p>
+                      <p className="text-white/50 text-[11px]">Oculta controles tras inactividad del cursor</p>
                     </div>
-                    <span className="font-mono text-cyan-400">{(lyricsHideDelay / 1000).toFixed(1)}s</span>
+                    <span className="font-mono text-white font-semibold tabular-nums">{(lyricsHideDelay / 1000).toFixed(1)}s</span>
                   </div>
                   <input
                     type="range"
@@ -471,7 +462,7 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                     step="500"
                     value={lyricsHideDelay}
                     onChange={(e) => setLyricsHideDelay(parseInt(e.target.value, 10))}
-                    className="w-full accent-cyan-400"
+                    className="w-full accent-white"
                   />
                 </div>
               </section>
@@ -480,8 +471,8 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
             {/* Section 5: Romanización */}
             {matchesSearch(['romanizacion', 'japones', 'furigana', 'romaji', 'idioma']) && (
               <section className="space-y-3">
-                <div className="flex items-center gap-2 text-white/50 uppercase text-[10px] font-mono tracking-wider font-semibold">
-                  <Languages className="w-3.5 h-3.5 text-cyan-400" />
+                <div className="flex items-center gap-2 text-white/60 uppercase text-[10px] font-mono tracking-wider font-semibold">
+                  <Languages className="w-3.5 h-3.5 text-white/75" />
                   <span>Romanización y Furigana (Japonés)</span>
                 </div>
 
@@ -492,10 +483,10 @@ export const LyricsSettingsModal: React.FC<LyricsSettingsModalProps> = ({
                       <button
                         key={mode}
                         onClick={() => setRomanizationMode(mode)}
-                        className={`py-2 px-3 rounded-xl border capitalize text-center font-medium transition-all ${
+                        className={`py-2 px-3 rounded-full capitalize text-center transition-all cursor-pointer ${
                           isSel
-                            ? 'bg-white/20 border-white/30 text-white font-bold shadow-sm'
-                            : 'bg-white/[0.04] border-white/[0.06] text-white/60 hover:text-white hover:bg-white/10'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/70 hover:text-white'
                         }`}
                       >
                         {mode === 'off' ? 'Desactivado' : mode}

@@ -49,9 +49,9 @@ export const QuickstartStudioModal: React.FC = () => {
               <div
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono transition-colors ${
                   step === item.num
-                    ? 'bg-cyan-400 text-black font-semibold ring-4 ring-cyan-400/20'
+                    ? 'ios-pill-active font-semibold'
                     : step > item.num
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                     : 'bg-white/5 text-white/60 border border-white/10'
                 }`}
               >
@@ -71,16 +71,16 @@ export const QuickstartStudioModal: React.FC = () => {
         {/* Step 1: Core Architecture */}
         {step === 1 && (
           <div className="space-y-4 animate-fade-in">
-            <div className="p-4 rounded-[12px] bg-cyan-400/[0.03] border border-cyan-400/20 flex gap-3">
-              <Sparkles className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-[18px] liquify-card flex gap-3">
+              <Sparkles className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
               <div className="text-xs text-white/90 leading-relaxed">
                 Aura3D transforma tu música en esculturas 3D en tiempo real mediante análisis de transformada rápida de Fourier (FFT) y shaders WebGL de precisión milimétrica.
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-[12px] bg-white/[0.02] border border-white/[0.06] space-y-1">
-                <div className="text-cyan-400 flex items-center gap-1.5 font-medium">
+              <div className="p-3 rounded-[16px] liquify-card space-y-1">
+                <div className="text-white flex items-center gap-1.5 font-medium">
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>Audio Local / Spotify</span>
                 </div>
@@ -89,13 +89,13 @@ export const QuickstartStudioModal: React.FC = () => {
                 </p>
               </div>
 
-              <div className="p-3 rounded-[12px] bg-white/[0.02] border border-white/[0.06] space-y-1">
-                <div className="text-purple-400 flex items-center gap-1.5 font-medium">
+              <div className="p-3 rounded-[16px] liquify-card space-y-1">
+                <div className="text-white/90 flex items-center gap-1.5 font-medium">
                   <Sliders className="w-3.5 h-3.5" />
-                  <span>DSP & Ecualizador</span>
+                  <span>DSP &amp; Control</span>
                 </div>
                 <p className="text-[11px] text-white/70">
-                  Cadena de ecualización analógica de 5 bandas, limitador y spatial audio 3D.
+                  Calibración de audio espacial, limitador y respuesta reactiva en tiempo real.
                 </p>
               </div>
             </div>
@@ -106,7 +106,7 @@ export const QuickstartStudioModal: React.FC = () => {
         {step === 2 && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-xs text-white/80">
-              Elige tu motor visual de inicio (puedes alternar en cualquier momento con la tecla <kbd className="px-1.5 py-0.5 rounded-[4px] bg-white/10 font-mono text-cyan-400">V</kbd>):
+              Elige tu motor visual de inicio (puedes alternar en cualquier momento con la tecla <kbd className="px-1.5 py-0.5 rounded-[6px] bg-white/10 font-mono text-white">V</kbd>):
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -120,20 +120,20 @@ export const QuickstartStudioModal: React.FC = () => {
                   onClick={() => setVisualizerMode(v.id as any)}
                   aria-pressed={currentVisualizer === v.id}
                   aria-label={`Seleccionar visualizador ${v.name}`}
-                  className={`p-3 rounded-[12px] text-left border transition-all flex flex-col justify-between h-28 cursor-pointer ${
+                  className={`p-3 rounded-[16px] text-left border transition-all flex flex-col justify-between h-28 cursor-pointer ${
                     currentVisualizer === v.id
-                      ? 'bg-cyan-400/[0.08] border-cyan-400 shadow-sm'
-                      : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.04]'
+                      ? 'bg-white/14 border-white/45 shadow-[var(--liquify-shadow-soft)]'
+                      : 'liquify-card hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <Box className={`w-4 h-4 ${currentVisualizer === v.id ? 'text-cyan-400' : 'text-white/60'}`} />
+                    <Box className={`w-4 h-4 ${currentVisualizer === v.id ? 'text-white' : 'text-white/60'}`} />
                     {currentVisualizer === v.id && (
-                      <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                      <span className="w-2 h-2 rounded-full bg-white" />
                     )}
                   </div>
                   <div>
-                    <div className="text-xs font-mono font-medium text-white">{v.name}</div>
+                    <div className="text-xs font-aesthetic font-semibold text-white">{v.name}</div>
                     <div className="text-[10px] text-white/65 leading-tight mt-0.5">{v.desc}</div>
                   </div>
                 </button>
@@ -150,21 +150,21 @@ export const QuickstartStudioModal: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-              <div className="flex items-center justify-between p-2.5 rounded-[10px] bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
                 <span className="text-white/75">Play / Pausa</span>
-                <kbd className="px-2 py-0.5 rounded-[4px] bg-white/10 text-cyan-400 text-[11px]">Espacio</kbd>
+                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">Espacio</kbd>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[10px] bg-white/[0.02] border border-white/[0.06]">
-                <span className="text-white/75">Ecualizador Rack</span>
-                <kbd className="px-2 py-0.5 rounded-[4px] bg-white/10 text-cyan-400 text-[11px]">E</kbd>
+              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
+                <span className="text-white/75">Paleta de Comandos</span>
+                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">K</kbd>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[10px] bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
                 <span className="text-white/75">Cambiar Visualizador</span>
-                <kbd className="px-2 py-0.5 rounded-[4px] bg-white/10 text-cyan-400 text-[11px]">V</kbd>
+                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">V</kbd>
               </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[10px] bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
                 <span className="text-white/75">Letras Sincronizadas</span>
-                <kbd className="px-2 py-0.5 rounded-[4px] bg-white/10 text-cyan-400 text-[11px]">L</kbd>
+                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">L</kbd>
               </div>
             </div>
 

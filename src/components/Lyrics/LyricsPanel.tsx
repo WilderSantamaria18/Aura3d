@@ -1152,30 +1152,30 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
           {/* Active Karaoke Vocal Mode Indicator Bar */}
           {vocalMode === 'karaoke' && (
-            <div className="w-full px-3 py-1 bg-cyan-500/10 border-t border-cyan-500/20 rounded-lg flex items-center justify-between text-[10.5px] font-mono text-cyan-300">
+            <div className="w-full px-3 py-1.5 liquify-card rounded-xl flex items-center justify-between text-[10.5px] font-mono text-white/90">
               <span className="flex items-center gap-1.5 font-medium">
-                <Mic className="w-3 h-3 text-cyan-400" />
+                <Mic className="w-3 h-3 text-white" />
                 <span>Modo Karaoke Activo • Voz Atenuada</span>
               </span>
               <button
                 type="button"
                 onClick={toggleVocalMode}
-                className="text-[10px] text-cyan-400/80 hover:text-white underline cursor-pointer"
+                className="text-[10px] text-white/75 hover:text-white underline cursor-pointer"
               >
                 Normal
               </button>
             </div>
           )}
           {vocalMode === 'acappella' && (
-            <div className="w-full px-3 py-1 bg-purple-500/10 border-t border-purple-500/20 rounded-lg flex items-center justify-between text-[10.5px] font-mono text-purple-300">
+            <div className="w-full px-3 py-1.5 liquify-card rounded-xl flex items-center justify-between text-[10.5px] font-mono text-purple-200">
               <span className="flex items-center gap-1.5 font-medium">
-                <Volume2 className="w-3 h-3 text-purple-400" />
+                <Volume2 className="w-3 h-3 text-purple-300" />
                 <span>Modo Acapella • Solo Voz Aislada</span>
               </span>
               <button
                 type="button"
                 onClick={toggleVocalMode}
-                className="text-[10px] text-purple-400/80 hover:text-white underline cursor-pointer"
+                className="text-[10px] text-purple-300/80 hover:text-white underline cursor-pointer"
               >
                 Normal
               </button>
@@ -1205,9 +1205,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         <button
                           key={f.id}
                           onClick={() => handleFontChange(f.id)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium tracking-tight flex-shrink-0 transition-all ${isActive
-                            ? 'bg-white/20 text-white font-bold border border-white/25 shadow-sm'
-                            : 'bg-white/[0.04] text-white/60 hover:text-white hover:bg-white/10 border border-white/[0.06]'
+                          className={`px-2.5 py-1 rounded-full text-xs flex-shrink-0 transition-all cursor-pointer ${isActive
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/70 hover:text-white'
                             }`}
                           style={{ fontFamily: f.fontFamily }}
                         >
@@ -1222,24 +1222,24 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3 pt-1 border-t border-white/[0.06]">
                   {/* Font Size Stepper */}
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-mono text-white/40 uppercase tracking-wider">
+                    <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider">
                       Tamaño
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <div className="flex items-center rounded-full bg-white/[0.06] p-0.5 border border-white/10">
+                      <div className="flex items-center rounded-full liquify-segment-track p-0.5">
                         <button
                           onClick={() => handleFontSizeChange(-1)}
-                          className="w-7 h-6 rounded-full flex items-center justify-center text-white/70 hover:text-white font-mono text-xs font-bold hover:bg-white/10 transition-colors"
+                          className="w-7 h-6 rounded-full flex items-center justify-center text-white/75 hover:text-white font-mono text-xs font-bold hover:bg-white/10 transition-colors cursor-pointer"
                           title="Disminuir tamaño"
                         >
                           A-
                         </button>
-                        <span className="px-2 font-mono text-[11px] text-cyan-300 font-bold">
+                        <span className="px-2 font-mono text-[11px] text-white font-bold tabular-nums">
                           {fontSizeOffset === 0 ? 'Base' : `${fontSizeOffset > 0 ? '+' : ''}${fontSizeOffset}`}
                         </span>
                         <button
                           onClick={() => handleFontSizeChange(1)}
-                          className="w-7 h-6 rounded-full flex items-center justify-center text-white/70 hover:text-white font-mono text-xs font-bold hover:bg-white/10 transition-colors"
+                          className="w-7 h-6 rounded-full flex items-center justify-center text-white/75 hover:text-white font-mono text-xs font-bold hover:bg-white/10 transition-colors cursor-pointer"
                           title="Aumentar tamaño"
                         >
                           A+
@@ -1251,15 +1251,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   {/* Position Presets */}
                   {onPositionChange && (
                     <div className="flex flex-col gap-1">
-                      <span className="text-[10px] font-mono text-white/40 uppercase tracking-wider">
+                      <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider">
                         Posición
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => onPositionChange('dock-right')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'dock-right'
-                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                          className={`px-2 py-1 rounded-full text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${position === 'dock-right'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/70 hover:text-white'
                             }`}
                           title="Dock Derecha"
                         >
@@ -1268,9 +1268,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         </button>
                         <button
                           onClick={() => onPositionChange('dock-left')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'dock-left'
-                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                          className={`px-2 py-1 rounded-full text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${position === 'dock-left'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/70 hover:text-white'
                             }`}
                           title="Dock Izquierda"
                         >
@@ -1279,9 +1279,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         </button>
                         <button
                           onClick={() => onPositionChange('center')}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono transition-colors flex items-center gap-1 ${position === 'center'
-                            ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-500/40'
-                            : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                          className={`px-2 py-1 rounded-full text-[10px] font-mono transition-all flex items-center gap-1 cursor-pointer ${position === 'center'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/70 hover:text-white'
                             }`}
                           title="Centro"
                         >
@@ -1296,8 +1296,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 {/* Section: Sincronía & Micro-Offset temporal */}
                 <div className="flex flex-col gap-1.5 pt-1 border-t border-white/[0.06]">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono text-white/40 uppercase tracking-wider flex items-center gap-1">
-                      <Timer className="w-3 h-3 text-cyan-400" />
+                    <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider flex items-center gap-1">
+                      <Timer className="w-3 h-3 text-white/75" />
                       Sincronía (Offset)
                     </span>
                     <button
@@ -1399,9 +1399,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   )}
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition-colors flex items-center gap-1.5 border border-white/15 shadow-sm"
+                    className="px-4 py-1.5 rounded-full ios-glass-tile ios-press text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                    <Upload className="w-3.5 h-3.5 text-white/80" />
                     Cargar archivo .LRC
                   </button>
                 </div>
@@ -1410,13 +1410,14 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <>
                 {/* Intro instrumental banner when before first verse */}
                 {activeLineIndex < 0 && (
-                  <div className="flex items-center justify-center gap-2 py-4 text-cyan-300/80 font-mono text-xs">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                  <div className="flex items-center justify-center gap-2 py-4 text-white/75 font-mono text-xs">
+                    <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: activeColor }} />
                     <span>♪ Introducción Instrumental ♪</span>
                   </div>
                 )}
                 {lyrics.map((line, index) => {
                   const isActive = index === activeIndex && activeLineIndex >= 0;
+                  const isPast = activeLineIndex >= 0 && index < activeIndex;
                   const isIntro = activeLineIndex < 0;
                   const isHovered = hoveredLineIndex === index;
                   const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.min(3, index);
@@ -1452,24 +1453,26 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                           handleLineSeek(line.time);
                         }
                       }}
-                      className={`group relative rounded-2xl cursor-pointer transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${baseSizeClass} ${isHovered && !isActive ? 'bg-white/[0.04]' : ''
-                        }`}
+                      className={`liquify-lyric-line group relative rounded-2xl cursor-pointer ${baseSizeClass} ${
+                        isActive
+                          ? 'liquify-lyric-line--active'
+                          : isPast
+                            ? 'liquify-lyric-line--past'
+                            : ''
+                      } ${isHovered && !isActive ? 'bg-white/[0.06]' : ''}`}
                       style={{
-                        opacity: isActive ? 1 : isHovered ? 0.95 : lineStyle.opacity,
-                        filter: isActive || isHovered ? 'none' : lineStyle.blur > 0 ? `blur(${lineStyle.blur}px)` : 'none',
-                        transform: isHovered && !isActive
-                          ? `scale(${Math.max(1, lineStyle.scale)}) translateX(4px)`
-                          : `scale(${lineStyle.scale}) translateY(${lineStyle.translateY}px)`,
+                        '--lyric-opacity': isHovered ? 0.96 : lineStyle.opacity,
+                        '--lyric-blur': `${isActive || isHovered ? 0 : lineStyle.blur}px`,
                         transformOrigin: 'left center',
                         willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
-                      }}
+                      } as React.CSSProperties}
                     >
-                      {/* Active line: glass background + specular border */}
+                      {/* Active line: Liquify optical glass highlight */}
                       {isActive && (
-                        <div className="absolute inset-0 rounded-xl bg-white/[0.04] border border-white/[0.06] pointer-events-none" />
+                        <div className="absolute inset-0 rounded-2xl liquify-card pointer-events-none" />
                       )}
 
-                      {/* Left Neon Accent Beacon */}
+                      {/* Left Accent Beacon */}
                       {isActive && (
                         <div
                           className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full"
@@ -1482,7 +1485,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
                       {/* Timestamp seek badge on hover (Docked mode) */}
                       {isHovered && !isActive && (
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-cyan-300 border border-white/15 opacity-90 shadow-sm pointer-events-none animate-fadeIn">
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full liquify-badge text-[10px] font-mono text-white/90 opacity-95 pointer-events-none">
                           <Play className="w-2.5 h-2.5 fill-current" />
                           <span>{formatTimestamp(line.time)}</span>
                         </span>
@@ -1551,7 +1554,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                     {romanizedMap[index].furigana!.map((seg, si) => (
                                       <React.Fragment key={si}>
                                         {seg.kanji}
-                                        <rt className="text-[10px] text-cyan-300/80 font-normal select-none mx-0.5">{seg.reading}</rt>
+                                        <rt className="text-[10px] text-white/75 font-normal select-none mx-0.5">{seg.reading}</rt>
                                       </React.Fragment>
                                     ))}
                                   </ruby>
@@ -1573,7 +1576,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                 </p>
                               )}
                               {romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
-                                <span className="text-[11px] font-mono text-cyan-300/70 tracking-normal block mt-0.5">
+                                <span className="text-[11px] font-mono text-white/65 tracking-normal block mt-0.5">
                                   {romanizedMap[index].romanized}
                                 </span>
                               )}
@@ -1583,7 +1586,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                           {/* Timestamp */}
                           <span
                             className={`text-[10px] font-mono flex-shrink-0 transition-opacity ${isActive
-                              ? 'text-cyan-300 font-semibold'
+                              ? 'text-white/90 font-semibold'
                               : 'text-white/40 opacity-0 group-hover:opacity-100'
                               }`}
                           >
@@ -1613,8 +1616,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           </div>
         </div>
 
-        {/* ── Apple iOS Glass Bottom Status Footer ── */}
-        <footer className="relative z-20 px-4 sm:px-5 py-2.5 bg-black/30 backdrop-blur-xl border-t border-white/[0.08] flex items-center justify-between text-[11px] text-white/60 font-medium">
+        {/* ── Apple iOS Glass Bottom Status Footer (sin backdrop-blur anidado) ── */}
+        <footer className="relative z-20 px-4 sm:px-5 py-2.5 bg-white/[0.03] border-t border-white/[0.08] flex items-center justify-between text-[11px] text-white/65 font-medium">
           <div className="flex items-center gap-2">
             <span
               className={`w-2 h-2 rounded-full transition-colors ${isPlaying ? 'animate-pulse' : 'opacity-40'
