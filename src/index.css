@@ -2728,51 +2728,55 @@ input.studio-range::-moz-range-thumb {
 /* ═══════════════════════════════════════════════════════════════════════════
    NMWplays/Liquify Design System — Refracción SVG, Bisel Óptico, Spring Physics,
    Vinilo + Tonearm, Letras Elásticas y Animated Cover Tiles
+   Definido dentro de `@layer components` para que utilidades de Tailwind v4
+   (`fixed`, `absolute`, `sticky`, etc. en `@layer utilities`) siempre prevalezcan.
    ═══════════════════════════════════════════════════════════════════════════ */
+@layer components {
+  /* 1. Refracción óptica real desacoplada en ::before (sin distorsionar texto) */
+  .liquify-refract,
+  .liquify-refract-soft,
+  .liquify-bevel-frame {
+    position: relative;
+  }
+  .liquify-refract,
+  .liquify-refract-soft {
+    isolation: isolate;
+  }
+  .liquify-refract::before,
+  .liquify-refract-soft::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .liquify-refract::before {
+    backdrop-filter: url(#liquify-lens-chrome) blur(var(--liquify-glass-blur, 4px)) saturate(1.45);
+    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  }
+  .liquify-refract-soft::before {
+    backdrop-filter: url(#liquify-glass-lens) blur(var(--liquify-glass-blur, 5px)) brightness(0.88) saturate(1.35);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  }
+  html.liquify-perf-no-glass .liquify-refract::before,
+  html[data-glass-tier="low"] .liquify-refract::before,
+  html.liquify-perf-no-glass .liquify-refract-soft::before,
+  html[data-glass-tier="low"] .liquify-refract-soft::before {
+    backdrop-filter: blur(22px) saturate(1.4);
+    -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  }
 
-/* 1. Refracción óptica real desacoplada en ::before (sin distorsionar texto).
-   `:where(...)` tiene especificidad 0 para no sobrescribir `fixed`/`absolute`/`sticky` de Tailwind. */
-:where(.liquify-refract, .liquify-refract-soft, .liquify-bevel-frame) {
-  position: relative;
-}
-.liquify-refract,
-.liquify-refract-soft {
-  isolation: isolate;
-}
-.liquify-refract::before,
-.liquify-refract-soft::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  z-index: -1;
-  pointer-events: none;
-}
-.liquify-refract::before {
-  backdrop-filter: url(#liquify-lens-chrome) blur(var(--liquify-glass-blur, 4px)) saturate(1.45);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
-}
-.liquify-refract-soft::before {
-  backdrop-filter: url(#liquify-glass-lens) blur(var(--liquify-glass-blur, 5px)) brightness(0.88) saturate(1.35);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-}
-html.liquify-perf-no-glass .liquify-refract::before,
-html[data-glass-tier="low"] .liquify-refract::before,
-html.liquify-perf-no-glass .liquify-refract-soft::before,
-html[data-glass-tier="low"] .liquify-refract-soft::before {
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-}
-
-/* 2. Bisel especular óptico en ::after sobre carátulas y tarjetas */
-.liquify-bevel-frame::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow: var(--liquify-shadow);
-  z-index: 4;
+  /* 2. Bisel especular óptico en ::after sobre carátulas y tarjetas */
+  .liquify-bevel-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    box-shadow: var(--liquify-shadow);
+    z-index: 4;
+  }
 }
 
 /* 3. Micro-física elástica Liquify (botones, tarjetas y rebote de popups) */
