@@ -172,7 +172,7 @@ export const VideoTheaterModal: React.FC = () => {
           transition={{ duration: 0.28 }}
           onClick={() => setVideoTheaterOpen(false)}
           data-youtube-theater-layer="backdrop"
-          className="fixed inset-0 z-[80] bg-black/85 backdrop-blur-2xl select-none"
+          className="fixed inset-0 z-[80] bg-black/92 select-none"
           aria-hidden="true"
         >
           {/* ── Reactive Ambilight Halo Layer ── */}
@@ -243,15 +243,15 @@ export const VideoTheaterModal: React.FC = () => {
           >
             {/* Left Info Badge */}
             <div className="flex items-center gap-2.5 min-w-0 pr-2">
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600/25 border border-red-500/40 text-[10px] font-mono font-bold text-red-200 backdrop-blur-md shadow">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_#ef4444]" />
-                CINEMA STAGE
+              <span className="liquify-badge flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-white/90">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                CINEMA
               </span>
               <div className="min-w-0">
-                <h2 className="text-xs sm:text-sm font-bold text-white tracking-tight truncate max-w-[280px] sm:max-w-[480px]">
+                <h2 className="font-aesthetic text-xs sm:text-sm font-bold text-white tracking-tight truncate max-w-[280px] sm:max-w-[480px]">
                   {title}
                 </h2>
-                <p className="text-[10px] sm:text-xs text-white/60 font-medium truncate">
+                <p className="font-editorial-serif italic text-[12px] sm:text-[13px] text-white/65 truncate">
                   {artist}
                 </p>
               </div>
@@ -262,12 +262,12 @@ export const VideoTheaterModal: React.FC = () => {
               {/* Ambilight Mode Selector */}
               <button
                 onClick={cycleAmbilight}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border backdrop-blur-md transition-all active:scale-95 ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ios-press cursor-pointer ${
                   ambilightMode === 'reactive'
-                    ? 'text-cyan-300 bg-cyan-500/20 border-cyan-400/50 shadow-[0_0_12px_rgba(0,240,255,0.3)]'
+                    ? 'ios-pill-active border-white'
                     : ambilightMode === 'static'
-                    ? 'text-amber-200 bg-amber-500/20 border-amber-400/40'
-                    : 'text-white/40 hover:text-white bg-black/50 border-white/10'
+                    ? 'liquify-card text-white/90 border-white/25'
+                    : 'bg-white/[0.06] text-white/50 hover:text-white border-white/10'
                 }`}
                 title={`Modo Ambilight: ${ambilightMode.toUpperCase()} (Clic para alternar)`}
               >
@@ -280,8 +280,9 @@ export const VideoTheaterModal: React.FC = () => {
               {/* Force Reload if Frozen */}
               <button
                 onClick={() => window.dispatchEvent(new CustomEvent('aura:youtube-reload'))}
-                className="p-1.5 rounded-full text-white/70 hover:text-white bg-black/50 hover:bg-white/15 border border-white/15 backdrop-blur-md transition-all active:scale-95"
+                className="dock-btn w-8 h-8 flex items-center justify-center text-white/75 hover:text-white"
                 title="Recargar reproducción si se congela"
+                aria-label="Recargar reproducción"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
@@ -292,8 +293,9 @@ export const VideoTheaterModal: React.FC = () => {
                   href={`https://www.youtube.com/watch?v=${currentTrack.youtubeId}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="p-1.5 rounded-full text-white/70 hover:text-white bg-black/50 hover:bg-white/15 border border-white/15 backdrop-blur-md transition-all active:scale-95"
+                  className="dock-btn w-8 h-8 flex items-center justify-center text-white/75 hover:text-white"
                   title="Abrir en YouTube externo"
+                  aria-label="Abrir en YouTube"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
@@ -302,8 +304,9 @@ export const VideoTheaterModal: React.FC = () => {
               {/* Exit Cinema Mode */}
               <button
                 onClick={() => setVideoTheaterOpen(false)}
-                className="p-1.5 rounded-full text-white/80 hover:text-white bg-black/60 hover:bg-white/20 border border-white/20 backdrop-blur-md transition-all active:scale-95"
+                className="dock-btn w-8 h-8 flex items-center justify-center text-white/85 hover:text-white"
                 title="Salir del Modo Cine (Esc)"
+                aria-label="Salir del Modo Cine"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -384,10 +387,10 @@ export const VideoTheaterModal: React.FC = () => {
               </div>
 
               {/* Volume Slider Capsule */}
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/10 backdrop-blur-md">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full liquify-card">
                 <button
                   onClick={toggleMute}
-                  className="text-white/70 hover:text-white transition-colors"
+                  className="text-white/75 hover:text-white transition-colors cursor-pointer"
                   title={isMuted ? 'Activar sonido' : 'Silenciar'}
                 >
                   {isMuted || volume === 0 ? (
@@ -403,7 +406,7 @@ export const VideoTheaterModal: React.FC = () => {
                   step="0.02"
                   value={isMuted ? 0 : volume}
                   onChange={(e) => setVolume(parseFloat(e.target.value))}
-                  className="w-16 sm:w-20 accent-cyan-400 h-1 bg-white/20 rounded-full cursor-pointer"
+                  className="w-16 sm:w-20 accent-white h-1 bg-white/20 rounded-full cursor-pointer"
                   title={`Volumen: ${Math.round(volume * 100)}%`}
                 />
               </div>

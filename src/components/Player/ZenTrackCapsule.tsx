@@ -22,7 +22,10 @@ interface ZenTrackCapsuleProps {
 export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const currentTime = usePlayerStore((s) => s.currentTime);
+  const duration = usePlayerStore((s) => s.duration);
   const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const setIsUiIdle = usePlayerStore((s) => s.setIsUiIdle);
   const { togglePlayPause: engineTogglePlayPause } = useAudioPlayerActions();
   const { togglePlayPause: spotifyTogglePlayPause } = useSpotifyPlayer();
@@ -76,10 +79,10 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
             handleRestore();
           }
         }}
-        className="ios-glass-chrome ios-press rounded-full relative overflow-hidden pl-2.5 pr-3.5 py-1.5 h-12 flex items-center gap-3 cursor-pointer group"
+        className="glassify-surface ios-press rounded-full relative overflow-hidden pl-2.5 pr-3.5 py-1.5 h-12 flex items-center gap-3 cursor-pointer group"
         style={{
           borderColor: palette.border,
-          boxShadow: `0 14px 36px -10px rgba(0,0,0,0.75), 0 0 20px ${palette.glow}, inset 0 1px 1px rgba(255,255,255,0.28)`,
+          boxShadow: `var(--glass-shadow-lg), var(--liquify-bevel)`,
         }}
         title="Pulsa o desliza hacia arriba para expandir el reproductor"
       >
@@ -102,7 +105,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
           ) : (
             <Disc className="w-3.5 h-3.5 text-white/60" />
           )}
-          <div className="absolute w-2 h-2 rounded-full bg-slate-950 border border-white/70" />
+          <div className="absolute w-2 h-2 rounded-full bg-black border border-white/70" />
         </div>
 
         {/* Track Typography */}
@@ -142,6 +145,16 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
         <div className="text-white/50 group-hover:text-white/90 transition-colors">
           <ChevronUp className="w-4 h-4" />
         </div>
+
+        {/* Micro-progreso integrado en el borde inferior de la cápsula */}
+        {duration > 0 && (
+          <div className="pointer-events-none absolute bottom-0 inset-x-4 h-[2px] bg-white/10 overflow-hidden rounded-full">
+            <div
+              className="h-full bg-white/80 rounded-full transition-[width] duration-200"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
       </div>
     </motion.div>
   );

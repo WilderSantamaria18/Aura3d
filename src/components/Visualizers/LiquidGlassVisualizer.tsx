@@ -1,8 +1,11 @@
-import React, { useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
 import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { AudioEngine } from '../../services/audioEngine';
 import { extractDominantColor } from '../../services/colorExtractor';
 import { IOS_SPRING } from '../../motion/iosSprings';
@@ -51,6 +54,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
+    isSpotifyConnected,
     isLyricsOpen,
     isSidebarOpen,
     spotifyBpm,
@@ -61,6 +65,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
+      isSpotifyConnected: s.isSpotifyConnected,
       isLyricsOpen: s.isLyricsOpen,
       isSidebarOpen: s.isSidebarOpen,
       spotifyBpm: s.spotifyBpm,
@@ -68,6 +73,23 @@ export const LiquidGlassVisualizer: React.FC = () => {
       spotifyDanceability: s.spotifyDanceability,
       blobSettings: s.blobSettings,
     }))
+  );
+
+  const { playNext: localPlayNext, playPrevious: localPlayPrevious } = useAudioPlayerActions();
+  const { playNext: spotifyPlayNext, playPrevious: spotifyPlayPrevious } = useSpotifyPlayer();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+  const handleCoverSwipe = useCallback(
+    (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+      if (info.offset.x < -48 || info.velocity.x < -280) {
+        if (spotifyActive) spotifyPlayNext();
+        else localPlayNext();
+      } else if (info.offset.x > 48 || info.velocity.x > 280) {
+        if (spotifyActive) spotifyPlayPrevious();
+        else localPlayPrevious();
+      }
+    },
+    [spotifyActive, spotifyPlayNext, spotifyPlayPrevious, localPlayNext, localPlayPrevious]
   );
 
   const liquidStyle = blobSettings?.liquidStyle ?? 'prism';
@@ -564,12 +586,16 @@ export const LiquidGlassVisualizer: React.FC = () => {
         className="absolute inset-0 w-full h-full pointer-events-none"
       />
 
-      {/* Centro óptico minimalista: Portada en cristal + Tipografía editorial */}
+      {/* Centro óptico minimalista: Portada en cristal (con swipe táctil) + Tipografía editorial */}
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={IOS_SPRING.gentle}
-        className={`relative z-10 w-full max-w-[min(88vw,360px)] flex flex-col items-center text-center px-4 pb-10 transition-transform duration-500 ease-out ${shiftClass}`}
+        drag="x"
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.18}
+        onDragEnd={handleCoverSwipe}
+        className={`relative z-10 w-full max-w-[min(88vw,360px)] flex flex-col items-center text-center px-4 pb-10 cursor-grab active:cursor-grabbing transition-transform duration-500 ease-out ${shiftClass}`}
         style={{ marginTop: '-3vh' }}
       >
         <div

@@ -274,7 +274,7 @@ export const ProgressBar: React.FC = React.memo(() => {
         >
           <span
             ref={hoverLabelRef}
-            className="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-black/80 border border-white/15 text-[10px] font-mono text-white/90 tabular-nums whitespace-nowrap"
+            className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full liquify-badge text-[10px] font-mono text-white/95 tabular-nums whitespace-nowrap"
           >
             0:00
           </span>
