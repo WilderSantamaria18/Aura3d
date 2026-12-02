@@ -2730,12 +2730,14 @@ input.studio-range::-moz-range-thumb {
    Vinilo + Tonearm, Letras Elásticas y Animated Cover Tiles
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* 1. Refracción óptica real desacoplada en ::before (sin distorsionar texto) */
+/* 1. Refracción óptica real desacoplada en ::before (sin distorsionar texto).
+   `:where(...)` tiene especificidad 0 para no sobrescribir `fixed`/`absolute`/`sticky` de Tailwind. */
+:where(.liquify-refract, .liquify-refract-soft, .liquify-bevel-frame) {
+  position: relative;
+}
 .liquify-refract,
 .liquify-refract-soft {
-  position: relative;
   isolation: isolate;
-  contain: layout style;
 }
 .liquify-refract::before,
 .liquify-refract-soft::before {
@@ -2763,9 +2765,6 @@ html[data-glass-tier="low"] .liquify-refract-soft::before {
 }
 
 /* 2. Bisel especular óptico en ::after sobre carátulas y tarjetas */
-.liquify-bevel-frame {
-  position: relative;
-}
 .liquify-bevel-frame::after {
   content: "";
   position: absolute;
