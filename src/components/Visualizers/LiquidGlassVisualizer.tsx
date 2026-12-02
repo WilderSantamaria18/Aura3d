@@ -1,0 +1,662 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Music, Radio, Sparkles } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { AudioEngine } from '../../services/audioEngine';
+import { extractDominantColor } from '../../services/colorExtractor';
+import { IOS_SPRING } from '../../motion/iosSprings';
+
+type RGB = [number, number, number];
+
+function hexToRgb(hex: string): RGB {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || 180,
+      parseInt(clean[1] + clean[1], 16) || 195,
+      parseInt(clean[2] + clean[2], 16) || 225,
+    ];
+  }
+  const n = parseInt(clean.slice(0, 6), 16);
+  if (Number.isNaN(n)) return [180, 195, 225];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpRgb(cur: RGB, target: RGB, t: number): RGB {
+  return [
+    lerp(cur[0], target[0], t),
+    lerp(cur[1], target[1], t),
+    lerp(cur[2], target[2], t),
+  ];
+}
+
+function rgba(rgb: RGB, alpha: number): string {
+  return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${alpha})`;
+}
+
+/**
+ * LiquidGlassVisualizer — Escenario óptico minimalista Liquid Glass para Spotify, YouTube y audio local.
+ *
+ * Modos:
+ *  - `prism`: Anillo espectral líquido continuo alrededor de la carátula en cristal óptico.
+ *  - `horizon`: Cintas armónicas translúcidas de vidrio líquido cruzando el escenario.
+ *  - `vinyl_glass`: Disco de vinilo de cristal esmerilado girando suavemente tras la carátula.
+ */
+export const LiquidGlassVisualizer: React.FC = () => {
+  const {
+    currentTrack,
+    isPlaying,
+    isLyricsOpen,
+    isSidebarOpen,
+    spotifyBpm,
+    spotifyEnergy,
+    spotifyDanceability,
+    blobSettings,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      currentTrack: s.currentTrack,
+      isPlaying: s.isPlaying,
+      isLyricsOpen: s.isLyricsOpen,
+      isSidebarOpen: s.isSidebarOpen,
+      spotifyBpm: s.spotifyBpm,
+      spotifyEnergy: s.spotifyEnergy,
+      spotifyDanceability: s.spotifyDanceability,
+      blobSettings: s.blobSettings,
+    }))
+  );
+
+  const liquidStyle = blobSettings?.liquidStyle ?? 'prism';
+  const reactivity = blobSettings?.liquidReactivity ?? 1.0;
+  const glassIntensity = blobSettings?.liquidGlassIntensity ?? 1.0;
+  const flowSpeed = blobSettings?.liquidFlowSpeed ?? 1.0;
+  const coverScale = blobSettings?.liquidCoverScale ?? 1.0;
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const coverCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Ref de configuración viva para el bucle Canvas sin reiniciar RAF al mover sliders
+  const liveRef = useRef<{
+    isPlaying: boolean;
+    liquidStyle: 'prism' | 'horizon' | 'vinyl_glass';
+    reactivity: number;
+    glassIntensity: number;
+    flowSpeed: number;
+    coverScale: number;
+    spotifyBpm: number;
+    spotifyEnergy: number;
+    spotifyDanceability: number;
+    sourceType: string;
+    targetPrimary: RGB;
+    targetSecondary: RGB;
+  }>({
+    isPlaying,
+    liquidStyle,
+    reactivity,
+    glassIntensity,
+    flowSpeed,
+    coverScale,
+    spotifyBpm: spotifyBpm || currentTrack?.bpm || 116,
+    spotifyEnergy: spotifyEnergy || 0.72,
+    spotifyDanceability: spotifyDanceability || 0.7,
+    sourceType: currentTrack?.sourceType || 'local',
+    targetPrimary: [165, 198, 255],
+    targetSecondary: [34, 48, 86],
+  });
+
+  // Extrae colores dominantes de la portada actual (Spotify, YouTube o archivo local)
+  useEffect(() => {
+    const coverUrl = currentTrack?.coverUrl;
+    if (!coverUrl) {
+      liveRef.current.targetPrimary = [185, 208, 245];
+      liveRef.current.targetSecondary = [26, 36, 62];
+      return;
+    }
+    let cancelled = false;
+    extractDominantColor(coverUrl)
+      .then((colors) => {
+        if (cancelled || !colors?.primary) return;
+        liveRef.current.targetPrimary = hexToRgb(colors.primary);
+        liveRef.current.targetSecondary = hexToRgb(colors.secondary || colors.primary);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.coverUrl]);
+
+  useEffect(() => {
+    liveRef.current.isPlaying = isPlaying;
+    liveRef.current.liquidStyle = liquidStyle;
+    liveRef.current.reactivity = reactivity;
+    liveRef.current.glassIntensity = glassIntensity;
+    liveRef.current.flowSpeed = flowSpeed;
+    liveRef.current.coverScale = coverScale;
+    liveRef.current.spotifyBpm = spotifyBpm || currentTrack?.bpm || 116;
+    liveRef.current.spotifyEnergy = spotifyEnergy || 0.72;
+    liveRef.current.spotifyDanceability = spotifyDanceability || 0.7;
+    liveRef.current.sourceType = currentTrack?.sourceType || 'local';
+  }, [
+    isPlaying,
+    liquidStyle,
+    reactivity,
+    glassIntensity,
+    flowSpeed,
+    coverScale,
+    spotifyBpm,
+    spotifyEnergy,
+    spotifyDanceability,
+    currentTrack?.bpm,
+    currentTrack?.sourceType,
+  ]);
+
+  // Micro-parallax óptico GPU en el centro de cristal
+  useEffect(() => {
+    const el = stageRef.current;
+    const card = coverCardRef.current;
+    if (!el || !card) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+
+    const onMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      card.style.transform = `perspective(1000px) rotateY(${(nx * 5.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg)`;
+    };
+    const onLeave = () => {
+      card.style.transform = 'perspective(1000px) rotateY(0deg) rotateX(0deg)';
+    };
+
+    el.addEventListener('pointermove', onMove, { passive: true });
+    el.addEventListener('pointerleave', onLeave, { passive: true });
+    return () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
+    };
+  }, []);
+
+  // Motor Canvas 2D de alta precisión (60/120Hz) con híbrido FFT real + pulso armónico Spotify/YouTube
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const BINS = 72;
+    const smoothBins = new Float32Array(BINS);
+    let curPrimary: RGB = [...liveRef.current.targetPrimary];
+    let curSecondary: RGB = [...liveRef.current.targetSecondary];
+    let phase = 0;
+    let vinylAngle = 0;
+    let vinylVel = 0;
+    let prevBass = 0;
+    const ripples: { r: number; alpha: number }[] = [];
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = canvas.clientWidth || window.innerWidth;
+      height = canvas.clientHeight || window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const frame = (now: number) => {
+      rafId = requestAnimationFrame(frame);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const cfg = liveRef.current;
+      phase += dt * (reducedMotion ? 0.15 : 0.85 * cfg.flowSpeed);
+
+      // Suavizado cromático camaleón al cambiar de canción
+      curPrimary = lerpRgb(curPrimary, cfg.targetPrimary, 0.035);
+      curSecondary = lerpRgb(curSecondary, cfg.targetSecondary, 0.035);
+
+      // 1. Lectura de señal FFT real (Local / Radio / Mic / YouTube WebAudio)
+      const engine = AudioEngine.getInstance();
+      const freqData = engine.getFrequencyData();
+      const rawFreq = freqData?.raw;
+      let fftSum = 0;
+      if (rawFreq && rawFreq.length > 0) {
+        const sampleCount = Math.min(48, rawFreq.length);
+        for (let i = 0; i < sampleCount; i++) fftSum += rawFreq[i];
+      }
+      const hasLiveFft = fftSum > 18;
+
+      // 2. Pulso armónico auténtico para Spotify Connect / YouTube iframe cuando no hay FFT directa
+      const bpmFreq = (cfg.spotifyBpm / 60) * Math.PI * 2;
+      const beatWave = Math.pow(0.5 + 0.5 * Math.sin(now * 0.001 * bpmFreq), 3.2);
+      const grooveWave = 0.5 + 0.5 * Math.sin(now * 0.001 * bpmFreq * 0.5 + 1.1);
+      const energyBoost = cfg.isPlaying ? 0.35 + cfg.spotifyEnergy * 0.65 : 0.06;
+
+      let bassSum = 0;
+      for (let i = 0; i < BINS; i++) {
+        let target = 0;
+        if (hasLiveFft && rawFreq) {
+          const binIdx = Math.min(rawFreq.length - 1, Math.floor((i / BINS) * (rawFreq.length * 0.52)));
+          target = (rawFreq[binIdx] / 255) * cfg.reactivity;
+        } else if (cfg.isPlaying) {
+          const norm = i / BINS;
+          const harmonic =
+            0.48 * Math.sin(norm * Math.PI * 6 + phase * 2.1) +
+            0.32 * Math.cos(norm * Math.PI * 12 - phase * 1.4) +
+            0.2 * Math.sin(norm * Math.PI * 20 + phase * 3.0);
+          const shaped = Math.max(0, 0.42 + harmonic * 0.42);
+          const bassEnv = norm < 0.25 ? beatWave * 0.72 : grooveWave * 0.35;
+          target = (shaped * 0.55 + bassEnv) * energyBoost * cfg.reactivity;
+        } else {
+          // Respiración serena en pausa
+          target = (0.04 + 0.025 * Math.sin(phase * 1.4 + i * 0.28)) * cfg.reactivity;
+        }
+        smoothBins[i] = lerp(smoothBins[i], Math.min(1.45, target), 0.16);
+        if (i < 10) bassSum += smoothBins[i];
+      }
+      const bass = bassSum / 10;
+
+      // Disparar onda óptica sutil al detectar golpe de graves
+      if (cfg.isPlaying && bass - prevBass > 0.14 && bass > 0.36 && ripples.length < 4 && !reducedMotion) {
+        ripples.push({ r: 0, alpha: 0.36 * cfg.glassIntensity });
+      }
+      prevBass = bass;
+
+      // Limpieza del lienzo
+      ctx.clearRect(0, 0, width, height);
+
+      // ── CAPA 1: Atmósfera Líquida Camaleón (Caústicas suaves de vidrio) ──
+      const cx = width * 0.5;
+      const cy = height * 0.47;
+      const minDim = Math.min(width, height);
+      const gi = cfg.glassIntensity;
+
+      const orb1X = cx + Math.cos(phase * 0.42) * width * 0.18;
+      const orb1Y = cy + Math.sin(phase * 0.35) * height * 0.14;
+      const orb2X = cx + Math.cos(phase * 0.31 + 2.4) * width * 0.22;
+      const orb2Y = cy + Math.sin(phase * 0.28 + 1.8) * height * 0.18;
+      const orb3X = cx + Math.sin(phase * 0.23 + 4.1) * width * 0.15;
+      const orb3Y = cy - Math.cos(phase * 0.26 + 0.9) * height * 0.16;
+
+      const grad1 = ctx.createRadialGradient(orb1X, orb1Y, 0, orb1X, orb1Y, minDim * (0.58 + bass * 0.12));
+      grad1.addColorStop(0, rgba(curPrimary, 0.26 * gi));
+      grad1.addColorStop(0.55, rgba(curPrimary, 0.08 * gi));
+      grad1.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad1;
+      ctx.fillRect(0, 0, width, height);
+
+      const grad2 = ctx.createRadialGradient(orb2X, orb2Y, 0, orb2X, orb2Y, minDim * 0.62);
+      grad2.addColorStop(0, rgba(curSecondary, 0.32 * gi));
+      grad2.addColorStop(0.5, rgba(curSecondary, 0.1 * gi));
+      grad2.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad2;
+      ctx.fillRect(0, 0, width, height);
+
+      const grad3 = ctx.createRadialGradient(orb3X, orb3Y, 0, orb3X, orb3Y, minDim * 0.42);
+      grad3.addColorStop(0, `rgba(255, 255, 255, ${0.075 * gi})`);
+      grad3.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad3;
+      ctx.fillRect(0, 0, width, height);
+
+      // ── CAPA 2: Ondas de pulso óptico (Ripples) ──
+      const baseCoverRadius = Math.min(168, minDim * 0.21) * cfg.coverScale;
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += dt * (110 + bass * 90);
+        rp.alpha -= dt * 0.24;
+        if (rp.alpha <= 0.005) {
+          ripples.splice(i, 1);
+          continue;
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseCoverRadius + 16 + rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(curPrimary, rp.alpha * 0.65);
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+
+      // ── CAPA 3: Modo específico (Cristal Óptico / Onda Minimal / Vinilo de Cristal) ──
+      if (cfg.liquidStyle === 'prism') {
+        const ringBase = baseCoverRadius + 24 + bass * 10;
+
+        // Halo exterior translúcido coloreado
+        const drawLiquidRing = (
+          ampScale: number,
+          phaseOffset: number,
+          strokeStyle: string,
+          fillStyle: string | null,
+          lineWidth: number
+        ) => {
+          const pts: { x: number; y: number }[] = [];
+          for (let i = 0; i < BINS; i++) {
+            const angle = (i / BINS) * Math.PI * 2 - Math.PI / 2;
+            // Simetría orgánica izquierda/derecha para estética minimalista
+            const mirrorIdx = i < BINS / 2 ? i : BINS - i;
+            const v = smoothBins[mirrorIdx % BINS];
+            const organic = Math.sin(angle * 3 + phase * 1.2 + phaseOffset) * 4.5;
+            const r = ringBase + v * ampScale + organic;
+            pts.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+          }
+
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const p0 = pts[i];
+            const p1 = pts[(i + 1) % pts.length];
+            const mx = (p0.x + p1.x) * 0.5;
+            const my = (p0.y + p1.y) * 0.5;
+            if (i === 0) {
+              const pLast = pts[pts.length - 1];
+              ctx.moveTo((pLast.x + p0.x) * 0.5, (pLast.y + p0.y) * 0.5);
+            }
+            ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
+          }
+          ctx.closePath();
+          if (fillStyle) {
+            ctx.fillStyle = fillStyle;
+            ctx.fill();
+          }
+          ctx.strokeStyle = strokeStyle;
+          ctx.lineWidth = lineWidth;
+          ctx.stroke();
+        };
+
+        // Capa de vidrio exterior con tinte de portada
+        drawLiquidRing(
+          46,
+          0,
+          rgba(curPrimary, 0.52 * gi),
+          rgba(curPrimary, 0.065 * gi),
+          2.0
+        );
+        // Capa especular blanca interior tipo mercurio/cristal
+        drawLiquidRing(
+          28,
+          1.4,
+          `rgba(255, 255, 255, ${0.58 * gi})`,
+          null,
+          1.25
+        );
+      } else if (cfg.liquidStyle === 'horizon') {
+        // 3 cintas armónicas horizontales de vidrio líquido
+        const drawRibbon = (
+          yOffset: number,
+          amp: number,
+          freqMul: number,
+          speedMul: number,
+          stroke: string,
+          fillTop: string
+        ) => {
+          const baseY = cy + yOffset;
+          const steps = 64;
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const x = u * width;
+            // Envolvente suave que se atenúa en los bordes
+            const env = Math.sin(u * Math.PI);
+            const bin = smoothBins[Math.floor(u * (BINS - 1))];
+            const wave =
+              Math.sin(u * Math.PI * freqMul + phase * speedMul) * (10 + bin * amp) +
+              Math.cos(u * Math.PI * (freqMul * 1.7) - phase * speedMul * 0.7) * (5 + bin * amp * 0.5);
+            const y = baseY + wave * env;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          // Relleno vítreo sutil hacia abajo
+          ctx.lineTo(width, baseY + 110);
+          ctx.lineTo(0, baseY + 110);
+          ctx.closePath();
+          const fillGrad = ctx.createLinearGradient(0, baseY - 30, 0, baseY + 110);
+          fillGrad.addColorStop(0, fillTop);
+          fillGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = fillGrad;
+          ctx.fill();
+        };
+
+        drawRibbon(
+          26,
+          62,
+          3.2,
+          1.1,
+          rgba(curPrimary, 0.55 * gi),
+          rgba(curPrimary, 0.11 * gi)
+        );
+        drawRibbon(
+          42,
+          44,
+          4.6,
+          -0.85,
+          `rgba(255, 255, 255, ${0.46 * gi})`,
+          `rgba(255, 255, 255, ${0.055 * gi})`
+        );
+        drawRibbon(
+          58,
+          34,
+          2.4,
+          0.65,
+          rgba(curSecondary, 0.52 * gi),
+          rgba(curSecondary, 0.08 * gi)
+        );
+      } else if (cfg.liquidStyle === 'vinyl_glass') {
+        // Vinilo de cristal esmerilado girando suavemente tras la carátula
+        const targetVel = cfg.isPlaying && !reducedMotion ? 0.55 * cfg.flowSpeed : 0;
+        vinylVel = lerp(vinylVel, targetVel, 0.05);
+        vinylAngle += dt * vinylVel;
+
+        const vinylCx = cx + baseCoverRadius * 0.42;
+        const vinylCy = cy;
+        const vinylR = baseCoverRadius * 0.94;
+
+        ctx.save();
+        ctx.translate(vinylCx, vinylCy);
+        ctx.rotate(vinylAngle);
+
+        // Disco translúcido de cristal
+        const discGrad = ctx.createRadialGradient(0, 0, vinylR * 0.18, 0, 0, vinylR);
+        discGrad.addColorStop(0, rgba(curPrimary, 0.24 * gi));
+        discGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.07)');
+        discGrad.addColorStop(0.85, 'rgba(12, 16, 28, 0.42)');
+        discGrad.addColorStop(1, 'rgba(255, 255, 255, 0.22)');
+        ctx.beginPath();
+        ctx.arc(0, 0, vinylR, 0, Math.PI * 2);
+        ctx.fillStyle = discGrad;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.32 * gi})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Micro-surcos concéntricos
+        for (let g = 0.36; g <= 0.9; g += 0.075) {
+          ctx.beginPath();
+          ctx.arc(0, 0, vinylR * g, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.lineWidth = 0.75;
+          ctx.stroke();
+        }
+
+        // Reflejo especular giratorio de cristal
+        const sheenGrad = ctx.createLinearGradient(-vinylR, -vinylR, vinylR, vinylR);
+        sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
+        sheenGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+        sheenGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+        sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.14)');
+        ctx.beginPath();
+        ctx.arc(0, 0, vinylR - 1, 0, Math.PI * 2);
+        ctx.fillStyle = sheenGrad;
+        ctx.fill();
+
+        // Etiqueta central
+        ctx.beginPath();
+        ctx.arc(0, 0, vinylR * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(curPrimary, 0.55);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, 0, vinylR * 0.06, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(6, 9, 16, 0.9)';
+        ctx.fill();
+
+        ctx.restore();
+
+        // Aro espectral sutil alrededor del vinilo
+        ctx.beginPath();
+        ctx.arc(vinylCx, vinylCy, vinylR + 8 + bass * 12, 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(curPrimary, (0.28 + bass * 0.35) * gi);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
+  const sourceLabel = useMemo(() => {
+    const st = currentTrack?.sourceType;
+    if (st === 'spotify') return 'SPOTIFY';
+    if (st === 'youtube') return 'YOUTUBE';
+    if (st === 'radio') return 'RADIO';
+    return 'STUDIO';
+  }, [currentTrack?.sourceType]);
+
+  const coverSizePx = Math.round(236 * coverScale);
+  const shiftClass = isLyricsOpen
+    ? 'lg:-translate-x-20'
+    : isSidebarOpen
+      ? 'lg:translate-x-16'
+      : '';
+
+  return (
+    <div
+      ref={stageRef}
+      className="relative w-full h-full overflow-hidden select-none flex items-center justify-center bg-[#05070e]"
+    >
+      {/* Lienzo óptico Liquid Glass (60/120Hz GPU) */}
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      />
+
+      {/* Centro óptico minimalista: Portada en cristal + Tipografía editorial */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={IOS_SPRING.gentle}
+        className={`relative z-10 flex flex-col items-center text-center px-6 transition-transform duration-500 ease-out ${shiftClass}`}
+        style={{ marginTop: '-2.5vh' }}
+      >
+        <div
+          ref={coverCardRef}
+          className="relative rounded-[30px] p-2.5 ios-glass-chrome transition-transform duration-200 ease-out"
+          style={{
+            width: coverSizePx + 20,
+            height: coverSizePx + 20,
+            willChange: 'transform',
+          }}
+        >
+          <div
+            className="relative w-full h-full rounded-[22px] overflow-hidden bg-white/[0.04]"
+            style={{ perspective: 720, boxShadow: 'var(--liquify-shadow)' }}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
+                initial={{ rotateY: -22, opacity: 0, scale: 0.94 }}
+                animate={{ rotateY: 0, opacity: 1, scale: 1 }}
+                exit={{ rotateY: 22, opacity: 0, scale: 0.94 }}
+                transition={IOS_SPRING.snappy}
+                className="w-full h-full flex items-center justify-center"
+              >
+                {currentTrack?.coverUrl ? (
+                  <img
+                    src={currentTrack.coverUrl}
+                    alt={currentTrack.title}
+                    draggable={false}
+                    decoding="async"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-white/[0.04] text-white/55">
+                    <Music className="w-10 h-10" />
+                    <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
+                      Aura3D Liquid
+                    </span>
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Reflejo especular superior estilo cristal óptico */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[22px]"
+              style={{
+                background:
+                  'linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 34%, transparent 56%)',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Metadatos editoriales minimalistas */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={currentTrack?.spotifyUri || currentTrack?.id || 'idle-meta'}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={IOS_SPRING.snappy}
+            className="mt-6 max-w-[360px] flex flex-col items-center gap-1.5"
+          >
+            <div className="liquify-badge px-2.5 py-1 rounded-full flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-white/80">
+              {currentTrack?.sourceType === 'radio' ? (
+                <Radio className="w-3 h-3 text-emerald-300" />
+              ) : (
+                <Sparkles className="w-3 h-3 text-white/75" />
+              )}
+              <span>{sourceLabel}</span>
+              {(spotifyBpm || currentTrack?.bpm) && (
+                <>
+                  <span className="text-white/30">·</span>
+                  <span className="tabular-nums">{Math.round(spotifyBpm || currentTrack?.bpm || 0)} BPM</span>
+                </>
+              )}
+            </div>
+
+            <h2 className="font-aesthetic text-[22px] sm:text-[26px] font-bold text-white tracking-tight leading-tight line-clamp-1">
+              {currentTrack?.title || 'Cristal Líquido'}
+            </h2>
+            <p className="font-editorial-serif italic text-[17px] sm:text-[19px] text-white/70 leading-snug line-clamp-1">
+              {currentTrack?.artist || 'Reproduce en Spotify, YouTube o audio local'}
+            </p>
+          </motion.div>
+        </AnimatePresence>
+      </motion.div>
+    </div>
+  );
+};
+
+export default LiquidGlassVisualizer;

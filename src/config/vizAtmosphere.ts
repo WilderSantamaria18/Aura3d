@@ -15,7 +15,7 @@ export interface AtmospherePolicy {
 
 export const ATMOSPHERE_POLICY: Partial<Record<VisualizerMode, AtmospherePolicy>> = {
   synthwave: { dust: false, recommended: ['sunset', 'stars'], note: 'Cielo nocturno o atardecer. Ya incluye estrellas propias.' },
-  terrain: { dust: false, recommended: ['sunset', 'light_beams'], note: 'Una atmósfera tras el horizonte separa el relieve del fondo.' },
+  liquid_glass: { dust: false, recommended: ['none', 'light_beams'], note: 'Cristal Líquido genera su propia atmósfera óptica adaptada a la portada.' },
 };
 
 /** ¿Se dibuja el polvo ambiental global en este modo? (true si no hay política: comportamiento original) */

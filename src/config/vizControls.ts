@@ -226,97 +226,77 @@ const SYNTHWAVE: VizModeSchema = {
   ],
 };
 
-// ── Terrain ──────────────────────────────────────────────────────────────────
-const TERRAIN: VizModeSchema = {
-  mode: 'terrain',
-  title: 'Cyber Terrain',
-  cameras: [
-    { id: 'front', label: 'Frontal', hint: 'Vista clásica hacia el horizonte' },
-    { id: 'driver', label: 'Cockpit', hint: 'A ras de suelo, sobre la autopista' },
-    { id: 'drone', label: 'Dron', hint: 'Vuelo bajo entre las crestas' },
-    { id: 'orbit', label: 'Órbita', hint: 'Giro lento alrededor del valle' },
-    { id: 'top', label: 'Cenital', hint: 'Vista de pájaro, estudio topográfico' },
-  ],
+// ── Liquid Glass Stage ───────────────────────────────────────────────────────
+const LIQUID_GLASS: VizModeSchema = {
+  mode: 'liquid_glass',
+  title: 'Cristal Líquido',
+  cameras: [],
   defaultCamera: 'front',
   groups: [
     {
-      id: 'material',
-      title: 'Material',
+      id: 'glass_style',
+      title: 'Escena Óptica',
       controls: [
         {
           kind: 'choice',
-          key: 'terrainStyle',
-          label: 'Estilo de malla',
-          def: 'wireframe',
-          cols: 2,
+          key: 'liquidStyle',
+          label: 'Estilo de visualización',
+          def: 'prism',
+          cols: 3,
           options: [
-            { value: 'wireframe', label: 'Líneas', hint: 'Rejilla vectorial' },
-            { value: 'dual_mesh', label: 'Dual', hint: 'Relleno tenue + líneas' },
-            { value: 'surface', label: 'Superficie', hint: 'Sólido con luz de relieve' },
-            { value: 'points', label: 'Puntos', hint: 'Nube topográfica' },
+            { value: 'prism', label: 'Cristal', hint: 'Anillo espectral líquido alrededor de la portada' },
+            { value: 'horizon', label: 'Onda', hint: 'Cintas armónicas de vidrio minimalista' },
+            { value: 'vinyl_glass', label: 'Vinilo', hint: 'Disco de cristal translúcido en rotación' },
           ],
         },
       ],
     },
     {
-      id: 'terrain',
-      title: 'Terreno',
+      id: 'glass_motion',
+      title: 'Respuesta & Óptica',
       controls: [
-        range('terrainElevation', 'Altura', 0.2, 2.5, 0.1, 1, 'Escala vertical de montañas y valle.'),
-        range('terrainReactivity', 'Respuesta musical', 0, 2, 0.1, 1, 'Cuánto crecen las crestas con graves y medios. 0 = relieve fijo.'),
-        range('terrainRoughness', 'Rugosidad', 0.2, 2.5, 0.1, 1, 'Frecuencia del detalle: bajo = colinas suaves, alto = terreno quebrado.'),
-        range('terrainSpeed', 'Velocidad de avance', 0.2, 3, 0.1, 1, 'Ritmo al que el terreno viene hacia la cámara.'),
-      ],
-    },
-    {
-      id: 'horizon',
-      title: 'Horizonte',
-      controls: [
-        {
-          kind: 'choice',
-          key: 'terrainSunStyle',
-          label: 'Sol',
-          def: 'classic',
-          cols: 2,
-          options: [
-            { value: 'classic', label: 'Disco' },
-            { value: 'corona', label: 'Corona' },
-            { value: 'grid_orb', label: 'Orbe' },
-            { value: 'none', label: 'Sin sol' },
-          ],
-        },
+        range('liquidReactivity', 'Respuesta musical', 0.2, 2.0, 0.1, 1, 'Sensibilidad del espectro y pulso con graves, medios y agudos.'),
+        range('liquidGlassIntensity', 'Refracción y brillo', 0.3, 1.8, 0.1, 1, 'Intensidad de la atmósfera camaleón y reflejos especulares.'),
+        range('liquidFlowSpeed', 'Fluidez ambiental', 0.2, 2.0, 0.1, 1, 'Velocidad de deriva de las caústicas líquidas del fondo.'),
+        range('liquidCoverScale', 'Escala de portada', 0.75, 1.3, 0.05, 1, 'Tamaño del centro óptico de portada en pantalla.'),
       ],
     },
   ],
   presets: [
     {
-      id: 'neon_valley',
-      name: 'Neon Valley',
-      desc: 'Rejilla y vista frontal',
-      camera: 'front',
+      id: 'apple_studio',
+      name: 'Apple Studio',
+      desc: 'Anillo óptico limpio y refracción equilibrada',
       values: {
-        terrainStyle: 'wireframe', terrainElevation: 1, terrainReactivity: 1, terrainRoughness: 1, terrainSpeed: 1,
-        terrainSunStyle: 'classic',
+        liquidStyle: 'prism',
+        liquidReactivity: 1.0,
+        liquidGlassIntensity: 1.0,
+        liquidFlowSpeed: 0.9,
+        liquidCoverScale: 1.0,
       },
     },
     {
-      id: 'low_flight',
-      name: 'Low Flight',
-      desc: 'Cámara cockpit y relieve moderado',
-      camera: 'driver',
+      id: 'midnight_wave',
+      name: 'Onda Minimal',
+      desc: 'Cintas de vidrio líquido para sesiones largas',
       values: {
-        terrainStyle: 'dual_mesh', terrainElevation: 0.7, terrainReactivity: 0.8, terrainRoughness: 1.2, terrainSpeed: 1.6,
-        terrainSunStyle: 'corona',
+        liquidStyle: 'horizon',
+        liquidReactivity: 1.2,
+        liquidGlassIntensity: 1.15,
+        liquidFlowSpeed: 0.8,
+        liquidCoverScale: 0.95,
       },
     },
     {
-      id: 'topographic_study',
-      name: 'Topographic Study',
-      desc: 'Vista cenital y movimiento contenido',
-      camera: 'top',
+      id: 'crystal_vinyl',
+      name: 'Vinilo de Cristal',
+      desc: 'Disco translúcido giratorio con halo espectral',
       values: {
-        terrainStyle: 'points', terrainElevation: 0.6, terrainReactivity: 0.6, terrainRoughness: 0.8, terrainSpeed: 0.5,
-        terrainSunStyle: 'none',
+        liquidStyle: 'vinyl_glass',
+        liquidReactivity: 0.9,
+        liquidGlassIntensity: 1.05,
+        liquidFlowSpeed: 0.75,
+        liquidCoverScale: 1.05,
       },
     },
   ],
@@ -324,7 +304,7 @@ const TERRAIN: VizModeSchema = {
 
 export const VIZ_SCHEMAS: Partial<Record<VisualizerMode, VizModeSchema>> = {
   synthwave: SYNTHWAVE,
-  terrain: TERRAIN,
+  liquid_glass: LIQUID_GLASS,
 };
 
 export function getVizSchema(mode: VisualizerMode): VizModeSchema | null {

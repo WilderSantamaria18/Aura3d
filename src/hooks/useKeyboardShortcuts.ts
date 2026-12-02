@@ -95,7 +95,7 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'CYCLE_VISUALIZER': {
-          const modes = ['blob', 'synthwave', 'terrain'] as const;
+          const modes = ['blob', 'synthwave', 'liquid_glass'] as const;
           const currentIdx = modes.indexOf(visualizerMode as any);
           const nextMode = modes[(currentIdx + 1) % modes.length];
           setVisualizerMode(nextMode);

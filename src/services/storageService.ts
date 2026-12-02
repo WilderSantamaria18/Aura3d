@@ -134,12 +134,12 @@ export const DEFAULT_BLOB_SETTINGS: BlobCustomSettings = {
   warpStarCount: 1500,
   warpFovKick: 1.0,
   warpTwist: 1.0,
-  // Cyber Terrain defaults
-  terrainStyle: 'wireframe',
-  terrainElevation: 1.0,
-  terrainRoughness: 1.0,
-  terrainSunStyle: 'classic',
-  terrainSpeed: 1.0,
+  // Liquid Glass Stage defaults
+  liquidStyle: 'prism',
+  liquidReactivity: 1.0,
+  liquidGlassIntensity: 1.0,
+  liquidFlowSpeed: 1.0,
+  liquidCoverScale: 1.0,
 };
 
 export class StorageService {
@@ -357,8 +357,9 @@ export class StorageService {
 
   public static getVisualizerMode(): VisualizerMode {
     try {
-      const val = localStorage.getItem(STORAGE_KEYS.VISUALIZER_MODE) as VisualizerMode;
-      if (val === 'blob' || val === 'synthwave' || val === 'terrain') {
+      const val = localStorage.getItem(STORAGE_KEYS.VISUALIZER_MODE);
+      if (val === 'terrain') return 'liquid_glass';
+      if (val === 'blob' || val === 'synthwave' || val === 'liquid_glass') {
         return val;
       }
       return 'blob';
@@ -369,7 +370,7 @@ export class StorageService {
 
   public static saveVisualizerMode(mode: VisualizerMode): void {
     try {
-      const safe = mode === 'synthwave' || mode === 'terrain' ? mode : 'blob';
+      const safe = mode === 'synthwave' || mode === 'liquid_glass' ? mode : 'blob';
       localStorage.setItem(STORAGE_KEYS.VISUALIZER_MODE, safe);
     } catch (e) {
       console.warn('Failed to save visualizer mode to LocalStorage', e);

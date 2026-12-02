@@ -13,7 +13,7 @@ export const CameraPresetBar: React.FC = React.memo(() => {
   const setCameraPreset = usePlayerStore((s) => s.setCameraPreset);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
 
-  if (visualizerMode !== 'terrain') return null;
+  if (visualizerMode !== 'synthwave') return null;
 
   const presets: { id: CameraPreset; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'front', label: 'Frontal', icon: Eye },

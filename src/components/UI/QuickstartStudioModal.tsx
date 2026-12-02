@@ -113,7 +113,7 @@ export const QuickstartStudioModal: React.FC = () => {
               {[
                 { id: 'blob', name: 'Rainbow Void', desc: 'Orgánico cromático con deformación FFT' },
                 { id: 'synthwave', name: 'Synthwave 3D', desc: 'Carretera retro y atardecer neón' },
-                { id: 'terrain', name: 'Terreno 3D', desc: 'Ondas Cyberpunk en relieve' },
+                { id: 'liquid_glass', name: 'Cristal Líquido', desc: 'Escenario Liquid Glass para Spotify y YouTube' },
               ].map((v) => (
                 <button
                   key={v.id}

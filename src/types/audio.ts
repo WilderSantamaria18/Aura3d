@@ -1,5 +1,5 @@
 export type AudioSourceType = 'local' | 'spotify' | 'youtube' | 'demo' | 'mic' | 'system' | 'radio';
-export type VisualizerMode = 'blob' | 'synthwave' | 'terrain';
+export type VisualizerMode = 'blob' | 'synthwave' | 'liquid_glass';
 export type VocalMode = 'off' | 'karaoke' | 'acappella';
 export type ReverbPreset = 'off' | 'studio' | 'club' | 'concert' | 'cathedral';
 export type VisualizerShape =
@@ -505,13 +505,12 @@ export interface BlobCustomSettings {
   warpStarCount?: number;
   warpFovKick?: number;
   warpTwist?: number;
-  // ── Cyber Terrain Visualizer Settings ──
-  terrainStyle?: 'wireframe' | 'surface' | 'points' | 'dual_mesh';
-  terrainElevation?: number;
-  terrainRoughness?: number;
-  terrainSunStyle?: 'classic' | 'corona' | 'grid_orb' | 'none';
-  terrainSpeed?: number;
-  terrainReactivity?: number;
+  // ── Liquid Glass Stage Visualizer Settings ──
+  liquidStyle?: 'prism' | 'horizon' | 'vinyl_glass';
+  liquidReactivity?: number;
+  liquidGlassIntensity?: number;
+  liquidFlowSpeed?: number;
+  liquidCoverScale?: number;
   // ── Synthwave (ajustes nuevos) ──
   synthwaveCursor?: number;
   synthwaveCity?: boolean;

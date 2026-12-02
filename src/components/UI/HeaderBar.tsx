@@ -14,7 +14,7 @@ import {
   ChevronDown,
   Layers,
   Radio,
-  Mountain,
+  Droplets,
   Tv,
   SlidersHorizontal,
   Image,
@@ -33,7 +33,7 @@ import { useShallow } from 'zustand/react/shallow';
 const VISUALIZERS = [
   { id: 'blob', name: 'Rainbow Void', shortName: 'Void', icon: Sparkles, desc: 'Núcleo líquido orgánico reactivo' },
   { id: 'synthwave', name: 'Synthwave 3D', shortName: 'Synthwave', icon: Grid, desc: 'Horizonte Outrun con sol y rejilla' },
-  { id: 'terrain', name: 'Terreno 3D', shortName: 'Terreno', icon: Mountain, desc: 'Escultura topográfica en ondas' },
+  { id: 'liquid_glass', name: 'Cristal Líquido', shortName: 'Cristal', icon: Droplets, desc: 'Escenario Liquid Glass para Spotify y YouTube' },
 ] as const;
 
 export const HeaderBar: React.FC = () => {

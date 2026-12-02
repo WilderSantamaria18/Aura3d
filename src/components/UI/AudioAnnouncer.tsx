@@ -91,7 +91,7 @@ export const AudioAnnouncer: React.FC = () => {
         blob: 'Rainbow Void Shaders',
         synthwave: 'Synthwave 3D Grid',
         warp: 'Hypersonic Warp Tunnel',
-        terrain: 'Cyberpunk 3D Terrain',
+        liquid_glass: 'Cristal Líquido (Liquid Glass)',
         orb: 'Orb Plasma',
         blackhole: 'Black Hole',
         sphere3d: 'Esfera de partículas',

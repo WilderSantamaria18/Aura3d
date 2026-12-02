@@ -490,7 +490,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   setVisualizerMode: (visualizerMode) => {
-    const safeMode = visualizerMode === 'synthwave' || visualizerMode === 'terrain' ? visualizerMode : 'blob';
+    const safeMode =
+      visualizerMode === 'synthwave' || visualizerMode === 'liquid_glass'
+        ? visualizerMode
+        : (visualizerMode as string) === 'terrain'
+          ? 'liquid_glass'
+          : 'blob';
     StorageService.saveVisualizerMode(safeMode);
     const state = get();
     const activeShape = safeMode === 'blob' ? state.blobShape : state.sphereShape;

@@ -49,7 +49,7 @@ const WallpaperPanel = lazy(loadWallpaperPanel);
 
 const RainbowBlobVisualizer = lazy(() => import('./components/Visualizers/RainbowBlobVisualizer'));
 const SynthwaveGridVisualizer = lazy(() => import('./components/Visualizers/SynthwaveGridVisualizer'));
-const TerrainVisualizer = lazy(() => import('./components/Visualizers/TerrainVisualizer'));
+const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
 const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
 const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
 const PlaylistSidebar = lazy(() => import('./components/UI/PlaylistSidebar'));
@@ -337,8 +337,8 @@ export const App: React.FC = () => {
               >
                 {visualizerMode === 'synthwave' ? (
                   <SynthwaveGridVisualizer />
-                ) : visualizerMode === 'terrain' ? (
-                  <TerrainVisualizer />
+                ) : visualizerMode === 'liquid_glass' ? (
+                  <LiquidGlassVisualizer />
                 ) : (
                   <RainbowBlobVisualizer />
                 )}
