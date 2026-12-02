@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useWallpaperStore } from '../../stores/wallpaperStore';
+import { useAestheticStore, type LiquifyCoverAnim } from '../../stores/aestheticStore';
 import type { BackgroundAtmosphere } from '../../types/audio';
 import {
   Image,
@@ -47,6 +48,36 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
       lucidPrimaryColor: s.lucidPrimaryColor,
       mouseEffectsEnabled: s.mouseEffectsEnabled,
       toggleMouseEffects: s.toggleMouseEffects,
+    }))
+  );
+
+  const {
+    liquifyRefraction,
+    liquifyVinylMode,
+    liquifyTonearm,
+    liquifyCoverAnim,
+    liquifyPlaybarEq,
+    liquifyCoverTiles,
+    setLiquifyRefraction,
+    setLiquifyVinylMode,
+    setLiquifyTonearm,
+    setLiquifyCoverAnim,
+    setLiquifyPlaybarEq,
+    setLiquifyCoverTiles,
+  } = useAestheticStore(
+    useShallow((s) => ({
+      liquifyRefraction: s.liquifyRefraction,
+      liquifyVinylMode: s.liquifyVinylMode,
+      liquifyTonearm: s.liquifyTonearm,
+      liquifyCoverAnim: s.liquifyCoverAnim,
+      liquifyPlaybarEq: s.liquifyPlaybarEq,
+      liquifyCoverTiles: s.liquifyCoverTiles,
+      setLiquifyRefraction: s.setLiquifyRefraction,
+      setLiquifyVinylMode: s.setLiquifyVinylMode,
+      setLiquifyTonearm: s.setLiquifyTonearm,
+      setLiquifyCoverAnim: s.setLiquifyCoverAnim,
+      setLiquifyPlaybarEq: s.setLiquifyPlaybarEq,
+      setLiquifyCoverTiles: s.setLiquifyCoverTiles,
     }))
   );
 
@@ -154,7 +185,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
           />
 
           <div
-            className={`fixed inset-x-3 top-14 max-w-[400px] mx-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-[388px] sm:max-w-[calc(100vw-24px)] max-h-[min(540px,calc(100vh-4.5rem))] overflow-y-auto custom-scrollbar ios-glass-sheet rounded-[26px] p-4 z-50 flex flex-col gap-3 animate-in fade-in zoom-in-95 select-none text-white font-sans transition-opacity duration-200 ${
+            className={`fixed inset-x-3 top-14 max-w-[400px] mx-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-[388px] sm:max-w-[calc(100vw-24px)] max-h-[min(540px,calc(100vh-4.5rem))] overflow-y-auto custom-scrollbar ios-glass-sheet liquify-refract-soft liquify-popup-enter rounded-[22px] p-4 z-50 flex flex-col gap-3 select-none text-white font-sans transition-opacity duration-200 ${
               isPreviewing ? 'opacity-25 hover:opacity-100' : 'opacity-100'
             }`}
             style={
@@ -669,6 +700,106 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                   >
                     {mouseEffectsEnabled ? 'Activo' : 'Eco (Off)'}
                   </button>
+                </div>
+
+                {/* ── Estética Liquify (Refracción SVG, Vinilo, Mini-EQ, Cover Tiles) ── */}
+                <div className="liquify-card flex flex-col gap-2 p-2.5 rounded-xl">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-semibold text-white/85 uppercase tracking-wider">
+                      Estética Liquify
+                    </span>
+                    <span className="liquify-badge text-[9px] px-1.5 py-0.5 rounded-full text-white/75 font-mono">
+                      Liquid Glass
+                    </span>
+                  </div>
+
+                  {[
+                    {
+                      label: 'Refracción Óptica SVG',
+                      desc: 'Lente cromática en Dock y tarjetas (auto-off en Eco)',
+                      checked: liquifyRefraction,
+                      onToggle: () => setLiquifyRefraction(!liquifyRefraction),
+                    },
+                    {
+                      label: 'Mini-EQ sobre el Dock',
+                      desc: 'Espectro reactivo acoplado al borde superior',
+                      checked: liquifyPlaybarEq,
+                      onToggle: () => setLiquifyPlaybarEq(!liquifyPlaybarEq),
+                    },
+                    {
+                      label: 'Carátula Vinilo + Tonearm',
+                      desc: 'Disco giratorio con surcos y brazo fonocaptor',
+                      checked: liquifyVinylMode,
+                      onToggle: () => setLiquifyVinylMode(!liquifyVinylMode),
+                    },
+                    {
+                      label: 'Fondo Cover Tiles',
+                      desc: 'Discos de carátula difuminados contrarrotantes',
+                      checked: liquifyCoverTiles,
+                      onToggle: () => setLiquifyCoverTiles(!liquifyCoverTiles),
+                    },
+                  ].map((item) => (
+                    <div key={item.label} className="flex items-center justify-between gap-2 py-0.5">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-white/90 leading-tight">{item.label}</div>
+                        <div className="text-[9px] text-white/45 leading-tight truncate">{item.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={item.checked}
+                        onClick={item.onToggle}
+                        className={`relative w-9 h-5 rounded-full shrink-0 transition-colors cursor-pointer ${
+                          item.checked ? 'bg-[#34c759]' : 'bg-white/15'
+                        }`}
+                      >
+                        <span
+                          className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200"
+                          style={{ transform: item.checked ? 'translateX(16px)' : 'translateX(0)' }}
+                        />
+                      </button>
+                    </div>
+                  ))}
+
+                  {liquifyVinylMode && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                      <span className="text-[10.5px] text-white/75">Brazo fonocaptor (Tonearm)</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={liquifyTonearm}
+                        onClick={() => setLiquifyTonearm(!liquifyTonearm)}
+                        className={`relative w-9 h-5 rounded-full shrink-0 transition-colors cursor-pointer ${
+                          liquifyTonearm ? 'bg-[#34c759]' : 'bg-white/15'
+                        }`}
+                      >
+                        <span
+                          className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200"
+                          style={{ transform: liquifyTonearm ? 'translateX(16px)' : 'translateX(0)' }}
+                        />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                    <span className="text-[10.5px] font-mono text-white/70">Cambio de Carátula</span>
+                    <div className="liquify-segment-track flex rounded-full p-0.5">
+                      {(['flip', 'swipe', 'off'] as LiquifyCoverAnim[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setLiquifyCoverAnim(mode)}
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase transition-all cursor-pointer ${
+                            liquifyCoverAnim === mode
+                              ? 'ios-pill-active text-white font-semibold'
+                              : 'text-white/45 hover:text-white'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Quick Reset to Defaults */}

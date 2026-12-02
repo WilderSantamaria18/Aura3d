@@ -14,21 +14,24 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
  */
 export const LivingAlbumBackdrop: React.FC = () => {
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const liquifyCoverTiles = useAestheticStore((s) => s.liquifyCoverTiles);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const hasStarted = usePlayerStore((s) => s.hasStarted);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
+  const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const currentWallpaper = useWallpaperStore((s) => s.currentWallpaper);
   const palette = useChameleonPalette();
 
-  // No duplicar capas GPU cuando Cover Flow está encima, Cristal Líquido pinta su propio fondo
+  // No duplicar capas GPU cuando Cover Flow / Video Theater están encima, Cristal Líquido pinta su propio fondo
   // o el usuario tiene un wallpaper 4K activo.
   if (
     !livingAlbumBackdrop ||
     !hasStarted ||
     currentWallpaper ||
     isCoverFlowOpen ||
+    isVideoTheaterOpen ||
     visualizerMode === 'liquid_glass'
   ) {
     return null;
@@ -36,6 +39,21 @@ export const LivingAlbumBackdrop: React.FC = () => {
 
   const coverUrl = currentTrack?.coverUrl;
   const coverKey = currentTrack?.id || `${palette.primary}-${palette.secondary}`;
+
+  if (liquifyCoverTiles && coverUrl) {
+    return (
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden transition-opacity duration-500">
+        <div
+          className={`liquify-animated-tile liquify-animated-tile--a ${!isPlaying ? 'is-paused' : ''}`}
+          style={{ backgroundImage: `url(${coverUrl})` }}
+        />
+        <div
+          className={`liquify-animated-tile liquify-animated-tile--b ${!isPlaying ? 'is-paused' : ''}`}
+          style={{ backgroundImage: `url(${coverUrl})` }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden">

@@ -861,6 +861,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
                 {lyrics.map((line, index) => {
                   const isActive = index === activeIndex && activeLineIndex >= 0;
+                  const isJustPassed = activeLineIndex > 0 && index === activeIndex - 1;
                   const isHovered = hoveredLineIndex === index;
                   const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.abs(index);
                   const eLine = enhancedLines[index];
@@ -876,10 +877,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                       onMouseEnter={() => setHoveredLineIndex(index)}
                       onMouseLeave={() => setHoveredLineIndex(null)}
                       className={`group relative cursor-pointer transition-transform transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] py-4 px-5 sm:px-6 rounded-3xl ${isActive
-                        ? 'scale-[1.03] -translate-y-1 liquify-card'
-                        : isHovered
-                          ? 'scale-[1.015] bg-white/[0.04]'
-                          : ''
+                        ? 'scale-[1.03] -translate-y-1 liquify-card liquify-lyric-active'
+                        : isJustPassed
+                          ? 'liquify-lyric-past'
+                          : isHovered
+                            ? 'scale-[1.015] bg-white/[0.04]'
+                            : ''
                         }`}
                       style={{
                         opacity: isActive ? 1 : isHovered ? 0.95 : Math.max(0.18, 0.72 - distance * 0.15),

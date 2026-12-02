@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Music, SkipForward } from 'lucide-react';
+import { SkipForward } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
@@ -8,6 +8,7 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { getNextTrackFromDeck, isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { IOS_SPRING } from '../../motion/iosSprings';
+import { LiquifyCoverArt } from './LiquifyCoverArt';
 
 interface NextSongGlassCardProps {
   shouldHideUI: boolean;
@@ -32,6 +33,7 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
     isBlobPanelOpen,
     isVisualizerSettingsOpen,
     isMiniPlayerOpen,
+    isVideoTheaterOpen,
   } = usePlayerStore(
     useShallow((s) => ({
       hasStarted: s.hasStarted,
@@ -44,6 +46,7 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
       isBlobPanelOpen: s.isBlobPanelOpen,
       isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
       isMiniPlayerOpen: s.isMiniPlayerOpen,
+      isVideoTheaterOpen: s.isVideoTheaterOpen,
     }))
   );
 
@@ -79,6 +82,7 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
     isBlobPanelOpen ||
     isVisualizerSettingsOpen ||
     isMiniPlayerOpen ||
+    isVideoTheaterOpen ||
     !nextTrack;
 
   const handlePlayNextTrack = () => {
@@ -105,35 +109,19 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = ({ shouldHide
           onClick={handlePlayNextTrack}
           title={`Reproducir siguiente: ${nextTrack.title} — ${nextTrack.artist}`}
           aria-label={`Siguiente canción: ${nextTrack.title} de ${nextTrack.artist}`}
-          className="fixed bottom-6 right-5 z-40 hidden xl:flex items-center gap-3 h-[68px] max-w-[258px] pl-2.5 pr-3.5 rounded-[22px] ios-glass-chrome ios-press cursor-pointer text-left select-none group pointer-events-auto"
+          className="fixed bottom-6 right-5 z-40 hidden xl:flex items-center gap-3 h-[68px] max-w-[258px] pl-2.5 pr-3.5 rounded-[20px] ios-glass-chrome liquify-refract liquify-card-spring cursor-pointer text-left select-none group pointer-events-auto"
+          style={{ boxShadow: '0 18px 40px -14px rgba(0,0,0,0.72), var(--liquify-shadow)' }}
         >
-          {/* Carátula con Liquify 3D Cover Flip al cambiar la siguiente canción */}
-          <div
-            className="relative w-[48px] h-[48px] rounded-[13px] overflow-hidden shrink-0 transition-transform duration-200 group-hover:scale-105"
-            style={{ perspective: 480, boxShadow: 'var(--liquify-shadow)' }}
-          >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={nextTrack.id}
-                initial={{ rotateY: -90, opacity: 0.4 }}
-                animate={{ rotateY: 0, opacity: 1 }}
-                exit={{ rotateY: 90, opacity: 0.4 }}
-                transition={{ duration: 0.34, ease: [0.2, 0.8, 0.2, 1] }}
-                className="w-full h-full flex items-center justify-center bg-white/[0.06]"
-              >
-                {nextTrack.coverUrl ? (
-                  <img
-                    src={nextTrack.coverUrl}
-                    alt=""
-                    draggable={false}
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Music className="w-4 h-4 text-white/45" />
-                )}
-              </motion.div>
-            </AnimatePresence>
+          {/* Carátula con Liquify Cover Flip / Swipe y bisel especular */}
+          <div className="transition-transform duration-200 group-hover:scale-[1.08] shrink-0">
+            <LiquifyCoverArt
+              trackKey={nextTrack.id}
+              coverUrl={nextTrack.coverUrl}
+              allowVinyl={false}
+              roundedClass="rounded-[13px]"
+              className="w-[48px] h-[48px]"
+              iconSizeClass="w-4 h-4"
+            />
           </div>
 
           <div className="min-w-0 flex-1">

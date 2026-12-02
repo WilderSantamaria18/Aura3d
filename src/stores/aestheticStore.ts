@@ -61,12 +61,26 @@ export function getStudioMood(id: StudioMoodId): StudioMood {
   return STUDIO_MOODS.find((m) => m.id === id) || STUDIO_MOODS[0];
 }
 
+export type LiquifyCoverAnim = 'flip' | 'swipe' | 'off';
+
 interface AestheticState {
   edgeLightMode: EdgeLightMode;
   studioMood: StudioMoodId;
   isCoverFlowOpen: boolean;
   livingAlbumBackdrop: boolean;
   floatingLyricsStrip: boolean;
+  /** Refracción óptica SVG con aberración cromática RGB (Liquify glassSurface) */
+  liquifyRefraction: boolean;
+  /** Carátula giratoria estilo vinilo con surcos radiales */
+  liquifyVinylMode: boolean;
+  /** Brazo fonocaptor SVG metálico sobre el vinilo */
+  liquifyTonearm: boolean;
+  /** Animación de cambio de carátula: flip 3D, swipe con overshoot u off */
+  liquifyCoverAnim: LiquifyCoverAnim;
+  /** Mini-EQ reactivo acoplado al borde superior del Dock flotante */
+  liquifyPlaybarEq: boolean;
+  /** Fondo animado de discos de carátula contrarrotantes (Liquify Cover Tiles) */
+  liquifyCoverTiles: boolean;
   setEdgeLightMode: (mode: EdgeLightMode) => void;
   cycleEdgeLightMode: () => void;
   setStudioMood: (mood: StudioMoodId) => void;
@@ -76,6 +90,12 @@ interface AestheticState {
   toggleLivingAlbumBackdrop: () => void;
   setFloatingLyricsStrip: (enabled: boolean) => void;
   toggleFloatingLyricsStrip: () => void;
+  setLiquifyRefraction: (enabled: boolean) => void;
+  setLiquifyVinylMode: (enabled: boolean) => void;
+  setLiquifyTonearm: (enabled: boolean) => void;
+  setLiquifyCoverAnim: (mode: LiquifyCoverAnim) => void;
+  setLiquifyPlaybarEq: (enabled: boolean) => void;
+  setLiquifyCoverTiles: (enabled: boolean) => void;
 }
 
 const STORAGE_KEY = 'aura3d_aesthetic_v2';
@@ -83,8 +103,32 @@ const EDGE_MODES: EdgeLightMode[] = ['perimeter25', 'orbit', 'pulse', 'off'];
 
 type PersistedAesthetic = Pick<
   AestheticState,
-  'edgeLightMode' | 'studioMood' | 'livingAlbumBackdrop' | 'floatingLyricsStrip'
+  | 'edgeLightMode'
+  | 'studioMood'
+  | 'livingAlbumBackdrop'
+  | 'floatingLyricsStrip'
+  | 'liquifyRefraction'
+  | 'liquifyVinylMode'
+  | 'liquifyTonearm'
+  | 'liquifyCoverAnim'
+  | 'liquifyPlaybarEq'
+  | 'liquifyCoverTiles'
 >;
+
+function snapshotPersisted(s: AestheticState): PersistedAesthetic {
+  return {
+    edgeLightMode: s.edgeLightMode,
+    studioMood: s.studioMood,
+    livingAlbumBackdrop: s.livingAlbumBackdrop,
+    floatingLyricsStrip: s.floatingLyricsStrip,
+    liquifyRefraction: s.liquifyRefraction,
+    liquifyVinylMode: s.liquifyVinylMode,
+    liquifyTonearm: s.liquifyTonearm,
+    liquifyCoverAnim: s.liquifyCoverAnim,
+    liquifyPlaybarEq: s.liquifyPlaybarEq,
+    liquifyCoverTiles: s.liquifyCoverTiles,
+  };
+}
 
 function loadSaved(): Partial<PersistedAesthetic> {
   if (typeof window === 'undefined') return {};
@@ -114,16 +158,16 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
   isCoverFlowOpen: false,
   livingAlbumBackdrop: initial.livingAlbumBackdrop ?? true,
   floatingLyricsStrip: initial.floatingLyricsStrip ?? true,
+  liquifyRefraction: initial.liquifyRefraction ?? true,
+  liquifyVinylMode: initial.liquifyVinylMode ?? false,
+  liquifyTonearm: initial.liquifyTonearm ?? true,
+  liquifyCoverAnim: initial.liquifyCoverAnim ?? 'flip',
+  liquifyPlaybarEq: initial.liquifyPlaybarEq ?? true,
+  liquifyCoverTiles: initial.liquifyCoverTiles ?? false,
 
   setEdgeLightMode: (edgeLightMode) => {
     set({ edgeLightMode });
-    const s = get();
-    persist({
-      edgeLightMode,
-      studioMood: s.studioMood,
-      livingAlbumBackdrop: s.livingAlbumBackdrop,
-      floatingLyricsStrip: s.floatingLyricsStrip,
-    });
+    persist(snapshotPersisted(get()));
   },
 
   cycleEdgeLightMode: () => {
@@ -134,13 +178,7 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
 
   setStudioMood: (studioMood) => {
     set({ studioMood });
-    const s = get();
-    persist({
-      edgeLightMode: s.edgeLightMode,
-      studioMood,
-      livingAlbumBackdrop: s.livingAlbumBackdrop,
-      floatingLyricsStrip: s.floatingLyricsStrip,
-    });
+    persist(snapshotPersisted(get()));
   },
 
   setCoverFlowOpen: (isCoverFlowOpen) => set({ isCoverFlowOpen }),
@@ -148,27 +186,45 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
 
   setLivingAlbumBackdrop: (livingAlbumBackdrop) => {
     set({ livingAlbumBackdrop });
-    const s = get();
-    persist({
-      edgeLightMode: s.edgeLightMode,
-      studioMood: s.studioMood,
-      livingAlbumBackdrop,
-      floatingLyricsStrip: s.floatingLyricsStrip,
-    });
+    persist(snapshotPersisted(get()));
   },
 
   toggleLivingAlbumBackdrop: () => get().setLivingAlbumBackdrop(!get().livingAlbumBackdrop),
 
   setFloatingLyricsStrip: (floatingLyricsStrip) => {
     set({ floatingLyricsStrip });
-    const s = get();
-    persist({
-      edgeLightMode: s.edgeLightMode,
-      studioMood: s.studioMood,
-      livingAlbumBackdrop: s.livingAlbumBackdrop,
-      floatingLyricsStrip,
-    });
+    persist(snapshotPersisted(get()));
   },
 
   toggleFloatingLyricsStrip: () => get().setFloatingLyricsStrip(!get().floatingLyricsStrip),
+
+  setLiquifyRefraction: (liquifyRefraction) => {
+    set({ liquifyRefraction });
+    persist(snapshotPersisted(get()));
+  },
+
+  setLiquifyVinylMode: (liquifyVinylMode) => {
+    set({ liquifyVinylMode });
+    persist(snapshotPersisted(get()));
+  },
+
+  setLiquifyTonearm: (liquifyTonearm) => {
+    set({ liquifyTonearm });
+    persist(snapshotPersisted(get()));
+  },
+
+  setLiquifyCoverAnim: (liquifyCoverAnim) => {
+    set({ liquifyCoverAnim });
+    persist(snapshotPersisted(get()));
+  },
+
+  setLiquifyPlaybarEq: (liquifyPlaybarEq) => {
+    set({ liquifyPlaybarEq });
+    persist(snapshotPersisted(get()));
+  },
+
+  setLiquifyCoverTiles: (liquifyCoverTiles) => {
+    set({ liquifyCoverTiles });
+    persist(snapshotPersisted(get()));
+  },
 }));

@@ -53,7 +53,9 @@ import { audioEngine } from '../../services/audioEngine';
 import { StorageService } from '../../services/storageService';
 import { StereoVuMeter } from './StereoVuMeter';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { HolographicAlbumSleeve } from './HolographicAlbumSleeve';
+import { LiquifyCoverArt } from './LiquifyCoverArt';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
 // ── Time formatter helper ─────────────────────────────────────────────────────
@@ -617,6 +619,8 @@ export const MiniPlayer: React.FC = () => {
 
   // ── Accent Color Resolution (Chameleon Artwork Adaptive) ───────────────────
   const palette = useChameleonPalette();
+  const liquifyVinylMode = useAestheticStore((s) => s.liquifyVinylMode);
+  const setLiquifyVinylMode = useAestheticStore((s) => s.setLiquifyVinylMode);
   const accentColor = isLucid ? (lucidTheme?.primary || palette.primary) : palette.primary;
 
   // ── Source Badge (Ultra-Clean Liquid Glass Micro-Pill) ──────────────────────
@@ -1225,18 +1229,57 @@ export const MiniPlayer: React.FC = () => {
                         </div>
                       </div>
                     ) : (
-                      /* Apple Holographic 3D Album Sleeve & Conic Glare Vinyl Disc */
-                      <div className="flex flex-col items-center gap-2 pt-1">
-                        <HolographicAlbumSleeve
-                          coverUrl={coverUrl}
-                          title={title}
-                          artist={artist}
-                          isPlaying={isPlaying}
-                          accentColor={accentColor}
-                          palette={palette}
-                          isVideoTrack={isVideoTrack}
-                          onShowVideo={() => setPrefersArtwork(false)}
-                        />
+                      /* Apple Holographic 3D Album Sleeve o Vinilo Realista Liquify con Tonearm SVG */
+                      <div className="flex flex-col items-center gap-2 pt-1 relative">
+                        {liquifyVinylMode ? (
+                          <div className="relative flex items-center justify-center py-1">
+                            <LiquifyCoverArt
+                              trackKey={currentTrack?.id || title}
+                              coverUrl={coverUrl}
+                              alt={title}
+                              isPlaying={isPlaying}
+                              allowVinyl={true}
+                              showTonearm={true}
+                              className="w-[216px] h-[216px] sm:w-[236px] sm:h-[236px]"
+                              iconSizeClass="w-10 h-10"
+                            />
+                            {isVideoTrack && (
+                              <button
+                                type="button"
+                                onClick={() => setPrefersArtwork(false)}
+                                className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/70 border border-white/15 text-[10px] font-mono text-white/90 hover:text-white cursor-pointer"
+                              >
+                                Ver Video
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <HolographicAlbumSleeve
+                            coverUrl={coverUrl}
+                            title={title}
+                            artist={artist}
+                            isPlaying={isPlaying}
+                            accentColor={accentColor}
+                            palette={palette}
+                            isVideoTrack={isVideoTrack}
+                            onShowVideo={() => setPrefersArtwork(false)}
+                          />
+                        )}
+
+                        {/* Botón discreto para alternar Vinilo Liquify / Funda 3D */}
+                        <button
+                          type="button"
+                          onClick={() => setLiquifyVinylMode(!liquifyVinylMode)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono transition-colors cursor-pointer ${
+                            liquifyVinylMode
+                              ? 'ios-pill-active text-white'
+                              : 'bg-white/[0.06] text-white/60 hover:text-white border border-white/10'
+                          }`}
+                          title={liquifyVinylMode ? 'Cambiar a funda holográfica' : 'Activar disco de vinilo Liquify con brazo fonocaptor'}
+                        >
+                          <Disc3 className={`w-3 h-3 ${liquifyVinylMode && isPlaying ? 'animate-spin' : ''}`} />
+                          <span>{liquifyVinylMode ? 'Vinilo Liquify' : 'Modo Vinilo'}</span>
+                        </button>
 
                         {/* Track Info */}
                         <div className="flex flex-col items-center text-center w-full px-2 mt-1">

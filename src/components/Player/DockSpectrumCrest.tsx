@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { AudioEngine } from '../../services/audioEngine';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
-import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 
 const BAR_COUNT = 64;
 
@@ -17,16 +17,15 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
+  const liquifyPlaybarEq = useAestheticStore((s) => s.liquifyPlaybarEq);
   const palette = useChameleonPalette();
 
-  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const enabled = liquifyPlaybarEq && effectiveTier !== 'eco';
   const bpm = currentTrack?.bpm && currentTrack.bpm > 50 ? currentTrack.bpm : 118;
 
   const stateRef = useRef({
     isPlaying,
-    spotifyActive,
     bpm,
     primary: palette.primary,
     secondary: palette.secondary,
@@ -36,15 +35,15 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
   useEffect(() => {
     stateRef.current = {
       isPlaying,
-      spotifyActive,
       bpm,
       primary: palette.primary,
       secondary: palette.secondary,
       tier: effectiveTier,
     };
-  }, [isPlaying, spotifyActive, bpm, palette.primary, palette.secondary, effectiveTier]);
+  }, [isPlaying, bpm, palette.primary, palette.secondary, effectiveTier]);
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
@@ -102,7 +101,7 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
             const bin = Math.min(f.raw.length - 1, Math.floor(Math.pow(norm, 1.35) * (f.raw.length * 0.55)));
             target = (f.raw[bin] || 0) / 255;
             target = Math.min(1, target * (1.1 - norm * 0.25));
-          } else if (st.spotifyActive) {
+          } else {
             const wave =
               0.42 +
               0.32 * Math.sin(nowSec * (3.6 + norm * 2.4) + i * 0.34) +
@@ -184,7 +183,9 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
       document.removeEventListener('visibilitychange', onVisibility);
       ro?.disconnect();
     };
-  }, [isPlaying]);
+  }, [enabled, isPlaying]);
+
+  if (!enabled) return null;
 
   return (
     <canvas
