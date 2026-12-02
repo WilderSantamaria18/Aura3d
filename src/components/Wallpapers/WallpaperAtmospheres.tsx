@@ -40,7 +40,7 @@ export const WallpaperAtmospheres: React.FC = () => {
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between text-xs font-mono text-white/60">
           <span className="uppercase tracking-wider">Efecto Atmosférico Principal</span>
-          <span className="text-cyan-300 font-bold capitalize">
+          <span className="text-white font-bold capitalize">
             {ATMOSPHERE_MODES.find((m) => m.id === currentAtmosphere)?.label || currentAtmosphere}
           </span>
         </div>
@@ -53,15 +53,15 @@ export const WallpaperAtmospheres: React.FC = () => {
                 key={mode.id}
                 type="button"
                 onClick={() => updateBlobSettings({ backgroundAtmosphere: mode.id })}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ios-press flex flex-col justify-between ${
                   isActive
-                    ? 'bg-cyan-500/20 text-white border-cyan-400 shadow-[0_0_15px_rgba(0,229,255,0.2)]'
-                    : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:text-white hover:bg-white/[0.06] hover:border-white/20'
+                    ? 'bg-white/14 text-white border-white/45 shadow-[var(--liquify-shadow-soft)]'
+                    : 'liquify-card text-white/70 border-white/[0.08] hover:text-white hover:bg-white/[0.06] hover:border-white/20'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="text-xs font-bold font-mono">{mode.label}</span>
-                  {isActive && <Check className="w-3.5 h-3.5 text-cyan-300 stroke-[3]" />}
+                  <span className="font-aesthetic text-xs font-bold">{mode.label}</span>
+                  {isActive && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
                 </div>
                 <p className="text-[10px] text-white/50 leading-tight">{mode.desc}</p>
               </button>
@@ -72,15 +72,15 @@ export const WallpaperAtmospheres: React.FC = () => {
 
       {/* Atmospheric Speed & Glow Controls */}
       {currentAtmosphere !== 'none' && (
-        <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-black/40 border border-white/10">
+        <div className="flex flex-col gap-3 p-3.5 rounded-2xl liquify-card">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-bold text-white/80">Dinámica del Efecto</span>
+            <span className="text-xs font-mono font-bold text-white/85">Dinámica del Efecto</span>
             <button
               type="button"
               onClick={handleResetAtmosphere}
-              className="flex items-center gap-1 text-[10px] font-mono text-white/50 hover:text-white transition-colors"
+              className="flex items-center gap-1 text-[10px] font-mono text-white/55 hover:text-white transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3 text-cyan-400" />
+              <RotateCcw className="w-3 h-3 text-white/75" />
               <span>Restablecer</span>
             </button>
           </div>
@@ -88,10 +88,10 @@ export const WallpaperAtmospheres: React.FC = () => {
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-[11px] font-mono text-white/60">
               <div className="flex items-center gap-1">
-                <Gauge className="w-3 h-3 text-cyan-400" />
+                <Gauge className="w-3 h-3 text-white/75" />
                 <span>Velocidad de Movimiento</span>
               </div>
-              <span className="text-cyan-300 font-mono font-bold">{speed.toFixed(2)}x</span>
+              <span className="text-white font-mono font-bold tabular-nums">{speed.toFixed(2)}x</span>
             </div>
             <input
               type="range"
@@ -100,7 +100,7 @@ export const WallpaperAtmospheres: React.FC = () => {
               step="0.10"
               value={speed}
               onChange={(e) => updateBlobSettings({ atmosphereSpeed: parseFloat(e.target.value) })}
-              className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+              className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
             />
           </div>
 

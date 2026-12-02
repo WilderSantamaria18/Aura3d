@@ -74,7 +74,7 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
     <div
       className={`group glass-card !p-0 overflow-hidden flex flex-col transition-all ${
         isApplied
-          ? '!border-cyan-400/50 shadow-[0_0_0_1.5px_rgba(6,182,212,0.45),0_16px_40px_-8px_rgba(6,182,212,0.3)]'
+          ? '!border-white/50 shadow-[var(--glass-shadow-sm)]'
           : 'hover:border-white/25'
       }`}
     >
@@ -98,11 +98,11 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
         {/* Top Badges & Actions */}
         <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-auto z-10">
           <div className="flex items-center gap-1.5">
-            <span className="px-2.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider bg-black/50 text-white backdrop-blur-xl border border-white/20 shadow-sm">
+            <span className="px-2.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider bg-black/65 text-white border border-white/20">
               {item.style}
             </span>
             {item.aspectRatio && (
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold text-cyan-300 bg-black/60 backdrop-blur-xl border border-cyan-400/30 shadow-sm">
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold text-white/90 bg-black/65 border border-white/20">
                 {item.aspectRatio}
               </span>
             )}
@@ -112,10 +112,10 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
             <button
               type="button"
               onClick={handleFavoriteClick}
-              className={`p-2 rounded-full backdrop-blur-xl transition-all btn-spring shadow-md ${
+              className={`p-2 rounded-full transition-all btn-spring shadow-md ${
                 isFavorite
-                  ? 'bg-rose-500/80 text-white border border-white/30'
-                  : 'bg-black/50 border border-white/20 text-white/80 hover:text-white hover:bg-black/70'
+                  ? 'bg-rose-500/85 text-white border border-white/30'
+                  : 'bg-black/60 border border-white/20 text-white/80 hover:text-white hover:bg-black/80'
               }`}
               title="Guardar en favoritos"
             >
@@ -124,10 +124,10 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
           )}
         </div>
 
-        {/* Applied Badge Indicator with Luminous Beacon */}
+        {/* Applied Badge Indicator */}
         {isApplied && (
-          <div className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-400/95 backdrop-blur-md border border-white/40 text-black font-mono font-bold text-[9px] shadow-[0_0_12px_rgba(6,182,212,0.65)] z-10">
-            <span className="w-1.5 h-1.5 rounded-full bg-black animate-ping" />
+          <div className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white text-[#05080f] font-mono font-bold text-[9px] shadow-md z-10">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
             <span>ACTIVO</span>
           </div>
         )}
@@ -163,7 +163,7 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
             onClick={handleApplyClick}
             className="glass-btn is-active btn-spring flex items-center gap-1 px-3.5 py-1.5 text-white text-[11px] font-bold"
           >
-            <Sparkles className="w-3 h-3 fill-current text-cyan-300" />
+            <Sparkles className="w-3 h-3 fill-current text-white" />
             <span>Aplicar</span>
           </button>
         </div>
@@ -172,7 +172,7 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
       {/* Meta info */}
       <div className="p-2.5 flex items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5 min-w-0">
-          <h4 className="text-xs font-bold text-white tracking-tight truncate" title={title}>
+          <h4 className="font-aesthetic text-xs font-bold text-white tracking-tight truncate" title={title}>
             {title}
           </h4>
           <p className="text-[10px] text-white/50 truncate">
@@ -180,9 +180,8 @@ export const WallpaperCard: React.FC<WallpaperCardProps> = ({
           </p>
         </div>
 
-        {/* Quick Style Glow Pill */}
         <div className="flex-shrink-0">
-          <span className="w-2 h-2 rounded-full block bg-gradient-to-tr from-cyan-400 to-fuchsia-400 opacity-70 group-hover:opacity-100 transition-opacity shadow-[0_0_8px_rgba(6,182,212,0.4)]" />
+          <span className="w-2 h-2 rounded-full block bg-white/60 opacity-70 group-hover:opacity-100 transition-opacity" />
         </div>
       </div>
     </div>

@@ -113,7 +113,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
           onClick={() => setIsOpen(!isOpen)}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] text-xs font-sans transition-all duration-200 border active:scale-[0.97] ${
             isOpen || hasActiveBg
-              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/20'
+              ? 'ios-pill-active text-white border-white/25'
               : 'bg-white/[0.03] text-white/70 hover:text-white border-white/[0.08] hover:bg-white/[0.06]'
           }`}
           style={
@@ -145,7 +145,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
         <>
           {/* Mobile backdrop for safe click-away */}
           <div
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] sm:hidden"
+            className="fixed inset-0 z-40 bg-black/55 sm:hidden"
             onClick={() => {
               setIsOpen(false);
               setIsPreviewing(false);
@@ -270,9 +270,9 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                   <button
                     type="button"
                     onClick={() => bgFileInputRef.current?.click()}
-                    className="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-mono text-white/90 transition-all hover:border-cyan-400/40 active:scale-[0.98]"
+                    className="liquify-card flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-mono text-white/90 transition-all hover:border-white/25 active:scale-[0.98]"
                   >
-                    <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                    <Upload className="w-3.5 h-3.5 text-white/75" />
                     <span className="truncate">
                       {blobSettings.customBackgroundImage ? 'Cambiar Imagen' : 'Subir Imagen'}
                     </span>
@@ -286,10 +286,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                       useWallpaperStore.getState().setPanelOpen(true);
                       useWallpaperStore.getState().setActiveTab('generate');
                     }}
-                    className="flex items-center gap-1.5 py-2 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/40 text-xs font-mono font-bold transition-all hover:scale-105 active:scale-95"
+                    className="flex items-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-white/90 text-black text-xs font-mono font-bold transition-all active:scale-95"
                     title="Generar fondo minimalista 4K con IA"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+                    <Sparkles className="w-3.5 h-3.5" />
                     <span>Fondo IA</span>
                   </button>
 
@@ -308,17 +308,17 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
 
                 {/* Custom Image Adjustments (Fit & Zoom) */}
                 {blobSettings.customBackgroundImage && (
-                  <div className="flex flex-col gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                  <div className="liquify-card flex flex-col gap-2.5 p-2.5 rounded-xl">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-mono text-white/70">Ajuste de Imagen</span>
-                      <div className="flex rounded-lg bg-black/40 p-0.5 border border-white/10">
+                      <div className="liquify-segment-track flex rounded-full p-0.5">
                         <button
                           type="button"
                           onClick={() => updateBlobSettings({ backgroundFit: 'cover' })}
-                          className={`px-2.5 py-0.5 rounded text-[10px] font-mono transition-all ${
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono transition-all ${
                             (blobSettings.backgroundFit || 'cover') === 'cover'
-                              ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
-                              : 'text-white/40 hover:text-white'
+                              ? 'ios-pill-active text-white font-semibold'
+                              : 'text-white/45 hover:text-white'
                           }`}
                           title="Cubrir fondo completo proporcionalmente"
                         >
@@ -327,10 +327,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                         <button
                           type="button"
                           onClick={() => updateBlobSettings({ backgroundFit: 'contain' })}
-                          className={`px-2.5 py-0.5 rounded text-[10px] font-mono transition-all ${
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono transition-all ${
                             blobSettings.backgroundFit === 'contain'
-                              ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
-                              : 'text-white/40 hover:text-white'
+                              ? 'ios-pill-active text-white font-semibold'
+                              : 'text-white/45 hover:text-white'
                           }`}
                           title="Ajustar imagen completa sin recortar bordes"
                         >
@@ -342,7 +342,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     <div className="flex flex-col gap-1">
                       <div className="flex justify-between text-[10px] font-mono text-white/60">
                         <span>Escala / Zoom</span>
-                        <span className="text-white font-mono">
+                        <span className="text-white font-mono tabular-nums">
                           {((blobSettings.backgroundScale || 1.0) * 100).toFixed(0)}%
                         </span>
                       </div>
@@ -353,7 +353,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                         step="0.05"
                         value={blobSettings.backgroundScale || 1.0}
                         onChange={(e) => updateBlobSettings({ backgroundScale: parseFloat(e.target.value) })}
-                        className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                        className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                       />
                     </div>
                   </div>
@@ -363,7 +363,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[11px] font-mono text-white/70">
                     <span>Opacidad del Fondo</span>
-                    <span className="text-white font-mono">
+                    <span className="text-white font-mono tabular-nums">
                       {Math.round((blobSettings.backgroundOpacity ?? 1) * 100)}%
                     </span>
                   </div>
@@ -374,7 +374,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     step="0.05"
                     value={blobSettings.backgroundOpacity ?? 1}
                     onChange={(e) => updateBlobSettings({ backgroundOpacity: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                   />
                 </div>
 
@@ -382,7 +382,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[11px] font-mono text-white/70">
                     <span>Difuminado (Desenfoque)</span>
-                    <span className="text-white font-mono">{blobSettings.backgroundBlur ?? 0}px</span>
+                    <span className="text-white font-mono tabular-nums">{blobSettings.backgroundBlur ?? 0}px</span>
                   </div>
                   <input
                     type="range"
@@ -391,17 +391,17 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     step="1"
                     value={blobSettings.backgroundBlur ?? 0}
                     onChange={(e) => updateBlobSettings({ backgroundBlur: parseInt(e.target.value, 10) })}
-                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                   />
                 </div>
 
                 {/* ── Control de Contraste, Legibilidad de Letras y Fusión Cromática ── */}
-                <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-cyan-500/[0.04] border border-cyan-400/20">
+                <div className="liquify-card flex flex-col gap-2 p-2.5 rounded-xl">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-mono font-semibold text-cyan-300">
+                    <span className="text-[11px] font-mono font-semibold text-white/90">
                       Contraste & Fusión de Color
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono uppercase font-bold">
+                    <span className="liquify-badge text-[9px] px-1.5 py-0.5 rounded-full text-white/80 font-mono uppercase font-semibold">
                       {blobSettings.backgroundContrastMode === 'lucid_tint'
                         ? 'Fusión Lúcida'
                         : blobSettings.backgroundContrastMode === 'deep_cinema'
@@ -428,12 +428,12 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                           onClick={() => updateBlobSettings({ backgroundContrastMode: m.id as any })}
                           className={`p-1.5 rounded-lg text-left transition-all border ${
                             isActive
-                              ? 'bg-cyan-500/20 text-white border-cyan-400/50 shadow-sm'
+                              ? 'ios-pill-active text-white border-white/30 shadow-sm'
                               : 'bg-black/30 text-white/60 border-white/[0.06] hover:text-white hover:bg-white/[0.04]'
                           }`}
                         >
                           <div className="text-[10px] font-mono font-semibold">{m.label}</div>
-                          <div className="text-[8px] text-white/40 leading-tight truncate">{m.desc}</div>
+                          <div className="text-[8px] text-white/45 leading-tight truncate">{m.desc}</div>
                         </button>
                       );
                     })}
@@ -445,7 +445,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                       <div className="flex flex-col gap-1 mt-1">
                         <div className="flex justify-between text-[10px] font-mono text-white/70">
                           <span>Oscurecimiento / Contraste Letras</span>
-                          <span className="text-cyan-300 font-mono">
+                          <span className="text-white/90 font-mono tabular-nums">
                             {Math.round((blobSettings.backgroundTextScrim ?? 0.65) * 100)}%
                           </span>
                         </div>
@@ -456,14 +456,14 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                           step="0.05"
                           value={blobSettings.backgroundTextScrim ?? 0.65}
                           onChange={(e) => updateBlobSettings({ backgroundTextScrim: parseFloat(e.target.value) })}
-                          className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                          className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                         />
                       </div>
 
                       <div className="flex flex-col gap-1">
                         <div className="flex justify-between text-[10px] font-mono text-white/70">
                           <span>Intensidad de Tinte del Tema</span>
-                          <span className="text-cyan-300 font-mono">
+                          <span className="text-white/90 font-mono tabular-nums">
                             {Math.round((blobSettings.backgroundThemeTint ?? 0.35) * 100)}%
                           </span>
                         </div>
@@ -474,7 +474,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                           step="0.05"
                           value={blobSettings.backgroundThemeTint ?? 0.35}
                           onChange={(e) => updateBlobSettings({ backgroundThemeTint: parseFloat(e.target.value) })}
-                          className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                          className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                         />
                       </div>
                     </>
@@ -492,7 +492,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider">
                       Efecto Principal
                     </span>
-                    <span className="text-[10px] font-mono text-cyan-400 font-semibold">
+                    <span className="text-[10px] font-mono text-white/85 font-semibold">
                       {blobSettings.backgroundAtmosphere || 'none'}
                     </span>
                   </div>
@@ -518,7 +518,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                           onClick={() => updateBlobSettings({ backgroundAtmosphere: id as BackgroundAtmosphere })}
                           className={`py-1.5 px-1 rounded-xl text-[10px] font-mono transition-all text-center border active:scale-95 ${
                             isActive
-                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 font-bold shadow-sm'
+                              ? 'ios-pill-active text-white border-white/30 font-semibold shadow-sm'
                               : 'bg-white/[0.02] text-white/60 hover:text-white hover:bg-white/[0.06] border-transparent'
                           }`}
                           style={
@@ -544,7 +544,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     <span className="text-[10px] font-mono text-white/50 uppercase tracking-wider">
                       Mezcla con Segundo Efecto
                     </span>
-                    <span className="text-[9px] font-mono text-purple-400 font-semibold">
+                    <span className="text-[9px] font-mono text-white/80 font-semibold">
                       {blobSettings.atmosphereBlend || 'none'}
                     </span>
                   </div>
@@ -570,7 +570,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                           onClick={() => updateBlobSettings({ atmosphereBlend: id as BackgroundAtmosphere | 'none' })}
                           className={`py-1.5 px-1 rounded-xl text-[9px] font-mono transition-all text-center border active:scale-95 ${
                             isActive
-                              ? 'bg-purple-500/25 text-purple-300 border-purple-500/40 font-bold'
+                              ? 'ios-pill-active text-white border-white/30 font-semibold'
                               : 'bg-white/[0.02] text-white/50 hover:text-white hover:bg-white/[0.06] border-transparent'
                           }`}
                         >
@@ -590,10 +590,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[10px] font-mono text-white/70">
                     <div className="flex items-center gap-1">
-                      <Gauge className="w-3 h-3 text-cyan-400" />
+                      <Gauge className="w-3 h-3 text-white/75" />
                       <span>Velocidad de Movimiento</span>
                     </div>
-                    <span className="text-cyan-300 font-mono">
+                    <span className="text-white/90 font-mono tabular-nums">
                       {(blobSettings.atmosphereSpeed || 1.0).toFixed(2)}x
                     </span>
                   </div>
@@ -604,7 +604,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     step="0.10"
                     value={blobSettings.atmosphereSpeed || 1.0}
                     onChange={(e) => updateBlobSettings({ atmosphereSpeed: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                   />
                 </div>
 
@@ -612,10 +612,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[10px] font-mono text-white/70">
                     <div className="flex items-center gap-1">
-                      <SunMedium className="w-3 h-3 text-amber-400" />
+                      <SunMedium className="w-3 h-3 text-white/75" />
                       <span>Iluminación & Resplandor</span>
                     </div>
-                    <span className="text-amber-300 font-mono">
+                    <span className="text-white/90 font-mono tabular-nums">
                       {(blobSettings.atmosphereGlow || 1.0).toFixed(2)}x
                     </span>
                   </div>
@@ -626,7 +626,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     step="0.10"
                     value={blobSettings.atmosphereGlow || 1.0}
                     onChange={(e) => updateBlobSettings({ atmosphereGlow: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-amber-400"
+                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                   />
                 </div>
 
@@ -634,7 +634,7 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                 <div className="flex flex-col gap-1">
                   <div className="flex justify-between text-[10px] font-mono text-white/70">
                     <span>Tiempo de Transición / Inercia</span>
-                    <span className="text-purple-300 font-mono">
+                    <span className="text-white/90 font-mono tabular-nums">
                       {Math.round((1 - (blobSettings.atmosphereSmoothing || 0.20)) * 100)}%
                     </span>
                   </div>
@@ -645,15 +645,15 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                     step="0.02"
                     value={blobSettings.atmosphereSmoothing || 0.20}
                     onChange={(e) => updateBlobSettings({ atmosphereSmoothing: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-purple-400"
+                    className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
                   />
                 </div>
 
                 {/* Mouse & Cursor Particle Trail Toggle */}
-                <div className="flex items-center justify-between p-2 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+                <div className="liquify-card flex items-center justify-between p-2 rounded-xl">
                   <div className="flex flex-col">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-white/90">
-                      <MousePointer className={`w-3.5 h-3.5 ${mouseEffectsEnabled ? 'text-cyan-400' : 'text-white/40'}`} />
+                      <MousePointer className={`w-3.5 h-3.5 ${mouseEffectsEnabled ? 'text-white' : 'text-white/40'}`} />
                       <span>Efectos de Cursor 3D</span>
                     </div>
                     <span className="text-[9px] text-white/40">Desactivado por defecto (ahorro de FPS)</span>
@@ -661,10 +661,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                   <button
                     type="button"
                     onClick={toggleMouseEffects}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase transition-all ${
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase transition-all ${
                       mouseEffectsEnabled
-                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
-                        : 'bg-white/5 text-white/40 border border-white/10 hover:text-white'
+                        ? 'bg-[#34c759] text-black shadow-sm'
+                        : 'bg-white/5 text-white/45 border border-white/10 hover:text-white'
                     }`}
                   >
                     {mouseEffectsEnabled ? 'Activo' : 'Eco (Off)'}
@@ -676,10 +676,10 @@ export const BackgroundAtmospherePopover: React.FC<BackgroundAtmospherePopoverPr
                   <button
                     type="button"
                     onClick={handleResetDefaults}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-mono text-white/60 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all active:scale-95"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[10px] font-mono text-white/65 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all active:scale-95"
                     title="Restablecer controles a valores originales"
                   >
-                    <RotateCcw className="w-3 h-3 text-cyan-400" />
+                    <RotateCcw className="w-3 h-3 text-white/75" />
                     <span>Restablecer Valores</span>
                   </button>
                 </div>

@@ -28,10 +28,10 @@ export const AspectRatioPicker: React.FC<AspectRatioPickerProps> = ({ selected, 
               key={r.id}
               type="button"
               onClick={() => onSelect(r.id)}
-              className={`flex-1 min-w-[54px] py-1.5 px-2 rounded-xl text-[11px] font-mono font-bold transition-all text-center cursor-pointer ${
+              className={`flex-1 min-w-[54px] py-1.5 px-2 rounded-xl text-[11px] font-mono font-bold transition-all text-center cursor-pointer ios-press ${
                 isActive
-                  ? 'bg-cyan-400 text-black shadow-[0_0_12px_rgba(0,229,255,0.6)]'
-                  : 'bg-white/[0.04] text-white/60 hover:text-white border border-white/[0.06]'
+                  ? 'ios-pill-active'
+                  : 'liquify-card text-white/65 hover:text-white'
               }`}
               title={r.desc}
             >

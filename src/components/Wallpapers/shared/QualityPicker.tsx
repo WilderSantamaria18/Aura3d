@@ -19,7 +19,7 @@ const OPTIONS: { id: WallpaperQuality; label: string; hint: string }[] = [
 export const QualityPicker: React.FC<QualityPickerProps> = ({ selected, aspectRatio, onSelect, disabled }) => (
   <div className="flex flex-col gap-1.5">
     <label className="text-[11px] font-mono tracking-wider text-white/50 uppercase flex items-center gap-1.5">
-      <MonitorPlay className="w-3.5 h-3.5 text-cyan-300" />
+      <MonitorPlay className="w-3.5 h-3.5 text-white/80" />
       Resolución de salida
     </label>
     <div className="grid grid-cols-3 gap-2">

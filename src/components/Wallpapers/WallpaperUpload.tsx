@@ -100,11 +100,11 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
           onClick={() => fileInputRef.current?.click()}
           className={`flex flex-col items-center justify-center p-8 rounded-2xl border-2 border-dashed transition-all duration-300 cursor-pointer ${
             dragOver
-              ? 'border-cyan-400 bg-cyan-500/10 scale-[1.01]'
+              ? 'border-white/50 bg-white/[0.08] scale-[1.01]'
               : 'border-white/15 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/30'
           }`}
         >
-          <div className="glass-item is-active !rounded-2xl w-12 h-12 flex items-center justify-center mb-3 text-cyan-300">
+          <div className="glass-item is-active !rounded-2xl w-12 h-12 flex items-center justify-center mb-3 text-white/85">
             <Upload className="w-6 h-6" />
           </div>
           <h4 className="text-sm font-bold text-white mb-1">Elige o arrastra una imagen</h4>
@@ -129,7 +129,7 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
               }}
             />
             {isCurrentlyActive && (
-              <div className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-400 text-black font-mono font-bold text-[10px]">
+              <div className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white text-black font-mono font-bold text-[10px] shadow-md">
                 <Check className="w-3 h-3 stroke-[3]" />
                 <span>FONDO ACTIVO</span>
               </div>
@@ -143,7 +143,7 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
               onClick={() => fileInputRef.current?.click()}
               className="glass-btn flex items-center gap-1.5 px-4 py-1.5 text-xs font-mono text-white/85"
             >
-              <Upload className="w-3.5 h-3.5 text-cyan-400" />
+              <Upload className="w-3.5 h-3.5 text-white/75" />
               <span>Cambiar Imagen</span>
             </button>
 
@@ -160,10 +160,10 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
               <button
                 type="button"
                 onClick={() => handleApplyCustom(displayImage)}
-                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold font-mono transition-all shadow-md active:scale-95 ${
+                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold font-mono transition-all shadow-md active:scale-95 ${
                   isCurrentlyActive
-                    ? 'bg-emerald-400 text-black'
-                    : 'bg-cyan-400 hover:bg-cyan-300 text-black'
+                    ? 'bg-[#34c759] text-black'
+                    : 'bg-white hover:bg-white/90 text-black'
                 }`}
               >
                 {isCurrentlyActive ? (
@@ -185,14 +185,14 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
           <div className="glass-card !p-3.5 flex flex-col gap-2.5 mt-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-white/70">Ajuste de Proporción</span>
-              <div className="flex rounded-lg bg-black/50 p-0.5 border border-white/10">
+              <div className="liquify-segment-track flex rounded-full p-0.5">
                 <button
                   type="button"
                   onClick={() => updateBlobSettings({ backgroundFit: 'cover' })}
-                  className={`px-3 py-1 rounded text-[11px] font-mono transition-all ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-mono transition-all ${
                     (blobSettings?.backgroundFit || 'cover') === 'cover'
-                      ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
-                      : 'text-white/40 hover:text-white'
+                      ? 'ios-pill-active text-white font-semibold'
+                      : 'text-white/45 hover:text-white'
                   }`}
                 >
                   Cubrir Pantalla
@@ -200,10 +200,10 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
                 <button
                   type="button"
                   onClick={() => updateBlobSettings({ backgroundFit: 'contain' })}
-                  className={`px-3 py-1 rounded text-[11px] font-mono transition-all ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-mono transition-all ${
                     blobSettings?.backgroundFit === 'contain'
-                      ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
-                      : 'text-white/40 hover:text-white'
+                      ? 'ios-pill-active text-white font-semibold'
+                      : 'text-white/45 hover:text-white'
                   }`}
                 >
                   Contener (Sin Corte)
@@ -214,10 +214,10 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-[11px] font-mono text-white/60">
                 <div className="flex items-center gap-1">
-                  <ZoomIn className="w-3 h-3 text-cyan-400" />
+                  <ZoomIn className="w-3 h-3 text-white/75" />
                   <span>Zoom / Escala</span>
                 </div>
-                <span className="text-white font-mono">
+                <span className="text-white font-mono tabular-nums">
                   {((blobSettings?.backgroundScale || 1.0) * 100).toFixed(0)}%
                 </span>
               </div>
@@ -228,7 +228,7 @@ export const WallpaperUpload: React.FC<WallpaperUploadProps> = ({ onApplied }) =
                 step="0.05"
                 value={blobSettings?.backgroundScale || 1.0}
                 onChange={(e) => updateBlobSettings({ backgroundScale: parseFloat(e.target.value) })}
-                className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-cyan-400"
+                className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
               />
             </div>
           </div>

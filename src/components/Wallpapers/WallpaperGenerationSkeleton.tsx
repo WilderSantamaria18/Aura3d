@@ -40,15 +40,15 @@ export const WallpaperGenerationSkeleton: React.FC<WallpaperGenerationSkeletonPr
     <div className="glass-card !p-4 flex flex-col gap-3.5 select-none animate-in fade-in duration-300">
       {/* Header Status */}
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-mono text-cyan-300 font-bold flex items-center gap-2">
+        <span className="text-[11px] font-mono text-white/90 font-semibold flex items-center gap-2">
           <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400 shadow-[0_0_8px_#00e5ff]" />
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-white shadow-[0_0_8px_rgba(255,255,255,0.6)]" />
           </span>
           Generando Obra con IA
         </span>
         <div className="flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold text-cyan-300 bg-cyan-950/60 border border-cyan-400/30">
+          <span className="liquify-badge px-2 py-0.5 rounded-full text-[9px] font-mono font-semibold text-white/85">
             {aspectRatio}
           </span>
           <span className="text-[10px] font-mono text-white/50 uppercase">
@@ -58,16 +58,16 @@ export const WallpaperGenerationSkeleton: React.FC<WallpaperGenerationSkeletonPr
       </div>
 
       {/* Iridescent Skeleton Canvas Window */}
-      <div className={`relative rounded-xl overflow-hidden skeleton-glass border border-cyan-400/25 shadow-[0_12px_36px_rgba(0,0,0,0.6)] ${aspectClass} flex flex-col items-center justify-center`}>
+      <div className={`relative rounded-xl overflow-hidden skeleton-glass border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.6)] ${aspectClass} flex flex-col items-center justify-center`}>
         {/* Ambient Neural Core Glow */}
-        <div className="absolute inset-0 bg-gradient-to-tr from-cyan-500/10 via-fuchsia-500/10 to-transparent pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-white/[0.06] via-white/[0.02] to-transparent pointer-events-none" />
 
         {/* Central Holographic Icon & Pulsing Halo */}
         <div className="relative flex flex-col items-center gap-3 z-10 p-4 text-center">
           <div className="relative">
-            <div className="absolute -inset-3 rounded-full bg-gradient-to-r from-cyan-400/30 via-violet-500/30 to-pink-500/30 blur-md animate-pulse" />
-            <div className="w-12 h-12 rounded-2xl bg-black/60 border border-white/20 backdrop-blur-xl flex items-center justify-center text-cyan-300 shadow-xl relative">
-              <Sparkles className="w-6 h-6 animate-spin-slow text-cyan-300" />
+            <div className="absolute -inset-3 rounded-full bg-white/15 blur-md animate-pulse" />
+            <div className="w-12 h-12 rounded-2xl bg-black/70 border border-white/20 flex items-center justify-center text-white shadow-xl relative">
+              <Sparkles className="w-6 h-6 animate-spin-slow text-white/90" />
             </div>
           </div>
 
@@ -75,7 +75,7 @@ export const WallpaperGenerationSkeleton: React.FC<WallpaperGenerationSkeletonPr
             <span className="text-xs font-semibold text-white tracking-wide drop-shadow-sm">
               {statusMessage}
             </span>
-            <span className="text-[10px] font-mono text-cyan-300/80">
+            <span className="text-[10px] font-mono text-white/65 tabular-nums">
               {progress}% completado
             </span>
           </div>
@@ -94,7 +94,7 @@ export const WallpaperGenerationSkeleton: React.FC<WallpaperGenerationSkeletonPr
       <div className="flex flex-col gap-1.5">
         <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden p-0.5">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-violet-400 to-pink-500 transition-all duration-300 shadow-[0_0_12px_rgba(0,229,255,0.7)]"
+            className="h-full rounded-full bg-white transition-all duration-300 shadow-[0_0_10px_rgba(255,255,255,0.45)]"
             style={{ width: `${Math.max(5, progress)}%` }}
           />
         </div>

@@ -46,23 +46,23 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/80">
         <motion.div
-          initial={{ opacity: 0, scale: 0.92, y: 12, filter: 'blur(14px)' }}
-          animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, scale: 0.92, y: 12, filter: 'blur(14px)' }}
-          transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="relative w-full max-w-4xl max-h-[90vh] flex flex-col rounded-[28px] overflow-hidden liquid-glass liquid-glass-modal border border-white/20 shadow-2xl"
+          initial={{ opacity: 0, scale: 0.94, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: 12 }}
+          transition={{ type: 'spring', damping: 28, stiffness: 340 }}
+          className="relative w-full max-w-4xl max-h-[90vh] flex flex-col rounded-[28px] overflow-hidden ios-glass-sheet shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between p-3.5 sm:p-4 px-4 sm:px-6 border-b border-white/[0.08] flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_8px_#00e5ff]" />
-              <h3 className="font-bold text-sm text-white tracking-tight">
+              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+              <h3 className="font-aesthetic font-bold text-sm text-white tracking-tight">
                 Vista Previa del Fondo
               </h3>
               {item.aspectRatio && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold text-cyan-300 bg-cyan-950/70 border border-cyan-400/40">
+                <span className="liquify-badge px-2 py-0.5 rounded-full text-[10px] font-mono font-bold text-white/85">
                   {item.aspectRatio}
                 </span>
               )}
@@ -70,13 +70,13 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
 
             <div className="flex items-center gap-2">
               {/* View Mode Toggle: Proporción Real vs Llenar Pantalla */}
-              <div className="flex items-center gap-1 p-0.5 rounded-xl bg-white/[0.08] border border-white/10 text-[11px] font-mono">
+              <div className="flex items-center gap-1 p-0.5 rounded-xl liquify-segment-track text-[11px] font-mono">
                 <button
                   type="button"
                   onClick={() => setViewMode('original')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                     viewMode === 'original'
-                      ? 'bg-cyan-400 text-black font-bold shadow-md'
+                      ? 'ios-pill-active font-bold'
                       : 'text-white/60 hover:text-white'
                   }`}
                   title="Ver imagen completa en su proporción original sin recortar"
@@ -86,9 +86,9 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('cover')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                     viewMode === 'cover'
-                      ? 'bg-cyan-400 text-black font-bold shadow-md'
+                      ? 'ios-pill-active font-bold'
                       : 'text-white/60 hover:text-white'
                   }`}
                   title="Ver cómo llena una pantalla panorámica 16:9"
@@ -144,13 +144,13 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
             )}
 
             {/* Simulated Floating UI Overlays to see real contrast */}
-            <div className="absolute bottom-4 left-4 z-20 p-2.5 sm:p-3 rounded-2xl bg-black/45 border border-white/20 backdrop-blur-2xl shadow-xl flex items-center gap-3 pointer-events-none select-none">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-fuchsia-500 flex items-center justify-center text-xs font-bold text-white shadow-md">
+            <div className="absolute bottom-4 left-4 z-20 p-2.5 sm:p-3 rounded-2xl glassify-surface flex items-center gap-3 pointer-events-none select-none">
+              <div className="w-9 h-9 rounded-xl bg-white text-[#05080f] flex items-center justify-center text-xs font-aesthetic font-bold shadow-md">
                 3D
               </div>
               <div>
-                <p className="text-xs font-bold text-white tracking-tight">Aura3D Spatial Engine</p>
-                <p className="text-[10px] text-white/60">
+                <p className="font-aesthetic text-xs font-bold text-white tracking-tight">Aura3D Studio</p>
+                <p className="text-[10px] text-white/65">
                   {viewMode === 'original' ? `Vista nativa [${item.aspectRatio || '16:9'}]` : 'Ajustado a monitor 16:9'}
                 </p>
               </div>
@@ -160,15 +160,15 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
           {/* Footer Controls & Actions */}
           <div className="p-4 px-6 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <h4 className="text-sm font-bold text-white truncate">{title}</h4>
-              <p className="text-xs text-white/50 truncate">{description}</p>
+              <h4 className="font-aesthetic text-sm font-bold text-white truncate">{title}</h4>
+              <p className="text-xs text-white/55 truncate">{description}</p>
             </div>
 
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleDownload}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/10 transition-colors"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full liquify-card hover:bg-white/15 text-white text-xs font-semibold transition-colors cursor-pointer ios-press"
                 title="Descargar imagen en alta resolución"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -181,10 +181,10 @@ export const WallpaperPreview: React.FC<WallpaperPreviewProps> = ({
                   onApply(item);
                   onClose();
                 }}
-                className={`flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold transition-all shadow-lg cursor-pointer ${
+                className={`flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-bold transition-all shadow-lg cursor-pointer ios-press ${
                   isApplied
-                    ? 'bg-emerald-400 text-black shadow-[0_0_16px_rgba(52,211,153,0.5)]'
-                    : 'bg-cyan-400 hover:bg-cyan-300 text-black shadow-[0_0_16px_rgba(0,229,255,0.5)] hover:scale-105 active:scale-95'
+                    ? 'bg-emerald-400 text-[#05080f]'
+                    : 'ios-pill-active hover:scale-105'
                 }`}
               >
                 {isApplied ? (

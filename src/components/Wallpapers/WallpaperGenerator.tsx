@@ -156,12 +156,12 @@ export const WallpaperGenerator: React.FC<WallpaperGeneratorProps> = ({ onApply,
       {lastGenerated && (
         <div className="glass-card !p-3.5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-cyan-300 font-bold flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span className="text-[11px] font-mono text-white/90 font-semibold flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#34c759] animate-pulse" />
               ¡Fondo generado con éxito!
             </span>
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold text-cyan-300 bg-cyan-950/60 border border-cyan-400/30">
+              <span className="liquify-badge px-2 py-0.5 rounded-full text-[9px] font-mono font-semibold text-white/85">
                 {lastGenerated.aspectRatio}
               </span>
               <span className="text-[10px] font-mono text-white/40 uppercase">
@@ -208,8 +208,8 @@ export const WallpaperGenerator: React.FC<WallpaperGeneratorProps> = ({ onApply,
                 onClick={(e) => handleApplyClick(lastGenerated, e)}
                 className={`flex-1 py-2 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer btn-spring ${
                   isAppliedJustNow
-                    ? 'bg-emerald-400 text-black'
-                    : 'bg-cyan-400 hover:bg-cyan-300 text-black hover:scale-105 active:scale-95'
+                    ? 'bg-[#34c759] text-black'
+                    : 'bg-white hover:bg-white/90 text-black hover:scale-[1.02] active:scale-95'
                 }`}
               >
                 {isAppliedJustNow ? (

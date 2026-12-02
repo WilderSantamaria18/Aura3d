@@ -40,7 +40,7 @@ const Section: React.FC<SectionProps> = ({ icon, title, subtitle, open, onToggle
       aria-expanded={open}
       className="w-full flex items-center gap-3 px-4 py-3.5 text-left cursor-pointer hover:bg-white/[0.04] transition-colors"
     >
-      <span className="w-9 h-9 rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center text-cyan-300 flex-shrink-0">
+      <span className="w-9 h-9 rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center text-white/80 flex-shrink-0">
         {icon}
       </span>
       <span className="flex-1 min-w-0">
@@ -86,7 +86,7 @@ const Slider: React.FC<SliderProps> = ({ label, hint, value, min, max, step, for
           type="button"
           onClick={() => defaultValue !== undefined && onChange(defaultValue)}
           title={defaultValue !== undefined ? 'Volver al valor predeterminado' : undefined}
-          className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-cyan-200 tabular-nums cursor-pointer hover:bg-white/[0.12] transition-colors"
+          className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/10 text-white/85 tabular-nums cursor-pointer hover:bg-white/[0.12] transition-colors"
         >
           {format(value)}
         </button>
@@ -109,9 +109,9 @@ const Slider: React.FC<SliderProps> = ({ label, hint, value, min, max, step, for
           value={value}
           onChange={(e) => onChange(parseFloat(e.target.value))}
           aria-label={label}
-          className="flex-1 h-1.5 rounded-full appearance-none cursor-pointer accent-cyan-400"
+          className="flex-1 h-1.5 rounded-full appearance-none cursor-pointer accent-white"
           style={{
-            background: `linear-gradient(90deg, rgba(34,211,238,0.85) ${pct}%, rgba(255,255,255,0.12) ${pct}%)`,
+            background: `linear-gradient(90deg, rgba(255,255,255,0.85) ${pct}%, rgba(255,255,255,0.12) ${pct}%)`,
           }}
         />
         <button
@@ -191,7 +191,7 @@ const Toggle: React.FC<{ label: string; desc?: string; checked: boolean; onChang
     </span>
     <span
       className={`relative w-11 h-6 rounded-full flex-shrink-0 transition-colors duration-200 ${
-        checked ? 'bg-cyan-400' : 'bg-white/15'
+        checked ? 'bg-[#34c759]' : 'bg-white/15'
       }`}
     >
       <span
@@ -299,7 +299,7 @@ export const WallpaperSettings: React.FC = () => {
       <div className="flex flex-col gap-2 shrink-0">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-mono tracking-wider text-white/50 uppercase flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+            <Sparkles className="w-3.5 h-3.5 text-white/75" />
             Acabado rápido
           </span>
           <div className="flex items-center gap-1.5">
@@ -329,7 +329,7 @@ export const WallpaperSettings: React.FC = () => {
               className="glass-item rounded-2xl px-3 py-2.5 text-left flex flex-col gap-0.5 cursor-pointer"
             >
               <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
-                <span className="text-cyan-300">{p.icon}</span>
+                <span className="text-white/75">{p.icon}</span>
                 {p.label}
               </span>
               <span className="text-[10.5px] text-white/50">{p.desc}</span>
