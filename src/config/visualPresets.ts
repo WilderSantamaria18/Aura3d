@@ -572,7 +572,7 @@ export const KICK_FORM_STYLES: Array<{ id: KickFormStyle; name: string; desc: st
   { id: 'ink', name: 'Tinta', desc: 'Sólido' },
 ];
 
-export const DEFAULT_VOID_EFFECT: BlobShape = 'spectrum';
+export const DEFAULT_VOID_EFFECT: BlobShape = 'fractal';
 
 /** Valores por defecto de la personalización de efectos */
 export const DEFAULT_VOID_FX_SETTINGS: VoidFxSettings = {

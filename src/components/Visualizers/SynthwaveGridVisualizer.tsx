@@ -399,28 +399,66 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       }
       ctx.restore();
 
-      // ── 4. Ciudad y montañas (alturas suavizadas) ────────────────────────
+      // ── 4. Skyline arquitectónico realista y cordilleras en doble plano ──
       const smoothK = rateForDt(0.2, dt);
       if (showCity) {
-        const cityWidth = W * 0.42;
+        const cityWidth = W * 0.44;
         const cityStartX = vanishingX - cityWidth * 0.5;
         ctx.save();
         for (let b = 0; b < CITY_BUILDINGS; b++) {
-          const bw = (cityWidth / CITY_BUILDINGS) * 0.85;
+          const bw = (cityWidth / CITY_BUILDINGS) * 0.88;
           const bx = cityStartX + (b / CITY_BUILDINGS) * cityWidth;
-          const bSeed = ((b * 47) % 19) / 19;
-          const target = 18 + bSeed * 45 + (rawFft && rawFft[b * 3] ? (rawFft[b * 3] / 255) * 18 : mid * 14);
+          const bSeed = ((b * 47 + 13) % 19) / 19;
+          const centerWeight = 1 - Math.abs(b / (CITY_BUILDINGS - 1) - 0.5) * 0.85;
+          const fftLift = rawFft && rawFft[b * 3] ? (rawFft[b * 3] / 255) * 16 : mid * 10;
+          const target = (20 + bSeed * 58) * centerWeight + fftLift;
           citySm[b] += (target - citySm[b]) * smoothK;
           const bh = citySm[b];
-          ctx.fillStyle = 'rgba(6, 2, 16, 0.95)';
-          ctx.fillRect(bx, horizonY - bh, bw, bh);
-          ctx.strokeStyle = `${primaryColor}40`;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(bx, horizonY - bh, bw, bh);
-          if (b % 3 === 0) {
-            ctx.fillStyle = Math.sin(timeSec * 4 + b) > 0 ? '#ff0055' : '#00ffff';
+          const topY = horizonY - bh;
+
+          // Cuerpo del rascacielos con degradado atmosférico
+          const bGrad = ctx.createLinearGradient(bx, topY, bx, horizonY);
+          bGrad.addColorStop(0, 'rgba(18, 12, 34, 0.96)');
+          bGrad.addColorStop(0.65, 'rgba(8, 6, 20, 0.96)');
+          bGrad.addColorStop(1, 'rgba(4, 3, 12, 0.98)');
+          ctx.fillStyle = bGrad;
+          ctx.fillRect(bx, topY, bw, bh);
+
+          // Luz de rebote solar en la cornisa superior
+          ctx.fillStyle = `${primaryColor}55`;
+          ctx.fillRect(bx, topY, bw, 1.4);
+
+          // Ventanas iluminadas realistas en cuadrícula fina
+          const cols = Math.max(2, Math.floor(bw / 6));
+          const rows = Math.max(2, Math.floor(bh / 8));
+          for (let r = 1; r < rows; r++) {
+            for (let col = 0; col < cols; col++) {
+              const hash = ((b * 31 + r * 17 + col * 13) % 29) / 29;
+              if (hash > 0.58) {
+                const wx = bx + 2.5 + col * ((bw - 5) / cols);
+                const wy = topY + r * 7.2;
+                if (wy < horizonY - 4) {
+                  ctx.fillStyle =
+                    hash > 0.84
+                      ? `rgba(255, 232, 185, ${0.32 + mid * 0.25})`
+                      : `${secondaryColor}52`;
+                  ctx.fillRect(wx, wy, Math.max(1.8, (bw - 8) / cols - 1.5), 2.2);
+                }
+              }
+            }
+          }
+
+          // Antena sutil en torres altas
+          if (b % 4 === 1 && bh > 46) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+            ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.arc(bx + bw * 0.5, horizonY - bh - 2, 1.8, 0, Math.PI * 2);
+            ctx.moveTo(bx + bw * 0.5, topY);
+            ctx.lineTo(bx + bw * 0.5, topY - 10);
+            ctx.stroke();
+            ctx.fillStyle = `rgba(255, 110, 140, ${0.45 + 0.45 * Math.sin(timeSec * 3.2 + b)})`;
+            ctx.beginPath();
+            ctx.arc(bx + bw * 0.5, topY - 10.5, 1.4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -429,28 +467,62 @@ export const SynthwaveGridVisualizer: React.FC = () => {
 
       if (showMountains) {
         ctx.save();
+        // Plano 1 (fondo lejano): cordillera brumosa con perspectiva atmosférica
         ctx.beginPath();
         ctx.moveTo(0, horizonY);
         for (let m = 0; m <= MOUNTAIN_POINTS; m++) {
-          const x = (m / MOUNTAIN_POINTS) * W;
-          const distFromCenter = Math.abs(m / MOUNTAIN_POINTS - 0.5);
-          let target = 0;
+          const u = m / MOUNTAIN_POINTS;
+          const x = u * W;
+          const distFromCenter = Math.abs(u - 0.5);
+          const ramp = Math.min(1, Math.max(0, (distFromCenter - 0.06) / 0.2));
+          const ridge =
+            (Math.sin(u * 19.5 + 0.8) * 0.5 + 0.5) * 42 +
+            (Math.cos(u * 41.0) * 0.5 + 0.5) * 18;
+          const backH = (ridge + bass * 14) * ramp * ramp * (3 - 2 * ramp);
+          ctx.lineTo(x, horizonY - backH);
+        }
+        ctx.lineTo(W, horizonY);
+        ctx.closePath();
+        const backGrad = ctx.createLinearGradient(0, horizonY - 85, 0, horizonY);
+        backGrad.addColorStop(0, `${secondaryColor}38`);
+        backGrad.addColorStop(1, 'rgba(8, 5, 20, 0.72)');
+        ctx.fillStyle = backGrad;
+        ctx.fill();
+
+        // Plano 2 (primer plano): cordillera esculpida reactiva al audio con contraluz solar
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        for (let m = 0; m <= MOUNTAIN_POINTS; m++) {
+          const u = m / MOUNTAIN_POINTS;
+          const x = u * W;
+          const distFromCenter = Math.abs(u - 0.5);
+          const ramp = Math.min(1, Math.max(0, (distFromCenter - 0.09) / 0.22));
+          const smoothRamp = ramp * ramp * (3 - 2 * ramp);
+          const staticSculpt =
+            (Math.sin(u * 27.3 + 2.1) * 0.5 + 0.5) * 28 +
+            (Math.cos(u * 53.0) * 0.5 + 0.5) * 12;
+          let dynamicAmp = mid * 24 + bass * 18;
           if (rawFft && rawFft.length > 0) {
             const binIdx = Math.min(rawFft.length - 1, Math.floor(distFromCenter * 64));
             const amp = (rawFft[binIdx] || 0) / 255;
-            // Rampa suave desde el centro: el hueco bajo el sol se abre sin pendientes en cuña
-            const ramp = Math.min(1, Math.max(0, (distFromCenter - 0.08) / 0.22));
-            target = (amp * 70 + mid * 26) * Math.sin((m / MOUNTAIN_POINTS) * Math.PI) * (1 + bass * 0.6) * ramp * ramp * (3 - 2 * ramp);
+            dynamicAmp = (amp * 64 + mid * 22) * (1 + bass * 0.5);
           }
+          const target = (staticSculpt + dynamicAmp * Math.sin(u * Math.PI)) * smoothRamp;
           mountainSm[m] += (target - mountainSm[m]) * smoothK;
           ctx.lineTo(x, horizonY - mountainSm[m]);
         }
         ctx.lineTo(W, horizonY);
         ctx.closePath();
-        ctx.fillStyle = 'rgba(10, 1, 24, 0.88)';
+        const frontGrad = ctx.createLinearGradient(0, horizonY - 110, 0, horizonY);
+        frontGrad.addColorStop(0, 'rgba(18, 10, 36, 0.92)');
+        frontGrad.addColorStop(0.55, 'rgba(9, 5, 22, 0.95)');
+        frontGrad.addColorStop(1, 'rgba(4, 3, 12, 0.98)');
+        ctx.fillStyle = frontGrad;
         ctx.fill();
-        ctx.strokeStyle = `${secondaryColor}aa`;
-        ctx.lineWidth = 1.6;
+
+        // Borde iluminado por contraluz solar
+        ctx.strokeStyle = `${primaryColor}b8`;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
       }
@@ -526,12 +598,16 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         ctx.stroke();
       }
 
-      // ── 7. Calzada: cristal obsidiana pulido, bordes especulares y guía central ──
+      // ── 7. Calzada: asfalto húmedo obsidiana con reflejo solar especular ──
       const leftX = ROAD_LEFT_J / GRID_LINES_X;
       const rightX = ROAD_RIGHT_J / GRID_LINES_X;
       const ROAD_STEPS = 28;
-      ctx.globalAlpha = c.translucentSky ? 0.66 : 0.9;
-      ctx.fillStyle = '#050610';
+      ctx.globalAlpha = c.translucentSky ? 0.72 : 0.94;
+      const roadGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+      roadGrad.addColorStop(0, '#090718');
+      roadGrad.addColorStop(0.35, '#060712');
+      roadGrad.addColorStop(1, '#03040a');
+      ctx.fillStyle = roadGrad;
       ctx.beginPath();
       for (let k = 0; k <= ROAD_STEPS; k++) {
         const p = project(leftX, Math.max(0.001, k / ROAD_STEPS));
@@ -545,16 +621,33 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       ctx.closePath();
       ctx.fill();
 
+      // Estela de reflejo solar húmedo sobre el centro de la calzada
+      ctx.save();
+      ctx.clip();
+      const wetRoadSheen = ctx.createLinearGradient(0, horizonY, 0, H);
+      wetRoadSheen.addColorStop(0, `${primaryColor}50`);
+      wetRoadSheen.addColorStop(0.38, `${secondaryColor}1e`);
+      wetRoadSheen.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = wetRoadSheen;
+      ctx.fillRect(0, horizonY, W, H - horizonY);
+      ctx.restore();
+
       for (const edgeX of [leftX, rightX]) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 2.4;
+        // Halo suave exterior + filo especular blanco interior
+        ctx.strokeStyle = primaryColor;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 5.5;
         ctx.beginPath();
         for (let k = 0; k <= ROAD_STEPS; k++) {
           const p = project(edgeX, Math.max(0.001, k / ROAD_STEPS));
           if (k === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.88;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
 
@@ -575,7 +668,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         }
       }
 
-      // ── 8. Palmeras ──────────────────────────────────────────────────────
+      // ── 8. Palmeras en silueta orgánica con tronco cónico y contraluz ─────
       if (showPalms) {
         palms.forEach((palm) => {
           if (c.isPlaying) {
@@ -584,31 +677,62 @@ export const SynthwaveGridVisualizer: React.FC = () => {
           }
           const zNorm = palm.z / 30;
           const basePt = project(palm.side === 'left' ? 0.3 : 0.7, zNorm);
-          const treeHeight = palm.height * (0.2 + zNorm * 1.4);
+          const treeHeight = palm.height * (0.22 + zNorm * 1.45);
           const topY = basePt.y - treeHeight;
-          const trunkLean = (palm.side === 'left' ? -1 : 1) * treeHeight * 0.18;
-          // Aparecen y se desvanecen con la distancia para no «saltar» al reciclarse
-          const fade = Math.min(1, zNorm * 5) * Math.min(1, (1 - zNorm) * 8 + 0.2);
-          ctx.strokeStyle = primaryColor;
-          ctx.globalAlpha = Math.pow(zNorm, 1.3) * 0.8 * fade;
-          ctx.lineWidth = 1.5 + zNorm * 2;
+          const trunkLean = (palm.side === 'left' ? -1 : 1) * treeHeight * 0.2;
+          const fade = Math.min(1, zNorm * 4.5) * Math.min(1, (1 - zNorm) * 8 + 0.2);
+          const alpha = Math.pow(zNorm, 1.25) * 0.92 * fade;
+
+          // Tronco cónico oscuro con borde de contraluz solar
+          const baseHalfW = Math.max(1.2, (2.4 + zNorm * 5.2) * 0.5);
+          const topHalfW = Math.max(0.6, baseHalfW * 0.35);
+          const ctrlX = basePt.x + trunkLean * 0.45;
+          const ctrlY = basePt.y - treeHeight * 0.52;
+          const crownX = basePt.x + trunkLean;
+
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#070512';
           ctx.beginPath();
-          ctx.moveTo(basePt.x, basePt.y);
-          ctx.quadraticCurveTo(basePt.x + trunkLean * 0.5, basePt.y - treeHeight * 0.5, basePt.x + trunkLean, topY);
+          ctx.moveTo(basePt.x - baseHalfW, basePt.y);
+          ctx.quadraticCurveTo(ctrlX - baseHalfW * 0.5, ctrlY, crownX - topHalfW, topY);
+          ctx.lineTo(crownX + topHalfW, topY);
+          ctx.quadraticCurveTo(ctrlX + baseHalfW * 0.5, ctrlY, basePt.x + baseHalfW, basePt.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Rim-light solar del lado que mira al sol
+          ctx.strokeStyle = `${primaryColor}88`;
+          ctx.lineWidth = Math.max(0.8, 0.9 + zNorm * 1.1);
+          ctx.beginPath();
+          const rimSide = palm.side === 'left' ? 1 : -1;
+          ctx.moveTo(basePt.x + rimSide * baseHalfW, basePt.y);
+          ctx.quadraticCurveTo(ctrlX + rimSide * baseHalfW * 0.5, ctrlY, crownX + rimSide * topHalfW, topY);
           ctx.stroke();
-          const frondCount = 5;
-          ctx.strokeStyle = secondaryColor;
+
+          // 7 hojas arqueadas en silueta orgánica
+          const frondCount = 7;
           for (let fr = 0; fr < frondCount; fr++) {
-            const angle = (fr / (frondCount - 1) - 0.5) * 1.6 + (palm.side === 'left' ? -0.2 : 0.2);
-            const frondLen = treeHeight * 0.45;
+            const u = fr / (frondCount - 1) - 0.5;
+            const angle = u * 2.5 + (palm.side === 'left' ? -0.15 : 0.15);
+            const frondLen = treeHeight * (0.42 + (1 - Math.abs(u)) * 0.14);
+            const tipX = crownX + Math.sin(angle) * frondLen;
+            const tipY = topY + Math.cos(angle) * frondLen * 0.18 + Math.abs(u) * frondLen * 0.48;
+            const midX = crownX + Math.sin(angle) * frondLen * 0.55;
+            const midY = topY - frondLen * 0.24;
+
+            ctx.fillStyle = '#080514';
             ctx.beginPath();
-            ctx.moveTo(basePt.x + trunkLean, topY);
-            ctx.quadraticCurveTo(
-              basePt.x + trunkLean + Math.cos(angle) * frondLen * 0.6,
-              topY - Math.sin(angle) * frondLen * 0.3,
-              basePt.x + trunkLean + Math.cos(angle) * frondLen,
-              topY + Math.abs(Math.sin(angle)) * frondLen * 0.4
-            );
+            ctx.moveTo(crownX, topY);
+            ctx.quadraticCurveTo(midX, midY - frondLen * 0.08, tipX, tipY);
+            ctx.quadraticCurveTo(midX, midY + frondLen * 0.09, crownX, topY + topHalfW * 1.2);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = `${secondaryColor}70`;
+            ctx.lineWidth = Math.max(0.6, 0.6 + zNorm * 0.8);
+            ctx.beginPath();
+            ctx.moveTo(crownX, topY);
+            ctx.quadraticCurveTo(midX, midY - frondLen * 0.06, tipX, tipY);
             ctx.stroke();
           }
         });

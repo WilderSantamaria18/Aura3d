@@ -14,9 +14,7 @@ import {
   Gem,
 } from 'lucide-react';
 import { usePlayerStore } from '../../../stores/playerStore';
-import { RAINBOW_VOID_EFFECTS } from '../../../config/visualPresets';
 import { KICK_MAX_PEAK } from '../../../utils/kickSpring';
-import { VoidFxCustomizer } from '../../UI/VoidFxCustomizer';
 import type { ActiveLogo } from '../../../hooks/useActiveLogo';
 import type { ProEffectDef } from '../../../hooks/useProEffectsManager';
 import type { BlobShape } from '../../../types/audio';
@@ -297,8 +295,8 @@ const PresetsTab: React.FC = () => {
               onClick={() => applyPreset(p)}
               className={`p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all active:scale-[0.98] cursor-pointer ${
                 isSelected
-                  ? 'bg-cyan-500/20 border-cyan-400/80 shadow-[0_0_20px_rgba(0,229,255,0.3)] ring-1 ring-cyan-400/50'
-                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 hover:border-white/20'
+                  ? 'bg-white/14 border-white/45 shadow-[var(--liquify-shadow-soft)]'
+                  : 'liquify-card border-white/10 hover:bg-white/[0.08] hover:border-white/20'
               }`}
             >
               <div className="flex items-center gap-3">
@@ -309,7 +307,7 @@ const PresetsTab: React.FC = () => {
                 </div>
                 <div className="flex flex-col">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-white tracking-tight">{p.title}</span>
+                    <span className="font-aesthetic text-xs font-bold text-white tracking-tight">{p.title}</span>
                     <span className="text-[9px] font-mono font-semibold px-2 py-0.2 rounded-full bg-white/10 text-white/80 border border-white/10">
                       {p.badge}
                     </span>
@@ -319,7 +317,7 @@ const PresetsTab: React.FC = () => {
               </div>
 
               {isSelected && (
-                <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#00e5ff] shrink-0" />
+                <div className="w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.7)] shrink-0" />
               )}
             </button>
           );
@@ -356,6 +354,29 @@ const SHARPNESS_OPTIONS = [
   { id: '1.5', label: 'Suave' },
   { id: '2.2', label: 'Balanceado' },
   { id: '3.5', label: 'Afilado' },
+];
+
+const CURATED_VOID_FORMS: Array<{ id: BlobShape; name: string; desc: string }> = [
+  {
+    id: 'fractal',
+    name: 'Mándala Sagrada',
+    desc: 'Geometría concéntrica pura con pétalos reactivos',
+  },
+  {
+    id: 'wave',
+    name: 'Onda Líquida',
+    desc: 'Membrana fluida continua estilo Liquid Glass',
+  },
+  {
+    id: 'spectrum',
+    name: 'Anillo Espectral',
+    desc: 'Corona óptica minimalista de alta precisión',
+  },
+  {
+    id: 'laser',
+    name: 'Refracción Prismática',
+    desc: 'Caústicas de luz suave y dispersión óptica',
+  },
 ];
 
 const ShapeTab: React.FC = () => {
@@ -419,9 +440,9 @@ const ShapeTab: React.FC = () => {
         />
       </Section>
 
-      <Section title="Estilo de Contorno Activo" hint="Algoritmo procedural que envuelve el núcleo.">
+      <Section title="Escultura Óptica" hint="Formas minimalistas diseñadas para armonizar con el sistema Liquid Glass.">
         <div className="grid grid-cols-2 gap-2">
-          {RAINBOW_VOID_EFFECTS.map((fx) => {
+          {CURATED_VOID_FORMS.map((fx) => {
             const on = blobShape === fx.id;
             return (
               <button
@@ -430,21 +451,19 @@ const ShapeTab: React.FC = () => {
                 aria-pressed={on}
                 onClick={() => setBlobShape(fx.id)}
                 title={fx.desc}
-                className={`p-2.5 rounded-xl text-left flex flex-col gap-0.5 border transition-all cursor-pointer ${
+                className={`p-2.5 rounded-xl text-left flex flex-col gap-0.5 border transition-all cursor-pointer ios-press ${
                   on
-                    ? 'bg-cyan-500/25 border-cyan-400/80 text-white shadow-[0_0_12px_rgba(0,229,255,0.3)] font-semibold'
-                    : 'bg-white/[0.04] border-white/10 text-white/75 hover:bg-white/[0.08] hover:text-white'
+                    ? 'bg-white/14 border-white/45 text-white shadow-[var(--liquify-shadow-soft)] font-semibold'
+                    : 'liquify-card border-white/10 text-white/75 hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
-                <span className="text-xs font-bold tracking-tight text-white">{fx.name}</span>
-                <span className="text-[10px] leading-snug text-white/55 line-clamp-1">{fx.desc}</span>
+                <span className="font-aesthetic text-xs font-bold tracking-tight text-white">{fx.name}</span>
+                <span className="text-[10px] leading-snug text-white/55 line-clamp-2">{fx.desc}</span>
               </button>
             );
           })}
         </div>
       </Section>
-
-      <VoidFxCustomizer />
 
       <Section title="Grosor de Trazo" hint="Definición vectorial de todas las líneas perimetrales.">
         <Choice
@@ -483,7 +502,7 @@ const MusicTab: React.FC<{ registerMeter: RainbowCalibrationBodyProps['registerM
             ref={(el) => {
               registerMeter('kick', el);
             }}
-            className="text-[11px] font-mono font-bold text-cyan-300 opacity-0 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 shadow-[0_0_10px_#00e5ff]"
+            className="text-[11px] font-mono font-bold text-white opacity-0 px-2 py-0.5 rounded-md bg-white/15 border border-white/35"
           >
             ● KICK
           </span>
