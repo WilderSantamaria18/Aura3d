@@ -1,14 +1,66 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
+import type { Track } from '../types/audio';
 
 const SERVER_URL =
   typeof window !== 'undefined'
     ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
     : 'http://localhost:4000';
 
+export interface SpotifyPlaylistSummary {
+  id: string;
+  name: string;
+  uri: string;
+  coverUrl: string;
+  total: number;
+}
+
+interface SpotifyCatalogSnapshot {
+  queueTracks: Track[];
+  playlists: SpotifyPlaylistSummary[];
+  activePlaylistId: string | null;
+  activePlaylistName: string | null;
+  activePlaylistUri: string | null;
+  playlistTracks: Track[];
+}
+
 let guestTokenPromise: Promise<string> | null = null;
 let hasCheckedInitialStatus = false;
 let isCheckingInitialStatus = false;
+
+// Shared singleton catalog state so Cover Flow, Biblioteca & Visualizers stay 100% synced
+let catalogSnapshot: SpotifyCatalogSnapshot = {
+  queueTracks: [],
+  playlists: [],
+  activePlaylistId: null,
+  activePlaylistName: null,
+  activePlaylistUri: null,
+  playlistTracks: [],
+};
+const catalogListeners = new Set<() => void>();
+let lastQueueFetchAt = 0;
+let lastPlaylistsFetchAt = 0;
+
+function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {
+  catalogSnapshot = { ...catalogSnapshot, ...patch };
+  catalogListeners.forEach((fn) => fn());
+}
+
+function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null {
+  const uri = typeof raw.spotifyUri === 'string' ? raw.spotifyUri : typeof raw.id === 'string' ? raw.id : '';
+  if (!uri) return null;
+  return {
+    id: uri,
+    spotifyUri: uri,
+    title: typeof raw.title === 'string' ? raw.title : 'Sin título',
+    artist: typeof raw.artist === 'string' ? raw.artist : 'Spotify',
+    album: typeof raw.album === 'string' ? raw.album : '',
+    duration: typeof raw.duration === 'number' ? raw.duration : 0,
+    coverUrl: typeof raw.coverUrl === 'string' ? raw.coverUrl : '',
+    sourceType: 'spotify',
+    addedAt: Date.now(),
+  };
+}
 
 /**
  * Helper to get or acquire an authenticated JWT token from the server
@@ -25,7 +77,6 @@ async function getAuthToken(forceRefresh = false): Promise<string> {
   if (token && !forceRefresh) return token;
   if (guestTokenPromise) return guestTokenPromise;
 
-  // Request an instant guest session token with in-flight deduplication
   guestTokenPromise = (async () => {
     try {
       const res = await fetch(`${SERVER_URL}/api/auth/session`, { method: 'POST' });
@@ -51,7 +102,6 @@ async function getAuthToken(forceRefresh = false): Promise<string> {
 
 /**
  * Petición autenticada a los endpoints de Spotify del backend.
- * Vive a nivel de módulo (no depende del estado de React) para poder usarla fuera del hook.
  */
 async function spotifyFetch(endpoint: string, options: RequestInit = {}): Promise<Response> {
   let token = await getAuthToken();
@@ -61,7 +111,6 @@ async function spotifyFetch(endpoint: string, options: RequestInit = {}): Promis
   }
   let res = await fetch(`${SERVER_URL}/api/spotify${endpoint}`, { ...options, headers });
 
-  // Si es 401 (token caducado o invalidado al reiniciar el servidor), renueva el token de invitado y reintenta una vez
   if (res.status === 401 && endpoint !== '/disconnect') {
     token = await getAuthToken(true);
     if (token) {
@@ -74,14 +123,9 @@ async function spotifyFetch(endpoint: string, options: RequestInit = {}): Promis
   return res;
 }
 
-// ¿Está sonando Spotify en el dispositivo remoto? (último dato del sondeo)
 let remotePlaying = false;
 let sourceSwitchWatcherInstalled = false;
 
-/**
- * Spotify suena en otro dispositivo (Connect), no en este motor de audio. Si el usuario elige
- * otra fuente (archivo, YouTube, radio, mic…) hay que pausarlo o se oirían las dos a la vez.
- */
 function installSourceSwitchWatcher() {
   if (sourceSwitchWatcherInstalled) return;
   sourceSwitchWatcherInstalled = true;
@@ -95,21 +139,65 @@ function installSourceSwitchWatcher() {
   });
 }
 
-// Module-level singleton polling state (shared across all components)
+/**
+ * Sincroniza los temas de Spotify dentro de la cola del reproductor cuando no hay
+ * pistas locales activas, dando vida a la biblioteca, Cover Flow y los visualizadores.
+ */
+function syncSpotifyTracksIntoStoreQueue(tracks: Track[]) {
+  if (!tracks.length) return;
+  const st = usePlayerStore.getState();
+  const hasNonSpotifyTracks = st.queue.some((t) => t.sourceType && t.sourceType !== 'spotify');
+  if (hasNonSpotifyTracks) return;
+  st.setQueue(tracks);
+}
+
 let isPollingInFlight = false;
 let sharedPollTimer: ReturnType<typeof setInterval> | null = null;
 let lastPollTimestamp = 0;
 
+async function fetchSpotifyQueueShared(force = false) {
+  if (!usePlayerStore.getState().isSpotifyConnected) return;
+  const now = Date.now();
+  if (!force && now - lastQueueFetchAt < 10000) return;
+  lastQueueFetchAt = now;
+  try {
+    const res = await spotifyFetch('/queue');
+    if (!res.ok) return;
+    const data = await res.json();
+    const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+    const normalized = rawList
+      .map(normalizeServerSpotifyTrack)
+      .filter((t): t is Track => Boolean(t));
+    emitCatalogUpdate({ queueTracks: normalized });
+    if (!catalogSnapshot.activePlaylistId && normalized.length > 0) {
+      syncSpotifyTracksIntoStoreQueue(normalized);
+    }
+  } catch {
+    /* degradación silenciosa */
+  }
+}
+
+async function fetchSpotifyPlaylistsShared(force = false) {
+  if (!usePlayerStore.getState().isSpotifyConnected) return;
+  const now = Date.now();
+  if (!force && now - lastPlaylistsFetchAt < 30000) return;
+  lastPlaylistsFetchAt = now;
+  try {
+    const res = await spotifyFetch('/playlists');
+    if (!res.ok) return;
+    const data = await res.json();
+    const list: SpotifyPlaylistSummary[] = Array.isArray(data?.playlists) ? data.playlists : [];
+    emitCatalogUpdate({ playlists: list });
+  } catch {
+    /* degradación silenciosa */
+  }
+}
+
 /**
  * useSpotifyPlayer
- * Hook principal para la integración de Spotify:
- * - Inicia el flujo OAuth 2.0 PKCE en el backend
- * - Detección y sondeo en tiempo real cada 2s
- * - Control de transporte (Play, Pause, Next, Previous, Seek)
- * - Zero-token: Ningún token de Spotify se almacena en el cliente
+ * Hook principal para Spotify Connect + Cola en vivo + Playlists reales.
  */
 export const useSpotifyPlayer = () => {
-  // Selectores finos: suscribirse al store entero re-renderizaba a todos los que usan este hook
   const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
   const setSpotifyConnected = usePlayerStore((s) => s.setSpotifyConnected);
   const updateFromSpotify = usePlayerStore((s) => s.updateFromSpotify);
@@ -117,13 +205,19 @@ export const useSpotifyPlayer = () => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<SpotifyCatalogSnapshot>(catalogSnapshot);
 
   const prevUriRef = useRef<string>('');
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  /**
-   * Start Spotify OAuth 2.0 PKCE Authorization flow
-   */
+  useEffect(() => {
+    const listener = () => setCatalog(catalogSnapshot);
+    catalogListeners.add(listener);
+    setCatalog(catalogSnapshot);
+    return () => {
+      catalogListeners.delete(listener);
+    };
+  }, []);
+
   const connectSpotify = useCallback(async () => {
     setIsLoading(true);
     setError(null);
@@ -133,7 +227,9 @@ export const useSpotifyPlayer = () => {
         const errData = await res.json().catch(() => ({}));
         const rawMsg = errData.error || '';
         if (rawMsg.includes('SPOTIFY_CLIENT_ID')) {
-          alert('Configuración de Spotify requerida:\n\nPara vincular tu cuenta de Spotify, define SPOTIFY_CLIENT_ID en el archivo .env de tu servidor (o usa YouTube para reproducción directa sin credenciales).');
+          alert(
+            'Configuración de Spotify requerida:\n\nPara vincular tu cuenta de Spotify, define SPOTIFY_CLIENT_ID en el archivo .env de tu servidor (o usa YouTube para reproducción directa sin credenciales).'
+          );
           setIsLoading(false);
           return;
         }
@@ -161,9 +257,6 @@ export const useSpotifyPlayer = () => {
     }
   }, []);
 
-  /**
-   * Disconnect Spotify session on server
-   */
   const disconnectSpotify = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -172,17 +265,22 @@ export const useSpotifyPlayer = () => {
       // ignore network errors on logout
     } finally {
       setSpotifyConnected(false);
+      emitCatalogUpdate({
+        queueTracks: [],
+        playlists: [],
+        activePlaylistId: null,
+        activePlaylistName: null,
+        activePlaylistUri: null,
+        playlistTracks: [],
+      });
       setIsLoading(false);
     }
   }, [setSpotifyConnected]);
 
-  /**
-   * Poll currently playing track from Spotify (singleton in-flight protected)
-   */
   const pollCurrentTrack = useCallback(async () => {
     if (!usePlayerStore.getState().isSpotifyConnected || isPollingInFlight) return;
     const now = Date.now();
-    if (now - lastPollTimestamp < 1800) return; // Strict throttle
+    if (now - lastPollTimestamp < 1800) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
     const requestStartedAt = performance.now();
@@ -191,13 +289,11 @@ export const useSpotifyPlayer = () => {
       const res = await spotifyFetch('/current');
 
       if (res.status === 401) {
-        // Session expired or revoked
         setSpotifyConnected(false);
         return;
       }
 
       if (res.status === 204) {
-        // No content playing currently; keep previous track metadata
         return;
       }
 
@@ -205,11 +301,10 @@ export const useSpotifyPlayer = () => {
         const data = await res.json();
         if (!data || !data.spotifyUri) return;
 
+        const uriChanged = prevUriRef.current !== data.spotifyUri;
         prevUriRef.current = data.spotifyUri;
         remotePlaying = !!(data.isPlaying ?? data.is_playing);
 
-        // Compensa solo la mitad del viaje de red: el progreso recibido es una
-        // fotografía tomada durante la solicitud, no en el instante de pintarla.
         const responseLagMs = Math.min(400, (performance.now() - requestStartedAt) * 0.5);
         const reportedProgressMs = data.progressMs || data.progress_ms || 0;
         const compensatedProgressMs = reportedProgressMs + ((data.isPlaying ?? data.is_playing) ? responseLagMs : 0);
@@ -229,6 +324,13 @@ export const useSpotifyPlayer = () => {
           energy: data.energy,
           danceability: data.danceability,
         });
+
+        // Refresca la cola de Spotify al cambiar de pista o periódicamente
+        if (uriChanged) {
+          void fetchSpotifyQueueShared(true);
+        } else {
+          void fetchSpotifyQueueShared(false);
+        }
       }
     } catch (err) {
       console.debug('[Spotify Polling]', err);
@@ -237,9 +339,6 @@ export const useSpotifyPlayer = () => {
     }
   }, [setSpotifyConnected, updateFromSpotify]);
 
-  /**
-   * Check connection status and handle OAuth callback on mount
-   */
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -249,17 +348,13 @@ export const useSpotifyPlayer = () => {
     if (urlParams.get('spotify') === 'connected') {
       setSpotifyConnected(true);
       usePlayerStore.getState().setHasStarted(true);
-      // Clean query params from address bar smoothly
-      const cleanUrl = window.location.pathname;
-      window.history.replaceState({}, document.title, cleanUrl);
+      window.history.replaceState({}, document.title, window.location.pathname);
     } else if (urlParams.get('spotify_error')) {
       const errReason = urlParams.get('spotify_error');
       setError(`Error de autenticación Spotify: ${errReason}`);
-      const cleanUrl = window.location.pathname;
-      window.history.replaceState({}, document.title, cleanUrl);
+      window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    // Check server status once across mounted components
     if (!hasCheckedInitialStatus && !isCheckingInitialStatus) {
       isCheckingInitialStatus = true;
       spotifyFetch('/status')
@@ -278,9 +373,6 @@ export const useSpotifyPlayer = () => {
     }
   }, [setSpotifyConnected]);
 
-  /**
-   * Shared singleton 2000ms polling loop when Spotify is connected
-   */
   useEffect(() => {
     if (!isSpotifyConnected) {
       if (sharedPollTimer) {
@@ -290,11 +382,51 @@ export const useSpotifyPlayer = () => {
       return;
     }
 
+    void fetchSpotifyQueueShared(true);
+    void fetchSpotifyPlaylistsShared(true);
+
     if (!sharedPollTimer) {
-      pollCurrentTrack();
+      void pollCurrentTrack();
       sharedPollTimer = setInterval(pollCurrentTrack, 2000);
     }
   }, [isSpotifyConnected, pollCurrentTrack]);
+
+  const selectSpotifyPlaylist = useCallback(async (playlistId: string | null) => {
+    if (!playlistId) {
+      emitCatalogUpdate({
+        activePlaylistId: null,
+        activePlaylistName: null,
+        activePlaylistUri: null,
+        playlistTracks: [],
+      });
+      if (catalogSnapshot.queueTracks.length > 0) {
+        syncSpotifyTracksIntoStoreQueue(catalogSnapshot.queueTracks);
+      }
+      return;
+    }
+
+    const meta = catalogSnapshot.playlists.find((p) => p.id === playlistId);
+    try {
+      const res = await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/tracks`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+      const tracks = rawList
+        .map(normalizeServerSpotifyTrack)
+        .filter((t): t is Track => Boolean(t));
+      emitCatalogUpdate({
+        activePlaylistId: playlistId,
+        activePlaylistName: meta?.name || 'Playlist Spotify',
+        activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
+        playlistTracks: tracks,
+      });
+      if (tracks.length > 0) {
+        syncSpotifyTracksIntoStoreQueue(tracks);
+      }
+    } catch (err) {
+      console.warn('[Spotify Playlist Tracks]', err);
+    }
+  }, []);
 
   // ── Transport Control Actions ──────────────────────────────────────────────
 
@@ -306,6 +438,28 @@ export const useSpotifyPlayer = () => {
       console.error('[Spotify Play Error]', err);
     }
   }, [pollCurrentTrack]);
+
+  const playUri = useCallback(
+    async (trackUri: string, contextUri?: string | null) => {
+      try {
+        const body = contextUri
+          ? { context_uri: contextUri, offset: { uri: trackUri } }
+          : { uris: [trackUri] };
+        await spotifyFetch('/play', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        setTimeout(() => {
+          void pollCurrentTrack();
+          void fetchSpotifyQueueShared(true);
+        }, 350);
+      } catch (err) {
+        console.error('[Spotify Play URI Error]', err);
+      }
+    },
+    [pollCurrentTrack]
+  );
 
   const pause = useCallback(async () => {
     try {
@@ -327,7 +481,10 @@ export const useSpotifyPlayer = () => {
   const next = useCallback(async () => {
     try {
       await spotifyFetch('/next', { method: 'POST' });
-      setTimeout(pollCurrentTrack, 400);
+      setTimeout(() => {
+        void pollCurrentTrack();
+        void fetchSpotifyQueueShared(true);
+      }, 400);
     } catch (err) {
       console.error('[Spotify Next Error]', err);
     }
@@ -336,7 +493,10 @@ export const useSpotifyPlayer = () => {
   const previous = useCallback(async () => {
     try {
       await spotifyFetch('/previous', { method: 'POST' });
-      setTimeout(pollCurrentTrack, 400);
+      setTimeout(() => {
+        void pollCurrentTrack();
+        void fetchSpotifyQueueShared(true);
+      }, 400);
     } catch (err) {
       console.error('[Spotify Previous Error]', err);
     }
@@ -362,9 +522,18 @@ export const useSpotifyPlayer = () => {
     isSpotifyConnected,
     isLoading,
     error,
+    spotifyQueue: catalog.queueTracks,
+    spotifyPlaylists: catalog.playlists,
+    activeSpotifyPlaylistId: catalog.activePlaylistId,
+    activeSpotifyPlaylistName: catalog.activePlaylistName,
+    activeSpotifyPlaylistUri: catalog.activePlaylistUri,
+    spotifyPlaylistTracks: catalog.playlistTracks,
+    selectSpotifyPlaylist,
+    refreshSpotifyQueue: () => fetchSpotifyQueueShared(true),
     connectSpotify,
     disconnectSpotify,
     play,
+    playUri,
     pause,
     togglePlayPause,
     next,

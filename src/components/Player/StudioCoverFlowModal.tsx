@@ -13,17 +13,20 @@ import type { Track } from '../../types/audio';
 import { CoverFlowCarousel, type CoverFlowItem } from './CoverFlowCarousel';
 
 const ACCENT_CYCLE: [string, string][] = [
-  ['#00e5ff', '#162847'],
-  ['#ff9f0a', '#3a2010'],
+  ['#38bdf8', '#162847'],
+  ['#ffb340', '#3a2010'],
   ['#34c759', '#0e2d1d'],
-  ['#ff2d55', '#3d1022'],
-  ['#a855f7', '#241440'],
+  ['#fb7185', '#3d1022'],
+  ['#a78bfa', '#241440'],
 ];
 
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
+
 /**
- * StudioCoverFlowModal — Visualizador Fullscreen Cover Flow 3D con detección real de Spotify,
- * síntesis reactiva sincronizada al BPM cuando Spotify reproduce externamente, fondo Kawarp
- * líquido de la portada y letras sincronizadas en negrita.
+ * StudioCoverFlowModal — Visualizador Fullscreen Cover Flow 3D conectado a:
+ *  - Cola en vivo y playlists reales de Spotify
+ *  - Gases difuminados perimetrales + Kawarp líquido de portada
+ *  - Reproducción de Video HD (YouTube / video local) con letras superpuestas en zona segura
  */
 export const StudioCoverFlowModal: React.FC = () => {
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
@@ -51,7 +54,15 @@ export const StudioCoverFlowModal: React.FC = () => {
   } = useAudioPlayerActions();
 
   const {
+    spotifyQueue,
+    spotifyPlaylists,
+    activeSpotifyPlaylistId,
+    activeSpotifyPlaylistName,
+    activeSpotifyPlaylistUri,
+    spotifyPlaylistTracks,
+    selectSpotifyPlaylist,
     connectSpotify,
+    playUri,
     togglePlayPause: spotifyTogglePlayPause,
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
@@ -61,7 +72,6 @@ export const StudioCoverFlowModal: React.FC = () => {
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const { lyricsData, activeLineIndex } = useLyrics();
 
-  // Historial de canciones detectadas desde Spotify para poblar el carrusel 3D con portadas reales
   const [spotifyHistory, setSpotifyHistory] = useState<Track[]>([]);
   const [dominantPalette, setDominantPalette] = useState<{ primary: string; secondary: string }>({
     primary: '#1DB954',
@@ -79,7 +89,6 @@ export const StudioCoverFlowModal: React.FC = () => {
     });
   }, [currentTrack]);
 
-  // Extraer color real de la portada actual para el halo y el Kawarp
   useEffect(() => {
     const cover = currentTrack?.coverUrl;
     if (!cover) return;
@@ -96,21 +105,33 @@ export const StudioCoverFlowModal: React.FC = () => {
     };
   }, [currentTrack?.coverUrl]);
 
-  // Combinación inteligente de pistas: pista actual (Spotify/Local) + historial Spotify + cola + favoritos
+  // Combinación viva: pista activa + playlist/cola real de Spotify + historial Spotify + cola local + favoritos
   const sourceTracks = useMemo(() => {
     const map = new Map<string, Track>();
-    if (currentTrack) map.set(currentTrack.id, currentTrack);
-    spotifyHistory.forEach((t) => {
+    const push = (t: Track | null | undefined) => {
+      if (!t || !t.id) return;
       if (!map.has(t.id)) map.set(t.id, t);
-    });
-    queue.forEach((t) => {
-      if (!map.has(t.id)) map.set(t.id, t);
-    });
-    favorites.forEach((t) => {
-      if (!map.has(t.id)) map.set(t.id, t);
-    });
+    };
+
+    push(currentTrack);
+    if (isSpotifyConnected) {
+      const spotifyDeck = activeSpotifyPlaylistId ? spotifyPlaylistTracks : spotifyQueue;
+      spotifyDeck.forEach(push);
+      spotifyHistory.forEach(push);
+    }
+    queue.forEach(push);
+    favorites.forEach(push);
     return Array.from(map.values());
-  }, [currentTrack, spotifyHistory, queue, favorites]);
+  }, [
+    currentTrack,
+    isSpotifyConnected,
+    activeSpotifyPlaylistId,
+    spotifyPlaylistTracks,
+    spotifyQueue,
+    spotifyHistory,
+    queue,
+    favorites,
+  ]);
 
   const items: CoverFlowItem[] = useMemo(() => {
     if (sourceTracks.length > 0) {
@@ -119,6 +140,8 @@ export const StudioCoverFlowModal: React.FC = () => {
         const [fallbackAccent, fallbackSec] = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
         const accent = isActiveTrack ? dominantPalette.primary : fallbackAccent;
         const secondary = isActiveTrack ? dominantPalette.secondary : fallbackSec;
+        const ytId = t.youtubeId || (t.id.startsWith('yt_') ? t.id.replace(/^yt_/, '') : undefined);
+        const directVideo = t.url && VIDEO_EXT_RE.test(t.url) ? t.url : undefined;
         return {
           id: t.id,
           title: t.title,
@@ -128,13 +151,18 @@ export const StudioCoverFlowModal: React.FC = () => {
               ? t.bpm
                 ? `SPOTIFY · ${Math.round(t.bpm)} BPM`
                 : 'SPOTIFY'
-              : t.bpm
-                ? `${Math.round(t.bpm)} BPM`
-                : t.sourceType?.toUpperCase(),
+              : ytId || directVideo
+                ? 'VIDEO HD'
+                : t.bpm
+                  ? `${Math.round(t.bpm)} BPM`
+                  : t.sourceType?.toUpperCase(),
           coverUrl: t.coverUrl,
           accent,
           secondary,
           sourceType: t.sourceType,
+          spotifyUri: t.spotifyUri,
+          youtubeId: ytId,
+          videoUrl: directVideo,
         };
       });
     }
@@ -164,7 +192,6 @@ export const StudioCoverFlowModal: React.FC = () => {
     [lyricsData.lines]
   );
 
-  // Buffer reutilizable sin allocaciones por frame para síntesis reactiva de Spotify Connect
   const synthRawRef = useRef<Uint8Array>(new Uint8Array(64));
   const spotifySignalRef = useRef({ spotifyActive, isPlaying, bpm: currentTrack?.bpm || 118 });
   spotifySignalRef.current = {
@@ -173,12 +200,6 @@ export const StudioCoverFlowModal: React.FC = () => {
     bpm: currentTrack?.bpm && currentTrack.bpm > 50 ? currentTrack.bpm : 118,
   };
 
-  /**
-   * Señal híbrida:
-   *  - Usa FFT real del AudioEngine siempre que exista audio local / YouTube / Mic / Captura de pestaña.
-   *  - Cuando Spotify Connect suena externamente (sin señal FFT directa), genera un pulso musical
-   *    sincronizado al BPM de la canción para animar el espectro, el vinilo y el fondo Kawarp.
-   */
   const getHybridSignal = useCallback(() => {
     const f = AudioEngine.getInstance().getFrequencyData();
     if (f.energy > 0.015 || f.bass > 0.02) {
@@ -195,9 +216,9 @@ export const StudioCoverFlowModal: React.FC = () => {
     const beatPhase = (nowSec * beatHz) % 1;
     const kick = Math.pow(Math.max(0, 1 - beatPhase * 3.1), 2.4);
     const groove = 0.5 + 0.5 * Math.sin(nowSec * beatHz * Math.PI);
-    const bass = Math.min(1, 0.22 + kick * 0.68);
-    const mids = Math.min(1, 0.2 + groove * 0.38 + 0.14 * Math.sin(nowSec * 3.1));
-    const treble = Math.min(1, 0.15 + 0.28 * Math.abs(Math.sin(nowSec * beatHz * Math.PI * 2 + 0.7)));
+    const bass = Math.min(1, 0.24 + kick * 0.68);
+    const mids = Math.min(1, 0.22 + groove * 0.38 + 0.14 * Math.sin(nowSec * 3.1));
+    const treble = Math.min(1, 0.16 + 0.28 * Math.abs(Math.sin(nowSec * beatHz * Math.PI * 2 + 0.7)));
     const energy = bass * 0.45 + mids * 0.35 + treble * 0.2;
 
     const raw = synthRawRef.current;
@@ -218,10 +239,9 @@ export const StudioCoverFlowModal: React.FC = () => {
         if (currentTrack?.id === track.id) {
           if (spotifyActive) spotifyTogglePlayPause();
           else localTogglePlayPause();
-        } else if (track.sourceType === 'spotify') {
-          // Spotify Connect controla el dispositivo remoto; alterna reproducción o avanza
-          if (spotifyActive) spotifyTogglePlayPause();
-          else void playTrack(track);
+        } else if (track.sourceType === 'spotify' && track.spotifyUri && isSpotifyConnected) {
+          // Reproduce exactamente la pista elegida de la playlist/cola en Spotify Connect
+          void playUri(track.spotifyUri, activeSpotifyPlaylistUri);
         } else {
           void playTrack(track);
         }
@@ -238,6 +258,9 @@ export const StudioCoverFlowModal: React.FC = () => {
       sourceTracks,
       currentTrack,
       spotifyActive,
+      isSpotifyConnected,
+      activeSpotifyPlaylistUri,
+      playUri,
       spotifyTogglePlayPause,
       localTogglePlayPause,
       playTrack,
@@ -283,6 +306,10 @@ export const StudioCoverFlowModal: React.FC = () => {
         isSpotifyActive: spotifyActive,
         isSpotifyConnected,
         onConnectSpotify: connectSpotify,
+        playlists: spotifyPlaylists,
+        activePlaylistId: activeSpotifyPlaylistId,
+        activePlaylistName: activeSpotifyPlaylistName,
+        onSelectPlaylist: (id) => void selectSpotifyPlaylist(id),
       }}
       lyricsLines={lyricsLines}
       activeLyricIndex={activeLineIndex}

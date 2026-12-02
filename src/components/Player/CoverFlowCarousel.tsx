@@ -10,11 +10,19 @@ import {
   Sparkles,
   Disc3,
   Radio,
+  Film,
+  ListMusic,
+  ChevronDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from './CoverFlowKawarpBackdrop';
-import { IOSSegmentedControl } from '../UI/IOSSegmentedControl';
+import { PerimeterGasContourLayer } from '../Effects/PerimeterGasContourLayer';
+import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
+import { IOSSegmentedControl, type IOSSegmentOption } from '../UI/IOSSegmentedControl';
+import type { SpotifyPlaylistSummary } from '../../hooks/useSpotifyPlayer';
 
 export interface CoverFlowLyricLine {
   time: number;
@@ -30,6 +38,9 @@ export interface CoverFlowItem {
   accent: string;
   secondary: string;
   sourceType?: 'local' | 'spotify' | 'youtube' | 'radio' | string;
+  spotifyUri?: string;
+  youtubeId?: string;
+  videoUrl?: string;
   /** Estrofas opcionales (usadas en demos sin archivo .lrc) */
   demoLyrics?: string[];
 }
@@ -38,6 +49,10 @@ export interface CoverFlowSourceInfo {
   isSpotifyActive: boolean;
   isSpotifyConnected: boolean;
   onConnectSpotify?: () => void;
+  playlists?: SpotifyPlaylistSummary[];
+  activePlaylistId?: string | null;
+  activePlaylistName?: string | null;
+  onSelectPlaylist?: (playlistId: string | null) => void;
 }
 
 interface CoverFlowCarouselProps {
@@ -52,7 +67,7 @@ interface CoverFlowCarouselProps {
   currentTime?: number;
   duration?: number;
   onSeekTime?: (time: number) => void;
-  /** Estado de detección Spotify */
+  /** Estado de detección Spotify y selector de playlist */
   sourceInfo?: CoverFlowSourceInfo;
   /** 'overlay' = Visualizador completo fullscreen en el estudio; 'embedded' = Escaparate interactivo en Landing */
   variant?: 'overlay' | 'embedded';
@@ -67,6 +82,8 @@ interface CoverFlowCarouselProps {
   getSignal?: () => { bass: number; mids: number; treble: number; energy: number; raw?: Uint8Array };
 }
 
+type CoverFlowViewMode = 'flow' | 'lyrics' | 'video';
+
 function formatClock(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
   const m = Math.floor(sec / 60);
@@ -74,11 +91,6 @@ function formatClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/**
- * Genera una textura editorial geométrica determinista (data URI SVG) cuando una pista
- * no trae fotografía de portada, para que tanto la carátula 3D como el fondo Kawarp
- * difuminado tengan profundidad y movimiento real de portada de disco.
- */
 function buildEditorialCoverUri(item: CoverFlowItem, index: number): string {
   const angle = (index * 53 + 25) % 360;
   const cx1 = 26 + ((index * 19) % 44);
@@ -115,7 +127,6 @@ function buildEditorialCoverUri(item: CoverFlowItem, index: number): string {
 
 /**
  * Espectro minimalista líquido (onda simétrica de filamentos finos) integrado en Cover Flow.
- * Pause-on-Idle estricto: dibuja una línea serena en pausa y detiene el bucle RAF.
  */
 const MinimalFlowSpectrum: React.FC<{
   active: boolean;
@@ -179,9 +190,9 @@ const MinimalFlowSpectrum: React.FC<{
       const sig = propsRef.current.getSignal
         ? propsRef.current.getSignal()
         : (() => {
-            const f = AudioEngine.getInstance().getFrequencyData();
-            return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.energy, raw: f.raw };
-          })();
+          const f = AudioEngine.getInstance().getFrequencyData();
+          return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.average, raw: f.raw };
+        })();
 
       ctx.clearRect(0, 0, w, h);
       const gap = w / BAR_COUNT;
@@ -191,7 +202,6 @@ const MinimalFlowSpectrum: React.FC<{
 
       for (let i = 0; i < BAR_COUNT; i++) {
         const norm = i / (BAR_COUNT - 1);
-        // Espejo simétrico desde el centro para una silueta líquida auténtica
         const sym = Math.abs(norm - 0.5) * 2;
         const edgeFade = Math.pow(Math.sin(norm * Math.PI), 0.75);
         let target = 0.08;
@@ -246,8 +256,48 @@ const MinimalFlowSpectrum: React.FC<{
 });
 
 /**
- * CoverFlowCarousel — Visualizador Minimalista 3D con detección Spotify, vinilo cinético,
- * fondo Kawarp líquido y controles iOS Liquid Glass sin estética genérica.
+ * Reproductor nativo HD sincronizado para archivos de video locales dentro de Cover Flow
+ */
+const NativeCoverVideo: React.FC<{
+  src: string;
+  isPlaying: boolean;
+  currentTime: number;
+}> = ({ src, isPlaying, currentTime }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (isPlaying) void v.play().catch(() => undefined);
+    else v.pause();
+  }, [isPlaying, src]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !Number.isFinite(currentTime)) return;
+    if (Math.abs(v.currentTime - currentTime) > 0.6) {
+      v.currentTime = currentTime;
+    }
+  }, [currentTime]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      muted
+      playsInline
+      loop
+      className="w-full h-full object-cover rounded-[24px]"
+    />
+  );
+};
+
+/**
+ * CoverFlowCarousel — Visualizador Minimalista 3D con:
+ *  - Playlists y cola en vivo de Spotify
+ *  - Gases difuminados perimetrales contorneando la pantalla al ritmo de la música
+ *  - Video HD integrado (YouTube singleton o video local)
+ *  - Letras cinéticas responsivas en zona segura sobre video o en columna lateral
  */
 export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   items,
@@ -276,14 +326,14 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   }, [items, activeId]);
 
   const [centerIndex, setCenterIndex] = useState(initialIndex);
-  const [viewMode, setViewMode] = useState<'flow' | 'lyrics'>(variant === 'overlay' ? 'lyrics' : 'flow');
+  const [viewMode, setViewMode] = useState<CoverFlowViewMode>(variant === 'overlay' ? 'lyrics' : 'flow');
+  const [showVideoLyrics, setShowVideoLyrics] = useState(true);
+  const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [demoLineIdx, setDemoLineIdx] = useState(0);
   const wheelLockRef = useRef(0);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const haloRef = useRef<HTMLDivElement | null>(null);
   const vinylRef = useRef<HTMLDivElement | null>(null);
-
-  const showLyricsSplit = viewMode === 'lyrics';
 
   useEffect(() => {
     if (!activeId) return;
@@ -316,9 +366,26 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const centeredCoverUri = resolvedCovers[centerIndex] || resolvedCovers[0];
   const isCurrentActive = centeredItem ? centeredItem.id === activeId : false;
 
-  // Pulso orgánico de la funda y giro físico del vinilo (GPU-only, 0 re-renders, Pause-on-Idle)
+  const hasYouTubeVideo = Boolean(
+    isCurrentActive &&
+      (centeredItem?.youtubeId || centeredItem?.sourceType === 'youtube' || centeredItem?.id?.startsWith('yt_'))
+  );
+  const hasNativeVideo = Boolean(isCurrentActive && centeredItem?.videoUrl);
+  const hasVideo = hasYouTubeVideo || hasNativeVideo;
+
+  // Si la pista activa ya no tiene video y estábamos en modo video, volver suavemente a Letras
   useEffect(() => {
-    if (!isPlaying || !isCurrentActive) {
+    if (viewMode === 'video' && !hasVideo) {
+      setViewMode('lyrics');
+    }
+  }, [viewMode, hasVideo]);
+
+  const showLyricsSplit = viewMode === 'lyrics';
+  const showVideoStage = variant === 'overlay' && viewMode === 'video' && hasVideo;
+
+  // Pulso orgánico de la funda y giro físico del vinilo (GPU-only, Pause-on-Idle)
+  useEffect(() => {
+    if (!isPlaying || !isCurrentActive || showVideoStage) {
       if (haloRef.current) {
         haloRef.current.style.transform = 'scale(1)';
         haloRef.current.style.opacity = '0.28';
@@ -338,9 +405,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
       const sig = getSignal
         ? getSignal()
         : (() => {
-            const f = AudioEngine.getInstance().getFrequencyData();
-            return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.energy };
-          })();
+          const f = AudioEngine.getInstance().getFrequencyData();
+          return { bass: f.bass, mids: f.mids, treble: f.highs, energy: f.average };
+        })();
 
       const energy = Math.min(1, sig.bass * 0.65 + sig.energy * 0.45);
       smoothEnergy += (energy - smoothEnergy) * 0.16;
@@ -361,9 +428,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, isCurrentActive, getSignal]);
+  }, [isPlaying, isCurrentActive, showVideoStage, getSignal]);
 
-  // Avance cadenciado para estrofas demo cuando no hay archivo .lrc real
   const fallbackDemoLines = useMemo(() => {
     if (centeredItem?.demoLyrics?.length) return centeredItem.demoLyrics;
     return [
@@ -382,13 +448,11 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     return () => window.clearInterval(timer);
   }, [isPlaying, lyricsLines, fallbackDemoLines.length]);
 
-  // Auto-scroll suave a la línea activa en modo Letras
   useEffect(() => {
     if (!showLyricsSplit || !activeLyricRef.current) return;
     activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [activeLyricIndex, demoLineIdx, showLyricsSplit]);
 
-  // Navegación por teclado en pantalla completa
   useEffect(() => {
     if (variant !== 'overlay') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -396,7 +460,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
       if (tag === 'input' || tag === 'textarea') return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose?.();
+        if (playlistMenuOpen) setPlaylistMenuOpen(false);
+        else onClose?.();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         if (sourceInfo?.isSpotifyActive && centerIndex >= items.length - 1 && onSkipNext) {
@@ -417,15 +482,33 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         if (item) onPlayItem?.(item, centerIndex);
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
-        setViewMode((m) => (m === 'lyrics' ? 'flow' : 'lyrics'));
+        if (viewMode === 'video') setShowVideoLyrics((v) => !v);
+        else setViewMode((m) => (m === 'lyrics' ? 'flow' : 'lyrics'));
+      } else if ((e.key === 'v' || e.key === 'V') && hasVideo) {
+        e.preventDefault();
+        setViewMode((m) => (m === 'video' ? 'lyrics' : 'video'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [variant, centerIndex, goTo, items, onPlayItem, onClose, sourceInfo?.isSpotifyActive, onSkipNext, onSkipPrev]);
+  }, [
+    variant,
+    centerIndex,
+    goTo,
+    items,
+    onPlayItem,
+    onClose,
+    sourceInfo?.isSpotifyActive,
+    onSkipNext,
+    onSkipPrev,
+    playlistMenuOpen,
+    viewMode,
+    hasVideo,
+  ]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
+      if (showVideoStage) return;
       const now = performance.now();
       if (now - wheelLockRef.current < 150) return;
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -433,7 +516,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
       wheelLockRef.current = now;
       goTo(centerIndex + (delta > 0 ? 1 : -1));
     },
-    [centerIndex, goTo]
+    [centerIndex, goTo, showVideoStage]
   );
 
   const handleDragEnd = useCallback(
@@ -447,6 +530,17 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     [centerIndex, goTo]
   );
 
+  const viewOptions: IOSSegmentOption<CoverFlowViewMode>[] = useMemo(() => {
+    const opts: IOSSegmentOption<CoverFlowViewMode>[] = [
+      { id: 'flow', label: 'Flow', icon: Sparkles },
+      { id: 'lyrics', label: 'Letras', icon: AlignLeft },
+    ];
+    if (hasVideo) {
+      opts.push({ id: 'video', label: 'Video HD', icon: Film });
+    }
+    return opts;
+  }, [hasVideo]);
+
   if (!centeredItem) return null;
 
   const hasRealLyrics = Boolean(lyricsLines && lyricsLines.length > 0 && isCurrentActive);
@@ -455,6 +549,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     : fallbackDemoLines.map((text, idx) => ({ time: idx * 3, text }));
   const effectiveLyricIndex = hasRealLyrics ? Math.max(0, activeLyricIndex) : demoLineIdx;
   const activeLineText = displayLyrics[effectiveLyricIndex]?.text || centeredItem.title;
+  const nextLineText =
+    effectiveLyricIndex + 1 < displayLyrics.length ? displayLyrics[effectiveLyricIndex + 1]?.text : null;
 
   const isOverlay = variant === 'overlay';
   const coverSpreadBase = isOverlay && !showLyricsSplit ? 184 : 140;
@@ -489,15 +585,13 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
   const carouselStage = (
     <div className="relative flex flex-col items-center justify-center w-full">
-      {/* Carrusel 3D táctil con vinilo físico emergente */}
       <motion.div
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.18}
         onDragEnd={handleDragEnd}
-        className={`relative w-full flex items-center justify-center overflow-visible cursor-grab active:cursor-grabbing ${
-          isOverlay && !showLyricsSplit ? 'h-[290px] sm:h-[360px]' : 'h-[250px] sm:h-[300px]'
-        }`}
+        className={`relative w-full flex items-center justify-center overflow-visible cursor-grab active:cursor-grabbing ${isOverlay && !showLyricsSplit ? 'h-[290px] sm:h-[360px]' : 'h-[250px] sm:h-[300px]'
+          }`}
         style={{ perspective: 1350 }}
       >
         {items.map((item, idx) => {
@@ -512,6 +606,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           const opacity = isCenter ? 1 : Math.max(0.24, 0.72 - (abs - 1) * 0.24);
           const zIndex = 30 - abs * 5;
           const imgSrc = resolvedCovers[idx];
+          const itemHasVideo = Boolean(
+            item.youtubeId || item.videoUrl || item.sourceType === 'youtube' || item.id.startsWith('yt_')
+          );
 
           return (
             <motion.button
@@ -526,13 +623,11 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               transition={IOS_SPRING.snappy}
               style={{ zIndex, transformStyle: 'preserve-3d' }}
               aria-label={isCenter ? `Reproducir ${item.title}` : `Centrar ${item.title}`}
-              className={`absolute rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer group ${
-                isOverlay && !showLyricsSplit
-                  ? 'w-[215px] h-[215px] sm:w-[272px] sm:h-[272px]'
-                  : 'w-[184px] h-[184px] sm:w-[224px] sm:h-[224px]'
-              }`}
+              className={`absolute rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer group ${isOverlay && !showLyricsSplit
+                ? 'w-[215px] h-[215px] sm:w-[272px] sm:h-[272px]'
+                : 'w-[184px] h-[184px] sm:w-[224px] sm:h-[224px]'
+                }`}
             >
-              {/* Halo orgánico reactivo detrás de la portada central */}
               {isCenter && (
                 <div
                   ref={haloRef}
@@ -546,14 +641,12 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 />
               )}
 
-              {/* Disco de vinilo físico que asoma al reproducir la portada central */}
               {isCenter && (
                 <div
                   ref={vinylRef}
                   aria-hidden="true"
-                  className={`pointer-events-none hidden sm:flex absolute inset-[5%] rounded-full items-center justify-center transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                    isPlaying && isCurrentActive ? 'opacity-95' : 'opacity-0'
-                  }`}
+                  className={`pointer-events-none hidden sm:flex absolute inset-[5%] rounded-full items-center justify-center transition-[transform,opacity] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${isPlaying && isCurrentActive ? 'opacity-95' : 'opacity-0'
+                    }`}
                   style={{
                     transform: isPlaying && isCurrentActive ? 'translate3d(26%, 0, -24px)' : 'translate3d(0%, 0, -24px)',
                     background:
@@ -572,7 +665,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 </div>
               )}
 
-              {/* Portada principal */}
               <div
                 className="relative w-full h-full rounded-[24px] overflow-hidden border shadow-[0_28px_68px_-14px_rgba(0,0,0,0.88)]"
                 style={{
@@ -586,7 +678,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   className="w-full h-full object-cover select-none pointer-events-none"
                 />
 
-                {/* Tipografía editorial minimalista sobre portadas procedimentales (sin foto externa) */}
                 {!item.coverUrl && (
                   <div className="absolute inset-0 p-5 flex flex-col justify-between text-left pointer-events-none">
                     <span className="font-mono text-[10px] tracking-[0.16em] uppercase text-white/75">
@@ -603,7 +694,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   </div>
                 )}
 
-                {/* Brillo especular óptico */}
                 <div
                   aria-hidden="true"
                   className="absolute inset-0 pointer-events-none"
@@ -613,15 +703,20 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   }}
                 />
 
-                {/* Insignia sutil de fuente sobre la portada central cuando es Spotify */}
+                {/* Insignia de fuente: Spotify o Video HD */}
                 {isCenter && item.sourceType === 'spotify' && (
-                  <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 flex items-center gap-1.5 text-[10px] font-semibold text-white">
+                  <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/60 border border-white/15 flex items-center gap-1.5 text-[10px] font-semibold text-white">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
                     <span>Spotify</span>
                   </div>
                 )}
+                {isCenter && itemHasVideo && (
+                  <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/60 border border-white/20 flex items-center gap-1 text-[10px] font-mono font-semibold text-white">
+                    <Film className="w-3 h-3" />
+                    <span>HD</span>
+                  </div>
+                )}
 
-                {/* Botón táctil minimalista Play/Pause sobre portada central en modo embedded */}
                 {isCenter && !isOverlay && (
                   <div className="absolute bottom-3.5 right-3.5 w-11 h-11 rounded-full bg-white text-[#05080f] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
                     {isCurrentActive && isPlaying ? (
@@ -633,7 +728,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 )}
               </div>
 
-              {/* Reflexión en suelo */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute left-0 right-0 top-[calc(100%+7px)] h-[54px] rounded-[24px] overflow-hidden opacity-24"
@@ -670,7 +764,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           </motion.div>
         </AnimatePresence>
 
-        {/* Línea cinética única cuando está en modo Pure Flow o Embedded (mode="wait": cero superposición) */}
+        {/* Línea cinética única cuando está en modo Pure Flow o Embedded */}
         {(!isOverlay || !showLyricsSplit) && (
           <div className="mt-3 min-h-[32px] flex items-center justify-center">
             <AnimatePresence mode="wait" initial={false}>
@@ -688,7 +782,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           </div>
         )}
 
-        {/* Espectro minimalista líquido reactivo (Local + Spotify BPM-reactive) */}
         <div className="mt-3">
           <MinimalFlowSpectrum
             active={isPlaying && isCurrentActive}
@@ -700,7 +793,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     </div>
   );
 
-  // Panel de letras minimalistas en negrita (modo visualizador completo Split)
+  // Columna de letras sincronizadas en modo Split
   const lyricsColumn = (
     <div className="relative z-20 flex flex-col justify-center h-[280px] lg:h-[480px] w-full max-w-[520px] mx-auto px-4 sm:px-6 overflow-hidden">
       <div
@@ -722,13 +815,12 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 if (hasRealLyrics && onSeekLyric) onSeekLyric(line.time);
                 else setDemoLineIdx(i);
               }}
-              className={`text-left cursor-pointer transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${
-                isActive
-                  ? 'font-aesthetic text-[26px] sm:text-[34px] leading-[1.12] text-white scale-[1.02] opacity-100 drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]'
-                  : isPast
-                    ? 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/30 hover:text-white/60 scale-100'
-                    : 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/46 hover:text-white/75 scale-100'
-              }`}
+              className={`text-left cursor-pointer transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${isActive
+                ? 'font-aesthetic text-[26px] sm:text-[34px] leading-[1.12] text-white scale-[1.02] opacity-100 drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]'
+                : isPast
+                  ? 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/30 hover:text-white/60 scale-100'
+                  : 'font-aesthetic text-[20px] sm:text-[24px] leading-[1.18] text-white/46 hover:text-white/75 scale-100'
+                }`}
             >
               {line.text}
             </button>
@@ -738,7 +830,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     </div>
   );
 
-  // MODO EMBEDDED (Landing interactivo con o sin fondo Kawarp propio)
+  // MODO EMBEDDED (Landing)
   if (!isOverlay) {
     if (transparentBg) {
       return (
@@ -769,7 +861,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     );
   }
 
-  // MODO OVERLAY: Visualizador Completo Fullscreen Minimalista iOS Liquid + Spotify
+  // MODO OVERLAY: Visualizador Completo Fullscreen con Gases Difuminados + Spotify Playlists + Video HD + Letras en Zona Segura
   return (
     <AnimatePresence>
       <motion.div
@@ -793,55 +885,159 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           getSignal={getSignal}
         />
 
-        {/* Barra superior iOS Liquid Minimalista */}
-        <div className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-8 pt-4 sm:pt-6">
-          <div className="ios-glass-chrome rounded-full px-3.5 py-1.5 flex items-center gap-2.5 min-w-0">
-            <Disc3 className="w-4 h-4 text-white/90 shrink-0" />
-            <span className="font-aesthetic text-[14.5px] tracking-[-0.02em] text-white whitespace-nowrap">
-              Cover Flow
-            </span>
-            <span className="text-white/25 hidden sm:inline">·</span>
-            {sourceInfo?.isSpotifyActive ? (
-              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1DB954] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
-                Spotify en vivo
+        {/* Gases difuminados contorneando los 4 bordes de la pantalla cuando se detecta música */}
+        <PerimeterGasContourLayer
+          active={isPlaying}
+          primaryColor={centeredItem.accent}
+          secondaryColor={centeredItem.secondary}
+          accentColor="#ffffff"
+          intensity={showVideoStage ? 0.92 : 1.05}
+          zIndexClass="z-[15]"
+          getSignal={getSignal}
+        />
+
+        {/* Barra superior iOS Liquid Minimalista + Selector de Playlist de Spotify */}
+        <div className="relative z-[65] flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-8 pt-4 sm:pt-6">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="ios-glass-chrome rounded-full px-3.5 py-1.5 flex items-center gap-2.5 min-w-0">
+              <Disc3 className="w-4 h-4 text-white/90 shrink-0" />
+              <span className="font-aesthetic text-[14.5px] tracking-[-0.02em] text-white whitespace-nowrap">
+                Cover Flow
               </span>
-            ) : sourceInfo?.isSpotifyConnected ? (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/65 whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]/80" />
-                Spotify listo
-              </span>
-            ) : sourceInfo?.onConnectSpotify ? (
-              <button
-                type="button"
-                onClick={sourceInfo.onConnectSpotify}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/75 hover:text-[#1DB954] transition-colors cursor-pointer whitespace-nowrap"
-                title="Conectar Spotify para detectar tu música en vivo"
-              >
-                <Radio className="w-3 h-3 text-[#1DB954]" />
-                <span className="hidden sm:inline">Conectar Spotify</span>
-              </button>
-            ) : (
-              <span className="font-mono text-[11px] text-white/55 tabular-nums">
-                {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
-              </span>
+              <span className="text-white/25 hidden sm:inline">·</span>
+              {sourceInfo?.isSpotifyActive ? (
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1DB954] whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                  Spotify en vivo
+                </span>
+              ) : sourceInfo?.isSpotifyConnected ? (
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-white/75 whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                  Spotify conectado
+                </span>
+              ) : sourceInfo?.onConnectSpotify ? (
+                <button
+                  type="button"
+                  onClick={sourceInfo.onConnectSpotify}
+                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-white/80 hover:text-[#1DB954] transition-colors cursor-pointer whitespace-nowrap"
+                  title="Conectar Spotify para sincronizar tus playlists y portada en vivo"
+                >
+                  <Radio className="w-3.5 h-3.5 text-[#1DB954]" />
+                  <span className="hidden sm:inline">Conectar Spotify</span>
+                </button>
+              ) : (
+                <span className="font-mono text-[11px] text-white/55 tabular-nums">
+                  {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+                </span>
+              )}
+            </div>
+
+            {/* Selector de Playlist de Spotify en vivo */}
+            {sourceInfo?.isSpotifyConnected && sourceInfo.playlists && sourceInfo.playlists.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPlaylistMenuOpen((v) => !v)}
+                  className={`h-9 px-3.5 rounded-full flex items-center gap-1.5 text-[12px] font-semibold transition-colors cursor-pointer ios-press ${
+                    playlistMenuOpen
+                      ? 'bg-white text-[#05080f]'
+                      : 'ios-glass-chrome text-white/85 hover:text-white'
+                  }`}
+                >
+                  <ListMusic className="w-3.5 h-3.5 shrink-0" />
+                  <span className="max-w-[120px] sm:max-w-[170px] truncate">
+                    {sourceInfo.activePlaylistName || 'Cola Spotify'}
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${playlistMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {playlistMenuOpen && (
+                  <div className="absolute left-0 top-full mt-2 w-[270px] max-h-[320px] overflow-y-auto custom-scrollbar ios-glass-sheet rounded-[22px] p-2.5 z-[75] flex flex-col gap-1 text-white">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sourceInfo.onSelectPlaylist?.(null);
+                        setPlaylistMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl text-left text-[12px] font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                        !sourceInfo.activePlaylistId
+                          ? 'bg-white text-[#05080f]'
+                          : 'hover:bg-white/[0.08] text-white/85'
+                      }`}
+                    >
+                      <span>Cola en vivo de Spotify</span>
+                      <span className="text-[10px] font-mono opacity-65">AUTO</span>
+                    </button>
+
+                    <div className="h-px bg-white/[0.08] my-1" />
+
+                    {sourceInfo.playlists.map((pl) => {
+                      const selected = sourceInfo.activePlaylistId === pl.id;
+                      return (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          onClick={() => {
+                            sourceInfo.onSelectPlaylist?.(pl.id);
+                            setPlaylistMenuOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center gap-2.5 cursor-pointer transition-colors ${
+                            selected ? 'bg-white text-[#05080f]' : 'hover:bg-white/[0.08] text-white/85'
+                          }`}
+                        >
+                          {pl.coverUrl ? (
+                            <img src={pl.coverUrl} alt="" className="w-7 h-7 rounded-lg object-cover shrink-0" />
+                          ) : (
+                            <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                              <ListMusic className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px] font-semibold truncate leading-tight">{pl.name}</div>
+                            <div className={`text-[10.5px] font-mono ${selected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                              {pl.total} canciones
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
+          {/* Controles derechos: Flow / Letras / Video HD + Salir */}
           <div className="flex items-center gap-2 shrink-0">
             <div className="ios-glass-chrome rounded-full p-1">
               <IOSSegmentedControl
-                options={[
-                  { id: 'flow', label: 'Pure Flow', icon: Sparkles },
-                  { id: 'lyrics', label: 'Letras', icon: AlignLeft },
-                ]}
+                options={viewOptions}
                 value={viewMode}
                 onChange={setViewMode}
                 layoutId="coverflow-view-mode"
                 ariaLabel="Modo de vista Cover Flow"
-                className="!bg-transparent !border-0 !p-0 !shadow-none w-[178px] sm:w-[200px]"
+                className={`!bg-transparent !border-0 !p-0 !shadow-none ${
+                  hasVideo ? 'w-[244px] sm:w-[276px]' : 'w-[164px] sm:w-[190px]'
+                }`}
               />
             </div>
+
+            {showVideoStage && (
+              <button
+                type="button"
+                onClick={() => setShowVideoLyrics((v) => !v)}
+                aria-pressed={showVideoLyrics}
+                className={`h-10 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer ios-press ${
+                  showVideoLyrics
+                    ? 'bg-white text-[#05080f]'
+                    : 'ios-glass-chrome text-white/80 hover:text-white'
+                }`}
+                title="Mostrar u ocultar letras sobre el video (L)"
+              >
+                {showVideoLyrics ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">Letras</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -855,22 +1051,71 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           </div>
         </div>
 
-        {/* Escenario principal: Pure Flow o Split con Letras en Negrita */}
-        <div
-          className={`relative z-10 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-4 sm:px-8 flex items-center justify-center ${
-            showLyricsSplit ? 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-8' : ''
-          }`}
-        >
-          <div className={showLyricsSplit ? 'lg:col-span-7 flex items-center justify-center' : 'w-full'}>
-            {carouselStage}
-          </div>
-          {showLyricsSplit && <div className="lg:col-span-5">{lyricsColumn}</div>}
-        </div>
+        {/* Escenario principal: Video HD con Letras Responsivas OR Pure Flow / Split Letras */}
+        {showVideoStage ? (
+          <div className="relative z-20 flex-1 min-h-0 w-full max-w-[1220px] mx-auto px-4 sm:px-8 py-3 flex items-center justify-center">
+            <div className="relative w-full max-h-full aspect-video rounded-[26px] overflow-hidden border border-white/[0.18] shadow-[0_32px_90px_-16px_rgba(0,0,0,0.92)] bg-black">
+              {hasYouTubeVideo ? (
+                <GlobalYouTubePlayer
+                  showVideoInPlayer={true}
+                  interactive={true}
+                  className="w-full h-full"
+                  borderRadius="24px"
+                  zIndex={58}
+                />
+              ) : hasNativeVideo && centeredItem.videoUrl ? (
+                <NativeCoverVideo
+                  src={centeredItem.videoUrl}
+                  isPlaying={isPlaying}
+                  currentTime={currentTime}
+                />
+              ) : null}
+            </div>
 
-        {/* Deck de Transporte Minimalista iOS Liquid Glass (sin estilo genérico) */}
-        <div className="relative z-20 pb-5 sm:pb-7 px-4 flex flex-col items-center gap-2">
+            {/* Zona segura responsiva para Letras superpuestas sobre Video HD (tercio inferior, nunca tapa el centro) */}
+            {showVideoLyrics && (
+              <div
+                aria-live="polite"
+                className="pointer-events-none fixed left-4 right-4 sm:left-10 sm:right-auto bottom-[118px] sm:bottom-[128px] sm:max-w-[580px] z-[64] flex flex-col items-center sm:items-start text-center sm:text-left"
+              >
+                <div className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-[22px] bg-black/55 border border-white/[0.14] shadow-[0_14px_40px_rgba(0,0,0,0.75)] max-w-full">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.p
+                      key={`video-lyric-${effectiveLyricIndex}-${activeLineText}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={IOS_SPRING.snappy}
+                      className="font-aesthetic text-[19px] sm:text-[26px] leading-[1.15] text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
+                    >
+                      {activeLineText}
+                    </motion.p>
+                  </AnimatePresence>
+                  {nextLineText && (
+                    <p className="font-editorial-serif italic text-[14px] sm:text-[17px] text-white/62 mt-1 truncate">
+                      {nextLineText}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`relative z-20 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-4 sm:px-8 flex items-center justify-center ${
+              showLyricsSplit ? 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-8' : ''
+            }`}
+          >
+            <div className={showLyricsSplit ? 'lg:col-span-7 flex items-center justify-center' : 'w-full'}>
+              {carouselStage}
+            </div>
+            {showLyricsSplit && <div className="lg:col-span-5">{lyricsColumn}</div>}
+          </div>
+        )}
+
+        {/* Deck de Transporte Minimalista iOS Liquid Glass */}
+        <div className="relative z-[65] pb-5 sm:pb-7 px-4 flex flex-col items-center gap-2">
           <div className="ios-glass-chrome rounded-full px-4 sm:px-5 py-2.5 w-full max-w-[460px] flex flex-col gap-2">
-            {/* Barra de progreso hairline interactiva */}
             {duration > 0 && (
               <div className="flex items-center gap-2.5">
                 <span className="font-mono text-[10.5px] tabular-nums text-white/55 w-9 text-right">
@@ -900,7 +1145,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               </div>
             )}
 
-            {/* Controles de transporte táctiles (44px) */}
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono text-[10.5px] tabular-nums text-white/50 min-w-[54px]">
                 {String(centerIndex + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
@@ -939,8 +1183,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 </button>
               </div>
 
-              <span className="font-mono text-[10px] text-white/45 text-right min-w-[54px] truncate">
-                {centeredItem.subtitle || (sourceInfo?.isSpotifyActive ? 'SPOTIFY' : 'FLOW')}
+              <span className="font-mono text-[10px] text-white/50 text-right min-w-[54px] truncate">
+                {showVideoStage ? 'HD VIDEO' : centeredItem.subtitle || (sourceInfo?.isSpotifyActive ? 'SPOTIFY' : 'FLOW')}
               </span>
             </div>
           </div>
