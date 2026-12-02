@@ -68,16 +68,16 @@ const YT_READY_TIMEOUT_MS = 8000;
 const YT_WATCHDOG_GRACE_MS = 2500;
 
 /** Sin datos nuevos del buffer durante este tiempo se considera que hay un atasco real. */
-const YT_STALL_MS = 12000;
+const YT_STALL_MS = 8000;
 
 /** Atasco sostenido antes de recargar el vídeo (último recurso, una sola vez). */
-const YT_RELOAD_AFTER_MS = 30000;
+const YT_RELOAD_AFTER_MS = 18000;
 
 /** Atasco sostenido tras la recarga antes de pasar al siguiente candidato. */
-const YT_GIVE_UP_AFTER_MS = 15000;
+const YT_GIVE_UP_AFTER_MS = 12000;
 
-/** Muestreo del hueco del vídeo: barato (sólo lee y compara) y sigue animaciones y scroll. */
-const SLOT_SAMPLE_INTERVAL_MS = 50;
+/** Muestreo del hueco del vídeo: ResizeObserver + scroll ya cubren cambios inmediatos. */
+const SLOT_SAMPLE_INTERVAL_MS = 120;
 
 let lastPlacedKey = "";
 let portalWidth = 0; // ancho actual visible (0 = oculto), para elegir la calidad
@@ -98,7 +98,7 @@ function getOrCreatePortal(): HTMLElement {
       zIndex: "51",
       borderRadius: "12px",
       background: "#000",
-      willChange: "transform, width, height",
+      willChange: "transform",
       contain: "layout paint",
     });
 
@@ -181,7 +181,36 @@ function hidePortal() {
   scheduleQualityUpdate();
 }
 
-let activeHolderId: string | null = null;
+interface HolderEntry {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  borderRadius: string;
+  interactive: boolean;
+  zIndex: number;
+}
+
+/**
+ * Registro priorizado por z-index de todos los huecos de vídeo montados simultáneamente
+ * (p. ej. MiniPlayer z=51 + Cover Flow z=72 + Video Theater z=85). Evita que dos huecos
+ * se roben el iframe mutuamente cada 50 ms (causa principal de congelamiento de YouTube).
+ */
+const activeHolders = new Map<string, HolderEntry>();
+
+function applyTopHolder() {
+  let winner: HolderEntry | null = null;
+  for (const entry of activeHolders.values()) {
+    if (!winner || entry.zIndex >= winner.zIndex) {
+      winner = entry;
+    }
+  }
+  if (winner) {
+    placePortal(winner);
+  } else {
+    hidePortal();
+  }
+}
 
 /* ──────────────────────────────────────────────────────────────
    Singleton YT.Player (nivel de módulo)
@@ -323,9 +352,9 @@ function createOrUpdatePlayer(_handlers: {
     try {
       ytPlayer = new window.YT.Player(MOUNT_ID, {
         videoId,
-        // Modo de privacidad mejorada: sin cookies de seguimiento ni las peticiones de conversión
-        // de anuncios a doubleclick.net que ensucian la consola con errores de CORS
-        host: "https://www.youtube.com",
+        // Modo de privacidad mejorada: sin cookies de seguimiento ni peticiones de conversión
+        // de anuncios (pagead / doubleclick) que ensucian consola o bloquean el reproductor
+        host: "https://www.youtube-nocookie.com",
         playerVars: {
           autoplay: 1,
           controls: 1,
@@ -953,8 +982,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     if (slot && !document.hidden) {
       const r = slot.getBoundingClientRect();
       if (r.width > 10 && r.height > 10) {
-        activeHolderId = instanceId.current;
-        placePortal({
+        activeHolders.set(instanceId.current, {
           left: r.left,
           top: r.top,
           width: r.width,
@@ -963,36 +991,30 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
           interactive,
           zIndex,
         });
-      } else if (activeHolderId === instanceId.current) {
-        hidePortal();
+        applyTopHolder();
+        return;
       }
-    } else if (!slot && activeHolderId === instanceId.current) {
-      hidePortal();
+    }
+    if (activeHolders.delete(instanceId.current)) {
+      applyTopHolder();
     }
   }, [borderRadius, interactive, zIndex]);
 
-  /* Mantiene el portal pegado a su hueco: muestreo continuo a ~20 fps (sólo lee y compara;
-     escribe en el DOM únicamente cuando la geometría cambia de verdad), ResizeObserver y
-     escuchadores de scroll en fase de captura para seguir también los contenedores con
-     scroll propio (el panel del MiniPlayer tiene el vídeo dentro de un área desplazable:
-     sin captura, el vídeo se quedaba fijo mientras el contenido se movía). */
+  /* Mantiene el portal pegado al hueco de mayor z-index: evita conflictos entre MiniPlayer,
+     Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */
   useEffect(() => {
+    const holderId = instanceId.current;
     if (!isYT || !showVideoInPlayer) {
-      if (activeHolderId === instanceId.current) {
-        activeHolderId = null;
-        hidePortal();
+      if (activeHolders.delete(holderId)) {
+        applyTopHolder();
       }
       return;
     }
 
-    activeHolderId = instanceId.current;
-
     // 1. Sincronización inmediata
     sync();
 
-    // 2. Seguimiento continuo pero barato: cubre las animaciones de Framer Motion (que
-    //    duran más de los 600 ms que se vigilaban antes), el scroll interno y los cambios
-    //    de disposición sin dejar el vídeo descolocado.
+    // 2. Seguimiento periódico ligero (ResizeObserver + scroll ya disparan al instante)
     const sample = (now: number) => {
       if (now - lastSampleRef.current >= SLOT_SAMPLE_INTERVAL_MS) {
         lastSampleRef.current = now;
@@ -1029,9 +1051,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
       window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("aura:sync-yt-slot", sync);
-      if (activeHolderId === instanceId.current) {
-        activeHolderId = null;
-        hidePortal();
+      if (activeHolders.delete(holderId)) {
+        applyTopHolder();
       }
     };
   }, [isYT, showVideoInPlayer, sync]);

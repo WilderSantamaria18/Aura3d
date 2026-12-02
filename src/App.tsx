@@ -324,7 +324,7 @@ export const App: React.FC = () => {
           hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
-        {hasStarted && (
+        {hasStarted && !isVideoTheaterOpen && !isCoverFlowOpen && (
           <Suspense fallback={<div className="w-full h-full" />}>
             <AnimatePresence mode="wait">
               <motion.div
