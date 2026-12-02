@@ -20,9 +20,30 @@ const DEFAULT_PALETTE: ChameleonPalette = {
 
 const TRANSITION_DURATION_MS = 1200;
 
+function hexToRgbTriplet(hex: string, fallback: [number, number, number]): [number, number, number] {
+  const clean = (hex || '').replace('#', '').trim();
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || fallback[0],
+      parseInt(clean[1] + clean[1], 16) || fallback[1],
+      parseInt(clean[2] + clean[2], 16) || fallback[2],
+    ];
+  }
+  const n = parseInt(clean.slice(0, 6), 16);
+  if (Number.isNaN(n)) return fallback;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
 function syncDocumentCssVariables(pal: ChameleonPalette, progress: number) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const [pr, pg, pb] = hexToRgbTriplet(pal.primary, [165, 198, 255]);
+  const [sr, sg, sb] = hexToRgbTriplet(pal.secondary, [42, 54, 92]);
+  // Superficie obsidiana sutilmente teñida por el álbum (patrón Glassify --clr-surface-rgb)
+  const surfR = Math.round(9 + sr * 0.12 + pr * 0.05);
+  const surfG = Math.round(11 + sg * 0.12 + pg * 0.05);
+  const surfB = Math.round(18 + sb * 0.12 + pb * 0.05);
+
   root.style.setProperty('--chameleon-primary', pal.primary);
   root.style.setProperty('--chameleon-secondary', pal.secondary);
   root.style.setProperty('--chameleon-accent', pal.accent);
@@ -30,6 +51,9 @@ function syncDocumentCssVariables(pal: ChameleonPalette, progress: number) {
   root.style.setProperty('--chameleon-border', pal.border);
   root.style.setProperty('--chameleon-mesh', pal.meshGradient);
   root.style.setProperty('--chameleon-morph-progress', progress.toFixed(3));
+  root.style.setProperty('--album-primary-rgb', `${pr}, ${pg}, ${pb}`);
+  root.style.setProperty('--album-secondary-rgb', `${sr}, ${sg}, ${sb}`);
+  root.style.setProperty('--album-surface-rgb', `${surfR}, ${surfG}, ${surfB}`);
 }
 
 /**

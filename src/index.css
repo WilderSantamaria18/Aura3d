@@ -219,17 +219,85 @@
   --saturate-elev: 150%;
 }
 
-/* ── Unified Liquify + Editorial iOS 26 Liquid Glass Surfaces ── */
+/* ── Unified Liquify + Glassify + Editorial iOS 26 Liquid Glass Surfaces ── */
 :root {
   --liquify-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --liquify-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.48),
+  --album-surface-rgb: 12, 15, 24;
+  --album-primary-rgb: 165, 198, 255;
+  --album-secondary-rgb: 48, 62, 104;
+
+  /* Liquify specular bevel (NMWplays/Liquify) */
+  --liquify-bevel:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
     inset 0 -1px 1px rgba(255, 255, 255, 0.12),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --liquify-shadow: var(--liquify-bevel);
   --liquify-shadow-soft:
     inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
     inset 0 -1px 0.5px rgba(255, 255, 255, 0.06),
     inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+
+  /* Glassify 4-layer optical depth shadows (sanoojes/spicetify-glassify) */
+  --glass-shadow-sm:
+    inset 1px 1px 4px hsla(0, 0%, 100%, 0.26),
+    inset -1px -1px 6px hsla(0, 0%, 0%, 0.14),
+    0 6px 18px hsla(0, 0%, 0%, 0.28),
+    0 0 22px rgba(var(--album-primary-rgb), 0.08);
+  --glass-shadow-lg:
+    inset 2px 2px 6px hsla(0, 0%, 100%, 0.24),
+    inset -2px -2px 8px hsla(0, 0%, 0%, 0.18),
+    0 18px 48px -12px hsla(0, 0%, 0%, 0.62),
+    0 0 42px rgba(var(--album-primary-rgb), 0.12);
+}
+
+/* Superficie Glassify con blur desacoplado en ::before (sin blur anidado) */
+.glassify-surface {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+    152deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(var(--album-surface-rgb), 0.52) 52%,
+    rgba(var(--album-surface-rgb), 0.72) 100%
+  );
+  box-shadow: var(--glass-shadow-lg), var(--liquify-bevel);
+  border: none;
+  contain: layout style;
+}
+
+.glassify-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: blur(var(--blur-glass, 24px)) saturate(170%) brightness(0.96);
+  -webkit-backdrop-filter: blur(var(--blur-glass, 24px)) saturate(170%) brightness(0.96);
+  pointer-events: none;
+}
+
+@keyframes liquify-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.liquify-orb-tile {
+  border-radius: 9999px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(36px) saturate(1.35) brightness(0.75);
+  animation: liquify-spin 24s linear infinite;
+  will-change: transform;
+}
+
+.liquify-orb-tile[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquify-orb-tile {
+    animation: none;
+  }
 }
 
 .ios-glass-chrome {
@@ -238,14 +306,13 @@
   background: linear-gradient(
     148deg,
     rgba(255, 255, 255, 0.11) 0%,
-    rgba(16, 20, 32, 0.42) 48%,
-    rgba(8, 11, 20, 0.56) 100%
+    rgba(var(--album-surface-rgb), 0.44) 48%,
+    rgba(var(--album-surface-rgb), 0.62) 100%
   );
   border: none;
   box-shadow:
-    0 18px 46px -14px rgba(0, 0, 0, 0.68),
-    0 2px 8px rgba(0, 0, 0, 0.28),
-    var(--liquify-shadow);
+    var(--glass-shadow-lg),
+    var(--liquify-bevel);
   contain: layout style;
 }
 
@@ -255,14 +322,14 @@
   background: linear-gradient(
     158deg,
     rgba(255, 255, 255, 0.10) 0%,
-    rgba(14, 18, 30, 0.58) 42%,
-    rgba(8, 10, 18, 0.72) 100%
+    rgba(var(--album-surface-rgb), 0.60) 42%,
+    rgba(var(--album-surface-rgb), 0.76) 100%
   );
   border: none;
   box-shadow:
     0 30px 76px -18px rgba(0, 0, 0, 0.80),
     0 4px 14px rgba(0, 0, 0, 0.36),
-    var(--liquify-shadow);
+    var(--liquify-bevel);
   contain: layout style;
 }
 

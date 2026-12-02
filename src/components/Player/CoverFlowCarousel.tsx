@@ -1195,7 +1195,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
         {/* Deck de Transporte Minimalista iOS Liquid Glass + Tarjeta Liquify "A continuación" */}
         <div className="relative z-[65] pb-5 sm:pb-7 px-4 sm:px-8 flex items-end justify-center gap-3">
-          <div className="ios-glass-chrome rounded-[26px] px-4 sm:px-5 py-2.5 w-full max-w-[460px] flex flex-col gap-2">
+          <div className="glassify-surface rounded-[26px] px-4 sm:px-5 py-2.5 w-full max-w-[460px] flex flex-col gap-2">
             {duration > 0 && (
               <div className="flex items-center gap-2.5">
                 <span className="font-mono text-[10.5px] tabular-nums text-white/60 w-9 text-right">
@@ -1283,7 +1283,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 whileTap={{ scale: 0.97 }}
                 onClick={handleNextTransport}
                 title={`Siguiente: ${nextQueuedItem.title} — ${nextQueuedItem.artist}`}
-                className="hidden xl:flex items-center gap-2.5 h-[62px] max-w-[238px] px-2.5 rounded-[20px] ios-glass-chrome ios-press cursor-pointer text-left shrink-0 group"
+                className="hidden xl:flex items-center gap-2.5 h-[62px] max-w-[238px] px-2.5 rounded-[20px] glassify-surface ios-press cursor-pointer text-left shrink-0 group"
               >
                 <div
                   className="relative w-11 h-11 rounded-[12px] overflow-hidden shrink-0 transition-transform duration-200 group-hover:scale-105"

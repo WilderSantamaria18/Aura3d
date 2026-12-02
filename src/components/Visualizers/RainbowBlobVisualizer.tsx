@@ -1153,7 +1153,13 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const containerPosY = isSunset ? 43.5 : blobSettings.posY;
 
   return (
-    <div className="absolute inset-0 w-full h-full overflow-hidden bg-transparent select-none">
+    <div
+      className="absolute inset-0 w-full h-full overflow-hidden select-none"
+      style={{
+        background:
+          'radial-gradient(ellipse 68% 60% at 50% 48%, rgba(var(--album-primary-rgb), 0.10) 0%, rgba(var(--album-surface-rgb), 0.24) 54%, rgba(4, 6, 12, 0.42) 100%)',
+      }}
+    >
       {/* Contenedor Principal Circular (Z-Index: 10) */}
       <div
         ref={containerRef}

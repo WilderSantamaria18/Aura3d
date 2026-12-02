@@ -12,9 +12,9 @@ export const Section: React.FC<{
   action?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ title, hint, action, children }) => (
-  <section className="p-3.5 bg-white/[0.045] hover:bg-white/[0.06] rounded-[20px] border border-white/[0.09] space-y-3 transition-colors">
+  <section className="p-3.5 liquify-card hover:bg-white/[0.06] rounded-[20px] space-y-3 transition-colors">
     {(title || action) && (
-      <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/[0.07]">
+      <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/[0.08]">
         <div className="min-w-0">
           {title && <h5 className="font-aesthetic text-[14px] text-white">{title}</h5>}
           {hint && <p className="text-[11.5px] leading-snug text-white/58 mt-0.5">{hint}</p>}
@@ -82,7 +82,7 @@ export const Choice: React.FC<{
     <div
       role="radiogroup"
       aria-label={label}
-      className="grid gap-1 p-1 rounded-[16px] bg-black/35 border border-white/[0.09]"
+      className="grid gap-1 p-1 rounded-[16px] liquify-segment-track"
       style={{ gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` }}
     >
       {options.map((o) => {
@@ -96,7 +96,7 @@ export const Choice: React.FC<{
             onClick={() => onChange(o.id)}
             className={`min-h-[34px] px-2.5 rounded-[12px] text-[12px] cursor-pointer transition-colors ios-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white ${
               on
-                ? 'bg-white text-[#05080f] font-semibold shadow-sm'
+                ? 'ios-pill-active font-semibold'
                 : 'text-white/68 hover:text-white hover:bg-white/[0.06] font-medium'
             }`}
           >

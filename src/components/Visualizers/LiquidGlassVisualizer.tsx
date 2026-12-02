@@ -168,9 +168,13 @@ export const LiquidGlassVisualizer: React.FC = () => {
       const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
       const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
       card.style.transform = `perspective(1000px) rotateY(${(nx * 5.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg)`;
+      card.style.setProperty('--sheen-x', `${(50 + nx * 28).toFixed(1)}%`);
+      card.style.setProperty('--sheen-y', `${(22 + ny * 24).toFixed(1)}%`);
     };
     const onLeave = () => {
       card.style.transform = 'perspective(1000px) rotateY(0deg) rotateX(0deg)';
+      card.style.setProperty('--sheen-x', '34%');
+      card.style.setProperty('--sheen-y', '18%');
     };
 
     el.addEventListener('pointermove', onMove, { passive: true });
@@ -376,21 +380,29 @@ export const LiquidGlassVisualizer: React.FC = () => {
           ctx.stroke();
         };
 
+        // Capa de dispersión cromática prismática (desfase de 1.5° entre canal secundario y primario)
+        drawLiquidRing(
+          50,
+          -0.026,
+          rgba(curSecondary, 0.34 * gi),
+          null,
+          1.6
+        );
         // Capa de vidrio exterior con tinte de portada
         drawLiquidRing(
-          46,
+          44,
           0,
-          rgba(curPrimary, 0.52 * gi),
+          rgba(curPrimary, 0.54 * gi),
           rgba(curPrimary, 0.065 * gi),
-          2.0
+          1.9
         );
         // Capa especular blanca interior tipo mercurio/cristal
         drawLiquidRing(
           28,
           1.4,
-          `rgba(255, 255, 255, ${0.58 * gi})`,
+          `rgba(255, 255, 255, ${0.60 * gi})`,
           null,
-          1.25
+          1.2
         );
       } else if (cfg.liquidStyle === 'horizon') {
         // 3 cintas armónicas horizontales de vidrio líquido
@@ -562,16 +574,20 @@ export const LiquidGlassVisualizer: React.FC = () => {
       >
         <div
           ref={coverCardRef}
-          className="relative rounded-[26px] p-2 ios-glass-chrome transition-transform duration-200 ease-out shrink-0"
+          className="relative rounded-[26px] p-2 glassify-surface transition-transform duration-200 ease-out shrink-0"
           style={{
             width: coverCardSize,
             height: coverCardSize,
             willChange: 'transform',
+            boxShadow: 'var(--glass-shadow-lg), var(--liquify-bevel)',
           }}
         >
           <div
             className="relative w-full h-full rounded-[19px] overflow-hidden bg-white/[0.04]"
-            style={{ perspective: 720, boxShadow: 'var(--liquify-shadow)' }}
+            style={{
+              perspective: 720,
+              boxShadow: 'var(--liquify-bevel), 0 0 0 1px rgba(var(--album-primary-rgb), 0.16)',
+            }}
           >
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
@@ -601,13 +617,13 @@ export const LiquidGlassVisualizer: React.FC = () => {
               </motion.div>
             </AnimatePresence>
 
-            {/* Reflejo especular superior estilo cristal óptico */}
+            {/* Reflejo especular dinámico ligado al puntero (cristal óptico Glassify) */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 rounded-[19px]"
               style={{
                 background:
-                  'linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 34%, transparent 56%)',
+                  'radial-gradient(circle 140% at var(--sheen-x, 34%) var(--sheen-y, 18%), rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.04) 36%, transparent 62%)',
               }}
             />
           </div>

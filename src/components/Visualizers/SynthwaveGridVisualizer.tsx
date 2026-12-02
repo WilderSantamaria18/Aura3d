@@ -758,14 +758,22 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         ctx.fill();
       }
 
-      // ── 10. Línea de horizonte ───────────────────────────────────────────
-      const horizonGlow = ctx.createLinearGradient(0, horizonY - 4, 0, horizonY + 8);
+      // ── 10. Línea de horizonte + Depth Fog atmosférico (suaviza el nacimiento de la rejilla) ──
+      const depthFog = ctx.createLinearGradient(0, horizonY - 26, 0, horizonY + (H - horizonY) * 0.26);
+      depthFog.addColorStop(0, 'rgba(0,0,0,0)');
+      depthFog.addColorStop(0.45, `${primaryColor}48`);
+      depthFog.addColorStop(0.55, `${secondaryColor}3a`);
+      depthFog.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = depthFog;
+      ctx.fillRect(0, horizonY - 26, W, 26 + (H - horizonY) * 0.26);
+
+      const horizonGlow = ctx.createLinearGradient(0, horizonY - 3, 0, horizonY + 6);
       horizonGlow.addColorStop(0, 'rgba(0,0,0,0)');
       horizonGlow.addColorStop(0.5, `${secondaryColor}cc`);
       horizonGlow.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 1;
       ctx.fillStyle = horizonGlow;
-      ctx.fillRect(0, horizonY - 4, W, 12);
+      ctx.fillRect(0, horizonY - 3, W, 9);
 
       if (bass > 0.4) {
         ctx.strokeStyle = '#ffffff';
