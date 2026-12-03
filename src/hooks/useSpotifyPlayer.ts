@@ -474,6 +474,7 @@ export const useSpotifyPlayer = () => {
     if (!force && now - lastPollTimestamp < minIntervalMs) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
+    const reqStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     try {
       const res = await spotifyFetch(force ? '/current?force=1' : '/current');
@@ -509,9 +510,23 @@ export const useSpotifyPlayer = () => {
         }
         remotePlaying = !!(data.isPlaying ?? data.is_playing);
 
-        // Usar el progreso exacto reportado por Spotify sin inflar artificialmente con +RTT
-        // (Spotify Connect ya reporta por delante del audio real en altavoces).
-        const reportedProgressMs = Math.max(0, Number(data.progressMs ?? data.progress_ms ?? 0));
+        // Compensar la mitad del RTT HTTP (acotada a 400 ms) para alinear el progressMs al instante
+        // de llegada; la latencia de salida de Spotify Connect (~1.4 s) se descuenta en getLyricTime().
+        const reqEndMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const rttHalfMs = remotePlaying ? Math.min(400, Math.max(0, (reqEndMs - reqStartMs) * 0.5)) : 0;
+        const reportedProgressMs = Math.max(
+          0,
+          Number(data.progressMs ?? data.progress_ms ?? 0) + Math.round(rttHalfMs)
+        );
+
+        const stBeforeUpdate = usePlayerStore.getState();
+        const otherSourceActive =
+          !!stBeforeUpdate.currentTrack &&
+          stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
+          (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive);
+        if (!otherSourceActive) {
+          feedPlaybackClock(reportedProgressMs / 1000, remotePlaying, true);
+        }
 
         updateFromSpotify({
           title: data.title,

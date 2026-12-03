@@ -8,6 +8,7 @@ vi.hoisted(() => {
 
 import { getLyricTime, LYRIC_LEAD_S, SPOTIFY_SYNC_COMPENSATION_S, findActiveLine } from '../hooks/useLyricSync';
 import { feedPlaybackClock } from '../services/playbackClock';
+import { audioEngine } from '../services/audioEngine';
 import { parseLRC, parseEnhancedLRC } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
 
@@ -70,6 +71,41 @@ describe('Precisión de sincronización de letras', () => {
     expect(enhanced.lines[0].time).toBeCloseTo(9.5, 2);
     expect(enhanced.lines[0].words?.[0].startTime).toBeCloseTo(9.5, 2);
     expect(enhanced.lines[0].words?.[1].startTime).toBeCloseTo(10.5, 2);
+  });
+
+  it('compensa la latencia de salida de hardware/Bluetooth en audio local sin afectar YouTube', () => {
+    const latencySpy = vi.spyOn(audioEngine, 'getOutputLatency').mockReturnValue(0.25);
+
+    usePlayerStore.setState({
+      currentTrack: {
+        id: 'local_bt',
+        title: 'Bluetooth Test',
+        artist: 'Artist',
+        duration: 180,
+        sourceType: 'local',
+      },
+      lyricsOffset: 0,
+    });
+    feedPlaybackClock(30.0, false, true);
+    expect(getLyricTime()).toBeCloseTo(29.75, 2);
+
+    // En YouTube el iframe gestiona su propio reloj A/V: no se resta outputLatency de Web Audio
+    usePlayerStore.setState({
+      currentTrack: {
+        id: 'yt_abc',
+        youtubeId: 'abc',
+        title: 'YouTube Test',
+        artist: 'Artist',
+        duration: 180,
+        sourceType: 'youtube',
+        isIframePlayback: true,
+      },
+      lyricsOffset: 0,
+    });
+    feedPlaybackClock(30.0, false, true);
+    expect(getLyricTime()).toBeCloseTo(30.0, 2);
+
+    latencySpy.mockRestore();
   });
 
   it('selecciona el verso exacto sin adelantarse antes del timestamp', () => {

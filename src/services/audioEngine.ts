@@ -1666,6 +1666,18 @@ export class AudioEngine {
     return this.getActiveAudioElement().duration || 0;
   }
 
+  /**
+   * Latencia real de hardware/Bluetooth del AudioContext en segundos (outputLatency + baseLatency),
+   * acotada a [0, 0.6s] para evitar valores anómalos de drivers.
+   */
+  public getOutputLatency(): number {
+    const ctx = this.audioContext as (AudioContext & { outputLatency?: number }) | null;
+    if (!ctx || ctx.state !== 'running') return 0;
+    const out = typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency) ? ctx.outputLatency : 0;
+    const base = typeof ctx.baseLatency === 'number' && Number.isFinite(ctx.baseLatency) ? ctx.baseLatency : 0;
+    return Math.max(0, Math.min(0.6, out + base));
+  }
+
   public isPlaying(): boolean {
     if (this.loadedAudioBuffer) return this.bufferIsPlaying;
     const audio = this.getActiveAudioElement();

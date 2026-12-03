@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { EnhancedLyricLine } from '../types/lyrics';
 import { getPlaybackTime } from '../services/playbackClock';
+import { audioEngine } from '../services/audioEngine';
 import { usePlayerStore } from '../stores/playerStore';
 
 export function findActiveLine(lines: ReadonlyArray<{ time: number }>, t: number): number {
@@ -47,10 +48,23 @@ export const SPOTIFY_SYNC_COMPENSATION_S = 1.4;
 export function getLyricTime(): number {
   const state = usePlayerStore.getState();
   const offset = state.lyricsOffset || 0;
+  const sourceType = state.currentTrack?.sourceType;
   const isSpotifySource =
-    state.currentTrack?.sourceType === 'spotify' ||
+    sourceType === 'spotify' ||
     (state.isSpotifyConnected && !state.currentTrack);
-  const sourceCompensation = isSpotifySource ? -SPOTIFY_SYNC_COMPENSATION_S : 0;
+  const isYouTubeSource =
+    sourceType === 'youtube' ||
+    Boolean(state.currentTrack?.youtubeId) ||
+    Boolean(state.currentTrack?.isIframePlayback);
+
+  let sourceCompensation = 0;
+  if (isSpotifySource) {
+    sourceCompensation = -SPOTIFY_SYNC_COMPENSATION_S;
+  } else if (!isYouTubeSource) {
+    // Audio local / radio / demo pasa por Web Audio: compensar latencia real de salida (Bluetooth/WASAPI)
+    sourceCompensation = -audioEngine.getOutputLatency();
+  }
+
   return Math.max(0, getPlaybackTime() + offset + LYRIC_LEAD_S + sourceCompensation);
 }
 

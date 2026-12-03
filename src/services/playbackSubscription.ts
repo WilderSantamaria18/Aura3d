@@ -3,6 +3,7 @@
  * Se registra UNA sola vez por aplicación, se use el hook que se use.
  */
 import { audioEngine } from './audioEngine';
+import { feedPlaybackClock } from './playbackClock';
 import { usePlayerStore } from '../stores/playerStore';
 import { fetchRelatedTracks } from './youtubeDiscovery';
 import { isAbort } from '../utils/isAbort';
@@ -40,6 +41,7 @@ export function ensureGlobalEngineSubscription() {
   }, 1000);
 
   audioEngine.onTimeUpdate((currentTime, duration) => {
+    feedPlaybackClock(currentTime, usePlayerStore.getState().isPlaying, true);
     usePlayerStore.setState({
       currentTime,
       duration: duration || usePlayerStore.getState().duration || 0,

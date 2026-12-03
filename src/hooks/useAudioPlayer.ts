@@ -35,6 +35,7 @@ import {
 } from '../utils/savedTrackPlayback';
 
 import { ensureGlobalEngineSubscription } from '../services/playbackSubscription';
+import { feedPlaybackClock } from '../services/playbackClock';
 import { activeBlobUrl as activeBlobUrlRef } from '../services/playbackBlob';
 import { fetchRelatedTracks, ytSearchCache, type YouTubeSearchResult } from '../services/youtubeDiscovery';
 import { isAbort } from '../utils/isAbort';
@@ -195,6 +196,7 @@ export const useAudioPlayerActions = () => {
   const seek = useCallback(
     (seconds: number) => {
       audioEngine.seek(seconds);
+      feedPlaybackClock(seconds, usePlayerStore.getState().isPlaying, true);
       setCurrentTime(seconds);
       if (usePlayerStore.getState().currentTrack?.isIframePlayback) {
         window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds } }));
