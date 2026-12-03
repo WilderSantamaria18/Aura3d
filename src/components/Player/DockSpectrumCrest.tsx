@@ -21,9 +21,15 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const liquifyPlaybarEq = useAestheticStore((s) => s.liquifyPlaybarEq);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
   const palette = useChameleonPalette();
 
-  const enabled = liquifyPlaybarEq && effectiveTier !== 'eco' && !isVideoTheaterOpen && !isCoverFlowOpen;
+  const enabled =
+    liquifyPlaybarEq &&
+    effectiveTier !== 'eco' &&
+    !isVideoTheaterOpen &&
+    !isCoverFlowOpen &&
+    !isYouTubeVideoVisible;
   const bpm = trackBpm && trackBpm > 50 ? trackBpm : 118;
 
   const stateRef = useRef({

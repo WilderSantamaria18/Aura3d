@@ -1422,6 +1422,9 @@ const SPOTIFY_SCOPES = [
   'playlist-read-private',
   'playlist-read-collaborative',
   'user-read-recently-played',
+  'user-library-read',
+  'user-library-modify',
+  'user-read-private',
 ].join(' ');
 
 // In-Memory Spotify Auth Sessions: state -> { userId, codeVerifier, createdAt }
@@ -2017,21 +2020,207 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
+  const MIX_TRANSITION_RE = /\b(mix|mezcla|transition|transici[oó]n|dj|blend|continuo|continuous|set|sesi[oó]n|nonstop|non-stop|crossfade)\b/i;
+
   const playlists = Array.isArray(result.data?.items)
     ? result.data.items
         .filter((p) => p && p.id)
-        .map((p) => ({
-          id: p.id,
-          name: p.name || 'Playlist',
-          uri: p.uri || `spotify:playlist:${p.id}`,
-          coverUrl: p.images?.[0]?.url || '',
-          total: p.tracks?.total || 0,
-        }))
+        .map((p) => {
+          const name = p.name || 'Playlist';
+          const description = typeof p.description === 'string' ? p.description : '';
+          return {
+            id: p.id,
+            name,
+            description,
+            uri: p.uri || `spotify:playlist:${p.id}`,
+            coverUrl: p.images?.[0]?.url || '',
+            total: p.tracks?.total || 0,
+            hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
+          };
+        })
     : [];
 
   const payload = { playlists };
   spotifyPlaylistsCache.set(userId, { data: payload, timestamp: now });
   res.json(payload);
+});
+
+/**
+ * GET /api/spotify/profile
+ * Perfil del usuario conectado (detecta cuenta Premium para habilitar Spotify AI DJ)
+ */
+app.get('/api/spotify/profile', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const result = await spotifyApiRequest(userId, '/me');
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  const data = result.data || {};
+  res.json({
+    id: data.id || '',
+    displayName: data.display_name || 'Spotify',
+    product: data.product || 'free',
+    isPremium: data.product === 'premium',
+    country: data.country || '',
+  });
+});
+
+/**
+ * GET /api/spotify/albums
+ * Álbumes guardados en la biblioteca de Spotify del usuario
+ */
+app.get('/api/spotify/albums', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const result = await spotifyApiRequest(userId, '/me/albums?limit=30');
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  const albums = Array.isArray(result.data?.items)
+    ? result.data.items
+        .map((entry) => entry?.album)
+        .filter((a) => a && a.id)
+        .map((a) => ({
+          id: a.id,
+          name: a.name || 'Álbum',
+          artist: Array.isArray(a.artists) ? a.artists.map((ar) => ar.name).join(', ') : 'Artista',
+          uri: a.uri || `spotify:album:${a.id}`,
+          coverUrl: a.images?.[0]?.url || '',
+          total: a.total_tracks || 0,
+          releaseDate: a.release_date || '',
+        }))
+    : [];
+  res.json({ albums, requiresReauth: result.status === 403 });
+});
+
+/**
+ * GET /api/spotify/albums/:albumId/tracks
+ * Pistas de un álbum específico de Spotify
+ */
+app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const albumId = String(req.params.albumId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!albumId) return res.status(400).json({ error: 'albumId inválido' });
+
+  const albumRes = await spotifyApiRequest(userId, `/albums/${albumId}`);
+  if (albumRes.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  const album = albumRes.data || {};
+  const coverUrl = album.images?.[0]?.url || '';
+  const albumName = album.name || '';
+  const rawTracks = Array.isArray(album.tracks?.items) ? album.tracks.items : [];
+  const tracks = rawTracks
+    .filter((t) => t && t.uri)
+    .map((t) => ({
+      id: t.uri,
+      spotifyUri: t.uri,
+      title: t.name || 'Sin título',
+      artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : 'Spotify',
+      album: albumName,
+      duration: Math.round((t.duration_ms || 0) / 1000),
+      coverUrl,
+      sourceType: 'spotify',
+    }));
+  res.json({ tracks, albumUri: album.uri || `spotify:album:${albumId}` });
+});
+
+/**
+ * GET /api/spotify/recent
+ * Canciones escuchadas recientemente en Spotify
+ */
+app.get('/api/spotify/recent', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const result = await spotifyApiRequest(userId, '/me/player/recently-played?limit=25');
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  const seen = new Set();
+  const tracks = [];
+  if (Array.isArray(result.data?.items)) {
+    for (const entry of result.data.items) {
+      const t = entry?.track;
+      if (!t || !t.uri || seen.has(t.uri)) continue;
+      seen.add(t.uri);
+      tracks.push({
+        id: t.uri,
+        spotifyUri: t.uri,
+        title: t.name || 'Sin título',
+        artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : 'Spotify',
+        album: t.album?.name || '',
+        duration: Math.round((t.duration_ms || 0) / 1000),
+        coverUrl: t.album?.images?.[0]?.url || '',
+        sourceType: 'spotify',
+      });
+    }
+  }
+  res.json({ tracks });
+});
+
+/**
+ * POST /api/spotify/shuffle
+ * Activa o desactiva reproducción aleatoria real en Spotify Connect
+ */
+app.post('/api/spotify/shuffle', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const state = Boolean(req.body?.state);
+  const result = await spotifyApiRequest(userId, `/me/player/shuffle?state=${state}`, 'PUT');
+  if (result.status >= 200 && result.status < 300) {
+    spotifyQueueCache.delete(userId);
+    return res.json({ success: true, state });
+  }
+  if (result.status === 403 || result.status === 404) {
+    return res.json({ success: false, restricted: true, state });
+  }
+  res.status(result.status || 500).json(result.data || { error: 'Error al cambiar aleatorio' });
+});
+
+/**
+ * POST /api/spotify/repeat
+ * Cambia el modo de repetición real en Spotify Connect ('off' | 'context' | 'track')
+ */
+app.post('/api/spotify/repeat', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawState = String(req.body?.state || 'off');
+  const state = rawState === 'track' || rawState === 'context' ? rawState : 'off';
+  const result = await spotifyApiRequest(userId, `/me/player/repeat?state=${state}`, 'PUT');
+  if (result.status >= 200 && result.status < 300) {
+    return res.json({ success: true, state });
+  }
+  if (result.status === 403 || result.status === 404) {
+    return res.json({ success: false, restricted: true, state });
+  }
+  res.status(result.status || 500).json(result.data || { error: 'Error al cambiar repetición' });
+});
+
+/**
+ * GET /api/spotify/saved?id=<trackId>
+ * Comprueba si una canción está guardada en "Tus me gusta" de Spotify
+ */
+app.get('/api/spotify/saved', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const trackId = String(req.query.id || '').replace(/^spotify:track:/, '').replace(/[^a-zA-Z0-9]/g, '');
+  if (!trackId) return res.json({ saved: false });
+  const result = await spotifyApiRequest(userId, `/me/tracks/contains?ids=${trackId}`);
+  if (result.status === 200 && Array.isArray(result.data)) {
+    return res.json({ saved: Boolean(result.data[0]) });
+  }
+  return res.json({ saved: false, requiresReauth: result.status === 403 });
+});
+
+/**
+ * POST /api/spotify/saved
+ * Añade o quita una canción en "Tus me gusta" de Spotify (Corazón real)
+ */
+app.post('/api/spotify/saved', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const trackId = String(req.body?.trackId || '').replace(/^spotify:track:/, '').replace(/[^a-zA-Z0-9]/g, '');
+  const saved = Boolean(req.body?.saved);
+  if (!trackId) return res.status(400).json({ error: 'trackId inválido' });
+  const result = await spotifyApiRequest(userId, `/me/tracks?ids=${trackId}`, saved ? 'PUT' : 'DELETE');
+  if (result.status >= 200 && result.status < 300) {
+    return res.json({ success: true, saved });
+  }
+  return res.json({ success: false, saved: !saved, requiresReauth: result.status === 403 });
 });
 
 /**

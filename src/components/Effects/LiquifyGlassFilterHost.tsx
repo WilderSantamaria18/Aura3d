@@ -24,6 +24,7 @@ export const LiquifyGlassFilterHost: React.FC = React.memo(() => {
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const liquifyRefraction = useAestheticStore((s) => s.liquifyRefraction);
+  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
 
   const [prefersReduced, setPrefersReduced] = useState(() =>
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -49,7 +50,12 @@ export const LiquifyGlassFilterHost: React.FC = React.memo(() => {
   }, []);
 
   const enabled =
-    browserSupported && !prefersReduced && liquifyRefraction && effectiveTier === 'high' && !isVideoTheaterOpen;
+    browserSupported &&
+    !prefersReduced &&
+    liquifyRefraction &&
+    effectiveTier === 'high' &&
+    !isVideoTheaterOpen &&
+    !isYouTubeVideoVisible;
 
   useEffect(() => {
     if (typeof document === 'undefined') return;

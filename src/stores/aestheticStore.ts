@@ -67,6 +67,8 @@ interface AestheticState {
   edgeLightMode: EdgeLightMode;
   studioMood: StudioMoodId;
   isCoverFlowOpen: boolean;
+  /** True mientras algún hueco visible (MiniPlayer, Theater, CoverFlow) muestra el iframe de YouTube */
+  isYouTubeVideoVisible: boolean;
   livingAlbumBackdrop: boolean;
   floatingLyricsStrip: boolean;
   /** Refracción óptica SVG con aberración cromática RGB (Liquify glassSurface) */
@@ -86,6 +88,7 @@ interface AestheticState {
   setStudioMood: (mood: StudioMoodId) => void;
   setCoverFlowOpen: (open: boolean) => void;
   toggleCoverFlow: () => void;
+  setYouTubeVideoVisible: (visible: boolean) => void;
   setLivingAlbumBackdrop: (enabled: boolean) => void;
   toggleLivingAlbumBackdrop: () => void;
   setFloatingLyricsStrip: (enabled: boolean) => void;
@@ -172,6 +175,7 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
   edgeLightMode: initial.edgeLightMode ?? 'off',
   studioMood: initial.studioMood ?? 'cover',
   isCoverFlowOpen: false,
+  isYouTubeVideoVisible: false,
   livingAlbumBackdrop: initial.livingAlbumBackdrop ?? false,
   floatingLyricsStrip: initial.floatingLyricsStrip ?? true,
   liquifyRefraction: initial.liquifyRefraction ?? true,
@@ -199,6 +203,8 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
 
   setCoverFlowOpen: (isCoverFlowOpen) => set({ isCoverFlowOpen }),
   toggleCoverFlow: () => set((s) => ({ isCoverFlowOpen: !s.isCoverFlowOpen })),
+  setYouTubeVideoVisible: (isYouTubeVideoVisible) =>
+    set((s) => (s.isYouTubeVideoVisible === isYouTubeVideoVisible ? s : { isYouTubeVideoVisible })),
 
   setLivingAlbumBackdrop: (livingAlbumBackdrop) => {
     set({ livingAlbumBackdrop });

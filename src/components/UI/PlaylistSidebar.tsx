@@ -98,28 +98,48 @@ export const PlaylistSidebar: React.FC = () => {
   const { loadFile, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
   const {
     isSpotifyConnected,
+    isSpotifyPremium,
     spotifyQueue,
     spotifyQueueSource,
     spotifyContextUri,
     spotifyNeedsReauth,
     isSyncingSpotifyQueue,
+    spotifyPlaylists,
     activeSpotifyPlaylistId,
     activeSpotifyPlaylistName,
     activeSpotifyPlaylistUri,
+    activeSpotifyPlaylistHasMix,
     spotifyPlaylistTracks,
+    spotifyAlbums,
+    activeSpotifyAlbumId,
+    activeSpotifyAlbumName,
+    activeSpotifyAlbumUri,
+    spotifyAlbumTracks,
+    spotifyRecentTracks,
+    mixMonographEnabled,
+    selectSpotifyPlaylist,
+    selectSpotifyAlbum,
+    playSpotifyAlbum,
+    playSpotifyDJ,
+    setMixMonographEnabled,
     refreshSpotifyQueue,
+    refreshSpotifyAlbums,
+    refreshSpotifyRecent,
     connectSpotify,
     playUri,
   } = useSpotifyPlayer();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const [queueOriginPref, setQueueOriginPref] = useState<'auto' | 'spotify' | 'local'>('auto');
+  const [spotifySection, setSpotifySection] = useState<'queue' | 'playlists' | 'albums' | 'recent'>('queue');
   const showSpotifyQueue =
     isSpotifyConnected &&
     (queueOriginPref === 'spotify' ||
       (queueOriginPref === 'auto' && (spotifyActive || queue.length === 0)));
 
   const liveSpotifyTracks = useMemo(() => {
+    if (spotifySection === 'recent') return spotifyRecentTracks;
+    if (activeSpotifyAlbumId && spotifyAlbumTracks.length > 0) return spotifyAlbumTracks;
     const base =
       activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
         ? spotifyPlaylistTracks
@@ -128,7 +148,17 @@ export const PlaylistSidebar: React.FC = () => {
       return [currentTrack, ...base];
     }
     return base;
-  }, [activeSpotifyPlaylistId, spotifyPlaylistTracks, spotifyQueue, spotifyActive, currentTrack]);
+  }, [
+    spotifySection,
+    spotifyRecentTracks,
+    activeSpotifyAlbumId,
+    spotifyAlbumTracks,
+    activeSpotifyPlaylistId,
+    spotifyPlaylistTracks,
+    spotifyQueue,
+    spotifyActive,
+    currentTrack,
+  ]);
 
   const [activeTab, setActiveTab] = useState<SidebarTab>('queue');
   const [searchQuery, setSearchQuery] = useState('');
@@ -592,8 +622,14 @@ export const PlaylistSidebar: React.FC = () => {
                 <div className="space-y-2">
                   {/* Barra de origen Spotify en vivo vs Cola local */}
                   {isSpotifyConnected && (
-                    <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`liquify-card rounded-[18px] p-2.5 flex flex-col gap-2 ${
+                        showSpotifyQueue && activeSpotifyPlaylistHasMix && mixMonographEnabled
+                          ? 'spotify-mix-monograph'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 relative z-10">
                         <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
                           <button
                             type="button"
@@ -617,41 +653,221 @@ export const PlaylistSidebar: React.FC = () => {
                         </div>
 
                         {showSpotifyQueue && (
-                          <button
-                            type="button"
-                            onClick={() => void refreshSpotifyQueue()}
-                            className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
-                            title="Sincronizar cola actual de Spotify"
-                          >
-                            <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
-                            <span>Sincronizar</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {isSpotifyPremium && (
+                              <button
+                                type="button"
+                                onClick={() => void playSpotifyDJ()}
+                                className="h-7 px-2.5 rounded-full bg-white text-[#05080f] font-mono font-bold text-[10.5px] flex items-center gap-1 cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
+                                title="Iniciar Spotify AI DJ (DJ Fabi / X · Premium)"
+                              >
+                                <Sparkles className="w-3 h-3" />
+                                <span>DJ</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void refreshSpotifyQueue();
+                                void refreshSpotifyAlbums();
+                                void refreshSpotifyRecent();
+                              }}
+                              className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                              title="Sincronizar biblioteca de Spotify"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
                         )}
                       </div>
 
+                      {/* Sub-navegación Spotify: En vivo · Playlists · Álbumes · Recientes */}
                       {showSpotifyQueue && (
-                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65">
+                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar relative z-10">
+                          {(
+                            [
+                              ['queue', 'En vivo'],
+                              ['playlists', `Playlists (${spotifyPlaylists.length})`],
+                              ['albums', `Álbumes (${spotifyAlbums.length})`],
+                              ['recent', 'Recientes'],
+                            ] as const
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                setSpotifySection(id);
+                                if (id === 'queue') {
+                                  void selectSpotifyPlaylist(null);
+                                  void selectSpotifyAlbum(null);
+                                } else if (id === 'albums' && spotifyAlbums.length === 0) {
+                                  void refreshSpotifyAlbums();
+                                } else if (id === 'recent' && spotifyRecentTracks.length === 0) {
+                                  void refreshSpotifyRecent();
+                                }
+                              }}
+                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap cursor-pointer transition-all ${
+                                spotifySection === id
+                                  ? 'ios-pill-active'
+                                  : 'bg-white/[0.05] text-white/70 hover:text-white'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {showSpotifyQueue && (
+                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
                           <span className="truncate">
-                            {activeSpotifyPlaylistName
-                              ? `Playlist: ${activeSpotifyPlaylistName}`
-                              : spotifyQueueSource === 'queue'
-                                ? 'Cola en reproducción de Spotify'
-                                : spotifyQueueSource === 'context'
-                                  ? 'Contexto actual (playlist / álbum)'
-                                  : spotifyQueueSource === 'recent'
-                                    ? 'Historial reciente de Spotify'
-                                    : 'Sincronizando reproducción de Spotify...'}
+                            {activeSpotifyAlbumName
+                              ? `Álbum: ${activeSpotifyAlbumName}`
+                              : activeSpotifyPlaylistName
+                                ? `Playlist: ${activeSpotifyPlaylistName}`
+                                : spotifySection === 'recent'
+                                  ? 'Escuchado recientemente en Spotify'
+                                  : spotifyQueueSource === 'queue'
+                                    ? 'Cola en reproducción de Spotify'
+                                    : spotifyQueueSource === 'context'
+                                      ? 'Contexto actual (playlist / álbum)'
+                                      : spotifyQueueSource === 'recent'
+                                        ? 'Historial reciente de Spotify'
+                                        : 'Sincronizando reproducción de Spotify...'}
                           </span>
-                          {spotifyNeedsReauth && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            {activeSpotifyPlaylistHasMix && (
+                              <button
+                                type="button"
+                                onClick={() => setMixMonographEnabled(!mixMonographEnabled)}
+                                className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-semibold cursor-pointer transition-all ${
+                                  mixMonographEnabled
+                                    ? 'bg-white text-[#05080f]'
+                                    : 'bg-white/10 text-white/75 hover:text-white'
+                                }`}
+                                title="Activar o desactivar diseño monográfico con textura para playlists con mezclas"
+                              >
+                                {mixMonographEnabled ? 'MIX MONO ON' : 'MIX MONO OFF'}
+                              </button>
+                            )}
+                            {spotifyNeedsReauth && (
+                              <button
+                                type="button"
+                                onClick={() => void connectSpotify()}
+                                className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
+                              >
+                                Reconectar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Vista de Playlists de Spotify (con badge MIX para playlists con transiciones) */}
+                  {showSpotifyQueue && spotifySection === 'playlists' && !activeSpotifyPlaylistId && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {spotifyPlaylists.map((pl) => (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          onClick={() => void selectSpotifyPlaylist(pl.id)}
+                          className={`group rounded-2xl p-2 text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
+                            pl.hasMixTransitions && mixMonographEnabled
+                              ? 'spotify-mix-monograph'
+                              : 'liquify-card hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.06]">
+                            {pl.coverUrl ? (
+                              <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center">
+                                <ListMusic className="w-6 h-6 text-white/35" />
+                              </div>
+                            )}
+                            {pl.hasMixTransitions && (
+                              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/80 text-white text-[9px] font-mono font-bold border border-white/25">
+                                MIX
+                              </span>
+                            )}
+                          </div>
+                          <div className="relative z-10 min-w-0">
+                            <p className="text-[12px] font-semibold text-white truncate">{pl.name}</p>
+                            <p className="text-[10px] font-mono text-white/50">{pl.total} pistas</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Vista de Álbumes guardados de Spotify */}
+                  {showSpotifyQueue && spotifySection === 'albums' && !activeSpotifyAlbumId && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {spotifyAlbums.map((alb) => (
+                        <div
+                          key={alb.id}
+                          className="liquify-card rounded-2xl p-2 flex flex-col gap-1.5 group"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void selectSpotifyAlbum(alb.id)}
+                            className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.06] cursor-pointer"
+                          >
+                            {alb.coverUrl ? (
+                              <img src={alb.coverUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center">
+                                <ListMusic className="w-6 h-6 text-white/35" />
+                              </div>
+                            )}
+                          </button>
+                          <div className="flex items-center justify-between gap-1 min-w-0">
                             <button
                               type="button"
-                              onClick={() => void connectSpotify()}
-                              className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
+                              onClick={() => void selectSpotifyAlbum(alb.id)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
                             >
-                              Reconectar
+                              <p className="text-[12px] font-semibold text-white truncate">{alb.name}</p>
+                              <p className="text-[10px] text-white/55 truncate">{alb.artist}</p>
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => void playSpotifyAlbum(alb.uri)}
+                              className="w-7 h-7 rounded-full bg-white text-[#05080f] flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform"
+                              title={`Reproducir álbum ${alb.name}`}
+                              aria-label={`Reproducir álbum ${alb.name}`}
+                            >
+                              <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
+                            </button>
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Botón volver cuando se inspecciona una playlist o álbum de Spotify */}
+                  {showSpotifyQueue && (activeSpotifyPlaylistId || activeSpotifyAlbumId) && (
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void selectSpotifyPlaylist(null);
+                          void selectSpotifyAlbum(null);
+                        }}
+                        className="text-[11px] font-semibold text-white/75 hover:text-white cursor-pointer"
+                      >
+                        ← Volver a {activeSpotifyAlbumId ? 'Álbumes' : 'Playlists'}
+                      </button>
+                      {activeSpotifyAlbumUri && (
+                        <button
+                          type="button"
+                          onClick={() => void playSpotifyAlbum(activeSpotifyAlbumUri)}
+                          className="px-2.5 py-1 rounded-full bg-white text-[#05080f] text-[10.5px] font-bold cursor-pointer"
+                        >
+                          Reproducir álbum
+                        </button>
                       )}
                     </div>
                   )}

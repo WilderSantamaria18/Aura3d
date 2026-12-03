@@ -2765,6 +2765,33 @@ input.studio-range::-moz-range-thumb {
     box-shadow: var(--liquify-shadow);
     z-index: 4;
   }
+
+  /* 3. Estilo Monográfico Editorial con textura fina para Playlists con Mezclas / Transiciones */
+  .spotify-mix-monograph {
+    position: relative;
+    background: linear-gradient(155deg, rgba(244, 246, 251, 0.08) 0%, rgba(14, 16, 24, 0.88) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    filter: grayscale(0.88) contrast(1.08);
+  }
+  .spotify-mix-monograph::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.16;
+    background-image:
+      radial-gradient(rgba(255, 255, 255, 0.32) 0.65px, transparent 0.65px),
+      repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.04) 0px,
+        rgba(255, 255, 255, 0.04) 1px,
+        transparent 1px,
+        transparent 6px
+      );
+    background-size: 8px 8px, 12px 12px;
+    z-index: 0;
+  }
 }
 
 /* 3. Micro-física precisa con desaceleración exponencial (cero rebote genérico) */

@@ -135,7 +135,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
   // Ref de configuración viva para el bucle Canvas sin reiniciar RAF al mover sliders
   const liveRef = useRef<{
     isPlaying: boolean;
-    liquidStyle: 'prism' | 'horizon' | 'vinyl_glass';
+    liquidStyle: 'prism' | 'horizon' | 'vinyl_glass' | 'monolith' | 'halo_pulse' | 'monograph';
     reactivity: number;
     glassIntensity: number;
     flowSpeed: number;
@@ -256,11 +256,14 @@ export const LiquidGlassVisualizer: React.FC = () => {
     let phase = 0;
     let vinylAngle = 0;
     let vinylVel = 0;
-    // Pesos de morph suave entre modos (prism / horizon / vinyl_glass) para transiciones sin cortes
+    // Pesos de morph suave entre modos (prism / horizon / vinyl_glass / monolith / halo_pulse / monograph)
     const modeWeights = {
       prism: liveRef.current.liquidStyle === 'prism' ? 1 : 0,
       horizon: liveRef.current.liquidStyle === 'horizon' ? 1 : 0,
       vinyl_glass: liveRef.current.liquidStyle === 'vinyl_glass' ? 1 : 0,
+      monolith: liveRef.current.liquidStyle === 'monolith' ? 1 : 0,
+      halo_pulse: liveRef.current.liquidStyle === 'halo_pulse' ? 1 : 0,
+      monograph: liveRef.current.liquidStyle === 'monograph' ? 1 : 0,
     };
 
     let width = window.innerWidth;
@@ -379,6 +382,9 @@ export const LiquidGlassVisualizer: React.FC = () => {
       modeWeights.prism = lerp(modeWeights.prism, cfg.liquidStyle === 'prism' ? 1 : 0, morphRate);
       modeWeights.horizon = lerp(modeWeights.horizon, cfg.liquidStyle === 'horizon' ? 1 : 0, morphRate);
       modeWeights.vinyl_glass = lerp(modeWeights.vinyl_glass, cfg.liquidStyle === 'vinyl_glass' ? 1 : 0, morphRate);
+      modeWeights.monolith = lerp(modeWeights.monolith, cfg.liquidStyle === 'monolith' ? 1 : 0, morphRate);
+      modeWeights.halo_pulse = lerp(modeWeights.halo_pulse, cfg.liquidStyle === 'halo_pulse' ? 1 : 0, morphRate);
+      modeWeights.monograph = lerp(modeWeights.monograph, cfg.liquidStyle === 'monograph' ? 1 : 0, morphRate);
 
       // ── CAPA 2: Modo específico con crossfade óptico (Cristal / Onda / Vinilo de Cristal) ──
       if (modeWeights.prism > 0.015) {
@@ -592,6 +598,135 @@ export const LiquidGlassVisualizer: React.FC = () => {
         ctx.strokeStyle = rgba(curPrimary, (0.28 + bass * 0.35) * gi);
         ctx.lineWidth = 1.5;
         ctx.stroke();
+        ctx.restore();
+      }
+
+      if (modeWeights.monolith > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.monolith;
+        // Columnas espectrales de cristal vertical con simetría de estudio y reflejo suave
+        const barCount = 36;
+        const spanW = Math.min(width * 0.78, 720);
+        const startX = cx - spanW * 0.5;
+        const stepX = spanW / barCount;
+        const barW = Math.max(3, stepX * 0.42);
+        const maxBarH = Math.min(height * 0.24, 150);
+        const baselineY = cy + baseCoverRadius * 0.12;
+
+        for (let i = 0; i < barCount; i++) {
+          const mirror = Math.abs((i / (barCount - 1)) * 2 - 1);
+          const binIdx = Math.min(BINS - 1, Math.floor(mirror * (BINS * 0.6)));
+          const level = smoothBins[binIdx];
+          const h = Math.max(6, (0.14 + level * 1.1) * maxBarH * (1 - mirror * 0.32));
+          const x = startX + i * stepX + (stepX - barW) * 0.5;
+
+          const barGrad = ctx.createLinearGradient(x, baselineY - h, x, baselineY + h * 0.45);
+          barGrad.addColorStop(0, `rgba(255, 255, 255, ${0.72 * gi})`);
+          barGrad.addColorStop(0.45, rgba(curPrimary, 0.56 * gi));
+          barGrad.addColorStop(1, rgba(curSecondary, 0.06 * gi));
+
+          ctx.fillStyle = barGrad;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') {
+            ctx.roundRect(x, baselineY - h, barW, h * 1.45, barW * 0.5);
+          } else {
+            ctx.rect(x, baselineY - h, barW, h * 1.45);
+          }
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (modeWeights.halo_pulse > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.halo_pulse;
+        // Anillos orbitales concéntricos con nodos armónicos en rotación lenta
+        const ringCount = 4;
+        for (let r = 0; r < ringCount; r++) {
+          const norm = r / (ringCount - 1);
+          const radius = baseCoverRadius + 24 + r * 30 + bass * (12 + r * 5);
+          const rot = phase * (0.45 - norm * 0.22) * (r % 2 === 0 ? 1 : -1);
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(rot);
+
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.strokeStyle =
+            r === 0
+              ? `rgba(255, 255, 255, ${(0.42 + bass * 0.25) * gi})`
+              : rgba(r % 2 === 0 ? curPrimary : curSecondary, (0.36 - norm * 0.14) * gi);
+          ctx.lineWidth = r === 0 ? 1.6 : 1.0;
+          ctx.stroke();
+
+          // Nodos luminosos orbitales
+          const nodes = 3 + r;
+          for (let n = 0; n < nodes; n++) {
+            const a = (n / nodes) * Math.PI * 2;
+            const nx = Math.cos(a) * radius;
+            const ny = Math.sin(a) * radius;
+            const nr = 2.2 + smoothBins[(r * 11 + n * 5) % BINS] * 3.8;
+            ctx.beginPath();
+            ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.78 * gi})`;
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      if (modeWeights.monograph > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.monograph;
+        // Retícula editorial monográfica de alto contraste + pulso sismográfico de tinta blanca
+        const gridStep = Math.max(44, Math.round(minDim * 0.065));
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.045 * gi})`;
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        for (let gx = (width % gridStep) * 0.5; gx < width; gx += gridStep) {
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, height);
+        }
+        for (let gy = (height % gridStep) * 0.5; gy < height; gy += gridStep) {
+          ctx.moveTo(0, gy);
+          ctx.lineTo(width, gy);
+        }
+        ctx.stroke();
+
+        // Línea de horizonte fina con marcas de calibración
+        const axisY = cy;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.14 * gi})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(width * 0.08, axisY);
+        ctx.lineTo(width * 0.92, axisY);
+        ctx.stroke();
+
+        // Trazado sismográfico dual (tinta blanca nítida + eco gris plata)
+        const drawSeismo = (ampMul: number, phaseShift: number, stroke: string, lw: number) => {
+          const pts = 96;
+          ctx.beginPath();
+          for (let i = 0; i <= pts; i++) {
+            const u = i / pts;
+            const x = width * (0.08 + u * 0.84);
+            const env = Math.pow(Math.sin(u * Math.PI), 1.35);
+            const bin = smoothBins[Math.min(BINS - 1, Math.floor(u * (BINS - 1)))];
+            const spike =
+              Math.sin(u * Math.PI * 14 + phase * 1.9 + phaseShift) * (6 + bin * 68 * ampMul) +
+              Math.cos(u * Math.PI * 26 - phase * 2.4 + phaseShift) * (bin * 24 * ampMul);
+            const y = axisY + spike * env;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        };
+
+        drawSeismo(0.7, 0.8, `rgba(255, 255, 255, ${0.26 * gi})`, 1.0);
+        drawSeismo(1.0, 0, `rgba(255, 255, 255, ${0.84 * gi})`, 1.75);
         ctx.restore();
       }
     };

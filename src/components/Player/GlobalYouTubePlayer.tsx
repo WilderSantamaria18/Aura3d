@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
+import { useAestheticStore } from "../../stores/aestheticStore";
 import { audioEngine } from "../../services/audioEngine";
 import { feedPlaybackClock } from "../../services/playbackClock";
 import { useAudioPlayerActions } from "../../hooks/useAudioPlayer";
@@ -248,6 +249,7 @@ function applyTopHolder() {
   } else {
     hidePortal();
   }
+  useAestheticStore.getState().setYouTubeVideoVisible(Boolean(winner));
 }
 
 /* ──────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Disc3, Search, Layers } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AudioEngine } from '../../services/audioEngine';
@@ -64,7 +64,42 @@ export const Controls: React.FC = React.memo(() => {
     togglePlayPause: spotifyTogglePlayPause,
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
+    setSpotifyShuffle,
+    setSpotifyRepeat,
+    spotifySavedTrackIds,
+    checkSpotifySaved,
+    toggleSpotifySaved,
   } = useSpotifyPlayer();
+
+  const spotifyCleanTrackId = currentTrack?.spotifyUri
+    ? currentTrack.spotifyUri.replace(/^spotify:track:/, '').replace(/[^a-zA-Z0-9]/g, '')
+    : '';
+
+  useEffect(() => {
+    if (spotifyActive && currentTrack?.spotifyUri) {
+      void checkSpotifySaved(currentTrack.spotifyUri);
+    }
+  }, [spotifyActive, currentTrack?.spotifyUri, checkSpotifySaved]);
+
+  const isHeartActive = spotifyActive && spotifyCleanTrackId
+    ? Boolean(spotifySavedTrackIds[spotifyCleanTrackId] ?? isFav)
+    : isFav;
+
+  const handleToggleHeart = useCallback(() => {
+    if (!currentTrack) return;
+    toggleFavorite(currentTrack);
+    if (spotifyActive && currentTrack.spotifyUri) {
+      void toggleSpotifySaved(currentTrack.spotifyUri);
+    }
+  }, [currentTrack, toggleFavorite, spotifyActive, toggleSpotifySaved]);
+
+  const handleToggleShuffle = useCallback(() => {
+    const nextState = !isShuffled;
+    toggleShuffle();
+    if (spotifyActive) {
+      void setSpotifyShuffle(nextState);
+    }
+  }, [isShuffled, toggleShuffle, spotifyActive, setSpotifyShuffle]);
 
   const handlePlayPause = useCallback(() => {
     if (spotifyActive) spotifyTogglePlayPause();
@@ -82,10 +117,13 @@ export const Controls: React.FC = React.memo(() => {
   }, [spotifyActive, spotifyPlayPrevious, enginePlayPrevious]);
 
   const cycleRepeat = useCallback(() => {
-    if (repeatMode === 'off') setRepeatMode('all');
-    else if (repeatMode === 'all') setRepeatMode('one');
-    else setRepeatMode('off');
-  }, [repeatMode, setRepeatMode]);
+    const nextMode: 'off' | 'all' | 'one' =
+      repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+    setRepeatMode(nextMode);
+    if (spotifyActive) {
+      void setSpotifyRepeat(nextMode);
+    }
+  }, [repeatMode, setRepeatMode, spotifyActive, setSpotifyRepeat]);
 
   const handleToggleMiniPlayer = useCallback(() => {
     if (!isMiniPlayerOpen) {
@@ -137,13 +175,13 @@ export const Controls: React.FC = React.memo(() => {
 
         {currentTrack && (
           <button
-            onClick={() => toggleFavorite(currentTrack)}
-            className={`dock-btn w-8 h-8 flex-shrink-0 ${isFav ? 'text-rose-400' : 'text-white/55 hover:text-white'}`}
-            title={isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-            aria-label={isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-            aria-pressed={isFav}
+            onClick={handleToggleHeart}
+            className={`dock-btn w-8 h-8 flex-shrink-0 ${isHeartActive ? 'text-rose-400' : 'text-white/55 hover:text-white'}`}
+            title={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+            aria-label={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+            aria-pressed={isHeartActive}
           >
-            <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-rose-400' : ''}`} />
+            <Heart className={`w-3.5 h-3.5 ${isHeartActive ? 'fill-rose-400' : ''}`} />
           </button>
         )}
 
@@ -175,7 +213,7 @@ export const Controls: React.FC = React.memo(() => {
       {/* Transporte */}
       <div className="flex items-center justify-center gap-1.5 sm:gap-2">
         <button
-          onClick={toggleShuffle}
+          onClick={handleToggleShuffle}
           className={`dock-btn w-8 h-8 ${isShuffled ? 'is-active' : 'text-white/60 hover:text-white'}`}
           title={isShuffled ? 'Desactivar Aleatorio (S)' : 'Activar Aleatorio (S)'}
           aria-label={isShuffled ? 'Desactivar modo aleatorio' : 'Activar modo aleatorio'}

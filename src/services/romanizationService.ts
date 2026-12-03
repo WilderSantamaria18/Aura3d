@@ -81,35 +81,13 @@ function romanizeCyrillic(text: string): string {
   return out;
 }
 
-let kuroshiroInstance: any = null;
-let isInitializing = false;
-let initPromise: Promise<void> | null = null;
-
 /**
- * Lazy-initializes Kuroshiro with KuromojiAnalyzer on demand.
+ * No-op mantenido por compatibilidad de API: la romanización usa Wanakana puro (100% ESM,
+ * sin kuromoji/zlibjs, evitando el crash `Cannot use 'in' operator to search for 'Zlib' in undefined`
+ * en bundles Vite 8 / Rolldown).
  */
 export const initRomanization = async (): Promise<void> => {
-  if (kuroshiroInstance) return;
-  if (initPromise) return initPromise;
-
-  isInitializing = true;
-  initPromise = (async () => {
-    try {
-      // Dynamic import to keep initial bundle ultra-lightweight
-      const { default: Kuroshiro } = await import('kuroshiro');
-      const { default: KuromojiAnalyzer } = await import('kuroshiro-analyzer-kuromoji');
-
-      const kuro = new Kuroshiro();
-      await kuro.init(new KuromojiAnalyzer());
-      kuroshiroInstance = kuro;
-    } catch (err) {
-      console.warn('[RomanizationService] Kuromoji dictionary load deferred or failed, falling back to Wanakana:', err);
-    } finally {
-      isInitializing = false;
-    }
-  })();
-
-  return initPromise;
+  return;
 };
 
 /**
@@ -148,74 +126,24 @@ export const romanizeLine = async (
     return result;
   }
 
-  // If mode is romaji, wanakana / kuroshiro for Japanese
+  // Japonés (kana / romaji): wanakana puro sin kuromoji/zlibjs
   if (mode === 'romaji' && hasJapanese) {
-    let romaji = '';
-    if (kuroshiroInstance) {
-      try {
-        romaji = await kuroshiroInstance.convert(text, { to: 'romaji', mode: 'spaced' });
-      } catch {
-        romaji = wanakana.toRomaji(text);
-      }
-    } else {
-      romaji = wanakana.toRomaji(text);
-      // Trigger lazy init in background
-      if (!isInitializing && !kuroshiroInstance) {
-        initRomanization().catch(() => {});
-      }
-    }
-
+    const romaji = wanakana.toRomaji(text);
     const result: RomanizeResult = { original: text, romanized: romaji };
     cache.set(cacheKey, result);
     return result;
   }
 
-  // Furigana mode: requires Kuroshiro furigana mode (ruby tags)
-  if (mode === 'furigana') {
-    if (!kuroshiroInstance) {
-      await initRomanization();
-    }
-
-    if (kuroshiroInstance) {
-      try {
-        // Kuroshiro furigana returns HTML <ruby>kanji<rp>(</rp><rt>reading</rt><rp>)</rp></ruby>
-        const rubyHtml: string = await kuroshiroInstance.convert(text, {
-          to: 'hiragana',
-          mode: 'furigana',
-        });
-
-        // Parse into structured segments
-        const segments: FuriganaSegment[] = [];
-        const rubyRegex = /<ruby>(.*?)<rp>\(<\/rp><rt>(.*?)<\/rt><rp>\)<\/rp><\/ruby>/g;
-        let lastIndex = 0;
-        let match: RegExpExecArray | null;
-
-        while ((match = rubyRegex.exec(rubyHtml)) !== null) {
-          if (match.index > lastIndex) {
-            const plain = rubyHtml.substring(lastIndex, match.index).replace(/<[^>]+>/g, '');
-            if (plain) segments.push({ kanji: plain, reading: '' });
-          }
-          segments.push({ kanji: match[1], reading: match[2] });
-          lastIndex = rubyRegex.lastIndex;
-        }
-
-        if (lastIndex < rubyHtml.length) {
-          const remaining = rubyHtml.substring(lastIndex).replace(/<[^>]+>/g, '');
-          if (remaining) segments.push({ kanji: remaining, reading: '' });
-        }
-
-        const result: RomanizeResult = {
-          original: text,
-          furigana: segments.length > 0 ? segments : [{ kanji: text, reading: '' }],
-        };
-        cache.set(cacheKey, result);
-        return result;
-      } catch {
-        const fallback: RomanizeResult = { original: text };
-        cache.set(cacheKey, fallback);
-        return fallback;
-      }
-    }
+  // Furigana fallback ligero con wanakana (sin diccionario kuromoji pesado)
+  if (mode === 'furigana' && hasJapanese) {
+    const romaji = wanakana.toRomaji(text);
+    const result: RomanizeResult = {
+      original: text,
+      romanized: romaji,
+      furigana: [{ kanji: text, reading: '' }],
+    };
+    cache.set(cacheKey, result);
+    return result;
   }
 
   return { original: text };

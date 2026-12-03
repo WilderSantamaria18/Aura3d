@@ -14,6 +14,7 @@ export const LivingAlbumBackdrop: React.FC = React.memo(() => {
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
   const liquifyCoverTiles = useAestheticStore((s) => s.liquifyCoverTiles);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
   const coverUrl = usePlayerStore((s) => s.currentTrack?.coverUrl);
   const trackId = usePlayerStore((s) => s.currentTrack?.id);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -27,6 +28,7 @@ export const LivingAlbumBackdrop: React.FC = React.memo(() => {
     !hasStarted ||
     isCoverFlowOpen ||
     isVideoTheaterOpen ||
+    isYouTubeVideoVisible ||
     visualizerMode === 'liquid_glass' ||
     visualizerMode === 'lyrics_stage'
   ) {
