@@ -78,6 +78,7 @@ export const AtmosphereBackground: React.FC = () => {
   );
 
   const studioMood = useAestheticStore((s) => s.studioMood);
+  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
   const chameleon = useChameleonPalette();
   const { getSmoothedData } = useVisualizer(0.2);
 
@@ -191,7 +192,7 @@ export const AtmosphereBackground: React.FC = () => {
   }, [effectiveTier]);
 
   useEffect(() => {
-    if (atmosphere === 'none') {
+    if (atmosphere === 'none' || isYouTubeVideoVisible) {
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -905,6 +906,7 @@ export const AtmosphereBackground: React.FC = () => {
     secondaryColor,
     hasAnyBackground,
     effectiveTier,
+    isYouTubeVideoVisible,
   ]);
 
   return (

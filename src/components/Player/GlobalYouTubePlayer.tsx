@@ -192,6 +192,21 @@ function placePortal(rect: {
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
+
+  // Al mover o redimensionar el portal hacia un hueco visible, Chromium puede pausar el iframe
+  // un instante por composición GPU: reanudar suavemente si la reproducción debe continuar.
+  if (latest.isPlaying && ytPlayerReady && ytPlayer) {
+    setTimeout(() => {
+      try {
+        const st = ytPlayer?.getPlayerState?.();
+        if (latest.isPlaying && st === window.YT?.PlayerState?.PAUSED) {
+          ytPlayer?.playVideo?.();
+        }
+      } catch {
+        /* ignorar */
+      }
+    }, 160);
+  }
 }
 
 function hidePortal() {
@@ -259,8 +274,8 @@ let ytPlayer: any = null;
 let ytPlayerReady = false;
 let ytCurrentVideoId = "";
 let ytPlayerCreatedAt = 0;
-let ytHost: "https://www.youtube-nocookie.com" | "https://www.youtube.com" =
-  "https://www.youtube-nocookie.com";
+let ytHost: "https://www.youtube.com" | "https://www.youtube-nocookie.com" =
+  "https://www.youtube.com";
 let activeWatchdogVideoId: string | null = null;
 let lastQuality = "";
 let errorRetries: Record<string, number> = {};
@@ -435,12 +450,14 @@ function createOrUpdatePlayer(_handlers: {
             } else if (e.data === YTS.PAUSED) {
               if (!isCurrent || !latest.videoId) return;
               // Un video cargándose o moviéndose de slot puede reportar PAUSED brevemente:
-              // reanudar de forma escalonada (hasta 2 intentos) si el usuario no pausó.
+              // reanudar de forma escalonada (hasta 4 intentos) si el usuario no pausó.
               if (!latest.isPlaying) {
                 usePlayerStore.getState().setIsPlaying(false);
-              } else if (pauseRecoveryAttempts < 2) {
+              } else if (pauseRecoveryAttempts < 4) {
+                const delays = [200, 600, 1400, 2600];
+                const delay = delays[pauseRecoveryAttempts] ?? 2000;
                 pauseRecoveryAttempts += 1;
-                setTimeout(playSafe, pauseRecoveryAttempts === 1 ? 250 : 900);
+                setTimeout(playSafe, delay);
               }
             } else if (e.data === YTS.ENDED) {
               if (!isCurrent) return;
@@ -907,6 +924,12 @@ export const GlobalYouTubeController: React.FC = () => {
           typeof ytPlayer.getVideoLoadedFraction === 'function'
             ? (ytPlayer.getVideoLoadedFraction() as number)
             : undefined;
+
+        // Recuperación silenciosa si el navegador pausó el vídeo visible sin acción del usuario
+        if (state === YTS?.PAUSED && latest.isPlaying && now - lastAdvance > 1800 && pauseRecoveryAttempts < 4) {
+          pauseRecoveryAttempts += 1;
+          ytPlayer.playVideo?.();
+        }
 
         // Progreso real del buffer: mientras suba, la red está trabajando y no hay atasco.
         if (typeof fraction === 'number' && fraction > lastFraction + 0.0005) {
