@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -55,17 +55,56 @@ export const Controls: React.FC = React.memo(() => {
   // Booleano: no depende de la identidad de la lista de favoritos
   const isFav = usePlayerStore((s) => (s.currentTrack ? s.favorites.some((t) => t.id === s.currentTrack!.id) : false));
 
-  const { togglePlayPause: engineTogglePlayPause, playNext: enginePlayNext, playPrevious: enginePlayPrevious } = useAudioPlayerActions();
   const {
+    togglePlayPause: engineTogglePlayPause,
+    playNext: enginePlayNext,
+    playPrevious: enginePlayPrevious,
+    loadYouTubeTrack,
+  } = useAudioPlayerActions();
+  const {
+    isSpotifyPremium,
     togglePlayPause: spotifyTogglePlayPause,
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
+    pause: spotifyPause,
     setSpotifyShuffle,
     setSpotifyRepeat,
     spotifySavedTrackIds,
     checkSpotifySaved,
     toggleSpotifySaved,
   } = useSpotifyPlayer();
+  const [isOpeningVideo, setIsOpeningVideo] = useState(false);
+
+  const handleOpenSpotifyVideo = useCallback(async () => {
+    if (!currentTrack || isOpeningVideo) return;
+    setIsOpeningVideo(true);
+    try {
+      const serverUrl =
+        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+        (typeof window !== 'undefined'
+          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+          : 'http://localhost:4000');
+      const q = `${currentTrack.title} ${currentTrack.artist} official music video`;
+      const res = await fetch(`${serverUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=video`);
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      const best = Array.isArray(data?.results) ? data.results[0] : null;
+      if (!best?.id) {
+        usePlayerStore.getState().setAudioError('No se encontró un video musical oficial para esta canción.');
+        return;
+      }
+      await spotifyPause().catch(() => undefined);
+      await loadYouTubeTrack(best.id, {
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        thumbnail: currentTrack.coverUrl || best.thumbnail,
+      });
+      usePlayerStore.getState().setVideoTheaterOpen(true);
+    } catch {
+      usePlayerStore.getState().setAudioError('No se pudo cargar el video musical en este momento.');
+    } finally {
+      setIsOpeningVideo(false);
+    }
+  }, [currentTrack, isOpeningVideo, spotifyPause, loadYouTubeTrack]);
 
   const spotifyCleanTrackId = currentTrack?.spotifyUri
     ? currentTrack.spotifyUri.replace(/^spotify:track:/, '').replace(/[^a-zA-Z0-9]/g, '')
@@ -255,9 +294,26 @@ export const Controls: React.FC = React.memo(() => {
         </div>
       </div>
 
-      {/* Volumen y buscador iOS Liquid Glass (sin freno de vinilo ni Cover Flow duplicado) */}
+      {/* Volumen, Video Musical (Spotify Premium) y buscador iOS Liquid Glass */}
       <div className="hidden sm:flex justify-end items-center gap-2">
         <VolumeControl compact />
+        {spotifyActive && isSpotifyPremium && currentTrack && (
+          <button
+            type="button"
+            onClick={() => void handleOpenSpotifyVideo()}
+            disabled={isOpeningVideo}
+            className="dock-btn h-9 px-3 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-white/80 hover:text-white hover:bg-white/[0.12] active:scale-92 transition-all flex items-center gap-1.5 text-[11px] font-semibold"
+            title="Ver video musical de esta canción (Spotify Premium)"
+            aria-label="Ver video musical"
+          >
+            {isOpeningVideo ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Tv className="w-3.5 h-3.5" />
+            )}
+            <span>Video</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={handleToggleMiniPlayer}

@@ -48,6 +48,7 @@ const RainbowBlobVisualizer = lazy(() => import('./components/Visualizers/Rainbo
 const LiquidLyricsStageVisualizer = lazy(() => import('./components/Visualizers/LiquidLyricsStageVisualizer'));
 const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
 const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
+const SpotifyHubModal = lazy(() => import('./components/UI/SpotifyHubModal'));
 const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
 const EqualizerModal = lazy(() => import('./components/UI/EqualizerModal'));
 const PlaylistSidebar = lazy(() => import('./components/UI/PlaylistSidebar'));
@@ -438,11 +439,12 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* MiniPlayer, Cover Flow Visualizer (Spotify) y Letras Flotantes únicas */}
+      {/* MiniPlayer, Cover Flow Visualizer, Catálogo Álbumes/Playlists y Letras Flotantes */}
       {hasStarted && (
         <Suspense fallback={null}>
           <MiniPlayer />
           <StudioCoverFlowModal />
+          <SpotifyHubModal />
           <FloatingLyricsStrip />
         </Suspense>
       )}

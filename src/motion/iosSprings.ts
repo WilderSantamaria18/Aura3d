@@ -66,20 +66,17 @@ export const iosPopoverVariants: Variants = {
   },
 };
 
-/** Variante de entrada/salida GPU-pura para visualizadores fullscreen (sin filter: blur) */
+/** Variante de entrada/salida GPU-pura para visualizadores fullscreen (solo opacity, sin scale ni blur) */
 export const iosSceneVariants: Variants = {
   initial: {
     opacity: 0,
-    scale: 0.985,
   },
   animate: {
     opacity: 1,
-    scale: 1,
-    transition: { duration: 0.42, ease: IOS_EASE.out },
+    transition: { duration: 0.16, ease: IOS_EASE.out },
   },
   exit: {
     opacity: 0,
-    scale: 1.015,
-    transition: { duration: 0.28, ease: IOS_EASE.out },
+    transition: { duration: 0.12, ease: IOS_EASE.out },
   },
 };

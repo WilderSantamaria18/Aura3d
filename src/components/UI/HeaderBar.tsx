@@ -33,10 +33,12 @@ const VISUALIZERS = [
 ] as const;
 
 export const HeaderBar: React.FC = () => {
-  const { isCoverFlowOpen, setCoverFlowOpen, studioMood } = useAestheticStore(
+  const { isCoverFlowOpen, setCoverFlowOpen, isSpotifyHubOpen, setSpotifyHubOpen, studioMood } = useAestheticStore(
     useShallow((s) => ({
       isCoverFlowOpen: s.isCoverFlowOpen,
       setCoverFlowOpen: s.setCoverFlowOpen,
+      isSpotifyHubOpen: s.isSpotifyHubOpen,
+      setSpotifyHubOpen: s.setSpotifyHubOpen,
       studioMood: s.studioMood,
     }))
   );
@@ -204,6 +206,27 @@ export const HeaderBar: React.FC = () => {
                   {queue.length > 99 ? '99+' : queue.length}
                 </span>
               )}
+            </button>
+
+            {/* Botón independiente de Álbumes (carrusel), Playlists y Buscador de Artistas — al lado de DJ */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isSpotifyHubOpen;
+                setSpotifyHubOpen(next);
+                if (next) {
+                  setSidebarOpen(false);
+                  setMiniPlayerOpen(false);
+                  setActiveMenu(null);
+                }
+              }}
+              aria-pressed={isSpotifyHubOpen}
+              aria-label="Abrir catálogo de Álbumes y Playlists"
+              title="Álbumes en carrusel, Playlists y Buscador de Artistas"
+              className={navPillClass(isSpotifyHubOpen, 'md')}
+            >
+              <Disc3 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Catálogo</span>
             </button>
 
             {/* Botón independiente AI DJ (exclusivo cuentas Spotify Premium, fuera de la Biblioteca) */}

@@ -362,28 +362,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
       // Resorte elástico con solución analítica: la misma curva a 30, 60 o 144 FPS
       stepKickSpring(kickSpringRef.current, dt);
 
-      // Fracción de escala extra del núcleo (0.09 = +9 % con el golpe más fuerte a intensidad 1)
-      const kickSpringRebound = kickSpringRef.current.displacement;
-
-      // Smooth audio-reactive scale calibration
-      const isEarLikeShape = isVoidEffectId(blobShape);
-      const isTransparentHalo = bs.transparentHalo !== false;
-      const kickIntensity = bs.kickIntensity ?? 1.0;
-      const nivel = isAudioActive ? sBass : 0;
-      const boostVal = bs.bassBoost ?? 2.8;
-      const idleBreathing = isAudioActive ? 0 : Math.sin(timeSec * 1.5) * 0.03;
-      const sens = (bs.scaleSensitivity ?? 1.40) * audioSens;
-      const baseScale = 0.75 + idleBreathing;
-
-      // El pulso continuo y el resorte del kick entregan una respuesta dinámica viva y palpable
-      const bassContribution = isEarLikeShape
-        ? (sBass * 0.145 * kickIntensity + sMids * 0.038 + sTreble * 0.022 + kickSpringRebound * 1.45)
-        : (sBass * (0.14 + boostVal * 0.032) + kickSpringRebound * 1.45);
-
-      const totalScale = (baseScale + bassContribution) * sens;
-      const clampedScale = Math.min(1.95, Math.max(0.40, totalScale));
-      const escala = clampedScale * 0.5;
-
+      // Núcleo del Void estable (sin rebote ni movimiento extra): solo la mandala gira limpiamente
+      const escala = 0.52;
       const borderRadius = '50%';
 
       if (circleRef.current) {
@@ -392,40 +372,27 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
       if (haloRef.current) {
         haloRef.current.style.borderRadius = borderRadius;
-        haloRef.current.style.transform = `scale(${escala}) rotate(${angle * 0.65}deg)`;
+        haloRef.current.style.transform = `scale(${escala})`;
         haloRef.current.style.display = 'block';
         if (isSunset) {
           haloRef.current.style.opacity = `${blobSettings.dhonkioOpacity ?? 0.42}`;
-        } else if (isTransparentHalo || isEarLikeShape) {
-          // Aro Fresnel óptico sutil: sigue el pulso del bajo sin dona de neón genérica
-          haloRef.current.style.opacity = isAudioActive
-            ? `${Math.min(0.78, 0.26 + sBass * 0.36 + kickEnvRef.current * 0.18)}`
-            : '0.18';
         } else {
-          haloRef.current.style.opacity = isAudioActive
-            ? `${Math.min(0.92, 0.48 + sBass * 0.34)}`
-            : '0.32';
+          haloRef.current.style.opacity = isAudioActive ? `${Math.min(0.62, 0.24 + sBass * 0.24)}` : '0.18';
         }
       }
 
       if (haloGlowRef.current) {
         haloGlowRef.current.style.borderRadius = borderRadius;
-        haloGlowRef.current.style.transform = `scale(${escala * (1.08 + sBass * 0.08)})`;
-        if (isTransparentHalo || isEarLikeShape) {
-          haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.68, 0.22 + sBass * 0.34 + kickEnvRef.current * 0.14) : 0.14}`;
-        } else {
-          haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.78, 0.32 + nivel * 0.38) : 0.22}`;
-        }
+        haloGlowRef.current.style.transform = `scale(${escala * 1.08})`;
+        haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.54, 0.20 + sBass * 0.24) : 0.14}`;
       }
 
       if (auroraRef.current) {
         if (isSunset) {
           auroraRef.current.style.opacity = '0';
         } else {
-          auroraRef.current.style.transform = `rotate(${timeSec * 6}deg)`;
-          auroraRef.current.style.opacity = isAudioActive
-            ? `${Math.min(0.32, 0.10 + sEnergy * 0.18)}`
-            : '0.07';
+          auroraRef.current.style.transform = 'none';
+          auroraRef.current.style.opacity = '0.12';
         }
       }
 
@@ -708,75 +675,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
               }
               ctx.restore();
             }
-
-            ctx.restore();
-          }
-
-          // ─────────────────────────────────────────────────────────────────
-          // STUDIO OPTICAL RETICLE — Anillo telemétrico de precisión (anti-genérico)
-          // ─────────────────────────────────────────────────────────────────
-          if (!isSunset) {
-            ctx.save();
-            const reticleR = baseCircleRadius * 1.075;
-            const outerTrackR = baseCircleRadius * 1.155;
-            const kickPush = kickEnvRef.current * 4.5 * u;
-
-            // Pista orbital hairline
-            ctx.beginPath();
-            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
-            ctx.lineWidth = Math.max(0.75, 0.85 * u);
-            ctx.stroke();
-
-            // Marcas cardinales + subdivisiones de relojería acústica (12 ticks)
-            const tickCount = 12;
-            const tickRot = (angle * Math.PI) / 180 * 0.18;
-            for (let ti = 0; ti < tickCount; ti++) {
-              const a = tickRot + (ti / tickCount) * Math.PI * 2;
-              const isCardinal = ti % 3 === 0;
-              const tIn = outerTrackR - (isCardinal ? 4.5 : 2.2) * u + kickPush * 0.35;
-              const tOut = outerTrackR + (isCardinal ? 5.5 : 2.2) * u + kickPush * 0.65;
-              ctx.beginPath();
-              ctx.moveTo(cx + Math.cos(a) * tIn, cy + Math.sin(a) * tIn);
-              ctx.lineTo(cx + Math.cos(a) * tOut, cy + Math.sin(a) * tOut);
-              ctx.strokeStyle = isCardinal
-                ? `rgba(255, 255, 255, ${0.24 + sBass * 0.34})`
-                : `rgba(255, 255, 255, ${0.09 + sTreble * 0.14})`;
-              ctx.lineWidth = (isCardinal ? 1.2 : 0.75) * u;
-              ctx.stroke();
-            }
-
-            // Arcos armónicos contrarrotantes (graves + medios)
-            const bassArcSpan = 0.36 + sBass * 0.85 + kickEnvRef.current * 0.25;
-            const bassStart = timeSec * 0.42;
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.lineCap = 'round';
-
-            ctx.beginPath();
-            ctx.arc(cx, cy, reticleR + kickPush * 0.3, bassStart, bassStart + bassArcSpan);
-            ctx.strokeStyle = primaryColor;
-            ctx.globalAlpha = 0.28 + sBass * 0.48;
-            ctx.lineWidth = (1.35 + sBass * 1.1) * u;
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(cx, cy, reticleR + kickPush * 0.3, bassStart + Math.PI, bassStart + Math.PI + bassArcSpan);
-            ctx.stroke();
-
-            const midArcSpan = 0.24 + sMids * 0.65;
-            const midStart = -timeSec * 0.28 + 0.9;
-            ctx.beginPath();
-            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, midStart, midStart + midArcSpan);
-            ctx.strokeStyle = secondaryColor;
-            ctx.globalAlpha = 0.20 + sMids * 0.40;
-            ctx.lineWidth = (1.0 + sMids * 0.85) * u;
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, midStart + Math.PI, midStart + Math.PI + midArcSpan);
-            ctx.stroke();
-            ctx.restore();
 
             ctx.restore();
           }

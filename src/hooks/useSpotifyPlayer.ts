@@ -50,6 +50,15 @@ export interface SpotifyAlbumSummary {
   releaseDate?: string;
 }
 
+export interface SpotifyArtistSummary {
+  id: string;
+  name: string;
+  uri: string;
+  imageUrl: string;
+  genres: string[];
+  followers: number;
+}
+
 export type SpotifyQueueSource = 'queue' | 'context' | 'recent' | null;
 
 const SPOTIFY_AI_DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq';
@@ -1272,6 +1281,42 @@ export const useSpotifyPlayer = () => {
     }
   }, []);
 
+  const searchSpotifyCatalog = useCallback(
+    async (
+      query: string,
+      limit = 8
+    ): Promise<{
+      tracks: Track[];
+      playlists: SpotifyPlaylistSummary[];
+      artists: SpotifyArtistSummary[];
+    }> => {
+      const q = query.trim();
+      if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) {
+        return { tracks: [], playlists: [], artists: [] };
+      }
+      const safeLimit = Math.min(10, Math.max(1, limit));
+      try {
+        const res = await spotifyFetch(
+          `/search?q=${encodeURIComponent(q)}&type=track,playlist,artist&limit=${safeLimit}`,
+          {},
+          { bypassBackoff: true }
+        );
+        if (!res.ok) return { tracks: [], playlists: [], artists: [] };
+        const data = await res.json();
+        const rawTracks: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+        const tracks = rawTracks
+          .map(normalizeServerSpotifyTrack)
+          .filter((t): t is Track => Boolean(t));
+        const playlists: SpotifyPlaylistSummary[] = Array.isArray(data?.playlists) ? data.playlists : [];
+        const artists: SpotifyArtistSummary[] = Array.isArray(data?.artists) ? data.artists : [];
+        return { tracks, playlists, artists };
+      } catch {
+        return { tracks: [], playlists: [], artists: [] };
+      }
+    },
+    []
+  );
+
   const setMixMonographEnabled = useCallback((enabled: boolean) => {
     try {
       localStorage.setItem(MIX_MONOGRAPH_STORAGE_KEY, enabled ? 'on' : 'off');
@@ -1320,6 +1365,7 @@ export const useSpotifyPlayer = () => {
     checkSpotifySaved,
     toggleSpotifySaved,
     searchSpotifyTracks,
+    searchSpotifyCatalog,
     setMixMonographEnabled,
     refreshSpotifyQueue: refreshSpotifyQueueStable,
     refreshSpotifyPlaylists: refreshSpotifyPlaylistsStable,

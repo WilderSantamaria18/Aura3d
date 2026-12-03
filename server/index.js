@@ -2144,28 +2144,35 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
 });
 
 /**
- * GET /api/spotify/search?q=<query>&limit=10
- * Busca canciones directamente en el catálogo real de Spotify.
+ * GET /api/spotify/search?q=<query>&type=track,playlist,artist&limit=10
+ * Busca canciones, playlists y artistas directamente en el catálogo real de Spotify.
  * Nota Spotify Web API 2026 (Dev Mode): el parámetro `limit` máximo permitido en /search es 10.
  */
 app.get('/api/spotify/search', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const q = String(req.query.q || '').trim();
+  const rawType = String(req.query.type || 'track').toLowerCase();
+  const allowedTypes = ['track', 'playlist', 'artist', 'album'];
+  const requestedTypes = rawType
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => allowedTypes.includes(t));
+  const typeParam = requestedTypes.length > 0 ? requestedTypes.join(',') : 'track';
   const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 10));
   if (!q || q.length < 2) {
-    return res.json({ tracks: [] });
+    return res.json({ tracks: [], playlists: [], artists: [] });
   }
 
   const encoded = encodeURIComponent(q);
-  let result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=${limit}`);
+  let result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=${typeParam}&limit=${limit}`);
   if (result.status === 401) {
-    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada', tracks: [] });
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada', tracks: [], playlists: [], artists: [] });
   }
 
   // Fallback automático si Spotify rechaza el límite o mercado en modo desarrollo
   if (result.status === 400) {
     console.warn('[Spotify Search] 400 con limit=' + limit + ', reintentando con limit=5:', result.data);
-    result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=5`);
+    result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=${typeParam}&limit=5`);
   }
 
   if (result.status !== 200) {
@@ -2173,26 +2180,59 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
     console.warn('[Spotify Search] Error:', result.status, apiErr);
     return res.status(result.status >= 400 && result.status < 600 ? result.status : 502).json({
       tracks: [],
+      playlists: [],
+      artists: [],
       error: String(apiErr),
       requiresReauth: result.status === 403,
     });
   }
 
-  const rawItems = Array.isArray(result.data?.tracks?.items)
+  const rawTracks = Array.isArray(result.data?.tracks?.items)
     ? result.data.tracks.items
     : Array.isArray(result.data?.items)
       ? result.data.items
       : [];
-  const seen = new Set();
+  const seenTracks = new Set();
   const tracks = [];
-  for (const raw of rawItems) {
+  for (const raw of rawTracks) {
     const t = normalizeSpotifyTrack(raw);
-    if (t && !seen.has(t.spotifyUri)) {
-      seen.add(t.spotifyUri);
+    if (t && !seenTracks.has(t.spotifyUri)) {
+      seenTracks.add(t.spotifyUri);
       tracks.push(t);
     }
   }
-  res.json({ tracks });
+
+  const MIX_TRANSITION_RE = /\b(mix|mezcla|transition|transici[oó]n|dj|blend|continuo|continuous|set|sesi[oó]n|nonstop|non-stop|crossfade)\b/i;
+  const rawPlaylists = Array.isArray(result.data?.playlists?.items) ? result.data.playlists.items : [];
+  const playlists = rawPlaylists
+    .filter((p) => p && p.id)
+    .map((p) => {
+      const name = p.name || 'Playlist';
+      const description = typeof p.description === 'string' ? p.description : '';
+      return {
+        id: p.id,
+        name,
+        description,
+        uri: p.uri || `spotify:playlist:${p.id}`,
+        coverUrl: p.images?.[0]?.url || '',
+        total: Number(p.items?.total ?? p.tracks?.total ?? 0),
+        hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
+      };
+    });
+
+  const rawArtists = Array.isArray(result.data?.artists?.items) ? result.data.artists.items : [];
+  const artists = rawArtists
+    .filter((a) => a && a.id)
+    .map((a) => ({
+      id: a.id,
+      name: a.name || 'Artista',
+      uri: a.uri || `spotify:artist:${a.id}`,
+      imageUrl: a.images?.[0]?.url || '',
+      genres: Array.isArray(a.genres) ? a.genres.slice(0, 2) : [],
+      followers: Number(a.followers?.total || 0),
+    }));
+
+  res.json({ tracks, playlists, artists });
 });
 
 /**
