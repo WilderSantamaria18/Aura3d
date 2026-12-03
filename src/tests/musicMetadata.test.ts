@@ -115,6 +115,31 @@ describe('normalizeMusicMetadata', () => {
     expect(meta.title).toBe('Callaíta');
   });
 
+  it('deduce artista y título cuando un canal fan sube «Artista - Canción» (p. ej. iPerol, Ferher)', () => {
+    const dtmf = normalizeMusicMetadata({ title: 'Bad Bunny - DtMF', artist: 'iPerol' });
+    expect(dtmf.artist).toBe('Bad Bunny');
+    expect(dtmf.title).toBe('DtMF');
+    expect(dtmf.uploader).toBe('iPerol');
+
+    const diles = normalizeMusicMetadata({
+      title: 'Bad Bunny - Diles Original (versión Oficial)',
+      artist: 'Ferher',
+    });
+    expect(diles.artist).toBe('Bad Bunny');
+    expect(diles.title).toBe('Diles');
+    expect(diles.uploader).toBe('Ferher');
+  });
+
+  it('extrae el artista principal en colaboraciones separadas por «x»', () => {
+    const meta = normalizeMusicMetadata({
+      title: 'Tu No Vive Asi',
+      artist: 'Arcangel x Bad Bunny X Dj Luian X Mambo Kingz',
+    });
+    const steps = buildLyricsQueries(meta);
+    expect(steps[0].url).toContain('artist_name=Arcangel');
+    expect(steps[0].url).not.toContain('Mambo');
+  });
+
   it('marca las duraciones marcador como no fiables', () => {
     expect(isTrustedDuration(210)).toBe(false);
     expect(isTrustedDuration(180)).toBe(false);

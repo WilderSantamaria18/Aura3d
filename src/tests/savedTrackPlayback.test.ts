@@ -3,7 +3,11 @@ import type { Track } from '../types/audio';
 import {
   buildSavedTrackSearchQuery,
   canPlaySavedTrackDirectly,
+  clearUnplayableYouTubeVideos,
   createTrackFromYouTubeCandidate,
+  isYouTubeVideoUnplayable,
+  markYouTubeVideoUnplayable,
+  rankYouTubeCandidates,
   scoreYouTubeCandidate,
   selectBestYouTubeCandidate,
   replaceResolvedFavorite,
@@ -151,5 +155,21 @@ describe('saved track YouTube playback', () => {
 
     expect(resolved.artist).toBe('sweetblue.');
     expect(resolved.uploader).toBe('sweetblue.');
+  });
+
+  it('recuerda vídeos marcados como NOT_EMBEDDABLE y prioriza Topic/Audio sobre Official Video', () => {
+    clearUnplayableYouTubeVideos();
+    markYouTubeVideoUnplayable('4X4uckVyk9o');
+    expect(isYouTubeVideoUnplayable('4X4uckVyk9o')).toBe(true);
+    expect(isYouTubeVideoUnplayable('yt_4X4uckVyk9o')).toBe(true);
+
+    const candidates = [
+      { id: '4X4uckVyk9o', title: 'M83 - Midnight City (Official Audio)', artist: 'M83 - Topic' },
+      { id: 'vevoVideo01', title: 'M83 - Midnight City (Official Video)', artist: 'M83VEVO' },
+      { id: 'topicAudio1', title: 'M83 - Midnight City (Official Audio)', artist: 'M83 - Topic' },
+    ];
+    const ranked = rankYouTubeCandidates(candidates, savedTrack);
+    expect(ranked.map((c) => c.id)).toEqual(['topicAudio1', 'vevoVideo01']);
+    clearUnplayableYouTubeVideos();
   });
 });

@@ -21,6 +21,73 @@ const CACHE_KEY = 'auralis_youtube_resolution_v1';
 const CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const CACHE_LIMIT = 200;
 
+const UNPLAYABLE_KEY = 'auralis_youtube_unplayable_v1';
+const UNPLAYABLE_LIMIT = 300;
+const unplayableVideoIds = new Set<string>();
+let unplayableHydrated = false;
+
+function hydrateUnplayableCache(): void {
+  if (unplayableHydrated) return;
+  unplayableHydrated = true;
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem(UNPLAYABLE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) {
+        if (typeof id === 'string' && id) unplayableVideoIds.add(id);
+      }
+    }
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
+
+function persistUnplayableCache(): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    const list = [...unplayableVideoIds].slice(-UNPLAYABLE_LIMIT);
+    sessionStorage.setItem(UNPLAYABLE_KEY, JSON.stringify(list));
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
+
+/** Marca un vídeo como no incrustable o no disponible durante la sesión para no volver a intentarlo. */
+export function markYouTubeVideoUnplayable(videoId: string): void {
+  hydrateUnplayableCache();
+  const clean = (videoId || '').replace(/^yt_/, '').trim();
+  if (!clean || unplayableVideoIds.has(clean)) return;
+  if (unplayableVideoIds.size >= UNPLAYABLE_LIMIT) {
+    const oldest = unplayableVideoIds.values().next().value;
+    if (oldest) unplayableVideoIds.delete(oldest);
+  }
+  unplayableVideoIds.add(clean);
+  persistUnplayableCache();
+}
+
+/** `true` si el vídeo ya falló antes con NOT_EMBEDDABLE o VIDEO_UNAVAILABLE en esta sesión. */
+export function isYouTubeVideoUnplayable(videoId?: string | null): boolean {
+  if (!videoId) return false;
+  hydrateUnplayableCache();
+  const clean = videoId.replace(/^yt_/, '').trim();
+  return Boolean(clean) && unplayableVideoIds.has(clean);
+}
+
+/** Sólo para tests: limpia la lista negra en memoria y sessionStorage. */
+export function clearUnplayableYouTubeVideos(): void {
+  unplayableVideoIds.clear();
+  unplayableHydrated = true;
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.removeItem(UNPLAYABLE_KEY);
+    } catch {
+      // Ignorar
+    }
+  }
+}
+
 const GENERIC_ARTISTS = new Set([
   'archivo local',
   'auralis',
@@ -77,7 +144,11 @@ export function scoreYouTubeCandidate(candidate: YouTubePlaybackCandidate, track
     score += tokenCoverage(combinedCandidate, track.artist) * 45;
   }
 
-  if (/official audio|provided to youtube|topic\b|official video/i.test(combinedCandidate)) score += 18;
+  // Preferir fuentes con alta probabilidad de permitir incrustación (Topic / Official Audio / Lyric Video)
+  // por encima de los vídeos musicales VEVO que suelen devolver error 150 (NOT_EMBEDDABLE).
+  if (/provided to youtube|topic\b|official audio/i.test(combinedCandidate)) score += 24;
+  else if (/lyric|letra|audio\b/i.test(combinedCandidate)) score += 16;
+  else if (/official video/i.test(combinedCandidate)) score += 12;
   if (/karaoke|instrumental|cover\b|reaction|tutorial/i.test(combinedCandidate)) score -= 55;
   if (/slowed|reverb|nightcore|sped up|remix|mashup/i.test(combinedCandidate)) score -= 30;
   if (/\b(?:live|concert|mix|playlist|compilation|full album|1 hour|2 hours)\b/i.test(combinedCandidate)) {
@@ -113,14 +184,14 @@ export function rankYouTubeCandidates(
   track: Track,
   excludedIds: string[] = []
 ): YouTubePlaybackCandidate[] {
+  hydrateUnplayableCache();
   const excluded = new Set(excludedIds.map((id) => id.replace(/^yt_/, '')));
   return candidates
-    .filter(
-      (candidate) =>
-        candidate?.id &&
-        candidate.type !== 'playlist' &&
-        !excluded.has(candidate.id.replace(/^yt_/, ''))
-    )
+    .filter((candidate) => {
+      if (!candidate?.id || candidate.type === 'playlist') return false;
+      const cleanId = candidate.id.replace(/^yt_/, '');
+      return !excluded.has(cleanId) && !unplayableVideoIds.has(cleanId);
+    })
     .map((candidate) => ({ candidate, score: scoreYouTubeCandidate(candidate, track) }))
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.candidate);
@@ -205,7 +276,12 @@ export async function resolveSavedTrackCandidates(
   const excludedIds = options.excludedIds || [];
   const cached = !options.forceRefresh ? getCachedYouTubeCandidate(track) : undefined;
   const cachedUsable =
-    cached && !excludedIds.includes(cached.id) && !excludedIds.includes(`yt_${cached.id}`) ? cached : undefined;
+    cached &&
+    !excludedIds.includes(cached.id) &&
+    !excludedIds.includes(`yt_${cached.id}`) &&
+    !isYouTubeVideoUnplayable(cached.id)
+      ? cached
+      : undefined;
 
   if (options.skipSearch && cachedUsable) {
     return [cachedUsable];

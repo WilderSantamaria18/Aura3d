@@ -26,6 +26,8 @@ import {
   confirmYouTubeCandidate,
   createTrackFromYouTubeCandidate,
   getCachedYouTubeCandidate,
+  isYouTubeVideoUnplayable,
+  markYouTubeVideoUnplayable,
   replaceResolvedFavorite,
   resolveSavedTrackCandidate,
   resolveSavedTrackCandidates,
@@ -45,6 +47,7 @@ import {
 } from '../services/youtubePlayerBridge';
 import {
   YouTubeFallbackSession,
+  YouTubePlaybackError,
   YT_ATTEMPT_TIMEOUT_MS,
   YT_MAX_ATTEMPTS,
   type YouTubeFallbackState,
@@ -388,12 +391,19 @@ export const useAudioPlayerActions = () => {
       };
 
       try {
-        if (canPlaySavedTrackDirectly(track) && !options.forceYouTubeSearch) {
+        const directYoutubeId =
+          track.youtubeId || (track.id.startsWith('yt_') ? track.id.replace(/^yt_/, '') : undefined);
+        const directBlocked = Boolean(directYoutubeId && isYouTubeVideoUnplayable(directYoutubeId));
+        if (canPlaySavedTrackDirectly(track) && !options.forceYouTubeSearch && !directBlocked) {
           await playTrack(track);
           if (savedTrackRequestRef.current !== controller) return track; // otra petición la reemplazó
           queueFavoriteSequence(track);
           return usePlayerStore.getState().currentTrack || track;
         }
+        const mergedExcluded = [
+          ...(options.excludedIds || []),
+          ...(directBlocked && directYoutubeId ? [directYoutubeId] : []),
+        ];
 
         setError(null);
         setPlaybackStatus('searching', `Buscando la mejor versión de ${track.title}…`);
@@ -404,8 +414,8 @@ export const useAudioPlayerActions = () => {
         }, 10000);
         const candidate = await resolveSavedTrackCandidate(track, {
           signal: controller.signal,
-          excludedIds: options.excludedIds,
-          forceRefresh: options.forceYouTubeSearch,
+          excludedIds: mergedExcluded,
+          forceRefresh: options.forceYouTubeSearch || directBlocked,
         });
 
         const resolvedTrack = createTrackFromYouTubeCandidate(candidate, track);
@@ -527,12 +537,30 @@ export const useAudioPlayerActions = () => {
           setIsPlaying(true);
           setHasStarted(true);
 
-          await playing;
+          try {
+            await playing;
+          } catch (err) {
+            if (
+              err instanceof YouTubePlaybackError &&
+              (err.reason === 'NOT_EMBEDDABLE' || err.reason === 'VIDEO_UNAVAILABLE')
+            ) {
+              markYouTubeVideoUnplayable(videoId);
+            }
+            throw err;
+          }
           attempt.track = next;
           // La caché sólo se escribe cuando el vídeo ha reproducido de verdad.
           confirmYouTubeCandidate(track, candidate);
         },
       });
+
+      // Pre-excluir los vídeos que ya fallaron (antes se ignoraba `options.excludedIds`, causando reintentos repetidos)
+      for (const excludedId of options.excludedIds || []) {
+        session.exclude(excludedId);
+      }
+      if (track.youtubeId && isYouTubeVideoUnplayable(track.youtubeId)) {
+        session.exclude(track.youtubeId);
+      }
 
       const adapter: ActiveYouTubeSession = {
         trackId: track.id,

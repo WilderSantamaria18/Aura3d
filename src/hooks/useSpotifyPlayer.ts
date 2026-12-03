@@ -186,8 +186,8 @@ function markBackendHealthy() {
 
 function markBackendUnavailable() {
   consecutiveNetworkFailures = Math.min(5, consecutiveNetworkFailures + 1);
-  // Backoff progresivo: 4s -> 8s -> 12s -> 16s -> 20s mientras el servidor arranca o está apagado
-  backendDownUntil = Date.now() + consecutiveNetworkFailures * 4000;
+  // Backoff exponencial (4s -> 8s -> 16s -> 32s -> 60s) para evitar spam de ERR_CONNECTION_REFUSED
+  backendDownUntil = Date.now() + Math.min(60000, 4000 * Math.pow(2, consecutiveNetworkFailures - 1));
 }
 
 async function fetchSpotifyQueueShared(force = false) {
@@ -368,10 +368,17 @@ export const useSpotifyPlayer = () => {
   }, [setSpotifyConnected]);
 
   const pollCurrentTrack = useCallback(async (force = false) => {
-    if (!usePlayerStore.getState().isSpotifyConnected || isPollingInFlight) return;
+    const storeState = usePlayerStore.getState();
+    if (!storeState.isSpotifyConnected || isPollingInFlight) return;
+    if (!force && typeof document !== 'undefined' && document.hidden) return;
     const now = Date.now();
     if (!force && now < backendDownUntil) return;
-    if (!force && now - lastPollTimestamp < 1200) return;
+    // Si la fuente activa es YouTube o archivo local, reducimos el sondeo de Spotify a cada 10s
+    const nonSpotifyActive =
+      storeState.currentTrack?.sourceType === 'youtube' ||
+      storeState.currentTrack?.sourceType === 'local';
+    const minIntervalMs = nonSpotifyActive ? 10000 : 1200;
+    if (!force && now - lastPollTimestamp < minIntervalMs) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
 

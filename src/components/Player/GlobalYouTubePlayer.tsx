@@ -2,8 +2,12 @@ import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { audioEngine } from "../../services/audioEngine";
 import { feedPlaybackClock } from "../../services/playbackClock";
-import { useAudioPlayer } from "../../hooks/useAudioPlayer";
+import { useAudioPlayerActions } from "../../hooks/useAudioPlayer";
 import { fetchRelatedTracks } from "../../services/youtubeDiscovery";
+import {
+  invalidateCachedYouTubeCandidate,
+  markYouTubeVideoUnplayable,
+} from "../../utils/savedTrackPlayback";
 import {
   awaitYouTubePlayback,
   getActiveYouTubeSession,
@@ -76,8 +80,8 @@ const YT_RELOAD_AFTER_MS = 18000;
 /** Atasco sostenido tras la recarga antes de pasar al siguiente candidato. */
 const YT_GIVE_UP_AFTER_MS = 12000;
 
-/** Muestreo del hueco del vídeo: ResizeObserver + scroll ya cubren cambios inmediatos. */
-const SLOT_SAMPLE_INTERVAL_MS = 120;
+/** Respaldo ligero del hueco del vídeo: ResizeObserver + scroll cubren cambios inmediatos. */
+const SLOT_FALLBACK_INTERVAL_MS = 450;
 
 let lastPlacedKey = "";
 let portalWidth = 0; // ancho actual visible (0 = oculto), para elegir la calidad
@@ -131,6 +135,29 @@ function getOrCreatePortal(): HTMLElement {
     }
   }
   return portal;
+}
+
+/**
+ * Garantiza un `<div id="aura-global-youtube-player-mount">` fresco dentro del portal.
+ *
+ * `YT.Player` sustituye ese `<div>` por un `<iframe>`, y `destroy()` suele eliminar o
+ * dejar inutilizable el nodo. Sin recrearlo aquí, cualquier `new YT.Player(MOUNT_ID)`
+ * posterior fallaba en silencio y `onReady` dejaba de llegar para el resto de la sesión.
+ */
+function ensurePortalMount(resetMount = false): HTMLElement {
+  const portal = getOrCreatePortal();
+  if (resetMount) {
+    portal.innerHTML = "";
+  }
+  let mount = document.getElementById(MOUNT_ID);
+  if (!mount || mount.tagName !== "DIV" || mount.parentElement !== portal) {
+    portal.innerHTML = "";
+    mount = document.createElement("div");
+    mount.id = MOUNT_ID;
+    mount.style.cssText = "width:100%;height:100%;position:relative;";
+    portal.appendChild(mount);
+  }
+  return mount;
 }
 
 function placePortal(rect: {
@@ -218,14 +245,16 @@ function applyTopHolder() {
 let ytPlayer: any = null;
 let ytPlayerReady = false;
 let ytCurrentVideoId = "";
+let ytPlayerCreatedAt = 0;
+let ytHost: "https://www.youtube-nocookie.com" | "https://www.youtube.com" =
+  "https://www.youtube-nocookie.com";
+let activeWatchdogVideoId: string | null = null;
 let lastQuality = "";
 let errorRetries: Record<string, number> = {};
 let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Destruye el reproductor para poder recrearlo limpio (una inicialización fallida no puede
- *  dejar el singleton inservible: antes, si `onReady` no llegaba, se ignoraban todos los
- *  cambios de vídeo posteriores y la aplicación se quedaba «cargando» para siempre). */
-function resetPlayer(reason: string) {
+/** Destruye el reproductor y recrea un nodo de montaje limpio para evitar `onReady` perdidos. */
+function resetPlayer(reason: string, switchToStandardHost = false) {
   if (readyTimer) {
     clearTimeout(readyTimer);
     readyTimer = undefined;
@@ -238,7 +267,14 @@ function resetPlayer(reason: string) {
   ytPlayer = null;
   ytPlayerReady = false;
   ytCurrentVideoId = "";
+  ytPlayerCreatedAt = 0;
   lastQuality = "";
+  if (switchToStandardHost && ytHost !== "https://www.youtube.com") {
+    ytHost = "https://www.youtube.com";
+  }
+  if (typeof document !== "undefined") {
+    ensurePortalMount(true);
+  }
   console.warn("[YT] Reproductor reiniciado:", reason);
 }
 
@@ -342,19 +378,24 @@ function createOrUpdatePlayer(_handlers: {
   if (!window.YT || !window.YT.Player || !videoId) return;
   getOrCreatePortal();
 
-  // El reproductor existente nunca llegó a estar listo y se pide otro vídeo: se recrea en vez
-  // de ignorarlo (antes ese caso dejaba el singleton pegado al primer vídeo para siempre).
-  if (ytPlayer && !ytPlayerReady && ytCurrentVideoId !== videoId) {
-    resetPlayer("la inicialización anterior no completó");
+  // Si el reproductor se está inicializando aún, NO lo destruimos al cambiar de vídeo:
+  // `onReady` lee `latest.videoId` y cargará el vídeo más reciente en cuanto termine de arrancar.
+  // Sólo se recrea si lleva atascado más del presupuesto completo (`YT_READY_TIMEOUT_MS`).
+  if (ytPlayer && !ytPlayerReady) {
+    if (ytPlayerCreatedAt > 0 && performance.now() - ytPlayerCreatedAt > YT_READY_TIMEOUT_MS) {
+      resetPlayer("la inicialización anterior agotó el tiempo", true);
+    } else {
+      return;
+    }
   }
 
   if (!ytPlayer) {
     try {
-      ytPlayer = new window.YT.Player(MOUNT_ID, {
+      const mountEl = ensurePortalMount(true);
+      ytPlayerCreatedAt = performance.now();
+      ytPlayer = new window.YT.Player(mountEl, {
         videoId,
-        // Modo de privacidad mejorada: sin cookies de seguimiento ni peticiones de conversión
-        // de anuncios (pagead / doubleclick) que ensucian consola o bloquean el reproductor
-        host: "https://www.youtube-nocookie.com",
+        host: ytHost,
         playerVars: {
           autoplay: 1,
           controls: 1,
@@ -445,11 +486,20 @@ function createOrUpdatePlayer(_handlers: {
             }
 
             const reason = classifyYouTubeErrorCode(e.data);
-            // El intento en curso se entera por el bus (fail-fast, sin esperar al timeout).
+            if (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE') {
+              markYouTubeVideoUnplayable(id);
+            }
+            // El intento en curso o el vigilante de arranque se enteran por el bus (fail-fast).
             notifyYouTubeEvent({ type: 'error', videoId: id, reason, code: e.data });
 
-            // Si ya estaba sonando (no hay pipeline esperando), se arranca el fallback aquí.
-            if (isCurrentVideoEvent() && !getActiveYouTubeSession() && liveHandlers.onUnavailable) {
+            // Si ni el pipeline ni el vigilante de arranque están esperando este vídeo (error
+            // tardío durante reproducción), arrancamos el fallback desde aquí una única vez.
+            if (
+              isCurrentVideoEvent() &&
+              !getActiveYouTubeSession() &&
+              activeWatchdogVideoId !== id &&
+              liveHandlers.onUnavailable
+            ) {
               liveHandlers.onUnavailable(id, reason);
             }
           },
@@ -457,13 +507,13 @@ function createOrUpdatePlayer(_handlers: {
       });
       ytCurrentVideoId = videoId;
 
-      // Si la API nunca llama a onReady, el reproductor se recrea y el intento falla con
-      // PLAYER_NOT_READY en vez de dejar la interfaz cargando de forma indefinida.
+      // Si la API nunca llama a onReady, el reproductor se recrea en el host estándar
+      // (youtube.com) con un nodo de montaje limpio en vez de quedarse bloqueado.
       if (readyTimer) clearTimeout(readyTimer);
       readyTimer = setTimeout(() => {
         if (ytPlayerReady) return;
         const stuckId = ytCurrentVideoId || latest.videoId;
-        resetPlayer("onReady no llegó a tiempo");
+        resetPlayer("onReady no llegó a tiempo", true);
         if (stuckId) {
           notifyYouTubeEvent({ type: 'error', videoId: stuckId, reason: 'PLAYER_NOT_READY' });
         }
@@ -518,7 +568,7 @@ function ensureYtApi(handlers: {
    Gestiona el ciclo de vida de la YT.Player API. Se monta una vez en la app.
 ────────────────────────────────────────────────────────────── */
 export const GlobalYouTubeController: React.FC = () => {
-  const { playSavedTrack, playYouTubeWithFallback } = useAudioPlayer();
+  const { playSavedTrack, playYouTubeWithFallback } = useAudioPlayerActions();
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const volume = usePlayerStore((s) => s.volume);
@@ -599,28 +649,41 @@ export const GlobalYouTubeController: React.FC = () => {
       const track = usePlayerStore.getState().currentTrack;
       if (!track) return;
 
+      const clean = unavailableVideoId.replace(/^yt_/, '');
+      if (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE') {
+        if (clean) markYouTubeVideoUnplayable(clean);
+        invalidateCachedYouTubeCandidate(track);
+      }
+
+      // Si ya hay una sesión de fallback activa buscando alternativa para esta misma pista,
+      // no la cancelamos ni duplicamos la búsqueda.
+      const activeSession = getActiveYouTubeSession();
+      if (activeSession?.running && activeSession.trackId === track.id) {
+        return;
+      }
+
       // Acumula los vídeos que ya fallaron para esta pista: nunca se reintenta uno fallido.
       if (failedVideoIdsRef.current.trackId !== track.id) {
         failedVideoIdsRef.current = { trackId: track.id, ids: [] };
       }
-      const clean = unavailableVideoId.replace(/^yt_/, '');
       if (clean && !failedVideoIdsRef.current.ids.includes(clean)) {
         failedVideoIdsRef.current.ids.push(clean);
       }
 
-      getActiveYouTubeSession()?.cancel();
+      activeSession?.cancel();
       console.info(
-        '[GlobalYouTubePlayer] Vídeo no reproducible, se busca una alternativa:',
+        '[GlobalYouTubePlayer] Vídeo no reproducible, buscando alternativa:',
         clean,
         reason
       );
 
-      void playYouTubeWithFallback(track, { excludedIds: [...failedVideoIdsRef.current.ids] }).catch(
-        (error) => {
-          if (error instanceof DOMException && error.name === 'AbortError') return;
-          console.error('[GlobalYouTubePlayer] No se encontró una versión alternativa:', error);
-        }
-      );
+      void playYouTubeWithFallback(track, {
+        excludedIds: [...failedVideoIdsRef.current.ids],
+        forceSearch: reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE',
+      }).catch((error) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        console.error('[GlobalYouTubePlayer] No se encontró una versión alternativa:', error);
+      });
     },
     [playYouTubeWithFallback]
   );
@@ -631,10 +694,10 @@ export const GlobalYouTubeController: React.FC = () => {
     liveHandlers.onUnavailable = handleUnavailable;
   });
 
-  /* ── 1. Cargar la API una vez ───────────────────────────────── */
+  /* ── 1. Cargar la API una sola vez al montar ────────────────── */
   useEffect(() => {
-    ensureYtApi({ onEnded: handleEnded, onUnavailable: handleUnavailable });
-  }, [handleEnded, handleUnavailable]);
+    ensureYtApi({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+  }, []);
 
   /* ── 2. Crear/actualizar el reproductor al cambiar el video ─── */
   useEffect(() => {
@@ -651,8 +714,12 @@ export const GlobalYouTubeController: React.FC = () => {
       return;
     }
     errorRetries = {};
-    createOrUpdatePlayer({ onEnded: handleEnded, onUnavailable: handleUnavailable });
-  }, [isYT, videoId, handleEnded, handleUnavailable]);
+    if (window.YT?.Player) {
+      createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+    } else {
+      ensureYtApi({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+    }
+  }, [isYT, videoId]);
 
   /* ── 2b. Vigilante de arranque: si el vídeo no suena en el presupuesto, se busca
      otra versión. Cubre también la reproducción directa de un vídeo guardado, que no
@@ -665,15 +732,22 @@ export const GlobalYouTubeController: React.FC = () => {
       return () => controller.abort(); // el pipeline ya está vigilando este intento
     }
 
+    activeWatchdogVideoId = videoId;
     void awaitYouTubePlayback(videoId, YT_ATTEMPT_TIMEOUT_MS + YT_WATCHDOG_GRACE_MS, controller.signal)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         const reason = error instanceof YouTubePlaybackError ? error.reason : 'PLAYER_TIMEOUT';
         if (!isCurrentVideoEvent() && latest.videoId !== videoId) return; // ya no es esta pista
         liveHandlers.onUnavailable?.(videoId, reason);
+      })
+      .finally(() => {
+        if (activeWatchdogVideoId === videoId) activeWatchdogVideoId = null;
       });
 
-    return () => controller.abort();
+    return () => {
+      if (activeWatchdogVideoId === videoId) activeWatchdogVideoId = null;
+      controller.abort();
+    };
   }, [isYT, videoId, isPlaying, currentTrack?.id]);
 
   /* ── 3. Play / Pausa ────────────────────────────────────────── */
@@ -823,8 +897,16 @@ export const GlobalYouTubeController: React.FC = () => {
       }
     };
 
+    let hiddenTicks = 0;
     intervalRef.current = window.setInterval(() => {
       if (!ytPlayer || !ytPlayerReady) return;
+      // En segundo plano reducimos el sondeo de 10 Hz a 1 Hz para ahorrar CPU/batería
+      if (document.hidden) {
+        hiddenTicks += 1;
+        if (hiddenTicks % 10 !== 0) return;
+      } else {
+        hiddenTicks = 0;
+      }
       try {
         const now = performance.now();
         const t = ytPlayer.getCurrentTime?.();
@@ -966,8 +1048,6 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   zIndex = 51,
 }) => {
   const slotRef = useRef<HTMLDivElement>(null);
-  const rafRef = useRef<number>(0);
-  const lastSampleRef = useRef(0);
   const reactInstanceId = React.useId();
   const instanceId = useRef<string>(reactInstanceId);
 
@@ -1014,15 +1094,10 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     // 1. Sincronización inmediata
     sync();
 
-    // 2. Seguimiento periódico ligero (ResizeObserver + scroll ya disparan al instante)
-    const sample = (now: number) => {
-      if (now - lastSampleRef.current >= SLOT_SAMPLE_INTERVAL_MS) {
-        lastSampleRef.current = now;
-        sync();
-      }
-      rafRef.current = requestAnimationFrame(sample);
-    };
-    rafRef.current = requestAnimationFrame(sample);
+    // 2. Respaldo periódico ligero sin bucle rAF constante (evita reflows innecesarios)
+    const fallbackTimer = window.setInterval(() => {
+      if (!document.hidden) sync();
+    }, SLOT_FALLBACK_INTERVAL_MS);
 
     // 3. ResizeObserver para cambios de tamaño responsivos sin coste en CPU
     let ro: ResizeObserver | null = null;
@@ -1045,7 +1120,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     window.addEventListener("aura:sync-yt-slot", sync);
 
     return () => {
-      cancelAnimationFrame(rafRef.current);
+      window.clearInterval(fallbackTimer);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);

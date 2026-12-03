@@ -93,7 +93,7 @@ const DECORATOR_TOKENS: ReadonlySet<string> = new Set([
   'official', 'oficial', 'video', 'videos', 'videoclip', 'clip', 'clips', 'mv', 'music',
   'audio', 'audios', 'lyric', 'lyrics', 'letra', 'letras', 'visualizer', 'visualiser',
   'subtitulado', 'subtitulada', 'subtitles', 'traduccion', 'traducido', 'translation',
-  'version', 'tema', 'full', 'completo', 'complete',
+  'version', 'versi\u00f3n', 'original', 'tema', 'full', 'completo', 'complete',
   // calidad
   'hd', 'hq', 'uhd', '4k', '8k', '1080p', '720p', 'remaster', 'remastered', 'remasterizado',
   'quality', 'calidad',
@@ -222,9 +222,10 @@ export function cleanMusicTitle(raw: string): string {
     stripped = value;
     value = value
       .replace(
-        /[\s\-–—|]*(?:official\s+video|video\s+oficial|official\s+audio|audio\s+oficial|official\s+music\s+video|lyric\s+video|video\s+con\s+letra|visuali[sz]er|slowed\s*\+\s*reverb|slowed|reverb|sped\s+up|speed\s+up|nightcore|remaster(?:ed|izado)?|full\s+album|letra|lyrics?|hd|hq|uhd|4k|8k)\s*$/gi,
+        /[\s\-–—|]*(?:official\s+video|video\s+oficial|official\s+audio|audio\s+oficial|official\s+music\s+video|versi[oó]n\s+oficial|lyric\s+video|video\s+con\s+letra|visuali[sz]er|slowed\s*\+\s*reverb|slowed|reverb|sped\s+up|speed\s+up|nightcore|remaster(?:ed|izado)?|full\s+album|letra|lyrics?|hd|hq|uhd|4k|8k)\s*$/gi,
         ''
       )
+      .replace(/(?<=\S)\s+original\s*$/i, '')
       .trim();
   }
 
@@ -303,11 +304,29 @@ export function normalizeMusicMetadata(input: MusicMetadataInput): NormalizedMus
   // El canal puede venir en `uploader` o (como hoy) directamente en `artist`.
   const topicFromArtist = artistFromTopicChannel(rawArtist);
   const topicFromUploader = artistFromTopicChannel(rawUploader);
-  const topicArtist = topicFromArtist || topicFromUploader;
   const artistLooksLikeChannel = Boolean(rawArtist) && (isGenericArtist(rawArtist) || isUploaderLikeArtist(rawArtist));
   const artistIsMeaningful = Boolean(rawArtist) && !artistLooksLikeChannel && !topicFromArtist;
 
-  const split = splitArtistFromTitle(rawTitle, artistIsMeaningful ? rawArtist : topicFromArtist);
+  let split = splitArtistFromTitle(rawTitle, artistIsMeaningful ? rawArtist : topicFromArtist);
+  let inferredFanUploader = false;
+
+  // Caso muy común en YouTube: título «Bad Bunny - DtMF» subido por un canal fan («iPerol»,
+  // «Ferher»). Si `rawTitle` trae explícitamente «Artista - Canción» y `rawArtist` no coincide
+  // con ninguno de los dos lados, `rawArtist` es el canal uploader y el lado izquierdo es el artista real.
+  if (artistIsMeaningful && !split.artist && split.title === rawTitle) {
+    const inferred = splitArtistFromTitle(rawTitle);
+    if (
+      inferred.artist &&
+      inferred.title &&
+      inferred.title !== rawTitle &&
+      inferred.artist.length <= 45 &&
+      normalizeKeyPart(inferred.artist) !== normalizeKeyPart(rawArtist)
+    ) {
+      split = inferred;
+      inferredFanUploader = true;
+    }
+  }
+
   const cleanedTitle = cleanMusicTitle(split.title) || cleanMusicTitle(rawTitle) || rawTitle;
 
   let artist = '';
@@ -318,6 +337,10 @@ export function normalizeMusicMetadata(input: MusicMetadataInput): NormalizedMus
     artist = topicFromArtist;
     artistSource = 'uploader';
     artistConfidence = 'high';
+  } else if (inferredFanUploader && split.artist) {
+    artist = cleanMusicTitle(split.artist) || split.artist;
+    artistSource = 'parsed';
+    artistConfidence = 'medium';
   } else if (artistIsMeaningful) {
     artist = rawArtist;
     artistSource = 'track';
@@ -337,7 +360,8 @@ export function normalizeMusicMetadata(input: MusicMetadataInput): NormalizedMus
   }
 
   // `uploader` conserva el nombre real del canal, aunque haya llegado en el campo `artist`.
-  const uploader = rawUploader || (topicFromArtist ? rawArtist : undefined) || undefined;
+  const uploader =
+    rawUploader || (topicFromArtist || inferredFanUploader ? rawArtist : undefined) || undefined;
 
   return {
     title: cleanedTitle,
@@ -390,11 +414,11 @@ export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQuerySt
   const useArtist = Boolean(artist) && meta.artistConfidence !== 'low';
   const exactHasExtras = Boolean(meta.album) || meta.durationTrusted;
 
-  // En colaboraciones de Spotify ("MNZR, Young Rebxl, Rafaell Cocoa"), LRCLIB y Lyrics.ovh
-  // suelen indexar por el artista principal: extraerlo mejora el acierto y evita 404 innecesarios.
+  // En colaboraciones ("MNZR, Young Rebxl", "Arcangel x Bad Bunny X Dj Luian"), LRCLIB y
+  // Lyrics.ovh suelen indexar por el artista principal: extraerlo mejora el acierto y evita 404.
   const primaryArtist =
     artist
-      .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b)\s*/i)[0]
+      .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]
       ?.trim() || artist;
 
   if (!useArtist) {
