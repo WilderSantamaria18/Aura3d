@@ -4,9 +4,6 @@ import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlayerStore } from '../../stores/playerStore';
 import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import {
-  RotateCcw,
-  X,
-  Palette,
   Ghost,
   Radio,
   Disc3,
@@ -14,13 +11,9 @@ import {
   Activity,
   Zap,
   Globe2,
-  Save,
-  Check,
 } from 'lucide-react';
-import { LogoCropFilterModal } from '../UI/LogoCropFilterModal';
 import { LogoDisc } from '../UI/LogoDisc';
 import { useActiveLogo } from '../../hooks/useActiveLogo';
-import { useTrackLogoStore } from '../../stores/trackLogoStore';
 import { clampDelta, decayForDt, frameScale, rateForDt } from '../../utils/frameTiming';
 import { AuraRenderer } from './aura/auraRenderer';
 import { buildAuraPalette, DEFAULT_AURA_PARAMS, type AuraSignals } from './aura/auraLayout';
@@ -32,10 +25,8 @@ import {
   stepKickSpring,
 } from '../../utils/kickSpring';
 import { DEFAULT_VOID_EFFECT, isVoidEffectId, migrateVoidEffectId, resolveVoidFx } from '../../config/visualPresets';
-import { RainbowCalibrationBody } from './calibration/RainbowCalibrationBody';
 import { drawVoidEffect, createVoidFxState, type VoidFxState } from './voidEffects';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
-import { DEFAULT_BLOB_SETTINGS } from '../../services/storageService';
 import { useFPSMonitor } from '../../hooks/useFPSMonitor';
 import { useProEffectsManager } from '../../hooks/useProEffectsManager';
 import {
@@ -107,16 +98,12 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const {
     blobSettings,
     updateBlobSettings,
-    isBlobPanelOpen,
-    setBlobPanelOpen,
     blobShape,
     setBlobShape,
     blobWaveMode,
     blobWaveIntensity,
     blobBassBoomThreshold,
-    setBlobBassBoomThreshold,
     blobBassBoomIntensity,
-    setBlobBassBoomIntensity,
     blobScale,
     musicSensitivity,
     isMicActive,
@@ -130,16 +117,12 @@ export const RainbowBlobVisualizer: React.FC = () => {
     useShallow((s) => ({
       blobSettings: s.blobSettings,
       updateBlobSettings: s.updateBlobSettings,
-      isBlobPanelOpen: s.isBlobPanelOpen,
-      setBlobPanelOpen: s.setBlobPanelOpen,
       blobShape: s.blobShape,
       setBlobShape: s.setBlobShape,
       blobWaveMode: s.blobWaveMode,
       blobWaveIntensity: s.blobWaveIntensity,
       blobBassBoomThreshold: s.blobBassBoomThreshold,
-      setBlobBassBoomThreshold: s.setBlobBassBoomThreshold,
       blobBassBoomIntensity: s.blobBassBoomIntensity,
-      setBlobBassBoomIntensity: s.setBlobBassBoomIntensity,
       blobScale: s.blobScale,
       musicSensitivity: s.musicSensitivity,
       isMicActive: s.isMicActive,
@@ -157,31 +140,15 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const { getSmoothedData } = useVisualizer(0.2, { timeBased: true });
   const albumPalette = useChameleonPalette();
 
-  const [isCropModalOpen, setIsCropModalOpen] = useState(false);
-  const [tempImageForCrop, setTempImageForCrop] = useState<string | null>(null);
-  const [openedFromSettings, setOpenedFromSettings] = useState(false);
   // Logo de la canción actual: carátula propia de la canción + estilo guardado (no una sola imagen global)
   const activeLogo = useActiveLogo();
-  const clearTrackLogo = useTrackLogoStore((s) => s.clearOverride);
-  const [savedPresetSuccess, setSavedPresetSuccess] = useState(false);
-  const [proEffectToast, setProEffectToast] = useState<string | null>(null);
 
   const blobSettingsRef = useRef(blobSettings);
   useEffect(() => {
     blobSettingsRef.current = blobSettings;
   }, [blobSettings]);
 
-  const {
-    effects: proEffectsList,
-    activeCount: proActiveCount,
-    maxCount: maxProEffects,
-    toggleEffect,
-    setEffectIntensity,
-    deactivateHeaviestEffects,
-  } = useProEffectsManager(blobSettings, updateBlobSettings, () => {
-    setProEffectToast('Máximo 4 efectos activos. Desactiva uno primero.');
-    setTimeout(() => setProEffectToast(null), 3200);
-  });
+  const { deactivateHeaviestEffects } = useProEffectsManager(blobSettings, updateBlobSettings);
 
   // Calidad efectiva (elección del usuario limitada por la calidad automática por FPS)
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
@@ -196,11 +163,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
     onPerformanceDrop: () => {
       // Primero lo barato de perder: menos resolución del aura (conserva la respuesta al kick)
       auraStateRef.current.res = Math.max(96, Math.round(auraStateRef.current.res * 0.75));
-      const dropped = deactivateHeaviestEffects(2);
-      if (dropped.length > 0) {
-        setProEffectToast(`Efectos desactivados por rendimiento (<45 FPS): ${dropped.join(', ')}`);
-        setTimeout(() => setProEffectToast(null), 4000);
-      }
+      deactivateHeaviestEffects(2);
     },
   });
   const recordFrameRef = useRef(recordFrame);
@@ -288,9 +251,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
   }, []);
   const morphNRef = useRef(blobSettings.catEarsCount ?? 2);
 
-  // Envolvente del kick + medidores de calibración en vivo
+  // Envolvente del kick
   const kickEnvRef = useRef(0);
-  const meterRefs = useRef<Record<string, HTMLElement | null>>({});
 
   // Window resize handler: update scale factor ref and canvas dimensions
   useEffect(() => {
@@ -391,13 +353,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
         kickEnvRef.current = Math.max(kickEnvRef.current, boomStrength);
       }
       kickEnvRef.current *= decayForDt(0.9, dt);
-
-      // Medidores de calibración (solo existen con el panel abierto)
-      const mt = meterRefs.current;
-      if (mt.bass) mt.bass.style.transform = `scaleX(${Math.min(1, sBass)})`;
-      if (mt.mids) mt.mids.style.transform = `scaleX(${Math.min(1, sMids)})`;
-      if (mt.treble) mt.treble.style.transform = `scaleX(${Math.min(1, sTreble)})`;
-      if (mt.kick) mt.kick.style.opacity = String(Math.min(1, kickEnvRef.current * 1.4));
 
       // Resorte elástico con solución analítica: la misma curva a 30, 60 o 144 FPS
       stepKickSpring(kickSpringRef.current, dt);
@@ -963,72 +918,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
     ? `conic-gradient(from 0deg, ${activeVoidPrimary}, ${activeVoidSecondary}, #ffffff, ${activeVoidPrimary})`
     : `conic-gradient(${blobSettings.haloColor1 || activeVoidPrimary}, ${blobSettings.haloColor2 || activeVoidSecondary}, ${blobSettings.haloColor1 || activeVoidPrimary})`;
 
-  const handleCustomLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const result = ev.target?.result as string;
-        setTempImageForCrop(result);
-        setOpenedFromSettings(false);
-        setIsCropModalOpen(true);
-      };
-      reader.readAsDataURL(file);
-    }
-    e.target.value = '';
-  };
-
-  const handleRemoveCustomLogo = () => {
-    updateBlobSettings({ customLogoUrl: null, logoAppearance: null });
-    if (activeLogo.key) clearTrackLogo(activeLogo.key);
-  };
-
-  const handleSaveFavoritePreset = () => {
-    try {
-      const presetData = {
-        blobSettings,
-        blobShape,
-        timestamp: Date.now(),
-      };
-      localStorage.setItem('aura3d_saved_blob_preset', JSON.stringify(presetData));
-      setSavedPresetSuccess(true);
-      setTimeout(() => setSavedPresetSuccess(false), 2200);
-    } catch (e) {
-      console.warn('Failed to save preset to localStorage', e);
-    }
-  };
-
-  const handleResetFixedCalibration = () => {
-    updateBlobSettings({
-      circleSize: DEFAULT_BLOB_SETTINGS.circleSize,
-      haloSize: DEFAULT_BLOB_SETTINGS.haloSize,
-      bassBoost: DEFAULT_BLOB_SETTINGS.bassBoost,
-      scaleSensitivity: DEFAULT_BLOB_SETTINGS.scaleSensitivity,
-      kickThreshold: DEFAULT_BLOB_SETTINGS.kickThreshold,
-      kickPower: DEFAULT_BLOB_SETTINGS.kickPower,
-      kickIntensity: DEFAULT_BLOB_SETTINGS.kickIntensity,
-      strokeHairline: 1.0,
-      rotationSpeed: 1.0,
-      dhonkioBloom: 1.33,
-      dhonkioInnerSize: 0.14,
-      dhonkioOuterSize: 0.35,
-      dhonkioOpacity: 0.42,
-      dhonkioPowerBass: 1.035,
-      dhonkioPowerMid: 1.08,
-      dhonkioPowerKick: 1.045,
-      dhonkioKickBoost: 6,
-      catEarsCount: 2,
-      catEarsLayers: 2,
-      catEarsStrokeWidth: 1.0,
-      catEarsSharpness: 2.2,
-      sacredPalette: 'neon',
-      transparentHalo: true,
-      isAdvancedMode: false,
-    });
-    setBlobBassBoomThreshold(0.68);
-    setBlobBassBoomIntensity(1.6);
-  };
-
   const haloDimension = (blobSettings.haloSize || 382) * scaleU;
   const circleDimension = (blobSettings.circleSize || 340) * scaleU;
 
@@ -1059,11 +948,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
           {/* Crisp center circular disc with Liquify Vinyl Hub & Pause-on-Idle rotation */}
           <div
-            onClick={() => {
-              setTempImageForCrop(null);
-              setOpenedFromSettings(false);
-              setIsCropModalOpen(true);
-            }}
             style={{
               width: `${discSize}px`,
               height: `${discSize}px`,
@@ -1073,7 +957,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
               animationPlayState: isPlaying ? 'running' : 'paused',
             }}
             className="relative rounded-full overflow-hidden shadow-2xl animate-[spin_48s_linear_infinite] group-hover:scale-[1.02] transition-transform"
-            title="Haz clic para recortar, aplicar filtros y efectos al logo/carátula"
           >
             <LogoDisc src={activeImage} size={discSize} appearance={activeLogo.appearance} />
 
@@ -1128,13 +1011,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
             ? `0 0 22px rgba(0,0,0,0.8), inset 0 0 16px ${lucidTheme.glow}`
             : '0 0 22px rgba(0,0,0,0.85), inset 0 0 16px rgba(255, 255, 255, 0.04)',
         }}
-        className="rounded-full bg-gradient-to-br from-white/[0.08] to-white/[0.02] border flex items-center justify-center transform hover:scale-105 transition-transform z-10 backdrop-blur-md cursor-pointer"
-        onClick={() => {
-          setTempImageForCrop(null);
-          setOpenedFromSettings(false);
-          setIsCropModalOpen(true);
-        }}
-        title="Haz clic para personalizar el logo o aplicar filtros (iOS Card)"
+        className="rounded-full bg-gradient-to-br from-white/[0.08] to-white/[0.02] border flex items-center justify-center transform hover:scale-105 transition-transform z-10 backdrop-blur-md"
       >
         <IconComponent
           style={{
@@ -1273,108 +1150,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
           {renderCenterLogo()}
         </div>
       </div>
-
-      {/* Panel de Control Editable — Inspector iOS Liquid Glass */}
-      {isBlobPanelOpen && (
-        <div
-          className={`fixed top-[68px] sm:top-[76px] right-2.5 sm:right-5 left-2.5 sm:left-auto sm:w-[420px] z-50 ios-glass-sheet rounded-[28px] p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 max-h-[calc(100dvh-10.5rem)] sm:max-h-[calc(100dvh-9.5rem)] overflow-y-auto custom-scrollbar pointer-events-auto text-white font-sans ${
-            isLucid ? 'lucid-panel' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.09]">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
-                <Palette
-                  className="w-4 h-4"
-                  style={{ color: activeVoidPrimary }}
-                />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-2">
-                  <h4 className="font-aesthetic text-white text-[17px] truncate">
-                    Rainbow Void
-                  </h4>
-                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/80 border border-white/15">
-                    2D
-                  </span>
-                </div>
-                <span className="font-editorial-serif italic text-[14px] text-white/65 truncate">
-                  Mándala, shaders y reactividad
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleSaveFavoritePreset}
-                className={`w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile cursor-pointer ${
-                  savedPresetSuccess ? 'is-active text-emerald-300' : 'text-white/75 hover:text-white'
-                }`}
-                title="Guardar combinación favorita en LocalStorage"
-                aria-label="Guardar combinación favorita"
-              >
-                {savedPresetSuccess ? <Check className="w-4 h-4 text-emerald-300" /> : <Save className="w-4 h-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResetFixedCalibration}
-                className="w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile text-white/75 hover:text-white cursor-pointer"
-                title="Restablecer valores de calibración"
-                aria-label="Restablecer calibración"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setBlobPanelOpen(false)}
-                className="w-9 h-9 rounded-full flex items-center justify-center ios-glass-tile text-white/75 hover:text-white cursor-pointer"
-                aria-label="Cerrar panel"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <RainbowCalibrationBody
-            registerMeter={(key, el) => {
-              meterRefs.current[key] = el;
-            }}
-            isSunset={isSunset}
-            logoPresets={LOGO_PRESETS}
-            activeLogo={activeLogo}
-            onUploadLogo={handleCustomLogoUpload}
-            onRemoveLogo={handleRemoveCustomLogo}
-            onEditLogo={() => {
-              setTempImageForCrop(null);
-              setOpenedFromSettings(true);
-              setBlobPanelOpen(false);
-              setIsCropModalOpen(true);
-            }}
-            proToast={proEffectToast}
-            proEffects={proEffectsList}
-            proActiveCount={proActiveCount}
-            proMax={maxProEffects}
-            onToggleEffect={toggleEffect}
-            onEffectIntensity={setEffectIntensity}
-          />
-        </div>
-      )}
-
-      {/* Card Flotante iOS: Editor de Recorte Circular y Filtros de Logo */}
-      <LogoCropFilterModal
-        isOpen={isCropModalOpen}
-        onClose={() => {
-          setIsCropModalOpen(false);
-          setTempImageForCrop(null);
-          if (openedFromSettings) {
-            setBlobPanelOpen(true);
-            setOpenedFromSettings(false);
-          }
-        }}
-        pendingImage={tempImageForCrop}
-      />
     </div>
   );
 };

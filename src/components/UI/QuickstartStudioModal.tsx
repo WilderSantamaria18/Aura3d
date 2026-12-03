@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Grid, Droplets, ArrowRight, ListMusic, Radio, Command } from 'lucide-react';
+import { Sparkles, AlignLeft, Droplets, ArrowRight, ListMusic, Radio, Command } from 'lucide-react';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -12,10 +12,10 @@ const STAGE_CHOICES = [
     icon: Sparkles,
   },
   {
-    id: 'synthwave' as const,
-    name: 'Synthwave 3D',
-    desc: 'Horizonte arquitectónico y carretera nocturna',
-    icon: Grid,
+    id: 'lyrics_stage' as const,
+    name: 'Letras Líquidas',
+    desc: 'Escenario editorial de letras sincronizadas en pantalla completa',
+    icon: AlignLeft,
   },
   {
     id: 'liquid_glass' as const,

@@ -391,7 +391,6 @@ export interface PlayerState {
   cycleLucidTheme: () => void;
   saveCustomLucidTheme: (name?: string, primary?: string, secondary?: string) => LucidTheme;
   deleteCustomLucidTheme: (id: string) => void;
-  combineWithWallpaper: (targetUrl?: string, targetTitle?: string) => Promise<boolean>;
   setVrMode: (vrMode: boolean) => void;
   toggleVrMode: () => void;
   setVrTrackingMode: (mode: 'body' | 'hands') => void;

@@ -1,6 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Aura3D × Liquid-Lyrics Engine (adaptado de NMWplays/Liquid-Lyrics)
    - CSS Houdini custom properties animables sin reflow
+   - Sistema tipográfico editorial fluido (clamp, text-wrap: balance,
+     compensación óptica de altura-x entre Bricolage / Cormorant / Mono)
    - Llenado líquido por palabra/sílaba + onda letra por letra en notas largas
    - Elevación física vertical + glow dinámico (--ll-glow)
    - Interludios de 3 gotas de vidrio líquido (Apple Music / Liquid-Lyrics)
@@ -39,12 +41,88 @@
 /* ── Contenedor de escenario Liquid Lyrics ── */
 .ll-stage {
   --ll-fill-bright: rgba(255, 255, 255, 1);
-  --ll-fill-dim: rgba(255, 255, 255, 0.3);
-  --ll-word-glow-blur: 11px;
-  --ll-word-glow-alpha: 0.52;
-  --ll-letter-glow-blur: 14px;
-  --ll-letter-glow-alpha: 0.8;
-  --ll-accent-tint: rgba(255, 255, 255, 0.24);
+  --ll-fill-dim: rgba(255, 255, 255, 0.28);
+  --ll-fill-past: rgba(255, 255, 255, 0.72);
+  --ll-fill-future: rgba(255, 255, 255, 0.88);
+  --ll-word-glow-blur: 12px;
+  --ll-word-glow-alpha: 0.56;
+  --ll-letter-glow-blur: 15px;
+  --ll-letter-glow-alpha: 0.82;
+  --ll-accent-tint: rgba(255, 255, 255, 0.26);
+  --ll-type-scale: 1;
+  --ll-font-optical: 1;
+  --ll-track-display: -0.032em;
+  --ll-lead-display: 1.15;
+  --ll-weight-active: 800;
+  --ll-weight-idle: 600;
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Familias editoriales con compensación óptica de altura-x ── */
+.ll-font-editorial {
+  font-family: 'Bricolage Grotesque', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --ll-font-optical: 1;
+  --ll-track-display: -0.032em;
+  --ll-lead-display: 1.14;
+  --ll-weight-active: 800;
+  --ll-weight-idle: 600;
+}
+
+.ll-font-serif {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  --ll-font-optical: 1.16;
+  --ll-track-display: -0.015em;
+  --ll-lead-display: 1.1;
+  --ll-weight-active: 700;
+  --ll-weight-idle: 500;
+}
+
+.ll-font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --ll-font-optical: 0.84;
+  --ll-track-display: -0.025em;
+  --ll-lead-display: 1.24;
+  --ll-weight-active: 700;
+  --ll-weight-idle: 500;
+}
+
+/* ── Escalas tipográficas fluidas (clamp + measure confortable) ── */
+.ll-verse--stage {
+  font-size: calc(clamp(1.62rem, 1.1rem + 2.35vw, 3.45rem) * var(--ll-type-scale, 1) * var(--ll-font-optical, 1));
+  line-height: var(--ll-lead-display, 1.15);
+  letter-spacing: var(--ll-track-display, -0.032em);
+  font-weight: var(--ll-weight-idle, 600);
+  text-wrap: balance;
+  max-width: 22ch;
+  transition:
+    font-weight 260ms ease,
+    letter-spacing 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ll-line--centered .ll-verse--stage {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 24ch;
+}
+
+.ll-line--active .ll-verse--stage {
+  font-weight: var(--ll-weight-active, 800);
+}
+
+.ll-verse--panel {
+  font-size: calc(clamp(1.06rem, 0.96rem + 0.45vw, 1.32rem) * var(--ll-type-scale, 1) * var(--ll-font-optical, 1));
+  line-height: 1.28;
+  letter-spacing: -0.022em;
+  font-weight: var(--ll-weight-idle, 600);
+  text-wrap: pretty;
+  max-width: 44ch;
+}
+
+.ll-line--active .ll-verse--panel {
+  font-weight: var(--ll-weight-active, 800);
 }
 
 /* ── Línea Liquid-Lyrics (escala, profundidad focal, blur progresivo) ── */
@@ -54,11 +132,11 @@
   transform-origin: left center;
   opacity: var(--ll-line-opacity, 0.32);
   filter: blur(var(--ll-line-blur, 0px));
-  transform: translate3d(0, 0, 0) scale(0.955);
+  transform: translate3d(0, 0, 0) scale(0.94);
   transition:
-    opacity 480ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 560ms cubic-bezier(0.16, 1, 0.3, 1),
-    filter 500ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 540ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 480ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 220ms ease;
 }
 
@@ -67,22 +145,23 @@
 }
 
 .ll-line:hover:not(.ll-line--active) {
-  opacity: 0.78 !important;
+  opacity: 0.82 !important;
   filter: blur(0px) !important;
+  transform: translate3d(0, 0, 0) scale(0.965);
 }
 
 .ll-line--active {
   opacity: 1 !important;
   filter: blur(0px) !important;
-  transform: translate3d(0, -2px, 0) scale(1.035);
+  transform: translate3d(0, -3px, 0) scale(1.032);
   will-change: transform, opacity;
 }
 
 .ll-line--active.ll-line--glow {
   filter:
     saturate(1.08)
-    drop-shadow(0 0 10px rgba(255, 255, 255, 0.28))
-    drop-shadow(0 0 24px var(--ll-accent-tint)) !important;
+    drop-shadow(0 0 12px rgba(255, 255, 255, 0.28))
+    drop-shadow(0 0 26px var(--ll-accent-tint)) !important;
 }
 
 .ll-line--past {
@@ -112,7 +191,7 @@
 }
 
 .ll-word:not(:last-child) {
-  margin-right: 0.28ch;
+  margin-right: 0.27ch;
 }
 
 .ll-word.ll-singing {
@@ -143,13 +222,13 @@
 .ll-line--past .ll-word {
   --ll-syl-progress: 100;
   background: none;
-  -webkit-text-fill-color: rgba(255, 255, 255, 0.92);
+  -webkit-text-fill-color: var(--ll-fill-past);
 }
 
 .ll-line--future .ll-word {
   --ll-syl-progress: -20;
   background: none;
-  -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+  -webkit-text-fill-color: var(--ll-fill-future);
 }
 
 /* ── Palabras largas sostenidas: onda letra por letra ── */
@@ -196,15 +275,19 @@
 .ll-line--past .ll-letter {
   --ll-letter-progress: 100;
   background: none;
-  -webkit-text-fill-color: var(--ll-fill-bright);
+  -webkit-text-fill-color: var(--ll-fill-past);
   filter: none;
+}
+
+.ll-line--active .ll-word.ll-sung .ll-letter {
+  -webkit-text-fill-color: var(--ll-fill-bright);
 }
 
 .ll-word.ll-future .ll-letter,
 .ll-line--future .ll-letter {
   --ll-letter-progress: -20;
   background: none;
-  -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+  -webkit-text-fill-color: var(--ll-fill-future);
   filter: none;
 }
 
@@ -277,7 +360,8 @@
   .ll-interlude-dot {
     transition-duration: 140ms !important;
   }
-  .ll-line--active {
+  .ll-line--active,
+  .ll-line:hover:not(.ll-line--active) {
     transform: none !important;
   }
 }

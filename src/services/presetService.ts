@@ -14,7 +14,7 @@ export const FACTORY_PRESETS: ScenePreset[] = [
     createdAt: 1700000000000,
     isFactory: true,
     tags: ['Synthwave', 'Cyberpunk', 'High Energy', 'Laser'],
-    visualizerMode: 'synthwave',
+    visualizerMode: 'lyrics_stage',
     visualizerShape: 'icosahedron',
     waveEffectMode: 'concentric',
     waveEffectIntensity: 1.0,
@@ -103,7 +103,7 @@ export const FACTORY_PRESETS: ScenePreset[] = [
     createdAt: 1700000000004,
     isFactory: true,
     tags: ['Synthwave', 'House', 'Sunset', 'Warm'],
-    visualizerMode: 'synthwave',
+    visualizerMode: 'lyrics_stage',
     visualizerShape: 'rings',
     waveEffectMode: 'spiral',
     waveEffectIntensity: 0.90,
@@ -238,7 +238,7 @@ export const FACTORY_PRESETS: ScenePreset[] = [
     createdAt: 1700000000010,
     isFactory: true,
     tags: ['Cyber City', 'Synthwave', 'Neón', 'Metropolis'],
-    visualizerMode: 'synthwave',
+    visualizerMode: 'lyrics_stage',
     visualizerShape: 'wave',
     waveEffectMode: 'concentric',
     waveEffectIntensity: 1.1,
@@ -404,7 +404,7 @@ export const FACTORY_PRESETS: ScenePreset[] = [
     createdAt: 1700000000014,
     isFactory: true,
     tags: ['Estrellas', 'Warp Speed', 'Synthwave', 'Cosmos'],
-    visualizerMode: 'synthwave',
+    visualizerMode: 'lyrics_stage',
     visualizerShape: 'spikes',
     waveEffectMode: 'concentric',
     waveEffectIntensity: 1.15,
@@ -572,10 +572,11 @@ export class PresetService {
     const store = usePlayerStore.getState();
 
     // 1. Set mode & geometry
+    const rawMode = preset.visualizerMode as string;
     const safeMode =
-      preset.visualizerMode === 'synthwave' || preset.visualizerMode === 'liquid_glass'
-        ? preset.visualizerMode
-        : (preset.visualizerMode as string) === 'terrain'
+      rawMode === 'lyrics_stage' || rawMode === 'synthwave'
+        ? 'lyrics_stage'
+        : rawMode === 'liquid_glass' || rawMode === 'terrain'
           ? 'liquid_glass'
           : 'blob';
     store.setVisualizerMode(safeMode);

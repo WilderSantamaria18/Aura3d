@@ -89,10 +89,10 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
 ];
 
 export const ATMOSPHERE_POLICY: Partial<Record<VisualizerMode, AtmospherePolicy>> = {
-  synthwave: {
+  lyrics_stage: {
     dust: false,
-    recommended: ['sunset', 'stars', 'radial_burst'],
-    note: 'Desactivado por defecto. Puedes añadir un horizonte Skyspace, campo astronómico o barrido anamórfico.',
+    recommended: ['stardust_drift', 'light_beams', 'stars'],
+    note: 'Desactivado por defecto. Letras Líquidas genera su propio escenario Kawarp adaptado a la portada.',
   },
   liquid_glass: {
     dust: false,

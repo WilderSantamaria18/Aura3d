@@ -7,7 +7,7 @@ import {
   Clock,
   Sparkles,
   Zap,
-  Grid,
+  AlignLeft,
   Droplets,
   Music,
   Waves,
@@ -23,18 +23,16 @@ import {
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
-import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { AudioEngine } from '../../services/audioEngine';
 import { pictureInPictureService } from '../../services/pictureInPictureService';
-import { soundscapeEngine } from '../../services/soundscapeEngine';
 import { EmptyState } from '../Common/EmptyState';
 import { useShallow } from 'zustand/react/shallow';
 
 interface CommandItem {
   id: string;
   title: string;
-  category: 'DSP & Audio' | 'Herramientas' | 'Visualizadores' | 'Ambientes Lo-Fi' | 'Control';
+  category: 'DSP & Audio' | 'Herramientas' | 'Visualizadores' | 'Control';
   icon: React.ElementType;
   shortcut?: string;
   action: () => void;
@@ -242,58 +240,6 @@ export const UniversalCommandPalette: React.FC = () => {
 
     // Herramientas & Paneles
     {
-      id: 'tool_wallpapers_studio',
-      title: 'Aura Wallpaper & Atmosphere Studio (Fondos 4K y Shaders)',
-      category: 'Herramientas',
-      icon: Image,
-      shortcut: 'W',
-      action: () => {
-        useWallpaperStore.getState().setPanelOpen(true);
-        useWallpaperStore.getState().setActiveTab('gallery');
-      },
-      badge: '4K HDR',
-    },
-    {
-      id: 'tool_wallpapers_upload',
-      title: 'Subir Mi Propia Imagen / Foto de Fondo',
-      category: 'Herramientas',
-      icon: Image,
-      action: () => {
-        useWallpaperStore.getState().setPanelOpen(true);
-        useWallpaperStore.getState().setActiveTab('upload');
-      },
-    },
-    {
-      id: 'tool_wallpapers_ai',
-      title: 'Generar Fondo con IA (Minimalista, Ghibli, Synthwave)',
-      category: 'Herramientas',
-      icon: Image,
-      action: () => {
-        useWallpaperStore.getState().setPanelOpen(true);
-        useWallpaperStore.getState().setActiveTab('generate');
-      },
-      badge: 'IA',
-    },
-    {
-      id: 'tool_wallpapers_atmospheres',
-      title: 'Efectos Atmosféricos (Lluvia, Estrellas, Atardecer, Ondas)',
-      category: 'Herramientas',
-      icon: Image,
-      action: () => {
-        useWallpaperStore.getState().setPanelOpen(true);
-        useWallpaperStore.getState().setActiveTab('atmosphere');
-      },
-    },
-    {
-      id: 'tool_wallpapers_clear',
-      title: 'Quitar Fondo / Restablecer Fondo Predeterminado',
-      category: 'Herramientas',
-      icon: Image,
-      action: () => {
-        useWallpaperStore.getState().clearWallpaper();
-      },
-    },
-    {
       id: 'tool_stats',
       title: 'Ver Estadísticas de Escucha & Concentración',
       category: 'Herramientas',
@@ -323,71 +269,6 @@ export const UniversalCommandPalette: React.FC = () => {
       badge: isInfiniteRadioActive ? 'Activo' : 'Inactivo',
     },
 
-    // Ambientes Lo-Fi
-    {
-      id: 'amb_cosmic',
-      title: 'Alternar Cosmic 432 Hz Drone (Binaural Theta)',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('cosmic'),
-    },
-    {
-      id: 'amb_vinyl',
-      title: 'Alternar Vintage Vinyl Crackle (33 RPM)',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('vinyl'),
-    },
-    {
-      id: 'amb_thunder',
-      title: 'Alternar Thunderstorm & Wind (Tormenta)',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('thunder'),
-    },
-    {
-      id: 'amb_forest',
-      title: 'Alternar Forest Night (Brisa y Grillos)',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('forest'),
-    },
-    {
-      id: 'amb_rain',
-      title: 'Alternar Lluvia Suave en Ventana',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('rain'),
-    },
-    {
-      id: 'amb_fire',
-      title: 'Alternar Crepitar de Fogata Analógica',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('fire'),
-    },
-    {
-      id: 'amb_cafe',
-      title: 'Alternar Cafetería Nocturna',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('cafe'),
-    },
-    {
-      id: 'amb_ocean',
-      title: 'Alternar Olas del Mar Nocturnas',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.toggleChannel('ocean'),
-    },
-    {
-      id: 'amb_stop_all',
-      title: 'Detener Todos los Ambientes Acústicos',
-      category: 'Ambientes Lo-Fi',
-      icon: Waves,
-      action: () => soundscapeEngine.stopAll(),
-    },
-
     // Visualizadores & Experiencia iOS / iBaila
     {
       id: 'aesthetic_coverflow',
@@ -413,14 +294,18 @@ export const UniversalCommandPalette: React.FC = () => {
       badge: useAestheticStore.getState().livingAlbumBackdrop ? 'ON' : undefined,
       action: () => useAestheticStore.getState().toggleLivingAlbumBackdrop(),
     },
-    {
-      id: 'aesthetic_lyrics_strip',
-      title: 'Alternar Franja Flotante Cinética de Letras (Lyrics Strip)',
-      category: 'Visualizadores',
-      icon: AlignCenter,
-      badge: useAestheticStore.getState().floatingLyricsStrip ? 'ON' : undefined,
-      action: () => useAestheticStore.getState().toggleFloatingLyricsStrip(),
-    },
+    ...(visualizerMode !== 'lyrics_stage'
+      ? [
+          {
+            id: 'aesthetic_lyrics_strip',
+            title: 'Alternar Franja Flotante Cinética de Letras (Lyrics Strip)',
+            category: 'Visualizadores' as const,
+            icon: AlignCenter,
+            badge: useAestheticStore.getState().floatingLyricsStrip ? 'ON' : undefined,
+            action: () => useAestheticStore.getState().toggleFloatingLyricsStrip(),
+          },
+        ]
+      : []),
     {
       id: 'viz_blob',
       title: 'Visualizador: Rainbow Void (2D Shaders)',
@@ -430,12 +315,12 @@ export const UniversalCommandPalette: React.FC = () => {
       badge: visualizerMode === 'blob' ? 'Activo' : '',
     },
     {
-      id: 'viz_synthwave',
-      title: 'Visualizador: Synthwave 3D (Carretera Neón)',
+      id: 'viz_lyrics_stage',
+      title: 'Visualizador: Letras Líquidas (Escenario Editorial)',
       category: 'Visualizadores',
-      icon: Grid,
-      action: () => setVisualizerMode('synthwave'),
-      badge: visualizerMode === 'synthwave' ? 'Activo' : '',
+      icon: AlignLeft,
+      action: () => setVisualizerMode('lyrics_stage'),
+      badge: visualizerMode === 'lyrics_stage' ? 'Activo' : '',
     },
     {
       id: 'viz_liquid_glass',

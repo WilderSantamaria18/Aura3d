@@ -1,5 +1,5 @@
 export type AudioSourceType = 'local' | 'spotify' | 'youtube' | 'demo' | 'mic' | 'system' | 'radio';
-export type VisualizerMode = 'blob' | 'synthwave' | 'liquid_glass';
+export type VisualizerMode = 'blob' | 'lyrics_stage' | 'liquid_glass';
 export type VocalMode = 'off' | 'karaoke' | 'acappella';
 export type ReverbPreset = 'off' | 'studio' | 'club' | 'concert' | 'cathedral';
 export type VisualizerShape =
@@ -491,13 +491,12 @@ export interface BlobCustomSettings {
   crystalShardsIntensity?: number;
   holographicScanlinesEnabled?: boolean;
   holographicScanlinesIntensity?: number;
-  // ── Synthwave Highway Visualizer Settings ──
-  synthwaveTheme?: 'outrun' | 'cyber' | 'vaporwave' | 'sunset_overdrive';
-  synthwaveSunStyle?: 'venetian' | 'corona' | 'wireframe' | 'eclipse';
-  synthwaveMountains?: boolean;
-  synthwaveCurveIntensity?: number;
-  synthwaveSpeed?: number;
-  synthwavePalms?: boolean;
+  // ── Liquid Lyrics Stage Visualizer Settings ──
+  lyricsStageFont?: 'editorial' | 'serif' | 'mono';
+  lyricsStageAlign?: 'left' | 'center';
+  lyricsStageScale?: number;
+  lyricsStageBlur?: number;
+  lyricsStageShowSleeve?: boolean;
   // ── Warp Tunnel Visualizer Settings ──
   warpGeometry?: 'octagon' | 'hexagon' | 'triangle' | 'circle' | 'star';
   warpRingCount?: number;
@@ -511,12 +510,6 @@ export interface BlobCustomSettings {
   liquidGlassIntensity?: number;
   liquidFlowSpeed?: number;
   liquidCoverScale?: number;
-  // ── Synthwave (ajustes nuevos) ──
-  synthwaveCursor?: number;
-  synthwaveCity?: boolean;
-  synthwaveStars?: number;
-  synthwaveParticles?: number;
-  synthwaveScanlines?: number;
   // ── Warp (ajustes nuevos) ──
   warpCameraSway?: number;
   warpFovLimit?: number;

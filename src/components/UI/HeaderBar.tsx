@@ -10,29 +10,25 @@ import {
   Disc3,
   Mic,
   Sparkles,
-  Grid,
   ChevronDown,
   Layers,
   Radio,
   Droplets,
   Tv,
   SlidersHorizontal,
-  Image,
   Palette,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, getStudioMood } from '../../stores/aestheticStore';
-import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { SoundscapesHub } from './SoundscapesHub';
 import { RADIO_STATIONS } from '../../config/radioStations';
 import { pictureInPictureService } from '../../services/pictureInPictureService';
 import { useShallow } from 'zustand/react/shallow';
 
 const VISUALIZERS = [
   { id: 'blob', name: 'Rainbow Void', shortName: 'Void', icon: Sparkles, desc: 'Núcleo líquido orgánico reactivo' },
-  { id: 'synthwave', name: 'Synthwave 3D', shortName: 'Synthwave', icon: Grid, desc: 'Horizonte Outrun con sol y rejilla' },
+  { id: 'lyrics_stage', name: 'Letras Líquidas', shortName: 'Letras', icon: AlignLeft, desc: 'Escenario editorial de letras sincronizadas' },
   { id: 'liquid_glass', name: 'Cristal Líquido', shortName: 'Cristal', icon: Droplets, desc: 'Escenario Liquid Glass para Spotify y YouTube' },
 ] as const;
 
@@ -84,7 +80,7 @@ export const HeaderBar: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPipActive, setIsPipActive] = useState(false);
 
-  type HeaderMenuType = 'visualizers' | 'soundscapes' | 'sources' | 'control_center' | null;
+  type HeaderMenuType = 'visualizers' | 'sources' | 'control_center' | null;
   const [activeMenu, setActiveMenu] = useState<HeaderMenuType>(null);
   const menuRef = useRef<HTMLElement>(null);
 
@@ -131,7 +127,9 @@ export const HeaderBar: React.FC = () => {
   };
 
   const activeMood = getStudioMood(studioMood);
-  const activeVizSettings = visualizerMode === 'blob' ? isBlobPanelOpen : isVisualizerSettingsOpen;
+  const canCustomizeStage = !isCoverFlowOpen && visualizerMode !== 'blob';
+  const showFloatingLyricsButton = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
+  const activeVizSettings = canCustomizeStage && isVisualizerSettingsOpen;
   const activeStageId = isCoverFlowOpen ? 'coverflow' : visualizerMode;
   const hasActiveSource = isSpotifyConnected || isMicActive || isPipActive;
 
@@ -202,24 +200,26 @@ export const HeaderBar: React.FC = () => {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const next = !isLyricsOpen;
-                setLyricsOpen(next);
-                if (next) {
-                  setActiveMenu(null);
-                  if (isBlobPanelOpen) setBlobPanelOpen(false);
-                }
-              }}
-              aria-pressed={isLyricsOpen}
-              aria-label="Abrir panel de letras"
-              title="Letras sincronizadas"
-              className={navPillClass(isLyricsOpen, 'md')}
-            >
-              <AlignLeft className="w-4 h-4 shrink-0" />
-              <span className="hidden md:inline">Letras</span>
-            </button>
+            {showFloatingLyricsButton && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isLyricsOpen;
+                  setLyricsOpen(next);
+                  if (next) {
+                    setActiveMenu(null);
+                    if (isBlobPanelOpen) setBlobPanelOpen(false);
+                  }
+                }}
+                aria-pressed={isLyricsOpen}
+                aria-label="Abrir panel de letras"
+                title="Panel flotante de letras"
+                className={navPillClass(isLyricsOpen, 'md')}
+              >
+                <AlignLeft className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">Letras</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -364,54 +364,25 @@ export const HeaderBar: React.FC = () => {
           </div>
         </div>
 
-        {/* ── 3. DERECHA: Personalizar · Fondos · Fuentes · Estilo/Ajustes · Pantalla ── */}
+        {/* ── 3. DERECHA: Personalizar (contextual) · Fuentes · Estilo/Ajustes · Pantalla ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
-          {/* Personalizar visualizador activo */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isCoverFlowOpen) setCoverFlowOpen(false);
-              if (visualizerMode === 'blob') {
-                const next = !isBlobPanelOpen;
-                setBlobPanelOpen(next);
-                if (next) {
-                  setActiveMenu(null);
-                  if (isLyricsOpen) setLyricsOpen(false);
-                }
-              } else {
+          {/* Personalizar visualizador activo (solo en modos con panel activo: Letras / Cristal) */}
+          {canCustomizeStage && (
+            <button
+              type="button"
+              onClick={() => {
                 setActiveMenu(null);
                 toggleVisualizerSettings();
-              }
-            }}
-            aria-pressed={activeVizSettings}
-            aria-label="Personalizar visualizador actual"
-            title="Abrir personalización del visualizador actual"
-            className={navPillClass(activeVizSettings, 'xl')}
-          >
-            <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            <span className="hidden xl:inline">Personalizar</span>
-          </button>
-
-          {/* Fondos 4K y Atmósfera */}
-          <button
-            type="button"
-            onClick={() => useWallpaperStore.getState().togglePanel()}
-            aria-label="Abrir fondos de pantalla (W)"
-            title="Fondos de pantalla 4K y atmósferas (W)"
-            className={navPillClass(false, '2xl')}
-          >
-            <Image className="w-4 h-4 shrink-0" />
-            <span className="hidden 2xl:inline">Fondos</span>
-          </button>
-
-          {/* Ambientes acústicos (desktop) */}
-          <div className="hidden xl:block">
-            <SoundscapesHub
-              isOpen={activeMenu === 'soundscapes'}
-              onToggle={() => handleToggleMenu('soundscapes')}
-              onClose={() => setActiveMenu(null)}
-            />
-          </div>
+              }}
+              aria-pressed={activeVizSettings}
+              aria-label="Personalizar visualizador actual"
+              title="Abrir personalización del visualizador actual"
+              className={navPillClass(activeVizSettings, 'xl')}
+            >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              <span className="hidden xl:inline">Personalizar</span>
+            </button>
+          )}
 
           {/* Fuentes de audio: Spotify, Micrófono, Radio, PiP */}
           <div className="relative">
@@ -467,7 +438,7 @@ export const HeaderBar: React.FC = () => {
                           {isSpotifyConnected ? 'Spotify Conectado' : 'Conectar Spotify'}
                         </div>
                         <div className={`text-[11px] ${isSpotifyConnected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
-                          Detecta tu música y portada en vivo
+                          Detecta tu música y portada actual
                         </div>
                       </div>
                     </div>
@@ -491,7 +462,7 @@ export const HeaderBar: React.FC = () => {
                         <Mic className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="text-[12.5px] font-semibold">Micrófono en vivo</div>
+                        <div className="text-[12.5px] font-semibold">Micrófono</div>
                         <div className={`text-[11px] ${isMicActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
                           Reacciona a tu voz o ambiente
                         </div>
@@ -514,11 +485,11 @@ export const HeaderBar: React.FC = () => {
                         <Radio className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="text-[12.5px] font-semibold">Radio Synthwave 24/7</div>
+                        <div className="text-[12.5px] font-semibold">Radio 24/7</div>
                         <div className="text-[11px] text-white/50">Emisión continua sin cortes</div>
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 font-semibold">LIVE</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 font-semibold">24/7</span>
                   </button>
 
                   <button

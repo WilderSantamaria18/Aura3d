@@ -21,10 +21,11 @@ export const FloatingLyricsStrip: React.FC = () => {
     }))
   );
 
-  const { hasStarted, isPlaying, isLyricsOpen, isKaraokeFullscreen, isVideoTheaterOpen } = usePlayerStore(
+  const { hasStarted, isPlaying, visualizerMode, isLyricsOpen, isKaraokeFullscreen, isVideoTheaterOpen } = usePlayerStore(
     useShallow((s) => ({
       hasStarted: s.hasStarted,
       isPlaying: s.isPlaying,
+      visualizerMode: s.visualizerMode,
       isLyricsOpen: s.isLyricsOpen,
       isKaraokeFullscreen: s.isKaraokeFullscreen,
       isVideoTheaterOpen: s.isVideoTheaterOpen,
@@ -37,6 +38,7 @@ export const FloatingLyricsStrip: React.FC = () => {
     !floatingLyricsStrip ||
     !hasStarted ||
     !isPlaying ||
+    visualizerMode === 'lyrics_stage' ||
     isLyricsOpen ||
     isKaraokeFullscreen ||
     isCoverFlowOpen ||

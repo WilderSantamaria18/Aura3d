@@ -1,8 +1,7 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Heart, ListPlus, Trash2, Music, Loader2 } from 'lucide-react';
 import type { Track } from '../../types/audio';
 import { triggerVisualShockwave } from './VisualFeedbackRipple';
-import { camelotWheelService } from '../../services/camelotWheelService';
 
 interface TrackItemProps {
   track: Track;
@@ -42,12 +41,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({
       : track.url?.startsWith('blob:')
       ? 'LOCAL'
       : track.sourceType === 'radio'
-      ? 'LIVE'
+      ? 'RADIO'
       : 'FLAC');
-
-  const harmonics = useMemo(() => camelotWheelService.getTrackHarmonics(track), [track]);
-  const displayBpm = track.bpm || harmonics.bpm;
-  const displayCamelot = track.camelotKey || harmonics.camelotKey;
 
   return (
     <div
@@ -139,23 +134,10 @@ export const TrackItem: React.FC<TrackItemProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 mt-1 text-white/60 text-[12px] truncate font-medium">
-          <span className="truncate max-w-[130px] sm:max-w-[160px]">{track.artist}</span>
+          <span className="truncate max-w-[160px] sm:max-w-[210px]">{track.artist}</span>
           <span className="text-white/20">•</span>
           <span className="font-mono text-[11px] text-white/50 tabular-nums">
             {formatDuration(track.duration)}
-          </span>
-
-          <span className="text-white/20">•</span>
-          <span className="font-mono text-[11px] text-white/80 font-semibold tabular-nums" title="Tempo">
-            {displayBpm} BPM
-          </span>
-
-          <span className="text-white/20">•</span>
-          <span
-            className="liquify-badge font-mono text-[10px] text-white/80 font-semibold px-1.5 py-0.5 tracking-wide"
-            title="Clave Armónica Camelot"
-          >
-            {displayCamelot}
           </span>
         </div>
       </div>

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
-import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { useVisualizer } from '../../hooks/useVisualizer';
@@ -80,7 +79,6 @@ export const AtmosphereBackground: React.FC = () => {
 
   const studioMood = useAestheticStore((s) => s.studioMood);
   const chameleon = useChameleonPalette();
-  const currentWallpaper = useWallpaperStore((s) => s.currentWallpaper);
   const { getSmoothedData } = useVisualizer(0.2);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -88,7 +86,7 @@ export const AtmosphereBackground: React.FC = () => {
   const atmosphereBlend = blobSettings.atmosphereBlend || 'none';
 
   const customBg = blobSettings.customBackgroundImage;
-  const hasAnyBackground = Boolean(customBg || currentWallpaper?.url);
+  const hasAnyBackground = Boolean(customBg);
 
   const atmoSpeed = blobSettings.atmosphereSpeed || 1.0;
   const atmoGlow = blobSettings.atmosphereGlow || 1.0;

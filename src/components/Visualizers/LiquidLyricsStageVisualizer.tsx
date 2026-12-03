@@ -1,0 +1,819 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  AlignCenter,
+  AlignLeft,
+  Check,
+  Copy,
+  Disc3,
+  Mic,
+  MicOff,
+  Play,
+  RefreshCw,
+  Upload,
+  Video,
+  Volume2,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { useLyrics } from '../../hooks/useLyrics';
+import { useLyricSync } from '../../hooks/useLyricSync';
+import { useLiquidLyricsEngine, type LiquidWordToken } from '../../hooks/useLiquidLyricsEngine';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
+import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
+import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
+import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
+import { IOS_EASE } from '../../motion/iosSprings';
+import type { EnhancedLyricLine } from '../../types/lyrics';
+
+type StageFontId = 'editorial' | 'serif' | 'mono';
+
+const STAGE_FONTS: { id: StageFontId; label: string; className: string }[] = [
+  { id: 'editorial', label: 'Editorial', className: 'll-font-editorial' },
+  { id: 'serif', label: 'Poema', className: 'll-font-serif' },
+  { id: 'mono', label: 'Estudio', className: 'll-font-mono' },
+];
+
+const formatTimestamp = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
+const scrollTweens = new WeakMap<HTMLElement, number>();
+function smoothScrollTo(el: HTMLElement, top: number, ms = 720): void {
+  const prev = scrollTweens.get(el);
+  if (prev) cancelAnimationFrame(prev);
+  const from = el.scrollTop;
+  const dist = top - from;
+  if (Math.abs(dist) < 1) return;
+  const t0 = performance.now();
+  const step = (now: number) => {
+    const p = Math.min(1, (now - t0) / ms);
+    const eased = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p);
+    el.scrollTop = from + dist * eased;
+    if (p < 1) scrollTweens.set(el, requestAnimationFrame(step));
+    else scrollTweens.delete(el);
+  };
+  scrollTweens.set(el, requestAnimationFrame(step));
+}
+
+function centeredScrollTop(container: HTMLElement, target: HTMLElement): number {
+  const cr = container.getBoundingClientRect();
+  const tr = target.getBoundingClientRect();
+  return tr.top - cr.top + container.scrollTop - container.clientHeight / 2 + tr.height / 2;
+}
+
+/**
+ * LiquidLyricsStageVisualizer — Visualizador Global de Letras Sincronizadas.
+ *
+ * Sustituye a Synthwave con una escena editorial a pantalla completa basada en
+ * Liquid-Lyrics (llenado líquido por palabra/letra a 60fps + interludios de vidrio),
+ * fondo Kawarp vivo de la portada, carátula holográfica 3D y tipografía fluida.
+ */
+export const LiquidLyricsStageVisualizer: React.FC = () => {
+  const {
+    currentTrack,
+    isPlaying,
+    isSpotifyConnected,
+    vocalMode,
+    toggleVocalMode,
+    romanizationMode,
+    setRomanizationMode,
+    lyricsOffset,
+    adjustLyricsOffset,
+    setLyricsOffset,
+    lyricsAutoScroll,
+    setVideoTheaterOpen,
+    blobSettings,
+    updateBlobSettings,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      currentTrack: s.currentTrack,
+      isPlaying: s.isPlaying,
+      isSpotifyConnected: s.isSpotifyConnected,
+      vocalMode: s.vocalMode,
+      toggleVocalMode: s.toggleVocalMode,
+      romanizationMode: s.romanizationMode,
+      setRomanizationMode: s.setRomanizationMode,
+      lyricsOffset: s.lyricsOffset,
+      adjustLyricsOffset: s.adjustLyricsOffset,
+      setLyricsOffset: s.setLyricsOffset,
+      lyricsAutoScroll: s.lyricsAutoScroll,
+      setVideoTheaterOpen: s.setVideoTheaterOpen,
+      blobSettings: s.blobSettings,
+      updateBlobSettings: s.updateBlobSettings,
+    }))
+  );
+
+  const {
+    lyricsData,
+    loadLrcFile,
+    isLoading,
+    status: lyricsStatus,
+    statusMessage: lyricsStatusMessage,
+    retry: retryLyrics,
+  } = useLyrics();
+
+  const { seek: engineSeek } = useAudioPlayerActions();
+  const { seek: spotifySeek } = useSpotifyPlayer();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const palette = useChameleonPalette();
+
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const isSeekingRef = useRef(false);
+  const userScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
+  const [isUserScrolling, setIsUserScrolling] = useState(false);
+  const [copiedLineIndex, setCopiedLineIndex] = useState<number | null>(null);
+
+  // Configuración viva desde VisualizerPanel / barra editorial rápida
+  const stageFont: StageFontId =
+    blobSettings.lyricsStageFont === 'serif' || blobSettings.lyricsStageFont === 'mono'
+      ? blobSettings.lyricsStageFont
+      : 'editorial';
+  const stageAlign = blobSettings.lyricsStageAlign === 'center' ? 'center' : 'left';
+  const stageScale =
+    typeof blobSettings.lyricsStageScale === 'number'
+      ? Math.max(0.8, Math.min(1.35, blobSettings.lyricsStageScale))
+      : 1.0;
+  const stageBlur =
+    typeof blobSettings.lyricsStageBlur === 'number'
+      ? Math.max(0, Math.min(1.5, blobSettings.lyricsStageBlur))
+      : 1.0;
+  const showSleeve = blobSettings.lyricsStageShowSleeve !== false;
+
+  const fontClass = STAGE_FONTS.find((f) => f.id === stageFont)?.className || 'll-font-editorial';
+  const isCentered = stageAlign === 'center' || !showSleeve;
+
+  const lyrics = lyricsData.lines;
+  const enhancedLines = lyrics as unknown as EnhancedLyricLine[];
+  const syncRoots = useMemo(() => [scrollerRef], []);
+  const { activeLineIndex } = useLyricSync(enhancedLines, syncRoots);
+  const liquidModel = useLiquidLyricsEngine(
+    enhancedLines,
+    activeLineIndex,
+    isPlaying,
+    syncRoots,
+    'fullscreen'
+  );
+  const activeIndex = activeLineIndex >= 0 ? activeLineIndex : 0;
+
+  const title = currentTrack?.title || 'Sin pista en reproducción';
+  const artist = currentTrack?.artist || 'Selecciona música para ver la letra en vivo';
+  const coverUrl = currentTrack?.coverUrl;
+  const activeColor = palette.primary || '#e2e8f0';
+  const secondaryColor = palette.secondary || '#334155';
+  const isVideoTrack = Boolean(
+    currentTrack &&
+      (currentTrack.sourceType === 'youtube' ||
+        Boolean(currentTrack.youtubeId) ||
+        currentTrack.id?.startsWith('yt_'))
+  );
+
+  // Romanización / Furigana bajo demanda para ventana visible alrededor del verso activo
+  const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
+  const romanizedRequestedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (romanizationMode === 'off' || !lyrics.length) return;
+    let cancelled = false;
+    const start = Math.max(0, activeIndex - 4);
+    const end = Math.min(lyrics.length, activeIndex + 8);
+
+    for (let i = start; i < end; i++) {
+      const line = lyrics[i];
+      const cacheKey = `${romanizationMode}:${i}:${line?.text ?? ''}`;
+      if (!line?.text || romanizedRequestedRef.current.has(cacheKey)) continue;
+      romanizedRequestedRef.current.add(cacheKey);
+
+      romanizeLine(line.text, romanizationMode, 'auto').then((res) => {
+        if (!cancelled && res) {
+          setRomanizedMap((prev) => ({ ...prev, [i]: res }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeIndex, romanizationMode, lyrics]);
+
+  // Auto-scroll suave exponencial hacia el verso activo
+  useEffect(() => {
+    if (!lyricsAutoScroll || isSeekingRef.current || isUserScrolling) return;
+    const scroller = scrollerRef.current;
+    if (!scroller || lyrics.length === 0) return;
+    const targetEl = scroller.querySelector<HTMLElement>(`[data-stage-line="${activeIndex}"]`);
+    if (targetEl) {
+      smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 760);
+    }
+  }, [activeIndex, lyricsAutoScroll, isUserScrolling, lyrics.length]);
+
+  useEffect(() => {
+    return () => {
+      if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
+    };
+  }, []);
+
+  const handleManualScroll = useCallback(() => {
+    setIsUserScrolling(true);
+    if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
+    userScrollTimerRef.current = setTimeout(() => {
+      setIsUserScrolling(false);
+    }, 4500);
+  }, []);
+
+  const handleResumeAutoScroll = useCallback(() => {
+    if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
+    setIsUserScrolling(false);
+    const scroller = scrollerRef.current;
+    if (!scroller || lyrics.length === 0) return;
+    const targetEl = scroller.querySelector<HTMLElement>(`[data-stage-line="${activeIndex}"]`);
+    if (targetEl) {
+      smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 520);
+    }
+  }, [activeIndex, lyrics.length]);
+
+  const handleSeek = useCallback(
+    (time: number) => {
+      setIsUserScrolling(false);
+      isSeekingRef.current = true;
+      window.setTimeout(() => {
+        isSeekingRef.current = false;
+      }, 480);
+      if (spotifyActive) {
+        spotifySeek(Math.round(time * 1000));
+      } else {
+        engineSeek(time);
+      }
+    },
+    [spotifyActive, spotifySeek, engineSeek]
+  );
+
+  const handleCopyLine = useCallback((e: React.MouseEvent, text: string, idx: number) => {
+    e.stopPropagation();
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedLineIndex(idx);
+    window.setTimeout(() => {
+      setCopiedLineIndex((cur) => (cur === idx ? null : cur));
+    }, 1500);
+  }, []);
+
+  const cycleRomanization = useCallback(() => {
+    const next = romanizationMode === 'off' ? 'romaji' : romanizationMode === 'romaji' ? 'furigana' : 'off';
+    setRomanizationMode(next);
+  }, [romanizationMode, setRomanizationMode]);
+
+  const handleScaleStep = useCallback(
+    (delta: number) => {
+      const next = Math.round(Math.max(0.8, Math.min(1.35, stageScale + delta)) * 20) / 20;
+      updateBlobSettings({ lyricsStageScale: next });
+    },
+    [stageScale, updateBlobSettings]
+  );
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) loadLrcFile(file);
+    e.target.value = '';
+  };
+
+  const renderLiquidWords = useCallback(
+    (words: LiquidWordToken[], isActive: boolean, isPast: boolean) =>
+      words.map((word, wi) => {
+        const stateCls = isActive ? 'll-future' : isPast ? 'll-sung' : 'll-future';
+        if (word.animateLetters) {
+          return (
+            <span key={wi} data-ll-word={wi} className={`ll-word ll-word--long ${stateCls}`}>
+              {word.letters.map((ch, li) => (
+                <span key={li} data-ll-letter={li} className="ll-letter">
+                  {ch}
+                </span>
+              ))}
+            </span>
+          );
+        }
+        return (
+          <span key={wi} data-ll-word={wi} className={`ll-word ${stateCls}`}>
+            {word.text}
+          </span>
+        );
+      }),
+    []
+  );
+
+  const renderLiquidInterlude = useCallback(
+    (interludeKey: string, centered: boolean) => (
+      <div
+        key={interludeKey}
+        data-ll-interlude={interludeKey}
+        aria-label="Interludio instrumental"
+        className={`ll-interlude ${centered ? 'll-interlude--centered' : ''}`}
+      >
+        {[0, 1, 2].map((di) => (
+          <span key={di} data-ll-dot={di} className="ll-interlude-dot ll-interlude-dot--lg" />
+        ))}
+      </div>
+    ),
+    []
+  );
+
+  const coverKey = currentTrack?.id || `${activeColor}-${secondaryColor}`;
+
+  return (
+    <div className="fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 md:p-8 overflow-hidden select-none">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".lrc,.txt"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* ── Capa 0: Fondo Kawarp vivo de la portada + viñeta editorial de alto contraste ── */}
+      <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+        <CoverFlowKawarpBackdrop
+          coverUrl={coverUrl}
+          coverKey={coverKey}
+          primaryColor={activeColor}
+          secondaryColor={secondaryColor}
+          isPlaying={isPlaying}
+        />
+        {/* Oscurecimiento óptico progresivo para garantizar contraste editorial ≥ 12:1 en las letras */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 85% 75% at 62% 48%, rgba(5, 8, 16, 0.36) 0%, rgba(4, 6, 13, 0.72) 68%, rgba(2, 3, 8, 0.88) 100%)',
+          }}
+        />
+      </div>
+
+      {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
+      <div className="relative z-20 flex-1 w-full max-w-[1380px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col md:flex-row items-center justify-center gap-6 lg:gap-14 min-h-0 overflow-hidden">
+        {/* Columna Izquierda: Carátula Holográfica 3D + Metadata Editorial + Barra Rápida (md+) */}
+        <AnimatePresence initial={false}>
+          {showSleeve && (
+            <motion.aside
+              key="lyrics-stage-sleeve"
+              initial={{ opacity: 0, x: -24, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -24, scale: 0.96 }}
+              transition={{ duration: 0.42, ease: IOS_EASE.out }}
+              className="hidden md:flex flex-col items-center justify-center w-[290px] lg:w-[350px] xl:w-[400px] flex-shrink-0 select-none"
+            >
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={coverKey}
+                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                  transition={{ duration: 0.38, ease: IOS_EASE.out }}
+                  className="w-full flex flex-col items-center"
+                >
+                  <HolographicAlbumSleeve
+                    coverUrl={coverUrl}
+                    title={title}
+                    artist={artist}
+                    isPlaying={isPlaying}
+                    accentColor={activeColor}
+                    palette={palette}
+                    isVideoTrack={isVideoTrack}
+                    onShowVideo={() => setVideoTheaterOpen(true)}
+                    size="large"
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Reflejo de suelo sutil */}
+              <div
+                className="w-48 h-3.5 rounded-full blur-2xl opacity-35 mx-auto -mt-1.5 mb-3 pointer-events-none"
+                style={{ background: activeColor }}
+              />
+
+              {/* Controles editoriales rápidos (título y artista viven una sola vez en el dock inferior) */}
+              <div className="w-full px-1">
+                {/* Barra Editorial Rápida de Tipografía y Sincronía */}
+                <div className="p-2 rounded-[20px] ios-glass-tile flex flex-col gap-2">
+                  {/* Fila 1: Familia tipográfica + Escala */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center p-0.5 rounded-full liquify-segment-track">
+                      {STAGE_FONTS.map((f) => {
+                        const active = stageFont === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => updateBlobSettings({ lyricsStageFont: f.id })}
+                            className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
+                              active
+                                ? 'ios-pill-active font-bold'
+                                : 'text-white/68 hover:text-white font-medium'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center rounded-full liquify-segment-track p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleScaleStep(-0.1)}
+                        aria-label="Reducir tamaño de letra"
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-white/75 hover:text-white font-mono text-[11px] font-bold hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        A−
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleScaleStep(0.1)}
+                        aria-label="Aumentar tamaño de letra"
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-white/75 hover:text-white font-mono text-[11px] font-bold hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        A+
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Fila 2: Alineación · Karaoke · Romanización · Sync · .LRC */}
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlobSettings({ lyricsStageAlign: stageAlign === 'left' ? 'center' : 'left' })
+                        }
+                        title={stageAlign === 'left' ? 'Centrar versos' : 'Alinear a la izquierda'}
+                        aria-label="Cambiar alineación de letras"
+                        className="w-7 h-7 rounded-full ios-glass-tile ios-press text-white/78 hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        {stageAlign === 'left' ? (
+                          <AlignLeft className="w-3.5 h-3.5" />
+                        ) : (
+                          <AlignCenter className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleVocalMode}
+                        title="Modo Karaoke / Voz"
+                        aria-pressed={vocalMode !== 'off'}
+                        className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ios-press ${
+                          vocalMode !== 'off'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/78 hover:text-white'
+                        }`}
+                      >
+                        {vocalMode === 'karaoke' ? (
+                          <Mic className="w-3 h-3" />
+                        ) : vocalMode === 'acappella' ? (
+                          <Volume2 className="w-3 h-3" />
+                        ) : (
+                          <MicOff className="w-3 h-3" />
+                        )}
+                        <span>{vocalMode === 'karaoke' ? 'Karaoke' : vocalMode === 'acappella' ? 'Voz' : 'Sing'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={cycleRomanization}
+                        title={`Romanización: ${romanizationMode === 'off' ? 'Off' : romanizationMode}`}
+                        className={`h-7 px-2 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ios-press ${
+                          romanizationMode !== 'off'
+                            ? 'ios-pill-active'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
+                        }`}
+                      >
+                        Aa
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <div
+                        className="flex items-center rounded-full liquify-segment-track px-1 py-0.5 text-[10px] font-mono tabular-nums"
+                        title="Ajuste fino de sincronización"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => adjustLyricsOffset(-0.25)}
+                          aria-label="Retrasar letra 0.25 segundos"
+                          className="px-1 text-white/65 hover:text-white cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLyricsOffset(0)}
+                          className={`px-1 cursor-pointer ${lyricsOffset !== 0 ? 'text-white font-semibold' : 'text-white/55'}`}
+                          title="Reiniciar desfase a 0.0s"
+                        >
+                          {lyricsOffset >= 0 ? `+${lyricsOffset.toFixed(1)}s` : `${lyricsOffset.toFixed(1)}s`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustLyricsOffset(0.25)}
+                          aria-label="Adelantar letra 0.25 segundos"
+                          className="px-1 text-white/65 hover:text-white cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Importar archivo .LRC"
+                        aria-label="Importar archivo .LRC"
+                        className="w-7 h-7 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {isVideoTrack && (
+                  <button
+                    type="button"
+                    onClick={() => setVideoTheaterOpen(true)}
+                    className="mt-2.5 w-full py-2 px-3 rounded-2xl ios-glass-tile ios-press text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Video className="w-3.5 h-3.5 text-white/85" />
+                    <span>Ver Video Musical</span>
+                  </button>
+                )}
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        {/* Barra compacta de tipografía y voz para móvil (< md, sin duplicar título/artista del dock) */}
+        <div className="md:hidden w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl liquify-card flex-shrink-0">
+          <div className="flex items-center p-0.5 rounded-full liquify-segment-track">
+            {STAGE_FONTS.map((f) => {
+              const active = stageFont === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => updateBlobSettings({ lyricsStageFont: f.id })}
+                  className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
+                    active ? 'ios-pill-active font-bold' : 'text-white/68 hover:text-white font-medium'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={cycleRomanization}
+              className={`h-7 px-2 rounded-full text-[11px] font-semibold cursor-pointer ${
+                romanizationMode !== 'off' ? 'ios-pill-active' : 'ios-glass-tile text-white/80'
+              }`}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              onClick={toggleVocalMode}
+              aria-label="Modo Karaoke"
+              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                vocalMode !== 'off' ? 'ios-pill-active' : 'ios-glass-tile text-white/80'
+              }`}
+            >
+              {vocalMode === 'karaoke' ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Columna Derecha (o Central si carátula oculta): Escenario Monumental Liquid-Lyrics */}
+        <div className="relative flex-1 w-full h-full min-h-0 flex flex-col">
+          <div
+            ref={scrollerRef}
+            onWheel={handleManualScroll}
+            onTouchMove={handleManualScroll}
+            role="list"
+            aria-label="Visualizador global de letras sincronizadas"
+            className={`ll-stage ${fontClass} flex-1 w-full h-full overflow-y-auto py-24 sm:py-32 px-2 sm:px-6 lg:px-8 space-y-6 sm:space-y-8 select-none custom-scrollbar ${
+              isCentered ? 'text-center' : 'text-center md:text-left'
+            }`}
+            style={{
+              '--ll-type-scale': stageScale,
+              '--ll-accent-tint': `${activeColor}50`,
+              maskImage: 'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 12%, black 86%, transparent 100%)',
+            } as React.CSSProperties}
+          >
+            {lyrics.length === 0 ? (
+              isLoading ? (
+                <div className="w-full max-w-lg mx-auto py-16">
+                  <PlaceholderLines count={7} />
+                </div>
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center gap-4 text-white/60 py-16">
+                  <div className="w-16 h-16 rounded-3xl ios-glass-tile flex items-center justify-center">
+                    <Disc3 className="w-7 h-7 text-white/80" />
+                  </div>
+                  <div className="text-center max-w-md px-4">
+                    <p className="font-aesthetic text-2xl text-white tracking-[-0.025em]">
+                      {lyricsStatusMessage || 'Sin letras sincronizadas para esta pista'}
+                    </p>
+                    <p className="font-editorial-serif italic text-lg text-white/62 mt-1.5">
+                      {lyricsStatus === 'temporarily_unavailable'
+                        ? 'El proveedor de letras está ocupado; puedes reintentar en unos segundos.'
+                        : 'Reproduce una canción de Spotify, YouTube o tu biblioteca, o carga un archivo .LRC.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+                    {lyricsStatus === 'temporarily_unavailable' && retryLyrics && (
+                      <button
+                        type="button"
+                        onClick={retryLyrics}
+                        className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reintentar</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-white/80" />
+                      <span>Cargar archivo .LRC</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
+              <>
+                {liquidModel.interludes.has(-1) && renderLiquidInterlude('interlude-intro', isCentered)}
+
+                {lyrics.map((line, index) => {
+                  const isActive = index === activeIndex && activeLineIndex >= 0;
+                  const isPast = activeLineIndex >= 0 && index < activeIndex;
+                  const isHovered = hoveredLineIndex === index;
+                  const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.abs(index);
+                  const lineModel = liquidModel.lineModels[index];
+                  const hasLiquidWords = Boolean(lineModel && lineModel.words.length > 0);
+                  const afterInterlude = liquidModel.interludes.get(index);
+                  const computedBlur =
+                    isActive || isHovered ? 0 : Math.min(3.6, distance * 1.05 * stageBlur);
+
+                  return (
+                    <React.Fragment key={index}>
+                      <div
+                        data-stage-line={index}
+                        data-ll-line={index}
+                        role="listitem"
+                        tabIndex={0}
+                        aria-current={isActive ? 'true' : undefined}
+                        onClick={() => handleSeek(line.time)}
+                        onMouseEnter={() => setHoveredLineIndex(index)}
+                        onMouseLeave={() => setHoveredLineIndex(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSeek(line.time);
+                          }
+                        }}
+                        className={`ll-line group relative cursor-pointer py-3 px-4 sm:px-6 rounded-3xl ${
+                          isCentered ? 'll-line--centered' : ''
+                        } ${
+                          isActive
+                            ? 'll-line--active'
+                            : isPast
+                              ? 'll-line--past'
+                              : 'll-line--future'
+                        } ${isHovered && !isActive ? 'bg-white/[0.045]' : ''}`}
+                        style={{
+                          '--ll-line-opacity': isActive
+                            ? 1
+                            : isHovered
+                              ? 0.92
+                              : Math.max(0.18, 0.72 - distance * 0.15),
+                          '--ll-line-blur': `${computedBlur.toFixed(2)}px`,
+                          willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
+                        } as React.CSSProperties}
+                      >
+                        {/* Insignia de salto temporal + copiar verso al pasar el cursor */}
+                        {isHovered && (
+                          <div
+                            className={`absolute -top-2.5 flex items-center gap-1.5 z-10 ${
+                              isCentered ? 'right-4' : 'right-4 md:right-auto md:left-6'
+                            }`}
+                          >
+                            {!isActive && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full liquify-badge text-[10.5px] font-mono tabular-nums text-white/90 pointer-events-none">
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span>{formatTimestamp(line.time)}</span>
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyLine(e, line.text, index)}
+                              title={copiedLineIndex === index ? 'Verso copiado' : 'Copiar verso'}
+                              aria-label="Copiar verso"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-full liquify-badge text-white/80 hover:text-white cursor-pointer"
+                            >
+                              {copiedLineIndex === index ? (
+                                <Check className="w-3 h-3 text-emerald-300" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
+                          <h2 className="ll-verse--stage text-white">
+                            <ruby>
+                              {romanizedMap[index].furigana!.map((seg, si) => (
+                                <React.Fragment key={si}>
+                                  {seg.kanji}
+                                  <rt className="text-xs sm:text-sm text-white/75 font-normal select-none mx-0.5">
+                                    {seg.reading}
+                                  </rt>
+                                </React.Fragment>
+                              ))}
+                            </ruby>
+                          </h2>
+                        ) : hasLiquidWords ? (
+                          <h2 className="ll-verse--stage">
+                            {renderLiquidWords(lineModel.words, isActive, isPast)}
+                          </h2>
+                        ) : (
+                          <h2 className="ll-verse--stage text-white">{line.text}</h2>
+                        )}
+
+                        {(isActive || distance <= 2) &&
+                          romanizationMode === 'romaji' &&
+                          romanizedMap[index]?.romanized && (
+                            <p
+                              className={`font-editorial-serif italic tracking-normal mt-2 transition-opacity duration-300 ${
+                                isCentered ? 'text-center' : 'text-center md:text-left'
+                              } ${
+                                isActive
+                                  ? 'text-lg sm:text-xl text-white/82'
+                                  : 'text-sm sm:text-base text-white/46'
+                              }`}
+                            >
+                              {romanizedMap[index].romanized}
+                            </p>
+                          )}
+                      </div>
+
+                      {afterInterlude && renderLiquidInterlude(afterInterlude.key, isCentered)}
+                    </React.Fragment>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
+          {/* Píldora flotante para volver al verso activo tras desplazamiento manual */}
+          <AnimatePresence>
+            {isUserScrolling && lyrics.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.24, ease: IOS_EASE.out }}
+                className="absolute bottom-3 inset-x-0 z-30 flex justify-center pointer-events-none"
+              >
+                <button
+                  type="button"
+                  onClick={handleResumeAutoScroll}
+                  className="pointer-events-auto ios-glass-chrome px-4 py-1.5 rounded-full text-[11.5px] font-semibold text-white flex items-center gap-2 ios-press cursor-pointer"
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full status-dot-pulse"
+                    style={{ backgroundColor: activeColor }}
+                  />
+                  <span>Sincronizar con la música</span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default LiquidLyricsStageVisualizer;

@@ -2,7 +2,7 @@
 import { test } from '@playwright/test';
 import fs from 'node:fs';
 const WAV = 'C:/Users/WAXXIS/AppData/Local/Temp/claude/C--Users-WAXXIS-Documents-proy/dcbaeba5-7873-4a1d-adb1-5fe7f2f0f91d/scratchpad/demo-124bpm.wav';
-const MODES = (process.env.VIZ_MODES ?? 'synthwave').split(',');
+const MODES = (process.env.VIZ_MODES ?? 'lyrics_stage').split(',');
 const PANEL = process.env.VIZ_PANEL === '1';
 const EXTRA = (process.env.VIZ_EXTRA ?? '').split(';').filter(Boolean); // nombre|json-de-ajustes|camara
 const PRESETS = (process.env.VIZ_PRESETS ?? '').split(',').filter(Boolean);

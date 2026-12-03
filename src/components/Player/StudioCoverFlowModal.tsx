@@ -201,15 +201,9 @@ export const StudioCoverFlowModal: React.FC = () => {
           title: t.title,
           artist: t.artist || 'Aura3D Studio',
           subtitle:
-            t.sourceType === 'spotify'
-              ? t.bpm
-                ? `${Math.round(t.bpm)} BPM`
-                : 'FLOW'
-              : ytId || directVideo
-                ? 'VIDEO HD'
-                : t.bpm
-                  ? `${Math.round(t.bpm)} BPM`
-                  : t.sourceType?.toUpperCase(),
+            ytId || directVideo
+              ? 'VIDEO HD'
+              : t.album || undefined,
           coverUrl: t.coverUrl,
           accent,
           secondary,
@@ -226,14 +220,14 @@ export const StudioCoverFlowModal: React.FC = () => {
       return {
         id: `radio-${st.id}`,
         title: st.name,
-        artist: st.genre || 'Live Radio 24/7',
-        subtitle: 'LIVE RADIO',
+        artist: st.genre || 'Radio 24/7',
+        subtitle: 'RADIO',
         accent,
         secondary,
         sourceType: 'radio',
         demoLyrics: [
           st.name,
-          st.genre || 'Transmisión continua en vivo',
+          st.genre || 'Transmisión continua',
           'Atmósfera sonora sin interrupciones',
           'Sintonía directa · Aura3D Flow',
         ],

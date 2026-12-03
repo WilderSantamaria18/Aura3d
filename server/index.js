@@ -1485,7 +1485,25 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(204).end();
   }
 
-  if (result.status === 204 || !result.data || !result.data.item) {
+  if (result.status === 204 || !result.data) {
+    spotifyCurrentTrackCache.set(userId, { status: 204, data: null, timestamp: now });
+    return res.status(204).end();
+  }
+
+  // Detección explícita de anuncios de Spotify para que Aura3D Ad-Guard proteja visualizadores y letras
+  const currentlyPlayingType = String(result.data.currently_playing_type || '').toLowerCase();
+  const rawUri = String(result.data.item?.uri || '').toLowerCase();
+  if (currentlyPlayingType === 'ad' || rawUri.startsWith('spotify:ad:') || !result.data.item) {
+    if (currentlyPlayingType === 'ad' || rawUri.startsWith('spotify:ad:')) {
+      const adPayload = {
+        isAd: true,
+        currentlyPlayingType: 'ad',
+        isPlaying: !!result.data.is_playing,
+        is_playing: !!result.data.is_playing,
+      };
+      spotifyCurrentTrackCache.set(userId, { status: 200, data: adPayload, timestamp: now });
+      return res.json(adPayload);
+    }
     spotifyCurrentTrackCache.set(userId, { status: 204, data: null, timestamp: now });
     return res.status(204).end();
   }

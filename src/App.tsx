@@ -18,13 +18,13 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useMediaSession } from './hooks/useMediaSession';
 import { useChameleonPalette } from './hooks/useChameleonPalette';
 import { installAdaptiveQuality } from './services/adaptiveQualityService';
+import { installAdGuard } from './services/adGuardService';
 import { WebGLContextHandler } from './components/3D/WebGLContextHandler';
 import { AmbientGlowLayer } from './components/Effects/AmbientGlowLayer';
 import { CausticsOverlay } from './components/Effects/CausticsOverlay';
 import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
-import { WallpaperBackground } from './components/Wallpapers/WallpaperBackground';
-import { LivingAlbumBackdrop } from './components/Wallpapers/LivingAlbumBackdrop';
+import { LivingAlbumBackdrop } from './components/Effects/LivingAlbumBackdrop';
 import { LiquifyGlassFilterHost } from './components/Effects/LiquifyGlassFilterHost';
 
 const loadHeaderBar = () => import('./components/UI/HeaderBar').then((m) => ({ default: m.HeaderBar }));
@@ -33,7 +33,6 @@ const loadLiquidPlaybackDock = () =>
   import('./components/Player/LiquidPlaybackDock').then((m) => ({ default: m.LiquidPlaybackDock }));
 const loadAtmosphereBackground = () =>
   import('./components/Visualizers/AtmosphereBackground').then((m) => ({ default: m.AtmosphereBackground }));
-const loadWallpaperPanel = () => import('./components/Wallpapers/WallpaperPanel').then((m) => ({ default: m.WallpaperPanel }));
 const loadAudioAnnouncer = () => import('./components/UI/AudioAnnouncer').then((m) => ({ default: m.AudioAnnouncer }));
 
 /** Inactividad (ms) antes de que el Modo Cinema oculte la interfaz */
@@ -44,10 +43,9 @@ const AudioAnnouncer = lazy(loadAudioAnnouncer);
 const MiniPlayer = lazy(loadMiniPlayer);
 const LiquidPlaybackDock = lazy(loadLiquidPlaybackDock);
 const AtmosphereBackground = lazy(loadAtmosphereBackground);
-const WallpaperPanel = lazy(loadWallpaperPanel);
 
 const RainbowBlobVisualizer = lazy(() => import('./components/Visualizers/RainbowBlobVisualizer'));
-const SynthwaveGridVisualizer = lazy(() => import('./components/Visualizers/SynthwaveGridVisualizer'));
+const LiquidLyricsStageVisualizer = lazy(() => import('./components/Visualizers/LiquidLyricsStageVisualizer'));
 const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
 const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
 const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
@@ -80,6 +78,7 @@ export const App: React.FC = () => {
   useMediaSession();
 
   useEffect(() => installAdaptiveQuality(), []);
+  useEffect(() => installAdGuard(), []);
 
   useEffect(() => {
     const preload = () => {
@@ -87,7 +86,6 @@ export const App: React.FC = () => {
       void loadMiniPlayer();
       void loadLiquidPlaybackDock();
       void loadAtmosphereBackground();
-      void loadWallpaperPanel();
       void loadAudioAnnouncer();
       void import('./components/Effects/Ambilight360Layer');
       void import('./components/UI/AmbientGlow');
@@ -130,7 +128,12 @@ export const App: React.FC = () => {
     edgeLightMode !== 'off' ||
     (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings?.backgroundAtmosphere !== 'none');
   const isSplitLyricsActive =
-    hasStarted && isLyricsOpen && !isKaraokeFullscreen && !isCoverFlowOpen && !isSidebarOpen;
+    hasStarted &&
+    isLyricsOpen &&
+    visualizerMode !== 'lyrics_stage' &&
+    !isKaraokeFullscreen &&
+    !isCoverFlowOpen &&
+    !isSidebarOpen;
   const activeMood = getStudioMood(studioMood);
 
   // Paleta de comandos global (Ctrl+K / Cmd+K)
@@ -278,9 +281,8 @@ export const App: React.FC = () => {
         background: activeBg,
       } as React.CSSProperties}
     >
-      {/* 0. Fondos 4K, Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
+      {/* 0. Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
       <LiquifyGlassFilterHost />
-      <WallpaperBackground />
       <LivingAlbumBackdrop />
       {hasStarted && (
         <Suspense fallback={null}>
@@ -338,8 +340,8 @@ export const App: React.FC = () => {
                 animate="animate"
                 exit="exit"
               >
-                {visualizerMode === 'synthwave' ? (
-                  <SynthwaveGridVisualizer />
+                {visualizerMode === 'lyrics_stage' ? (
+                  <LiquidLyricsStageVisualizer />
                 ) : visualizerMode === 'liquid_glass' ? (
                   <LiquidGlassVisualizer />
                 ) : (
@@ -351,7 +353,7 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* Panel de Personalización del Visualizador Activo (Synthwave / Terreno) */}
+      {/* Panel de Personalización del Visualizador Activo (Letras / Cristal Líquido) */}
       {hasStarted && visualizerMode !== 'blob' && (
         <Suspense fallback={null}>
           <VisualizerPanel />
@@ -410,7 +412,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Paneles y Modales Activos */}
-      {(isLyricsOpen || isKaraokeFullscreen) && (
+      {((isLyricsOpen && visualizerMode !== 'lyrics_stage') || isKaraokeFullscreen) && (
         <Suspense fallback={null}>
           <LyricsOverlay />
         </Suspense>
@@ -459,11 +461,6 @@ export const App: React.FC = () => {
       </Suspense>
 
       <WebGLContextHandler />
-
-      {/* Panel de Fondos 4K y Atmósferas */}
-      <Suspense fallback={null}>
-        <WallpaperPanel />
-      </Suspense>
 
       <GlobalYouTubeController />
       <UniversalDropZone onFilesDropped={loadAudioFiles} />

@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
+import { adGuardService } from '../services/adGuardService';
 import type { Track } from '../types/audio';
 
 const SERVER_URL =
@@ -65,7 +66,7 @@ function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {
 function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null {
   const uri = typeof raw.spotifyUri === 'string' ? raw.spotifyUri : typeof raw.id === 'string' ? raw.id : '';
   if (!uri) return null;
-  return {
+  const normalized: Track = {
     id: uri,
     spotifyUri: uri,
     title: typeof raw.title === 'string' ? raw.title : 'Sin título',
@@ -76,6 +77,8 @@ function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null
     sourceType: 'spotify',
     addedAt: Date.now(),
   };
+  if (adGuardService.isAdTrack(normalized)) return null;
+  return normalized;
 }
 
 /**
@@ -387,7 +390,12 @@ export const useSpotifyPlayer = () => {
 
       if (res.ok) {
         const data = await res.json();
+        if (adGuardService.isAdPayload(data)) {
+          adGuardService.enterAdBreak();
+          return;
+        }
         if (!data || !data.spotifyUri) return;
+        adGuardService.exitAdBreak();
 
         const incomingContextUri = typeof data.context?.uri === 'string' ? data.context.uri : '';
         const uriChanged = lastPolledUri !== data.spotifyUri;

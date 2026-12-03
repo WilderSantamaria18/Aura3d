@@ -1,11 +1,15 @@
 /**
  * colorExtractor — Dominant color extraction from cover art
  *
- * Uses OffscreenCanvas (64x64 downsample) + simple frequency-based quantization
+ * Uses OffscreenCanvas (64x64 downsample) + frequency-based quantization
  * to extract 2 dominant colors from an image URL.
  *
- * Results are cached in a Map to avoid re-processing the same URL.
- * Processing runs in requestIdleCallback when available.
+ * Optimizations:
+ * - In-memory LRU Map + persistent localStorage cache (`aura3d_color_cache_v1`, 120 entries)
+ *   so previously seen covers resolve in 0ms without re-downloading or re-decoding.
+ * - Concurrent in-flight deduplication so multiple components sharing a cover
+ *   trigger only a single Image + Canvas pass.
+ * - Extraction runs inside requestIdleCallback to keep 60fps UI smooth.
  */
 
 export interface ColorPair {
@@ -13,12 +17,70 @@ export interface ColorPair {
   secondary: string; // Second dominant color (hex)
 }
 
+const STORAGE_KEY = 'aura3d_color_cache_v1';
+const MAX_CACHE_ENTRIES = 120;
+
 const cache = new Map<string, ColorPair>();
+const inFlight = new Map<string, Promise<ColorPair>>();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let hydrated = false;
 
 const DEFAULT_COLORS: ColorPair = {
   primary: '#00f0ff',
   secondary: '#a855f7',
 };
+
+function hydrateCache(): void {
+  if (hydrated) return;
+  hydrated = true;
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const entry of parsed) {
+      if (
+        Array.isArray(entry) &&
+        typeof entry[0] === 'string' &&
+        entry[1] &&
+        typeof entry[1].primary === 'string' &&
+        typeof entry[1].secondary === 'string'
+      ) {
+        cache.set(entry[0], { primary: entry[1].primary, secondary: entry[1].secondary });
+      }
+    }
+  } catch {
+    // Storage unavailable or corrupted: continue with memory cache only
+  }
+}
+
+function schedulePersist(): void {
+  if (typeof localStorage === 'undefined' || persistTimer !== null) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      const entries = [...cache.entries()].slice(-MAX_CACHE_ENTRIES);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    } catch {
+      // Ignore quota errors
+    }
+  }, 400);
+}
+
+function rememberColor(url: string, pair: ColorPair): void {
+  if (cache.has(url)) {
+    cache.delete(url);
+  } else if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(url, pair);
+  // Skip persisting ephemeral blob: or data: URLs that won't survive reload
+  if (!url.startsWith('blob:') && !url.startsWith('data:')) {
+    schedulePersist();
+  }
+}
 
 function componentToHex(c: number): string {
   // Recorta a 0..255: el centro de un bucket puede salirse del rango (256 → «100») y dejar un hex inválido
@@ -89,21 +151,31 @@ function quantize(data: Uint8ClampedArray): ColorPair {
 
 /**
  * Extract the 2 dominant colors from an image URL.
- * Results are cached — repeated calls for the same URL are instant.
+ * Results are cached in memory and localStorage — repeated calls are instant.
  *
  * @param imageUrl  URL of the album cover or any image
  * @returns Promise resolving to { primary, secondary } hex colors
  */
 export async function extractDominantColor(imageUrl: string): Promise<ColorPair> {
   if (!imageUrl) return DEFAULT_COLORS;
+  hydrateCache();
 
   const cached = cache.get(imageUrl);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh LRU recency
+    cache.delete(imageUrl);
+    cache.set(imageUrl, cached);
+    return cached;
+  }
 
-  return new Promise<ColorPair>((resolve) => {
+  const pending = inFlight.get(imageUrl);
+  if (pending) return pending;
+
+  const task = new Promise<ColorPair>((resolve) => {
     const doExtract = () => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
 
       img.onload = () => {
         try {
@@ -117,7 +189,7 @@ export async function extractDominantColor(imageUrl: string): Promise<ColorPair>
           ctx.drawImage(img, 0, 0, SIZE, SIZE);
           const imageData = ctx.getImageData(0, 0, SIZE, SIZE);
           const colors = quantize(imageData.data);
-          cache.set(imageUrl, colors);
+          rememberColor(imageUrl, colors);
           resolve(colors);
         } catch {
           resolve(DEFAULT_COLORS);
@@ -134,12 +206,29 @@ export async function extractDominantColor(imageUrl: string): Promise<ColorPair>
     } else {
       setTimeout(doExtract, 0);
     }
+  }).finally(() => {
+    inFlight.delete(imageUrl);
   });
+
+  inFlight.set(imageUrl, task);
+  return task;
 }
 
 /** Clear the color cache (e.g. when memory pressure is detected) */
 export function clearColorCache(): void {
   cache.clear();
+  inFlight.clear();
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 }
 
 export const extractDominantColors = extractDominantColor;

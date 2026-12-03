@@ -18,9 +18,6 @@ export interface VizContext extends VizSettings {
   coarsePointer?: boolean;
 }
 
-const noCursor = (s: VizContext): string | null =>
-  s.coarsePointer ? 'No disponible en pantallas táctiles' : s.mouseEffectsEnabled === false ? 'Los efectos de ratón están desactivados' : null;
-
 interface ControlBase {
   key: string;
   /** Si está presente, el valor vive en el almacén del reproductor (no en blobSettings) bajo este binding del panel */
@@ -133,94 +130,85 @@ const toggle = (
   disabledReason?: ControlBase['disabledReason']
 ): ToggleControl => ({ kind: 'toggle', key, label, def, hint, disabledReason });
 
-// ── Synthwave ────────────────────────────────────────────────────────────────
-const SYNTHWAVE: VizModeSchema = {
-  mode: 'synthwave',
-  title: 'Synthwave Grid',
+// ── Escenario Global de Letras Líquidas ──────────────────────────────────────
+const LYRICS_STAGE: VizModeSchema = {
+  mode: 'lyrics_stage',
+  title: 'Letras Líquidas',
   groups: [
     {
-      id: 'route',
-      title: 'Trayecto',
-      controls: [
-        range('synthwaveSpeed', 'Velocidad', 0.2, 3, 0.1, 1, 'Ritmo base de avance; la música lo acelera encima de este valor.'),
-        range('synthwaveCurveIntensity', 'Curvas', 0, 2.5, 0.1, 1, 'Amplitud del balanceo en S de la carretera.'),
-        range('synthwaveCursor', 'Respuesta al cursor', 0, 1, 0.05, 1, 'Cuánto mueven el ratón el horizonte y la curva. En táctil no se usa.', '%', noCursor),
-      ],
-    },
-    {
-      id: 'horizon',
-      title: 'Horizonte',
+      id: 'lyrics_type',
+      title: 'Tipografía Editorial',
       controls: [
         {
           kind: 'choice',
-          key: 'synthwaveSunStyle',
-          label: 'Estilo del sol',
-          def: 'venetian',
-          cols: 2,
+          key: 'lyricsStageFont',
+          label: 'Familia tipográfica',
+          def: 'editorial',
+          cols: 3,
           options: [
-            { value: 'venetian', label: 'Veneciano', hint: 'Rendijas que bajan' },
-            { value: 'corona', label: 'Corona', hint: 'Rayos con el espectro' },
-            { value: 'wireframe', label: 'Esfera', hint: 'Orbe vectorial' },
-            { value: 'eclipse', label: 'Eclipse', hint: 'Disco negro con halo' },
+            { value: 'editorial', label: 'Editorial', hint: 'Bricolage Grotesque — display limpio y preciso' },
+            { value: 'serif', label: 'Poema', hint: 'Cormorant Garamond — clásico editorial de revista' },
+            { value: 'mono', label: 'Estudio', hint: 'JetBrains Mono — estética de consola de estudio' },
           ],
         },
-        toggle('synthwaveMountains', 'Montañas', true, 'Cordillera que sigue al espectro.'),
-        toggle('synthwaveCity', 'Ciudad', true, 'Siluetas de edificios en el horizonte.'),
-        toggle('synthwavePalms', 'Palmeras', true, 'Palmeras de neón a los lados de la carretera.'),
+        {
+          kind: 'choice',
+          key: 'lyricsStageAlign',
+          label: 'Alineación del verso',
+          def: 'left',
+          cols: 2,
+          options: [
+            { value: 'left', label: 'Izquierda', hint: 'Composición editorial estilo Apple Sing' },
+            { value: 'center', label: 'Centrado', hint: 'Escenario cinematográfico simétrico' },
+          ],
+        },
+        toggle('lyricsStageShowSleeve', 'Carátula holográfica 3D', true, 'Muestra el vinilo y la portada a la izquierda en pantallas medianas y grandes.'),
       ],
     },
     {
-      id: 'ambient',
-      title: 'Ambiente',
+      id: 'lyrics_optics',
+      title: 'Escala & Profundidad',
       controls: [
-        {
-          kind: 'choice',
-          key: 'synthwaveTheme',
-          label: 'Paleta',
-          def: 'outrun',
-          cols: 2,
-          options: [
-            { value: 'outrun', label: 'Outrun' },
-            { value: 'cyber', label: 'Cyber' },
-            { value: 'vaporwave', label: 'Vaporwave' },
-            { value: 'sunset_overdrive', label: 'Atardecer' },
-          ],
-        },
-        range('synthwaveStars', 'Estrellas', 0, 1.5, 0.1, 1, 'Densidad del cielo estrellado.'),
-        range('synthwaveParticles', 'Partículas de carretera', 0, 1.5, 0.1, 1, 'Chispas que cruzan el asfalto.'),
-        range('synthwaveScanlines', 'Líneas de escaneo', 0, 0.5, 0.05, 0.25, 'Trama CRT sobre la escena. 0 la quita.', '%'),
+        range('lyricsStageScale', 'Escala tipográfica', 0.8, 1.35, 0.05, 1, 'Ajusta el tamaño fluido de los versos en el escenario.'),
+        range('lyricsStageBlur', 'Desenfoque focal', 0, 1.5, 0.1, 1, 'Intensidad del desenfoque progresivo en versos lejanos.'),
       ],
     },
   ],
   presets: [
     {
-      id: 'midnight_drive',
-      name: 'Midnight Drive',
-      desc: 'Avance moderado, curvas suaves y entorno contenido',
+      id: 'apple_sing',
+      name: 'Apple Sing',
+      desc: 'Display geométrico, carátula 3D y profundidad suave',
       values: {
-        synthwaveTheme: 'outrun', synthwaveSunStyle: 'eclipse', synthwaveSpeed: 0.8, synthwaveCurveIntensity: 0.6,
-        synthwaveCursor: 0.4, synthwaveMountains: true, synthwaveCity: true, synthwavePalms: false,
-        synthwaveStars: 1, synthwaveParticles: 0.5, synthwaveScanlines: 0.15,
+        lyricsStageFont: 'editorial',
+        lyricsStageAlign: 'left',
+        lyricsStageShowSleeve: true,
+        lyricsStageScale: 1.0,
+        lyricsStageBlur: 1.0,
       },
     },
     {
-      id: 'sunset_run',
-      name: 'Sunset Run',
-      desc: 'El sol manda, tonos cálidos',
+      id: 'editorial_poem',
+      name: 'Editorial Serif',
+      desc: 'Tipografía Cormorant centrada con enfoque poético',
       values: {
-        synthwaveTheme: 'sunset_overdrive', synthwaveSunStyle: 'venetian', synthwaveSpeed: 1, synthwaveCurveIntensity: 1,
-        synthwaveCursor: 0.6, synthwaveMountains: true, synthwaveCity: true, synthwavePalms: true,
-        synthwaveStars: 0.5, synthwaveParticles: 0.8, synthwaveScanlines: 0.2,
+        lyricsStageFont: 'serif',
+        lyricsStageAlign: 'center',
+        lyricsStageShowSleeve: false,
+        lyricsStageScale: 1.15,
+        lyricsStageBlur: 1.2,
       },
     },
     {
-      id: 'neon_sprint',
-      name: 'Neon Sprint',
-      desc: 'Más energía y partículas, con límites',
+      id: 'studio_monitor',
+      name: 'Estudio Mono',
+      desc: 'Versos monoespaciados nítidos sin desenfoque',
       values: {
-        synthwaveTheme: 'outrun', synthwaveSunStyle: 'corona', synthwaveSpeed: 1.8, synthwaveCurveIntensity: 1.6,
-        synthwaveCursor: 1, synthwaveMountains: true, synthwaveCity: false, synthwavePalms: true,
-        synthwaveStars: 1, synthwaveParticles: 1.5, synthwaveScanlines: 0.25,
+        lyricsStageFont: 'mono',
+        lyricsStageAlign: 'left',
+        lyricsStageShowSleeve: true,
+        lyricsStageScale: 0.9,
+        lyricsStageBlur: 0.3,
       },
     },
   ],
@@ -301,7 +289,7 @@ const LIQUID_GLASS: VizModeSchema = {
 };
 
 export const VIZ_SCHEMAS: Partial<Record<VisualizerMode, VizModeSchema>> = {
-  synthwave: SYNTHWAVE,
+  lyrics_stage: LYRICS_STAGE,
   liquid_glass: LIQUID_GLASS,
 };
 

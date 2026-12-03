@@ -1,7 +1,6 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { useRecorderStore } from '../store/recorderStore';
-import { useWallpaperStore } from '../stores/wallpaperStore';
 import { useAudioPlayerActions } from './useAudioPlayer';
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
@@ -23,7 +22,6 @@ export const useKeyboardShortcuts = () => {
       setLyricsOpen,
       isSidebarOpen,
       setSidebarOpen,
-      isShortcutsModalOpen,
       setShortcutsModalOpen,
       toggleShortcutsModal,
       setCommandPaletteOpen,
@@ -35,7 +33,6 @@ export const useKeyboardShortcuts = () => {
       currentTime,
       duration,
       setCurrentTime,
-      isSpotifyConnected,
     } = usePlayerStore.getState();
       const spotifyActive = isSpotifyActiveSource(usePlayerStore.getState());
       switch (action) {
@@ -95,8 +92,8 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'CYCLE_VISUALIZER': {
-          const modes = ['blob', 'synthwave', 'liquid_glass'] as const;
-          const currentIdx = modes.indexOf(visualizerMode as any);
+          const modes = ['blob', 'lyrics_stage', 'liquid_glass'] as const;
+          const currentIdx = modes.indexOf(visualizerMode as (typeof modes)[number]);
           const nextMode = modes[(currentIdx + 1) % modes.length];
           setVisualizerMode(nextMode);
           break;
@@ -111,7 +108,11 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'TOGGLE_LYRICS':
-          setLyricsOpen(!isLyricsOpen);
+          if (visualizerMode === 'lyrics_stage') {
+            usePlayerStore.getState().toggleVisualizerSettings();
+          } else {
+            setLyricsOpen(!isLyricsOpen);
+          }
           break;
 
         case 'OPEN_COMMAND_PALETTE':
@@ -143,7 +144,6 @@ export const useKeyboardShortcuts = () => {
           setEqualizerOpen(false);
           setCommandPaletteOpen(false);
           setLyricsOpen(false);
-          useWallpaperStore.getState().setPanelOpen(false);
           usePlayerStore.getState().setVisualizerSettingsOpen?.(false);
           usePlayerStore.getState().setBlobPanelOpen?.(false);
           usePlayerStore.getState().setAdminModalOpen?.(false);
@@ -157,10 +157,6 @@ export const useKeyboardShortcuts = () => {
 
         case 'TOGGLE_ZEN_MODE':
           usePlayerStore.getState().toggleZenMode();
-          break;
-
-        case 'OPEN_WALLPAPERS':
-          useWallpaperStore.getState().togglePanel();
           break;
 
         case 'OPEN_RECORDER':
@@ -200,7 +196,9 @@ export const useKeyboardShortcuts = () => {
   );
 
   const dispatchActionRef = useRef(dispatchActionImpl);
-  dispatchActionRef.current = dispatchActionImpl;
+  useEffect(() => {
+    dispatchActionRef.current = dispatchActionImpl;
+  }, [dispatchActionImpl]);
 
   const dispatchAction = useCallback((action: string) => {
     dispatchActionRef.current(action);
@@ -349,10 +347,6 @@ export const useKeyboardShortcuts = () => {
           case 'u':
             e.preventDefault();
             dispatchAction('TOGGLE_LUCID');
-            break;
-          case 'w':
-            e.preventDefault();
-            dispatchAction('OPEN_WALLPAPERS');
             break;
           case 't':
             e.preventDefault();

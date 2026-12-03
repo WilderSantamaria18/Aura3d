@@ -120,13 +120,12 @@ export const DEFAULT_BLOB_SETTINGS: BlobCustomSettings = {
   crystalShardsEnabled: false,
   holographicScanlinesEnabled: false,
   holographicScanlinesIntensity: 1.0,
-  // Synthwave Highway defaults
-  synthwaveTheme: 'outrun',
-  synthwaveSunStyle: 'venetian',
-  synthwaveMountains: true,
-  synthwaveCurveIntensity: 1.0,
-  synthwaveSpeed: 1.0,
-  synthwavePalms: true,
+  // Liquid Lyrics Stage defaults
+  lyricsStageFont: 'editorial',
+  lyricsStageAlign: 'left',
+  lyricsStageScale: 1.0,
+  lyricsStageBlur: 1.0,
+  lyricsStageShowSleeve: true,
   // Warp Tunnel defaults
   warpGeometry: 'octagon',
   warpRingCount: 32,
@@ -359,7 +358,8 @@ export class StorageService {
     try {
       const val = localStorage.getItem(STORAGE_KEYS.VISUALIZER_MODE);
       if (val === 'terrain') return 'liquid_glass';
-      if (val === 'blob' || val === 'synthwave' || val === 'liquid_glass') {
+      if (val === 'synthwave') return 'lyrics_stage';
+      if (val === 'blob' || val === 'lyrics_stage' || val === 'liquid_glass') {
         return val;
       }
       return 'blob';
@@ -370,7 +370,7 @@ export class StorageService {
 
   public static saveVisualizerMode(mode: VisualizerMode): void {
     try {
-      const safe = mode === 'synthwave' || mode === 'liquid_glass' ? mode : 'blob';
+      const safe = mode === 'lyrics_stage' || mode === 'liquid_glass' ? mode : 'blob';
       localStorage.setItem(STORAGE_KEYS.VISUALIZER_MODE, safe);
     } catch (e) {
       console.warn('Failed to save visualizer mode to LocalStorage', e);

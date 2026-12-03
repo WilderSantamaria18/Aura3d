@@ -89,7 +89,7 @@ export const AudioAnnouncer: React.FC = () => {
       const names: Record<string, string> = {
         sphere: 'Escultura 3D (3D Sphere)',
         blob: 'Rainbow Void Shaders',
-        synthwave: 'Synthwave 3D Grid',
+        lyrics_stage: 'Letras Líquidas (Escenario Editorial)',
         warp: 'Hypersonic Warp Tunnel',
         liquid_glass: 'Cristal Líquido (Liquid Glass)',
         orb: 'Orb Plasma',

@@ -61,6 +61,8 @@ export interface LyricsPipelineDeps {
   breaker?: CircuitBreaker;
   /** Presupuesto por petición HTTP (por defecto 8 s). */
   requestTimeoutMs?: number;
+  /** Persiste caché LRU positiva en localStorage para cargas instantáneas entre sesiones. */
+  persistCache?: boolean;
 }
 
 export interface LyricsLookupOptions {
@@ -71,6 +73,15 @@ export interface LyricsLookupOptions {
 
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 const POSITIVE_CACHE_LIMIT = 300;
+const PERSISTENT_STORAGE_KEY = 'aura3d_lyrics_cache_v1';
+const PERSISTENT_MAX_ENTRIES = 40;
+const PERSISTENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface PersistedLyricsRecord {
+  k: string;
+  ts: number;
+  d: EnhancedLyricsData;
+}
 
 const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'none', isWordSynced: false };
 
@@ -87,6 +98,8 @@ export class LyricsPipeline {
   private readonly now: () => number;
   private readonly breaker: CircuitBreaker;
   private readonly requestTimeoutMs: number;
+  private readonly persistCache: boolean;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly positiveCache = new Map<string, EnhancedLyricsData>();
   private readonly negativeCache = new Map<string, number>();
@@ -99,6 +112,10 @@ export class LyricsPipeline {
     this.now = deps.now ?? (() => Date.now());
     this.breaker = deps.breaker ?? new CircuitBreaker(undefined, undefined, this.now);
     this.requestTimeoutMs = deps.requestTimeoutMs ?? LYRICS_REQUEST_TIMEOUT_MS;
+    this.persistCache = Boolean(deps.persistCache);
+    if (this.persistCache) {
+      this.hydratePersistentCache();
+    }
   }
 
   get circuit(): CircuitBreaker {
@@ -119,6 +136,17 @@ export class LyricsPipeline {
     this.negativeCache.clear();
     this.inFlight.clear();
     this.breaker.reset();
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (this.persistCache && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(PERSISTENT_STORAGE_KEY);
+      } catch {
+        // Ignora errores de almacenamiento
+      }
+    }
   }
 
   stats(): { positives: number; negatives: number; inFlight: number; circuitOpen: boolean } {
@@ -232,11 +260,67 @@ export class LyricsPipeline {
 
   private rememberPositive(key: string, data: EnhancedLyricsData): void {
     if (data.lines.length === 0) return;
-    if (this.positiveCache.size >= POSITIVE_CACHE_LIMIT) {
+    if (this.positiveCache.has(key)) {
+      this.positiveCache.delete(key);
+    } else if (this.positiveCache.size >= POSITIVE_CACHE_LIMIT) {
       const oldest = this.positiveCache.keys().next().value;
       if (oldest !== undefined) this.positiveCache.delete(oldest);
     }
     this.positiveCache.set(key, data);
+    if (this.persistCache) {
+      this.schedulePersistentSave();
+    }
+  }
+
+  private hydratePersistentCache(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(PERSISTENT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return;
+      const cutoff = this.now() - PERSISTENT_TTL_MS;
+      for (const item of parsed as PersistedLyricsRecord[]) {
+        if (
+          item &&
+          typeof item.k === 'string' &&
+          typeof item.ts === 'number' &&
+          item.ts >= cutoff &&
+          item.d &&
+          Array.isArray(item.d.lines) &&
+          item.d.lines.length > 0
+        ) {
+          this.positiveCache.set(item.k, item.d);
+        }
+      }
+    } catch {
+      // Almacenamiento no disponible o corrupto
+    }
+  }
+
+  private schedulePersistentSave(): void {
+    if (typeof localStorage === 'undefined' || this.persistTimer !== null) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      try {
+        const now = this.now();
+        const records: PersistedLyricsRecord[] = [...this.positiveCache.entries()]
+          .slice(-PERSISTENT_MAX_ENTRIES)
+          .map(([k, d]) => ({ k, ts: now, d }));
+        localStorage.setItem(PERSISTENT_STORAGE_KEY, JSON.stringify(records));
+      } catch {
+        // Quota excedida: recortar a la mitad y reintentar una vez
+        try {
+          const now = this.now();
+          const trimmed: PersistedLyricsRecord[] = [...this.positiveCache.entries()]
+            .slice(-Math.floor(PERSISTENT_MAX_ENTRIES / 2))
+            .map(([k, d]) => ({ k, ts: now, d }));
+          localStorage.setItem(PERSISTENT_STORAGE_KEY, JSON.stringify(trimmed));
+        } catch {
+          // Ignorar
+        }
+      }
+    }, 500);
   }
 
   private async runPipeline(meta: NormalizedMusicMetadata, signal: AbortSignal): Promise<LyricsLookupResult> {
@@ -356,8 +440,8 @@ export class LyricsPipeline {
   }
 }
 
-/** Instancia compartida por toda la aplicación. */
-export const lyricsPipeline = new LyricsPipeline();
+/** Instancia compartida por toda la aplicación (con caché persistente LRU en localStorage). */
+export const lyricsPipeline = new LyricsPipeline({ persistCache: true });
 
 /** Pasos que ejecutaría el pipeline para estos metadatos (útil en tests y depuración). */
 export function planLyricsQueries(input: MusicMetadataInput | NormalizedMusicMetadata): LyricsQueryStep[] {

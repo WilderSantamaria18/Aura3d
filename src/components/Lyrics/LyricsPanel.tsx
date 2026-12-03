@@ -29,7 +29,6 @@ import {
   Settings,
   Timer,
   Volume2,
-  Sparkles,
   Video,
   RefreshCw,
   Copy,
@@ -47,7 +46,6 @@ import { PlaceholderLines } from './PlaceholderLines';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
-import { camelotWheelService } from '../../services/camelotWheelService';
 
 export type LyricsFontType = 'modern' | 'serif' | 'mono' | 'cursive' | 'display';
 
@@ -182,7 +180,6 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const setVideoTheaterOpen = usePlayerStore((s) => s.setVideoTheaterOpen);
   const palette = useChameleonPalette();
-  const harmonics = useMemo(() => camelotWheelService.getTrackHarmonics(currentTrack), [currentTrack]);
   const isVideoTrack = Boolean(
     currentTrack &&
     (currentTrack.sourceType === 'youtube' ||
@@ -601,14 +598,13 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           className="w-full max-w-7xl mx-auto flex items-center justify-between z-30 pt-1 pb-3 px-2 sm:px-4 transition-all duration-300"
           style={{ opacity: isUiVisible ? 1 : 0, pointerEvents: isUiVisible ? 'auto' : 'none' }}
         >
-          {/* Left: Track Information Glass Capsule */}
-          <div className="flex items-center gap-3 min-w-0">
+          {/* Left: Track Information (solo visible en móvil; en md+ vive una sola vez bajo la carátula) */}
+          <div className="flex md:invisible items-center gap-3 min-w-0">
             <div
-              className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg border transition-all overflow-hidden"
+              className="relative w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg border transition-all overflow-hidden"
               style={{
                 backgroundColor: `${activeColor}20`,
                 borderColor: `${activeColor}40`,
-                boxShadow: `0 8px 24px ${activeColor}30`,
               }}
             >
               {coverUrl ? (
@@ -618,31 +614,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               )}
             </div>
             <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base md:text-lg font-bold text-white tracking-tight truncate max-w-[180px] sm:max-w-xs md:max-w-md drop-shadow">
-                  {title}
-                </h2>
-                <span
-                  className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold uppercase border flex items-center gap-1.5 flex-shrink-0"
-                  style={{
-                    backgroundColor: `${activeColor}15`,
-                    borderColor: `${activeColor}35`,
-                    color: activeColor,
-                  }}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full status-dot-pulse" style={{ backgroundColor: activeColor }} />
-                  {isPlaying ? 'En vivo' : 'Pausado'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <p className="font-editorial-serif italic text-[16px] text-white/72 truncate">
-                  {artist}
-                </p>
-                <span className="text-white/25 text-xs hidden sm:inline">·</span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-white/70 tabular-nums">
-                  {harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM
-                </span>
-              </div>
+              <h2 className="font-aesthetic text-sm sm:text-base font-bold text-white tracking-[-0.025em] truncate max-w-[180px] sm:max-w-xs drop-shadow">
+                {title}
+              </h2>
+              <p className="font-editorial-serif italic text-[15px] text-white/72 truncate">
+                {artist}
+              </p>
             </div>
           </div>
 
@@ -762,28 +739,17 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
             {/* Track Info & Pro Harmonics Stage Pill */}
             <div className="w-full mt-3 text-left px-2">
-              <h3 className="text-xl lg:text-2xl font-black text-white tracking-tight truncate drop-shadow-md">
+              <h3 className="font-aesthetic text-2xl lg:text-[26px] font-bold text-white tracking-[-0.03em] leading-[1.12] truncate drop-shadow-md">
                 {title}
               </h3>
-              <p className="text-sm lg:text-base text-white/60 font-medium truncate mt-0.5">
+              <p className="font-editorial-serif italic text-lg lg:text-xl text-white/74 truncate mt-0.5 leading-snug">
                 {artist}
               </p>
               {currentTrack?.album && (
-                <p className="text-xs text-white/40 truncate mt-0.5 font-mono">
+                <p className="text-[11px] text-white/46 truncate mt-1 font-mono uppercase tracking-[0.08em]">
                   {currentTrack.album}
                 </p>
               )}
-
-              {/* Harmonic Metadata Pill */}
-              <div className="flex flex-wrap items-center gap-2 mt-3">
-                <div
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold tabular-nums ios-glass-tile text-white/90"
-                  title="Clave Armónica Camelot & BPM"
-                >
-                  <Sparkles className="w-3 h-3 text-white/75" />
-                  <span>{harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM</span>
-                </div>
-              </div>
 
               {/* Video Theater Trigger if track has video */}
               {isVideoTrack && (
@@ -799,45 +765,28 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             </div>
           </div>
 
-          {/* Compact Top Header for Mobile/Small Screens (< md) */}
-          <div className="md:hidden w-full flex items-center justify-between px-3 py-2 rounded-2xl liquify-card flex-shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {coverUrl && (
-                <img
-                  src={coverUrl}
-                  alt={title}
-                  className="w-10 h-10 rounded-xl object-cover shadow-md border border-white/15"
-                />
-              )}
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-bold text-white truncate">{title}</span>
-                <span className="text-[10px] text-white/50 truncate">{artist}</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <span
-                className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border"
-                style={{
-                  backgroundColor: `${activeColor}15`,
-                  borderColor: `${activeColor}30`,
-                  color: activeColor,
-                }}
-              >
-                {harmonics.camelotKey} • {Math.round(harmonics.bpm)} BPM
-              </span>
-            </div>
-          </div>
+          {/* Compact spacer on mobile (< md, el título ya aparece una vez en la barra superior) */}
 
           {/* Right Column: Immersive Apple Music Lyrics Scroller */}
           <div
             ref={fullscreenContainerRef}
             role="list"
             aria-label="Letras en pantalla completa"
-            className="flex-1 w-full h-full overflow-y-auto py-24 sm:py-28 px-3 sm:px-8 space-y-7 select-none custom-scrollbar text-center md:text-left"
+            className={`ll-stage flex-1 w-full h-full overflow-y-auto py-24 sm:py-28 px-3 sm:px-8 space-y-6 sm:space-y-8 select-none custom-scrollbar text-center md:text-left ${
+              selectedFont === 'serif'
+                ? 'll-font-serif'
+                : selectedFont === 'mono'
+                  ? 'll-font-mono'
+                  : selectedFont === 'modern'
+                    ? 'll-font-editorial'
+                    : ''
+            }`}
             style={{
+              '--ll-type-scale': 1 + fontSizeOffset * 0.1,
+              '--ll-accent-tint': `${activeColor}48`,
               maskImage: 'linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%)',
               WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%)',
-            }}
+            } as React.CSSProperties}
           >
             {lyrics.length === 0 ? (
               isLoading ? (
@@ -927,7 +876,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         )}
 
                         {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
-                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight text-white">
+                          <h2 className="ll-verse--stage text-white">
                             <ruby>
                               {romanizedMap[index].furigana!.map((seg, si) => (
                                 <React.Fragment key={si}>
@@ -938,11 +887,11 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                             </ruby>
                           </h2>
                         ) : hasLiquidWords ? (
-                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-[1.18] tracking-tight">
+                          <h2 className="ll-verse--stage">
                             {renderLiquidWords(lineModel.words, isActive, isPast)}
                           </h2>
                         ) : (
-                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight text-white">
+                          <h2 className="ll-verse--stage text-white">
                             {line.text}
                           </h2>
                         )}
@@ -963,18 +912,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           </div>
         </div>
 
-        {/* Bottom visionOS Specs & Status Bar */}
+        {/* Bottom visionOS Status Bar */}
         <div className="w-full max-w-7xl mx-auto flex items-center justify-between text-white/60 font-mono text-xs border-t border-white/10 pt-4 z-20 px-2 sm:px-4">
           <div className="flex items-center gap-2">
-            <span
-              className={`w-2 h-2 rounded-full ${isPlaying ? 'animate-pulse' : 'opacity-40'}`}
-              style={{ backgroundColor: activeColor }}
-            />
-            <span className="text-white/80 font-medium">
-              {isPlaying ? 'Sincronizado' : 'En pausa'}
-            </span>
-            <span className="text-white/30">•</span>
-            <span className="text-white/50">{lyrics.length} versos</span>
+            <span className="text-white/55 tabular-nums">{lyrics.length} versos</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -1055,18 +996,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
           {/* Main Top Header Bar (Apple iOS Sheet Navigation) */}
           <div className="flex items-center justify-between gap-2.5">
-            {/* Left: Track Information */}
+            {/* Left: Sheet title (título/artista del tema vive en el dock inferior sin duplicarse) */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-2xl ios-glass-tile flex items-center justify-center text-white/90 shrink-0">
-                <Disc3 className="w-4 h-4" />
+                <AlignLeft className="w-4 h-4" />
               </div>
 
               <div className="flex flex-col min-w-0">
-                <span className="font-aesthetic text-[14px] text-white leading-tight truncate">
-                  {title}
-                </span>
-                <span className="font-editorial-serif italic text-[13px] text-white/60 leading-tight truncate">
-                  {artist}
+                <span className="font-aesthetic text-[14.5px] text-white leading-tight truncate">
+                  Letras
                 </span>
               </div>
             </div>
@@ -1394,8 +1332,19 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         >
           <div
             ref={contentRef}
-            className="ll-stage pt-20 pb-32 space-y-3 min-h-full"
-            style={{ '--ll-accent-tint': `${activeColor}44` } as React.CSSProperties}
+            className={`ll-stage pt-20 pb-32 space-y-3.5 min-h-full ${
+              selectedFont === 'serif'
+                ? 'll-font-serif'
+                : selectedFont === 'mono'
+                  ? 'll-font-mono'
+                  : selectedFont === 'modern'
+                    ? 'll-font-editorial'
+                    : ''
+            }`}
+            style={{
+              '--ll-type-scale': 1 + fontSizeOffset * 0.1,
+              '--ll-accent-tint': `${activeColor}44`,
+            } as React.CSSProperties}
           >
             {lyrics.length === 0 ? (
               isLoading ? (
@@ -1502,10 +1451,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                           <div className="flex items-baseline justify-between gap-2.5">
                             <div className="flex-1 min-w-0">
                               {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
-                                <p
-                                  className="leading-[1.28] text-white tracking-tight"
-                                  style={{ fontWeight: isActive ? 800 : lineStyle.fontWeight }}
-                                >
+                                <p className="ll-verse--panel text-white">
                                   <ruby>
                                     {romanizedMap[index].furigana!.map((seg, si) => (
                                       <React.Fragment key={si}>
@@ -1516,17 +1462,11 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                   </ruby>
                                 </p>
                               ) : hasLiquidWords ? (
-                                <p
-                                  className="leading-[1.24] tracking-[-0.02em]"
-                                  style={{ fontWeight: isActive ? 800 : 700 }}
-                                >
+                                <p className="ll-verse--panel">
                                   {renderLiquidWords(lineModel.words, isActive, isPast)}
                                 </p>
                               ) : (
-                                <p
-                                  className="leading-[1.28] text-white tracking-[-0.02em]"
-                                  style={{ fontWeight: isActive ? 800 : 700 }}
-                                >
+                                <p className="ll-verse--panel text-white">
                                   {line.text}
                                 </p>
                               )}
@@ -1594,14 +1534,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         {/* ── Apple iOS Glass Bottom Status Footer (quick sync + romanization + .LRC) ── */}
         <footer className="relative z-20 px-3.5 sm:px-4 py-2 bg-white/[0.03] border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-white/65 font-medium">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${isPlaying ? 'animate-pulse' : 'opacity-40'}`}
-              style={{
-                backgroundColor: isPlaying ? activeColor : '#ffffff',
-                boxShadow: isPlaying ? `0 0 6px ${activeColor}` : 'none',
-              }}
-            />
-            <span className="text-white/75 truncate">{lyrics.length} versos</span>
+            <span className="text-white/65 font-mono tabular-nums truncate">{lyrics.length} versos</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">

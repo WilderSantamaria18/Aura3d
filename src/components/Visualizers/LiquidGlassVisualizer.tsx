@@ -637,7 +637,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
         className="absolute inset-0 z-[5] w-full h-full pointer-events-none"
       />
 
-      {/* Centro óptico minimalista: Portada en cristal con refracción SVG + Tipografía editorial */}
+      {/* Centro óptico minimalista: Portada en cristal con refracción SVG (título/artista vive una sola vez en el dock) */}
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -646,8 +646,8 @@ export const LiquidGlassVisualizer: React.FC = () => {
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.18}
         onDragEnd={handleCoverSwipe}
-        className={`relative z-10 w-full max-w-[min(88vw,360px)] flex flex-col items-center text-center px-4 pb-10 cursor-grab active:cursor-grabbing transition-transform duration-500 ease-out ${shiftClass}`}
-        style={{ marginTop: '-3vh' }}
+        className={`relative z-10 w-full max-w-[min(88vw,360px)] flex flex-col items-center text-center px-4 cursor-grab active:cursor-grabbing transition-transform duration-500 ease-out ${shiftClass}`}
+        style={{ marginTop: '-2vh' }}
       >
         <div
           ref={coverCardRef}
@@ -738,43 +738,6 @@ export const LiquidGlassVisualizer: React.FC = () => {
             </div>
           )}
         </div>
-
-        {/* Metadatos editoriales con stagger direccional de 2 tiempos */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={`${trackKey}-meta`}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            variants={{
-              enter: {},
-              center: { transition: { staggerChildren: 0.045 } },
-              exit: {},
-            }}
-            className="mt-5 w-full max-w-[min(84vw,320px)] min-w-0 flex flex-col items-center gap-0.5"
-          >
-            <motion.h2
-              variants={{
-                enter: { opacity: 0, x: navDir * 18, y: 4 },
-                center: { opacity: 1, x: 0, y: 0, transition: { duration: 0.28, ease: IOS_EASE.out } },
-                exit: { opacity: 0, x: -navDir * 14, y: -3, transition: { duration: 0.16, ease: IOS_EASE.out } },
-              }}
-              className="w-full truncate font-aesthetic text-[19px] sm:text-[22px] font-bold text-white tracking-tight leading-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
-            >
-              {currentTrack?.title || 'Cristal Líquido'}
-            </motion.h2>
-            <motion.p
-              variants={{
-                enter: { opacity: 0, x: navDir * 14, y: 5 },
-                center: { opacity: 1, x: 0, y: 0, transition: { duration: 0.3, ease: IOS_EASE.out } },
-                exit: { opacity: 0, x: -navDir * 10, y: -2, transition: { duration: 0.14, ease: IOS_EASE.out } },
-              }}
-              className="w-full truncate font-editorial-serif italic text-[15px] sm:text-[18px] text-white/74 leading-snug"
-            >
-              {currentTrack?.artist || 'Reproduce en Spotify, YouTube o audio local'}
-            </motion.p>
-          </motion.div>
-        </AnimatePresence>
       </motion.div>
     </div>
   );

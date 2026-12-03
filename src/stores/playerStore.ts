@@ -12,7 +12,6 @@ import { LUCID_THEMES, PROFESSIONAL_PALETTES, createLucidTheme } from '../types/
 import { StorageService, DEFAULT_BLOB_SETTINGS } from '../services/storageService';
 import { DEFAULT_EQ_BANDS, audioEngine } from '../services/audioEngine';
 import { effectiveTier } from '../utils/adaptiveQuality';
-import { combineColorsFromWallpaper } from '../services/wallpaperColorService';
 import {
   createTrackFromYouTubeCandidate,
   replaceResolvedFavorite,
@@ -448,14 +447,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       set({ customLucidThemes: updated });
     }
   },
-  combineWithWallpaper: async (targetUrl?: string, targetTitle?: string) => {
-    const result = await combineColorsFromWallpaper(targetUrl, targetTitle);
-    if (!result) return false;
-    const { theme } = result;
-    get().setLucidTheme(theme);
-    return true;
-  },
-
   setVrMode: (vrMode) => set({ vrMode }),
   toggleVrMode: () => set((state) => ({ vrMode: !state.vrMode })),
   setVrTrackingMode: (vrTrackingMode) => set({ vrTrackingMode }),
@@ -490,10 +481,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   setVisualizerMode: (visualizerMode) => {
+    const raw = visualizerMode as string;
     const safeMode =
-      visualizerMode === 'synthwave' || visualizerMode === 'liquid_glass'
-        ? visualizerMode
-        : (visualizerMode as string) === 'terrain'
+      raw === 'lyrics_stage' || raw === 'synthwave'
+        ? 'lyrics_stage'
+        : raw === 'liquid_glass' || raw === 'terrain'
           ? 'liquid_glass'
           : 'blob';
     StorageService.saveVisualizerMode(safeMode);
@@ -510,6 +502,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       waveEffectIntensity: activeWaveIntensity,
       bassBoomThreshold: activeBoomThreshold,
       bassBoomIntensity: activeBoomIntensity,
+      ...(safeMode === 'lyrics_stage' ? { isLyricsOpen: false } : {}),
     });
   },
 

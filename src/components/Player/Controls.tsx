@@ -127,22 +127,9 @@ export const Controls: React.FC = React.memo(() => {
         />
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight">
-              {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
-            </h4>
-            {currentTrack?.sourceType === 'system' && (
-              <span className="text-[9px] font-mono uppercase tracking-wider px-1.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex-shrink-0">
-                LIVE
-              </span>
-            )}
-            {isSpotifyConnected && (
-              <span className="text-[9px] font-mono tracking-wider px-1.5 rounded bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30 flex items-center gap-1 flex-shrink-0">
-                <span className="w-1 h-1 rounded-full bg-[#1DB954]" />
-                SYNC
-              </span>
-            )}
-          </div>
+          <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight">
+            {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
+          </h4>
           <p className="font-editorial-serif italic text-white/70 text-[14px] truncate mt-0.5 leading-tight">
             {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
           </p>

@@ -59,6 +59,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     toggleLivingAlbumBackdrop,
     floatingLyricsStrip,
     toggleFloatingLyricsStrip,
+    isCoverFlowOpen,
   } = useAestheticStore(
     useShallow((s) => ({
       edgeLightMode: s.edgeLightMode,
@@ -69,10 +70,12 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
       toggleLivingAlbumBackdrop: s.toggleLivingAlbumBackdrop,
       floatingLyricsStrip: s.floatingLyricsStrip,
       toggleFloatingLyricsStrip: s.toggleFloatingLyricsStrip,
+      isCoverFlowOpen: s.isCoverFlowOpen,
     }))
   );
 
   const {
+    visualizerMode,
     is8DAudioActive,
     toggle8DAudio,
     isCrossfadeActive,
@@ -90,6 +93,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     setCommandPaletteOpen,
   } = usePlayerStore(
     useShallow((s) => ({
+      visualizerMode: s.visualizerMode,
       is8DAudioActive: s.is8DAudioActive,
       toggle8DAudio: s.toggle8DAudio,
       isCrossfadeActive: s.isCrossfadeActive,
@@ -107,6 +111,9 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
       setCommandPaletteOpen: s.setCommandPaletteOpen,
     }))
   );
+
+  const showLivingBackdropSwitch = !isCoverFlowOpen && visualizerMode === 'blob';
+  const showFloatingLyricsSwitch = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
 
   const cycleReverb = () => {
     const order = ['off', 'studio', 'club', 'concert', 'cathedral'] as const;
@@ -196,66 +203,70 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
               Escenario visual
             </span>
 
-            {/* Fondo Vivo (Kawarp) */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={livingAlbumBackdrop}
-              onClick={toggleLivingAlbumBackdrop}
-              className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Image className="w-4 h-4 text-white/75 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold text-white">Fondo vivo de portada</div>
-                  <div className="text-[11px] text-white/50 truncate">Desactivado por defecto · Kawarp detrás</div>
-                </div>
-              </div>
-              <span
-                aria-hidden="true"
-                className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
-                  livingAlbumBackdrop ? 'bg-[#34c759]' : 'bg-white/[0.16]'
-                }`}
+            {/* Fondo Vivo (Kawarp) — solo cuando el visualizador activo no trae su propio Kawarp */}
+            {showLivingBackdropSwitch && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={livingAlbumBackdrop}
+                onClick={toggleLivingAlbumBackdrop}
+                className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
               >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Image className="w-4 h-4 text-white/75 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-semibold text-white">Fondo vivo de portada</div>
+                    <div className="text-[11px] text-white/50 truncate">Kawarp detrás de Rainbow Void</div>
+                  </div>
+                </div>
                 <span
-                  className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
-                    livingAlbumBackdrop ? 'translate-x-[18px]' : 'translate-x-0'
+                  aria-hidden="true"
+                  className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+                    livingAlbumBackdrop ? 'bg-[#34c759]' : 'bg-white/[0.16]'
                   }`}
-                />
-              </span>
-            </button>
+                >
+                  <span
+                    className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+                      livingAlbumBackdrop ? 'translate-x-[18px]' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            )}
 
-            {/* Letras Flotantes */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={floatingLyricsStrip}
-              onClick={toggleFloatingLyricsStrip}
-              className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <AlignCenter className="w-4 h-4 text-white/75 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold text-white">Letras flotantes</div>
-                  <div className="text-[11px] text-white/50 truncate">Muestra el verso actual sobre la escena</div>
-                </div>
-              </div>
-              <span
-                aria-hidden="true"
-                className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
-                  floatingLyricsStrip ? 'bg-[#34c759]' : 'bg-white/[0.16]'
-                }`}
+            {/* Letras Flotantes — oculto en Letras Líquidas y Cover Flow para evitar superposición */}
+            {showFloatingLyricsSwitch && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={floatingLyricsStrip}
+                onClick={toggleFloatingLyricsStrip}
+                className="w-full min-h-[42px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
               >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlignCenter className="w-4 h-4 text-white/75 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-semibold text-white">Letras flotantes</div>
+                    <div className="text-[11px] text-white/50 truncate">Muestra el verso actual sobre la escena</div>
+                  </div>
+                </div>
                 <span
-                  className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
-                    floatingLyricsStrip ? 'translate-x-[18px]' : 'translate-x-0'
+                  aria-hidden="true"
+                  className={`relative h-[26px] w-[44px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+                    floatingLyricsStrip ? 'bg-[#34c759]' : 'bg-white/[0.16]'
                   }`}
-                />
-              </span>
-            </button>
+                >
+                  <span
+                    className={`block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition-transform duration-200 ${
+                      floatingLyricsStrip ? 'translate-x-[18px]' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            )}
 
             {/* Edge Light 25 Nodos */}
-            <div className="pt-1.5 border-t border-white/[0.08] space-y-1.5">
+            <div className={`${showLivingBackdropSwitch || showFloatingLyricsSwitch ? 'pt-1.5 border-t border-white/[0.08]' : ''} space-y-1.5`}>
               <div className="flex items-center gap-2 px-1 text-[12px] font-semibold text-white/85">
                 <ScanLine className="w-3.5 h-3.5 text-white/70" />
                 <span>Luces de borde (Edge Light)</span>

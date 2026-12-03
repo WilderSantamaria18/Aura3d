@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import { ArrowRight, Sparkles, Grid, Droplets, Layers } from 'lucide-react';
+import { ArrowRight, Sparkles, AlignLeft, Droplets, Layers } from 'lucide-react';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { STUDIO_MOODS, useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
 import { Scene3D, motionForced, setForceMotion, systemReducedMotion } from './pro/ProParts';
@@ -14,7 +14,7 @@ interface StudioAnatomyBandProps {
 
 const PREVIEW_SCENES = [
   { id: 'void', label: 'Rainbow Void', desc: 'Núcleo líquido con aura orgánica', icon: Sparkles },
-  { id: 'synthwave', label: 'Synthwave 3D', desc: 'Horizonte Outrun y rejilla en perspectiva', icon: Grid },
+  { id: 'lyrics_stage', label: 'Letras Líquidas', desc: 'Escenario editorial de letras sincronizadas', icon: AlignLeft },
   { id: 'liquid_glass', label: 'Cristal Líquido', desc: 'Escenario Liquid Glass para Spotify y YouTube', icon: Droplets },
   { id: 'flow', label: 'Cover Flow', desc: 'Portadas 3D, vinilo y Spotify en vivo', icon: Layers },
 ] as const;
@@ -71,7 +71,7 @@ export const StudioAnatomyBand: React.FC<StudioAnatomyBandProps> = ({
         >
           <span>RAINBOW VOID</span>
           <span className="font-editorial-serif italic text-white/25">Kawarp Líquido</span>
-          <span>SYNTHWAVE 3D</span>
+          <span>LETRAS LÍQUIDAS</span>
           <span className="font-editorial-serif italic text-white/25">Spotify en vivo</span>
           <span>CRISTAL LÍQUIDO</span>
           <span className="font-editorial-serif italic text-white/25">Cover Flow</span>

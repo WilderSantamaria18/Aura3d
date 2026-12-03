@@ -1,16 +1,14 @@
 import React from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
-import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 
 /**
- * LivingAlbumBackdrop — Fondo Kawarp Líquido Global para TODOS los Visualizadores
+ * LivingAlbumBackdrop — Fondo Kawarp Líquido Global para Rainbow Void.
  *
  * Funde la portada del álbum actual en dos capas contrarrotantes difuminadas y saturadas
- * detrás de Rainbow Void, Synthwave 3D y Terreno 3D. Cede automáticamente si el usuario
- * elige un fondo personalizado de 4K en Wallpaper Studio, y aplica Pause-on-Idle real.
+ * detrás de Rainbow Void. Cristal Líquido y Letras Líquidas pintan su propio escenario Kawarp.
  */
 export const LivingAlbumBackdrop: React.FC = React.memo(() => {
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
@@ -22,18 +20,15 @@ export const LivingAlbumBackdrop: React.FC = React.memo(() => {
   const hasStarted = usePlayerStore((s) => s.hasStarted);
   const visualizerMode = usePlayerStore((s) => s.visualizerMode);
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
-  const currentWallpaper = useWallpaperStore((s) => s.currentWallpaper);
   const palette = useChameleonPalette();
 
-  // No duplicar capas GPU cuando Cover Flow / Video Theater están encima, Cristal Líquido pinta su propio fondo
-  // o el usuario tiene un wallpaper 4K activo.
   if (
     !livingAlbumBackdrop ||
     !hasStarted ||
-    currentWallpaper ||
     isCoverFlowOpen ||
     isVideoTheaterOpen ||
-    visualizerMode === 'liquid_glass'
+    visualizerMode === 'liquid_glass' ||
+    visualizerMode === 'lyrics_stage'
   ) {
     return null;
   }
