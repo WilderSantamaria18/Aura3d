@@ -26,6 +26,7 @@ import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
+import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
 import { IOS_EASE } from '../../motion/iosSprings';
 import type { EnhancedLyricLine } from '../../types/lyrics';
@@ -89,7 +90,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     adjustLyricsOffset,
     setLyricsOffset,
     lyricsAutoScroll,
-    setVideoTheaterOpen,
+    isSidebarOpen,
+    isVisualizerSettingsOpen,
     blobSettings,
     updateBlobSettings,
   } = usePlayerStore(
@@ -105,7 +107,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
       adjustLyricsOffset: s.adjustLyricsOffset,
       setLyricsOffset: s.setLyricsOffset,
       lyricsAutoScroll: s.lyricsAutoScroll,
-      setVideoTheaterOpen: s.setVideoTheaterOpen,
+      isSidebarOpen: s.isSidebarOpen,
+      isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
       blobSettings: s.blobSettings,
       updateBlobSettings: s.updateBlobSettings,
     }))
@@ -133,6 +136,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
   const [isUserScrolling, setIsUserScrolling] = useState(false);
   const [copiedLineIndex, setCopiedLineIndex] = useState<number | null>(null);
+  const [showInlineVideo, setShowInlineVideo] = useState(false);
 
   // Configuración viva desde VisualizerPanel / barra editorial rápida
   const stageFont: StageFontId =
@@ -177,6 +181,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         Boolean(currentTrack.youtubeId) ||
         currentTrack.id?.startsWith('yt_'))
   );
+  const isInlineVideoActive = showInlineVideo && isVideoTrack;
+  const videoObscuredByPanel = isSidebarOpen || isVisualizerSettingsOpen;
 
   // Romanización / Furigana bajo demanda para ventana visible alrededor del verso activo
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
@@ -359,7 +365,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
       <div className="relative z-20 flex-1 w-full max-w-[1380px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col md:flex-row items-center justify-center gap-6 lg:gap-14 min-h-0 overflow-hidden">
-        {/* Columna Izquierda: Carátula Holográfica 3D + Metadata Editorial + Barra Rápida (md+) */}
+        {/* Columna Izquierda: Carátula Holográfica 3D o Video 16:9 en sitio + Barra Rápida (md+) */}
         <AnimatePresence initial={false}>
           {showSleeve && (
             <motion.aside
@@ -368,34 +374,65 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -24, scale: 0.96 }}
               transition={{ duration: 0.42, ease: IOS_EASE.out }}
-              className="hidden md:flex flex-col items-center justify-center w-[290px] lg:w-[350px] xl:w-[400px] flex-shrink-0 select-none"
+              className={`hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
+                isInlineVideoActive
+                  ? 'w-[360px] lg:w-[460px] xl:w-[540px]'
+                  : 'w-[290px] lg:w-[350px] xl:w-[400px]'
+              }`}
             >
               <AnimatePresence mode="wait">
-                <motion.div
-                  key={coverKey}
-                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.96 }}
-                  transition={{ duration: 0.38, ease: IOS_EASE.out }}
-                  className="w-full flex flex-col items-center"
-                >
-                  <HolographicAlbumSleeve
-                    coverUrl={coverUrl}
-                    title={title}
-                    artist={artist}
-                    isPlaying={isPlaying}
-                    accentColor={activeColor}
-                    palette={palette}
-                    isVideoTrack={isVideoTrack}
-                    onShowVideo={() => setVideoTheaterOpen(true)}
-                    size="large"
-                  />
-                </motion.div>
+                {isInlineVideoActive ? (
+                  <motion.div
+                    key={`inline-video-${coverKey}`}
+                    initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -8 }}
+                    transition={{ duration: 0.32, ease: IOS_EASE.out }}
+                    onAnimationComplete={() => {
+                      window.dispatchEvent(new Event('aura:sync-yt-slot'));
+                    }}
+                    className="w-full glassify-surface rounded-[24px] p-1.5"
+                    style={{
+                      boxShadow: `0 24px 64px -16px rgba(0,0,0,0.82), 0 0 34px ${activeColor}28, var(--liquify-bevel)`,
+                    }}
+                  >
+                    <div className="relative w-full aspect-video rounded-[18px] overflow-hidden bg-black">
+                      <GlobalYouTubePlayer
+                        showVideoInPlayer={true}
+                        interactive={!videoObscuredByPanel}
+                        className="w-full h-full"
+                        borderRadius="18px"
+                        zIndex={videoObscuredByPanel ? 8 : 25}
+                      />
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key={coverKey}
+                    initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                    transition={{ duration: 0.38, ease: IOS_EASE.out }}
+                    className="w-full flex flex-col items-center"
+                  >
+                    <HolographicAlbumSleeve
+                      coverUrl={coverUrl}
+                      title={title}
+                      artist={artist}
+                      isPlaying={isPlaying}
+                      accentColor={activeColor}
+                      palette={palette}
+                      isVideoTrack={isVideoTrack}
+                      onShowVideo={() => setShowInlineVideo(true)}
+                      size="large"
+                    />
+                  </motion.div>
+                )}
               </AnimatePresence>
 
               {/* Reflejo de suelo sutil */}
               <div
-                className="w-48 h-3.5 rounded-full blur-2xl opacity-35 mx-auto -mt-1.5 mb-3 pointer-events-none"
+                className="w-48 h-3.5 rounded-full blur-2xl opacity-35 mx-auto mt-1 mb-3 pointer-events-none"
                 style={{ background: activeColor }}
               />
 
@@ -546,11 +583,25 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 {isVideoTrack && (
                   <button
                     type="button"
-                    onClick={() => setVideoTheaterOpen(true)}
-                    className="mt-2.5 w-full py-2 px-3 rounded-2xl ios-glass-tile ios-press text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    onClick={() => setShowInlineVideo((prev) => !prev)}
+                    aria-pressed={isInlineVideoActive}
+                    className={`mt-2.5 w-full py-2 px-3 rounded-2xl ios-press text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                      isInlineVideoActive
+                        ? 'ios-pill-active'
+                        : 'ios-glass-tile text-white'
+                    }`}
                   >
-                    <Video className="w-3.5 h-3.5 text-white/85" />
-                    <span>Ver Video Musical</span>
+                    {isInlineVideoActive ? (
+                      <>
+                        <Disc3 className="w-3.5 h-3.5" />
+                        <span>Volver a Portada</span>
+                      </>
+                    ) : (
+                      <>
+                        <Video className="w-3.5 h-3.5 text-white/85" />
+                        <span>Ver Video</span>
+                      </>
+                    )}
                   </button>
                 )}
               </div>
@@ -587,6 +638,19 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             >
               Aa
             </button>
+            {isVideoTrack && (
+              <button
+                type="button"
+                onClick={() => setShowInlineVideo((prev) => !prev)}
+                aria-label={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
+                aria-pressed={isInlineVideoActive}
+                className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+                  isInlineVideoActive ? 'ios-pill-active' : 'ios-glass-tile text-white/80'
+                }`}
+              >
+                {isInlineVideoActive ? <Disc3 className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleVocalMode}
@@ -599,6 +663,21 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Video 16:9 en sitio para móvil (< md) cuando el usuario activa Video */}
+        {isInlineVideoActive && (
+          <div className="md:hidden w-full max-w-[440px] glassify-surface rounded-[20px] p-1 shrink-0">
+            <div className="relative w-full aspect-video rounded-[16px] overflow-hidden bg-black">
+              <GlobalYouTubePlayer
+                showVideoInPlayer={true}
+                interactive={!videoObscuredByPanel}
+                className="w-full h-full"
+                borderRadius="16px"
+                zIndex={videoObscuredByPanel ? 8 : 25}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Columna Derecha (o Central si carátula oculta): Escenario Monumental Liquid-Lyrics */}
         <div className="relative flex-1 w-full h-full min-h-0 flex flex-col">

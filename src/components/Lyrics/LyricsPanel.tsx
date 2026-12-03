@@ -45,6 +45,7 @@ import { LyricsSettingsModal } from './LyricsSettingsModal';
 import { PlaceholderLines } from './PlaceholderLines';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
+import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 
 export type LyricsFontType = 'modern' | 'serif' | 'mono' | 'cursive' | 'display';
@@ -178,7 +179,6 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const vocalMode = usePlayerStore((s) => s.vocalMode);
   const toggleVocalMode = usePlayerStore((s) => s.toggleVocalMode);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const setVideoTheaterOpen = usePlayerStore((s) => s.setVideoTheaterOpen);
   const palette = useChameleonPalette();
   const isVideoTrack = Boolean(
     currentTrack &&
@@ -186,6 +186,8 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       Boolean(currentTrack.youtubeId) ||
       currentTrack.id?.startsWith('yt_'))
   );
+  const [showInlineVideo, setShowInlineVideo] = useState(false);
+  const isInlineVideoActive = showInlineVideo && isVideoTrack;
   const duration = usePlayerStore((s) => s.duration);
   const playerCurrentTime = usePlayerStore((s) => s.currentTime);
 
@@ -717,28 +719,53 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
         {/* Fullscreen Stage: Split View on md+, centered fluid stack on mobile */}
         <div className="flex-1 w-full max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-center gap-6 lg:gap-14 min-h-0 overflow-hidden z-20 my-auto">
-          {/* Left Column: Holographic 3D Album Sleeve & Audio Stage Card (md+) */}
-          <div className="hidden md:flex flex-col items-center justify-center w-[300px] lg:w-[380px] xl:w-[440px] flex-shrink-0 select-none">
-            <HolographicAlbumSleeve
-              coverUrl={coverUrl || currentTrack?.coverUrl}
-              title={title}
-              artist={artist}
-              isPlaying={isPlaying}
-              accentColor={activeColor}
-              palette={palette}
-              isVideoTrack={isVideoTrack}
-              onShowVideo={() => setVideoTheaterOpen(true)}
-              size="large"
-            />
+          {/* Left Column: Holographic 3D Album Sleeve OR Inline 16:9 Video in-place (md+) */}
+          <div
+            className={`hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
+              isInlineVideoActive
+                ? 'w-[360px] lg:w-[460px] xl:w-[540px]'
+                : 'w-[300px] lg:w-[380px] xl:w-[440px]'
+            }`}
+          >
+            {isInlineVideoActive ? (
+              <div
+                className="w-full glassify-surface rounded-[24px] p-1.5"
+                style={{
+                  boxShadow: `0 24px 64px -16px rgba(0,0,0,0.82), 0 0 34px ${activeColor}28, var(--liquify-bevel)`,
+                }}
+              >
+                <div className="relative w-full aspect-video rounded-[18px] overflow-hidden bg-black">
+                  <GlobalYouTubePlayer
+                    showVideoInPlayer={true}
+                    interactive={!isSettingsModalOpen}
+                    className="w-full h-full"
+                    borderRadius="18px"
+                    zIndex={isSettingsModalOpen ? 45 : 56}
+                  />
+                </div>
+              </div>
+            ) : (
+              <HolographicAlbumSleeve
+                coverUrl={coverUrl || currentTrack?.coverUrl}
+                title={title}
+                artist={artist}
+                isPlaying={isPlaying}
+                accentColor={activeColor}
+                palette={palette}
+                isVideoTrack={isVideoTrack}
+                onShowVideo={() => setShowInlineVideo(true)}
+                size="large"
+              />
+            )}
 
             {/* Ambient floor glow / reflection */}
             <div
-              className="w-52 h-4 rounded-full blur-2xl opacity-40 mx-auto -mt-2 mb-2 pointer-events-none"
+              className="w-52 h-4 rounded-full blur-2xl opacity-40 mx-auto mt-1 mb-2 pointer-events-none"
               style={{ background: activeColor }}
             />
 
-            {/* Track Info & Pro Harmonics Stage Pill */}
-            <div className="w-full mt-3 text-left px-2">
+            {/* Track Info & Inline Video Toggle */}
+            <div className="w-full mt-2 text-left px-2">
               <h3 className="font-aesthetic text-2xl lg:text-[26px] font-bold text-white tracking-[-0.03em] leading-[1.12] truncate drop-shadow-md">
                 {title}
               </h3>
@@ -751,15 +778,27 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 </p>
               )}
 
-              {/* Video Theater Trigger if track has video */}
+              {/* Toggle Video / Portada en sitio (sin abrir otro modal) */}
               {isVideoTrack && (
                 <button
                   type="button"
-                  onClick={() => setVideoTheaterOpen(true)}
-                  className="mt-3 w-full py-2.5 px-3 rounded-2xl ios-glass-tile ios-press text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => setShowInlineVideo((prev) => !prev)}
+                  aria-pressed={isInlineVideoActive}
+                  className={`mt-3 w-full py-2.5 px-3 rounded-2xl ios-press text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    isInlineVideoActive ? 'ios-pill-active' : 'ios-glass-tile text-white'
+                  }`}
                 >
-                  <Video className="w-4 h-4 text-white/85" />
-                  <span>Ver Video Musical</span>
+                  {isInlineVideoActive ? (
+                    <>
+                      <Disc3 className="w-4 h-4" />
+                      <span>Volver a Portada</span>
+                    </>
+                  ) : (
+                    <>
+                      <Video className="w-4 h-4 text-white/85" />
+                      <span>Ver Video</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>

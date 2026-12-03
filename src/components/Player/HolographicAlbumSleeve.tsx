@@ -341,8 +341,8 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
               e.stopPropagation();
               onShowVideo();
             }}
-            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-1 rounded-full bg-black/80 text-cyan-300 hover:text-white border border-cyan-400/40 hover:border-cyan-400 backdrop-blur-md transition-all active:scale-95 shadow-lg z-20 cursor-pointer"
-            title="Ver video de YouTube"
+            className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 text-white/92 hover:bg-white hover:text-[#05080f] border border-white/25 transition-colors active:scale-95 shadow-lg z-20 cursor-pointer"
+            title="Cambiar a video en este espacio"
           >
             <Eye className="w-3.5 h-3.5" />
             <span className="text-[10px] font-bold">Video</span>
