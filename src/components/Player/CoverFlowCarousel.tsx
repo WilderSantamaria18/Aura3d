@@ -1105,9 +1105,14 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 key={`${centeredItem.id}-${i}-${line.text}`}
                 ref={isActive ? activeLyricRef : undefined}
                 type="button"
-                onClick={() => {
-                  if (hasRealLyrics && onSeekLyric) onSeekLyric(line.time);
-                  else setDemoLineIdx(i);
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (hasRealLyrics && onSeekLyric) {
+                    const targetTime = Math.max(0, Number(line.time) || 0);
+                    onSeekLyric(targetTime);
+                  } else {
+                    setDemoLineIdx(i);
+                  }
                 }}
                 style={{
                   '--lyric-blur': `${blurPx}px`,

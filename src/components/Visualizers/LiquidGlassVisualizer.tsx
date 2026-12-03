@@ -135,7 +135,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
   // Ref de configuración viva para el bucle Canvas sin reiniciar RAF al mover sliders
   const liveRef = useRef<{
     isPlaying: boolean;
-    liquidStyle: 'prism' | 'horizon' | 'vinyl_glass' | 'monolith' | 'halo_pulse' | 'monograph';
+    liquidStyle: 'prism' | 'horizon' | 'vinyl_glass' | 'monolith' | 'halo_pulse' | 'monograph' | 'eclipse' | 'kinetic_bars';
     reactivity: number;
     glassIntensity: number;
     flowSpeed: number;
@@ -256,7 +256,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
     let phase = 0;
     let vinylAngle = 0;
     let vinylVel = 0;
-    // Pesos de morph suave entre modos (prism / horizon / vinyl_glass / monolith / halo_pulse / monograph)
+    // Pesos de morph suave entre modos
     const modeWeights = {
       prism: liveRef.current.liquidStyle === 'prism' ? 1 : 0,
       horizon: liveRef.current.liquidStyle === 'horizon' ? 1 : 0,
@@ -264,6 +264,8 @@ export const LiquidGlassVisualizer: React.FC = () => {
       monolith: liveRef.current.liquidStyle === 'monolith' ? 1 : 0,
       halo_pulse: liveRef.current.liquidStyle === 'halo_pulse' ? 1 : 0,
       monograph: liveRef.current.liquidStyle === 'monograph' ? 1 : 0,
+      eclipse: liveRef.current.liquidStyle === 'eclipse' ? 1 : 0,
+      kinetic_bars: liveRef.current.liquidStyle === 'kinetic_bars' ? 1 : 0,
     };
 
     let width = window.innerWidth;
@@ -385,6 +387,8 @@ export const LiquidGlassVisualizer: React.FC = () => {
       modeWeights.monolith = lerp(modeWeights.monolith, cfg.liquidStyle === 'monolith' ? 1 : 0, morphRate);
       modeWeights.halo_pulse = lerp(modeWeights.halo_pulse, cfg.liquidStyle === 'halo_pulse' ? 1 : 0, morphRate);
       modeWeights.monograph = lerp(modeWeights.monograph, cfg.liquidStyle === 'monograph' ? 1 : 0, morphRate);
+      modeWeights.eclipse = lerp(modeWeights.eclipse, cfg.liquidStyle === 'eclipse' ? 1 : 0, morphRate);
+      modeWeights.kinetic_bars = lerp(modeWeights.kinetic_bars, cfg.liquidStyle === 'kinetic_bars' ? 1 : 0, morphRate);
 
       // ── CAPA 2: Modo específico con crossfade óptico (Cristal / Onda / Vinilo de Cristal) ──
       if (modeWeights.prism > 0.015) {
@@ -729,6 +733,71 @@ export const LiquidGlassVisualizer: React.FC = () => {
         drawSeismo(1.0, 0, `rgba(255, 255, 255, ${0.84 * gi})`, 1.75);
         ctx.restore();
       }
+
+      // ── CAPA 2G: Modo Eclipse Corona (anillo solar refractivo con prominencias armónicas) ──
+      if (modeWeights.eclipse > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.eclipse;
+        const coronaR = baseCoverRadius + 28 + bass * 18;
+
+        // Halo corona difuso exterior
+        const cGrad = ctx.createRadialGradient(cx, cy, coronaR * 0.78, cx, cy, coronaR * 1.95);
+        cGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        cGrad.addColorStop(0.28, rgba(curPrimary, 0.34 * gi));
+        cGrad.addColorStop(0.55, rgba(curSecondary, 0.16 * gi));
+        cGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, coronaR * 1.95, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Prominencias corona en 3 arcos armónicos contrarrotantes
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 3; k++) {
+          const rArc = coronaR + k * 14 + bass * (12 + k * 6);
+          const start = phase * (k % 2 === 0 ? 0.55 : -0.42) + k * 2.1;
+          const span = 1.15 + smoothBins[(k * 11) % BINS] * 1.35;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rArc, start, start + span);
+          ctx.strokeStyle = k === 0 ? `rgba(255,255,255,${0.72 * gi})` : rgba(k === 1 ? curPrimary : curSecondary, 0.52 * gi);
+          ctx.lineWidth = k === 0 ? 2.2 : 1.35;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // ── CAPA 2H: Modo Barras Cinéticas (espectro de cristal arquitectónico espejado) ──
+      if (modeWeights.kinetic_bars > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.kinetic_bars;
+        const barCount = 48;
+        const spanW = Math.min(width * 0.84, 960);
+        const startX = cx - spanW * 0.5;
+        const stepX = spanW / barCount;
+        const barW = Math.max(3, stepX * 0.46);
+        const maxH = Math.min(height * 0.24, 175);
+
+        for (let i = 0; i < barCount; i++) {
+          const norm = Math.abs((i / (barCount - 1)) * 2 - 1);
+          const binIdx = Math.min(BINS - 1, Math.floor(norm * (BINS * 0.7)));
+          const val = smoothBins[binIdx];
+          const h = Math.max(6, (0.08 + val * 0.92) * maxH * (1 - norm * 0.32));
+          const x = startX + i * stepX + (stepX - barW) * 0.5;
+
+          const bGrad = ctx.createLinearGradient(x, cy - h, x, cy + h);
+          bGrad.addColorStop(0, `rgba(255, 255, 255, ${0.78 * gi})`);
+          bGrad.addColorStop(0.45, rgba(curPrimary, 0.48 * gi));
+          bGrad.addColorStop(0.55, rgba(curSecondary, 0.42 * gi));
+          bGrad.addColorStop(1, `rgba(255, 255, 255, ${0.28 * gi})`);
+
+          ctx.fillStyle = bGrad;
+          ctx.beginPath();
+          ctx.roundRect(x, cy - h, barW, h * 2, barW * 0.5);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     };
 
     rafId = requestAnimationFrame(frame);
@@ -750,7 +819,9 @@ export const LiquidGlassVisualizer: React.FC = () => {
   return (
     <div
       ref={stageRef}
-      className="relative w-full h-full overflow-hidden select-none flex items-center justify-center bg-[#05070e]"
+      className={`relative w-full h-full overflow-hidden select-none flex items-center justify-center ${
+        hasExternalAtmosphere ? 'bg-transparent' : 'bg-[#05070e]'
+      }`}
     >
       {/* Fondo Kawarp líquido derivado de la portada (como Cover Flow) */}
       {!hasExternalAtmosphere && (

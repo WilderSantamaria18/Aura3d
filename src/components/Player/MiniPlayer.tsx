@@ -109,7 +109,7 @@ export const MiniPlayer: React.FC = () => {
     let cancelled = false;
     setIsSearchingSpotify(true);
     const timer = window.setTimeout(() => {
-      searchSpotifyTracks(q, 15)
+      searchSpotifyTracks(q, 10)
         .then((tracks) => {
           if (!cancelled) setSpotifyResults(tracks);
         })

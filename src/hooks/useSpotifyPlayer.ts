@@ -307,6 +307,7 @@ let isQueueFetchInFlight = false;
 let isPlaylistsFetchInFlight = false;
 let sharedPollTimer: ReturnType<typeof setInterval> | null = null;
 let lastPollTimestamp = 0;
+let lastSeekAtMs = 0;
 let backendDownUntil = 0;
 let consecutiveNetworkFailures = 0;
 
@@ -645,6 +646,11 @@ export const useSpotifyPlayer = () => {
         // Compensar la mitad del RTT HTTP (acotada a 400 ms) para alinear el progressMs al instante
         // de llegada; la latencia de salida de Spotify Connect (~1.4 s) se descuenta en getLyricTime().
         const reqEndMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        // Si el usuario hizo seek (p. ej. clic en una línea de letra) mientras esta petición viajaba,
+        // descartar la muestra obsoleta para no hacer saltar la letra hacia atrás.
+        if (!force && lastSeekAtMs > 0 && reqStartMs < lastSeekAtMs) {
+          return;
+        }
         const rttHalfMs = remotePlaying ? Math.min(400, Math.max(0, (reqEndMs - reqStartMs) * 0.5)) : 0;
         const reportedProgressMs = Math.max(
           0,
@@ -1012,14 +1018,21 @@ export const useSpotifyPlayer = () => {
     async (positionMs: number) => {
       try {
         const clampedMs = Math.max(0, Math.round(positionMs));
-        feedPlaybackClock(clampedMs / 1000, usePlayerStore.getState().isPlaying, true);
-        const res = await spotifyFetch('/seek', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ position_ms: clampedMs }),
-        });
+        const targetSec = clampedMs / 1000;
+        lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
+        usePlayerStore.getState().setCurrentTime(targetSec);
+        const res = await spotifyFetch(
+          '/seek',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ position_ms: clampedMs }),
+          },
+          { bypassBackoff: true }
+        );
         if (res.ok) {
-          setTimeout(() => void pollCurrentTrack(true), 250);
+          setTimeout(() => void pollCurrentTrack(true), 450);
         }
       } catch (err) {
         reportTransportError('Seek', err);
@@ -1233,12 +1246,22 @@ export const useSpotifyPlayer = () => {
     [reportTransportError]
   );
 
-  const searchSpotifyTracks = useCallback(async (query: string, limit = 15): Promise<Track[]> => {
+  const searchSpotifyTracks = useCallback(async (query: string, limit = 10): Promise<Track[]> => {
     const q = query.trim();
     if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) return [];
+    const safeLimit = Math.min(10, Math.max(1, limit));
     try {
-      const res = await spotifyFetch(`/search?q=${encodeURIComponent(q)}&limit=${limit}`);
-      if (!res.ok) return [];
+      const res = await spotifyFetch(
+        `/search?q=${encodeURIComponent(q)}&limit=${safeLimit}`,
+        {},
+        { bypassBackoff: true }
+      );
+      if (!res.ok) {
+        if (res.status === 403) {
+          emitCatalogUpdate({ needsReauth: true });
+        }
+        return [];
+      }
       const data = await res.json();
       const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
       return rawList

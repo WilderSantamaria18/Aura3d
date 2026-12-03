@@ -46,7 +46,7 @@ export const useVisualizer = (smoothingFactor = 0.2, options: UseVisualizerOptio
   // Picos recientes por banda (auto-gain) y estado del detector de bombo
   const peaksRef = useRef({ bass: 1e-9, mids: 1e-9, highs: 1e-9 });
   const kickRef = useRef({ prev: 0, fluxAvg: 0, last: -1e9 });
-  const streamingRef = useRef({ trackKey: '', seed: 0, lastStep: -1 });
+  const streamingRef = useRef({ trackKey: '', seed: 0, lastStep: -1, lastClockSec: -1, stagnantFrames: 0 });
   const smoothedRef = useRef<SmoothedAudioData>({
     bass: 0,
     mids: 0,
@@ -116,18 +116,27 @@ export const useVisualizer = (smoothingFactor = 0.2, options: UseVisualizerOptio
     if (sum === 0) {
       if (playerState.isPlaying) {
         const now = performance.now();
-        // El reloj compartido interpola YouTube/Spotify sin saltos hacia atrás entre sondeos.
-        const timeSec = getPlaybackTime(now);
+        // El reloj compartido interpola YouTube/Spotify; si se estanca (>3 frames sin avanzar
+        // mientras isPlaying es true), continuar con reloj monotónico para que el Void jamás se congele.
+        const rawClockSec = getPlaybackTime(now);
+        const proxy = streamingRef.current;
+        if (Math.abs(rawClockSec - proxy.lastClockSec) < 1e-4) {
+          proxy.stagnantFrames += 1;
+        } else {
+          proxy.lastClockSec = rawClockSec;
+          proxy.stagnantFrames = 0;
+        }
+        const timeSec = proxy.stagnantFrames >= 3 ? now * 0.001 : rawClockSec;
         const bpm = playerState.currentTrack?.bpm || playerState.spotifyBpm || 124;
         const bps = bpm / 60; // Beats per second
         const currentBeat = timeSec * bps;
 
         const trackKey = playerState.currentTrack?.spotifyUri || playerState.currentTrack?.youtubeId || playerState.currentTrack?.id || 'stream';
-        const proxy = streamingRef.current;
         if (proxy.trackKey !== trackKey) {
           proxy.trackKey = trackKey;
           proxy.seed = hashTrackKey(trackKey);
           proxy.lastStep = -1;
+          proxy.stagnantFrames = 0;
         }
 
         const energyMultiplier = Math.max(0.75, Math.min(1.35, playerState.spotifyEnergy || 0.95));

@@ -375,10 +375,10 @@ export const RainbowBlobVisualizer: React.FC = () => {
       const sens = (bs.scaleSensitivity ?? 1.40) * audioSens;
       const baseScale = 0.75 + idleBreathing;
 
-      // El pulso continuo y el resorte del kick entregan una respuesta dinámica completa
+      // El pulso continuo y el resorte del kick entregan una respuesta dinámica viva y palpable
       const bassContribution = isEarLikeShape
-        ? (sBass * 0.085 * kickIntensity + sMids * 0.025 + sTreble * 0.015 + kickSpringRebound)
-        : (sBass * (0.09 + boostVal * 0.025) + kickSpringRebound);
+        ? (sBass * 0.145 * kickIntensity + sMids * 0.038 + sTreble * 0.022 + kickSpringRebound * 1.45)
+        : (sBass * (0.14 + boostVal * 0.032) + kickSpringRebound * 1.45);
 
       const totalScale = (baseScale + bassContribution) * sens;
       const clampedScale = Math.min(1.95, Math.max(0.40, totalScale));
@@ -1103,13 +1103,18 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
   const containerPosX = isSunset ? 50 : blobSettings.posX;
   const containerPosY = isSunset ? 43.5 : blobSettings.posY;
+  const hasAtmosphereActive = Boolean(
+    blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
+  );
 
   return (
     <div
       className="absolute inset-0 w-full h-full overflow-hidden select-none"
       style={{
-        background:
-          'radial-gradient(circle at 50% 48%, rgba(var(--album-primary-rgb), 0.12) 0%, rgba(var(--album-surface-rgb), 0.16) 34%, rgba(5, 7, 13, 0.72) 68%, rgba(2, 4, 8, 0.92) 100%)',
+        // Cuando hay una atmósfera de fondo activa, mantener el escenario transparente para no tapar AtmosphereBackground (z-[2])
+        background: hasAtmosphereActive
+          ? 'transparent'
+          : 'radial-gradient(circle at 50% 48%, rgba(var(--album-primary-rgb), 0.12) 0%, rgba(var(--album-surface-rgb), 0.16) 34%, rgba(5, 7, 13, 0.72) 68%, rgba(2, 4, 8, 0.92) 100%)',
       }}
     >
       {/* Contenedor Principal Circular (Z-Index: 10) */}

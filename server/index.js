@@ -2144,24 +2144,45 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
 });
 
 /**
- * GET /api/spotify/search?q=<query>&limit=15
- * Busca canciones directamente en el catálogo real de Spotify
+ * GET /api/spotify/search?q=<query>&limit=10
+ * Busca canciones directamente en el catálogo real de Spotify.
+ * Nota Spotify Web API 2026 (Dev Mode): el parámetro `limit` máximo permitido en /search es 10.
  */
 app.get('/api/spotify/search', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const q = String(req.query.q || '').trim();
-  const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 15));
+  const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 10));
   if (!q || q.length < 2) {
     return res.json({ tracks: [] });
   }
 
   const encoded = encodeURIComponent(q);
-  const result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=${limit}`);
+  let result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=${limit}`);
   if (result.status === 401) {
-    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada', tracks: [] });
   }
 
-  const rawItems = Array.isArray(result.data?.tracks?.items) ? result.data.tracks.items : [];
+  // Fallback automático si Spotify rechaza el límite o mercado en modo desarrollo
+  if (result.status === 400) {
+    console.warn('[Spotify Search] 400 con limit=' + limit + ', reintentando con limit=5:', result.data);
+    result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=5`);
+  }
+
+  if (result.status !== 200) {
+    const apiErr = result.data?.error?.message || result.data?.error || `HTTP ${result.status}`;
+    console.warn('[Spotify Search] Error:', result.status, apiErr);
+    return res.status(result.status >= 400 && result.status < 600 ? result.status : 502).json({
+      tracks: [],
+      error: String(apiErr),
+      requiresReauth: result.status === 403,
+    });
+  }
+
+  const rawItems = Array.isArray(result.data?.tracks?.items)
+    ? result.data.tracks.items
+    : Array.isArray(result.data?.items)
+      ? result.data.items
+      : [];
   const seen = new Set();
   const tracks = [];
   for (const raw of rawItems) {

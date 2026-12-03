@@ -507,7 +507,7 @@ export interface BlobCustomSettings {
   warpFovKick?: number;
   warpTwist?: number;
   // ── Liquid Glass Stage Visualizer Settings ──
-  liquidStyle?: 'prism' | 'horizon' | 'vinyl_glass' | 'monolith' | 'halo_pulse' | 'monograph';
+  liquidStyle?: 'prism' | 'horizon' | 'vinyl_glass' | 'monolith' | 'halo_pulse' | 'monograph' | 'eclipse' | 'kinetic_bars';
   liquidReactivity?: number;
   liquidGlassIntensity?: number;
   liquidFlowSpeed?: number;

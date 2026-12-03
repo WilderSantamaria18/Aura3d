@@ -76,11 +76,18 @@ export const HeaderBar: React.FC = () => {
   );
 
   const { toggleMicrophone, playRadioStation } = useAudioPlayerActions();
-  const { connectSpotify, disconnectSpotify } = useSpotifyPlayer();
+  const {
+    connectSpotify,
+    disconnectSpotify,
+    isSpotifyPremium,
+    spotifyContextUri,
+    playSpotifyDJ,
+    next: nextSpotify,
+  } = useSpotifyPlayer();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPipActive, setIsPipActive] = useState(false);
 
-  type HeaderMenuType = 'visualizers' | 'sources' | 'control_center' | null;
+  type HeaderMenuType = 'visualizers' | 'sources' | 'control_center' | 'dj' | null;
   const [activeMenu, setActiveMenu] = useState<HeaderMenuType>(null);
   const menuRef = useRef<HTMLElement>(null);
 
@@ -198,6 +205,83 @@ export const HeaderBar: React.FC = () => {
                 </span>
               )}
             </button>
+
+            {/* Botón independiente AI DJ (exclusivo cuentas Spotify Premium, fuera de la Biblioteca) */}
+            {isSpotifyConnected && isSpotifyPremium && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => handleToggleMenu('dj')}
+                  aria-expanded={activeMenu === 'dj'}
+                  aria-label="Cabina Spotify AI DJ (Premium)"
+                  title="Spotify AI DJ (Fabi / X · Exclusivo Premium)"
+                  className={`${navPillClass(
+                    activeMenu === 'dj' || spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq',
+                    'sm'
+                  )} relative`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">DJ</span>
+                  {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954] shrink-0" />
+                  )}
+                </button>
+
+                {activeMenu === 'dj' && (
+                  <div
+                    role="dialog"
+                    aria-label="Cabina Spotify AI DJ"
+                    className="fixed inset-x-3 top-16 max-w-[310px] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2.5 sm:w-[304px] ios-glass-sheet rounded-[24px] p-3.5 z-50 text-white"
+                  >
+                    <div className="spotify-mix-monograph rounded-[18px] p-3.5 space-y-3 relative overflow-hidden">
+                      <div className="relative z-10 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[9.5px] font-mono tracking-[0.14em] uppercase text-white/60">
+                            SPOTIFY PREMIUM · AI DJ
+                          </p>
+                          <h4 className="font-aesthetic text-[16px] text-white leading-tight">
+                            DJ Fabi / X
+                          </h4>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border ${
+                            spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+                              ? 'bg-[#1DB954]/20 border-[#1DB954]/50 text-[#1DB954]'
+                              : 'bg-white/10 border-white/20 text-white/80'
+                          }`}
+                        >
+                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' ? 'EN VIVO' : 'LISTO'}
+                        </span>
+                      </div>
+                      <p className="relative z-10 text-[11.5px] text-white/70 leading-relaxed">
+                        Mezclas y selección aleatoria inteligente de Spotify sin salir de tu visualizador activo.
+                      </p>
+                      <div className="relative z-10 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void playSpotifyDJ();
+                            setActiveMenu(null);
+                          }}
+                          className="flex-1 h-9 rounded-full bg-white text-[#05080f] text-xs font-bold cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
+                        >
+                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+                            ? 'Reiniciar DJ'
+                            : 'Iniciar DJ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void nextSpotify()}
+                          className="h-9 px-3 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer active:scale-95 transition-all"
+                        >
+                          Siguiente
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </nav>
         </div>
 
