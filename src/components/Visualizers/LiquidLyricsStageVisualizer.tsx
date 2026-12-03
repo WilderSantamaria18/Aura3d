@@ -157,6 +157,9 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [videoLayout, setVideoLayout] = useState<VideoLayoutId>('split');
   const [controlsHidden, setControlsHidden] = useState(false);
+  const [videoControlsAwake, setVideoControlsAwake] = useState(true);
+  const controlsHoverRef = useRef(false);
+  const videoControlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stageFont: StageFontId =
     blobSettings.lyricsStageFont === 'serif' || blobSettings.lyricsStageFont === 'mono'
@@ -209,14 +212,64 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const isCentered = stageAlign === 'center' || !showSleeve || isStackedVideo;
   const videoObscuredByPanel = isSidebarOpen || isVisualizerSettingsOpen || isMiniPlayerOpen;
 
-  // Resincronizar el portal de YouTube cada vez que cambia el layout del video o visibilidad de controles
+  // Auto-ocultar controles tras 3.2s de inactividad cuando el video está activo
+  const scheduleVideoControlsHide = useCallback(() => {
+    if (videoControlsTimerRef.current) clearTimeout(videoControlsTimerRef.current);
+    videoControlsTimerRef.current = setTimeout(() => {
+      if (!controlsHoverRef.current) {
+        setVideoControlsAwake(false);
+      }
+    }, 3200);
+  }, []);
+
+  const wakeVideoControls = useCallback(() => {
+    if (!isInlineVideoActive) return;
+    setVideoControlsAwake(true);
+    scheduleVideoControlsHide();
+  }, [isInlineVideoActive, scheduleVideoControlsHide]);
+
+  useEffect(() => {
+    if (!isInlineVideoActive) {
+      if (videoControlsTimerRef.current) clearTimeout(videoControlsTimerRef.current);
+      return;
+    }
+    scheduleVideoControlsHide();
+
+    const onActivity = () => wakeVideoControls();
+    window.addEventListener('pointermove', onActivity, { passive: true });
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity);
+    return () => {
+      if (videoControlsTimerRef.current) clearTimeout(videoControlsTimerRef.current);
+      window.removeEventListener('pointermove', onActivity);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, [isInlineVideoActive, scheduleVideoControlsHide, wakeVideoControls]);
+
+  const handleToggleInlineVideo = useCallback((next?: boolean) => {
+    setShowInlineVideo((prev) => {
+      const resolved = typeof next === 'boolean' ? next : !prev;
+      if (resolved) {
+        setControlsHidden(false);
+        setVideoControlsAwake(true);
+      }
+      return resolved;
+    });
+  }, []);
+
+  const areControlsVisible = isInlineVideoActive
+    ? videoControlsAwake && !controlsHidden
+    : !controlsHidden;
+
+  // Resincronizar el portal de YouTube cada vez que cambia el layout del video o visibilidad
   useEffect(() => {
     if (!isInlineVideoActive) return;
     const t = window.setTimeout(() => {
       window.dispatchEvent(new Event('aura:sync-yt-slot'));
     }, 120);
     return () => window.clearTimeout(t);
-  }, [isInlineVideoActive, effectiveVideoLayout, controlsHidden, showSleeve]);
+  }, [isInlineVideoActive, effectiveVideoLayout, showSleeve]);
 
   // Romanización / Furigana bajo demanda para la ventana visible alrededor del verso activo
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
@@ -368,34 +421,74 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const coverKey = currentTrack?.id || `${activeColor}-${secondaryColor}`;
 
-  /** Barra de controles simplificada, ordenada y ocultable */
-  const renderControlsBar = () => (
-    <div className="w-full flex flex-col items-center">
-      <AnimatePresence mode="wait" initial={false}>
-        {controlsHidden ? (
-          <motion.button
-            key="show-controls-pill"
-            type="button"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.2, ease: IOS_EASE.out }}
-            onClick={() => setControlsHidden(false)}
-            className="h-8 px-3 rounded-full ios-glass-tile ios-press text-[11px] font-semibold text-white/70 hover:text-white flex items-center gap-1.5 cursor-pointer"
-            title="Mostrar controles"
-          >
-            <SlidersHorizontal className="w-3 h-3" />
-            <span>Controles</span>
-          </motion.button>
-        ) : (
-          <motion.div
-            key="controls-card"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.22, ease: IOS_EASE.out }}
-            className="w-full max-w-[440px] p-2 rounded-[20px] ios-glass-tile flex flex-col gap-1.5"
-          >
+  /** Barra de controles simplificada, ordenada y auto-ocultable en modo video */
+  const renderControlsBar = (floatingOverlay = false) => {
+    const handleMouseEnter = () => {
+      controlsHoverRef.current = true;
+      if (videoControlsTimerRef.current) clearTimeout(videoControlsTimerRef.current);
+    };
+    const handleMouseLeave = () => {
+      controlsHoverRef.current = false;
+      if (isInlineVideoActive) scheduleVideoControlsHide();
+    };
+
+    // En modo video los controles flotan sin desplazar el video y se ocultan solos tras inactividad
+    if (floatingOverlay) {
+      return (
+        <div
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          className={`w-full flex justify-center transition-all duration-300 ease-out ${
+            areControlsVisible
+              ? 'opacity-100 translate-y-0 pointer-events-auto'
+              : 'opacity-0 translate-y-2 pointer-events-none'
+          }`}
+          aria-hidden={!areControlsVisible}
+        >
+          <div className="w-full max-w-[440px] p-2 rounded-[20px] ios-glass-chrome flex flex-col gap-1.5">
+            {renderControlsCardInner()}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full flex flex-col items-center">
+        <AnimatePresence mode="wait" initial={false}>
+          {controlsHidden ? (
+            <motion.button
+              key="show-controls-pill"
+              type="button"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.2, ease: IOS_EASE.out }}
+              onClick={() => setControlsHidden(false)}
+              className="h-8 px-3 rounded-full ios-glass-tile ios-press text-[11px] font-semibold text-white/70 hover:text-white flex items-center gap-1.5 cursor-pointer"
+              title="Mostrar controles"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>Controles</span>
+            </motion.button>
+          ) : (
+            <motion.div
+              key="controls-card"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.22, ease: IOS_EASE.out }}
+              className="w-full max-w-[440px] p-2 rounded-[20px] ios-glass-tile flex flex-col gap-1.5"
+            >
+              {renderControlsCardInner()}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  };
+
+  const renderControlsCardInner = () => (
+    <>
             {/* Fila 1: Fuente (o Disposición de Video) + Botón único Video/Portada + Ocultar */}
             <div className="flex items-center justify-between gap-1.5">
               {!isCinemaVideo ? (
@@ -426,7 +519,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 {isVideoTrack && (
                   <button
                     type="button"
-                    onClick={() => setShowInlineVideo((prev) => !prev)}
+                    onClick={() => handleToggleInlineVideo()}
                     aria-pressed={isInlineVideoActive}
                     title={isInlineVideoActive ? 'Volver a portada' : 'Ver video en este espacio'}
                     className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 cursor-pointer ios-press transition-colors ${
@@ -451,7 +544,13 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setControlsHidden(true)}
+                  onClick={() => {
+                    if (isInlineVideoActive) {
+                      setVideoControlsAwake(false);
+                    } else {
+                      setControlsHidden(true);
+                    }
+                  }}
                   aria-label="Ocultar controles"
                   title="Ocultar controles"
                   className="w-7 h-7 rounded-full hover:bg-white/[0.12] text-white/60 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
@@ -589,10 +688,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 </button>
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    </>
   );
 
   /** Marco 16:9 Liquid Glass reutilizable para todas las disposiciones del video */
@@ -679,7 +775,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 {isVideoTrack && !isInlineVideoActive && (
                   <button
                     type="button"
-                    onClick={() => setShowInlineVideo(true)}
+                    onClick={() => handleToggleInlineVideo(true)}
                     className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
                   >
                     <Video className="w-3.5 h-3.5" />
@@ -875,31 +971,27 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
       {isCinemaVideo ? (
-        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video 16:9 grande centrado + controles opcionales debajo */
-        <div className="relative z-20 flex-1 w-full max-w-[1280px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-center gap-3 sm:gap-4 min-h-0 overflow-hidden">
-          {renderVideoBezel(
-            controlsHidden
-              ? 'min(100%, calc((100dvh - 13.5rem) * 16 / 9), 1100px)'
-              : 'min(100%, calc((100dvh - 18rem) * 16 / 9), 1020px)'
-          )}
-          {renderControlsBar()}
+        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video 16:9 amplio centrado + controles flotantes auto-ocultables */
+        <div className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-center min-h-0 overflow-hidden">
+          {renderVideoBezel('min(100%, calc((100dvh - 11.5rem) * 16 / 9), 1240px)')}
+          <div className="absolute bottom-[98px] sm:bottom-[110px] inset-x-0 z-30 px-4">
+            {renderControlsBar(true)}
+          </div>
         </div>
       ) : isStackedVideo ? (
-        /* MODO ARRIBA (VERTICAL): Video 16:9 centrado arriba + letras centradas debajo */
-        <div className="relative z-20 flex-1 w-full max-w-[1040px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-between gap-2.5 sm:gap-3 min-h-0 overflow-hidden">
-          <div className="w-full flex flex-col items-center gap-2 shrink-0">
-            {renderVideoBezel(
-              controlsHidden
-                ? 'min(100%, calc((100dvh - 21rem) * 16 / 9), 760px)'
-                : 'min(100%, calc((100dvh - 25.5rem) * 16 / 9), 680px)'
-            )}
-            {renderControlsBar()}
+        /* MODO ARRIBA (VERTICAL): Video 16:9 amplio arriba + letras centradas debajo; controles flotantes auto-ocultables */
+        <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
+          <div className="relative w-full flex flex-col items-center shrink-0">
+            {renderVideoBezel('min(100%, calc((100dvh - 19rem) * 16 / 9), 860px)')}
+            <div className="absolute top-full left-0 right-0 mt-2 z-30 px-4">
+              {renderControlsBar(true)}
+            </div>
           </div>
           {renderLyricsScroller(true)}
         </div>
       ) : (
-        /* MODO LADO A LADO (POR DEFECTO): Portada 3D o Video 16:9 a la izquierda + Letras a la derecha */
-        <div className="relative z-20 flex-1 w-full max-w-[1380px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-8 lg:gap-14 min-h-0 overflow-hidden">
+        /* MODO LADO A LADO (POR DEFECTO): Portada 3D o Video 16:9 amplio a la izquierda + Letras a la derecha */
+        <div className="relative z-20 flex-1 w-full max-w-[1520px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-7 lg:gap-11 min-h-0 overflow-hidden">
           {/* Columna Izquierda (md+) */}
           <AnimatePresence initial={false}>
             {showSleeve && (
@@ -909,15 +1001,20 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: -24, scale: 0.96 }}
                 transition={{ duration: 0.42, ease: IOS_EASE.out }}
-                className={`hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
+                className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
                   isInlineVideoActive
-                    ? 'w-[370px] lg:w-[470px] xl:w-[560px]'
+                    ? 'w-[440px] lg:w-[580px] xl:w-[700px] 2xl:w-[780px]'
                     : 'w-[290px] lg:w-[350px] xl:w-[400px]'
                 }`}
               >
                 <AnimatePresence mode="wait">
                   {isInlineVideoActive ? (
-                    renderVideoBezel('100%')
+                    <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
+                      {renderVideoBezel('100%')}
+                      <div className="absolute top-full left-0 right-0 mt-3 z-30">
+                        {renderControlsBar(true)}
+                      </div>
+                    </div>
                   ) : (
                     <motion.div
                       key={coverKey}
@@ -935,27 +1032,33 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                         accentColor={activeColor}
                         palette={palette}
                         isVideoTrack={isVideoTrack}
-                        onShowVideo={() => setShowInlineVideo(true)}
+                        onShowVideo={() => handleToggleInlineVideo(true)}
                         size="large"
                       />
+                      <div
+                        className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"
+                        style={{ background: activeColor }}
+                      />
+                      {renderControlsBar(false)}
                     </motion.div>
                   )}
                 </AnimatePresence>
-
-                <div
-                  className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"
-                  style={{ background: activeColor }}
-                />
-
-                {renderControlsBar()}
               </motion.aside>
             )}
           </AnimatePresence>
 
           {/* Barra compacta + Video 16:9 opcional para móvil (< md) */}
-          <div className="md:hidden w-full flex flex-col items-center gap-2 shrink-0">
-            {isInlineVideoActive && renderVideoBezel('min(100%, 440px)')}
-            {renderControlsBar()}
+          <div className="md:hidden relative w-full flex flex-col items-center gap-2 shrink-0">
+            {isInlineVideoActive ? (
+              <>
+                {renderVideoBezel('min(100%, 540px)')}
+                <div className="absolute top-full left-0 right-0 mt-2 z-30">
+                  {renderControlsBar(true)}
+                </div>
+              </>
+            ) : (
+              renderControlsBar(false)
+            )}
           </div>
 
           {/* Columna Derecha: Letras Líquidas */}
