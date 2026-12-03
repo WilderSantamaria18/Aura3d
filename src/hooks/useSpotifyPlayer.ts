@@ -2,12 +2,33 @@ import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { adGuardService } from '../services/adGuardService';
 import { feedPlaybackClock } from '../services/playbackClock';
+import { audioEngine } from '../services/audioEngine';
 import type { Track } from '../types/audio';
 
-const SERVER_URL =
-  typeof window !== 'undefined'
+const SERVER_URL: string =
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+  (typeof window !== 'undefined'
     ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-    : 'http://localhost:4000';
+    : 'http://localhost:4000');
+
+const REQUEST_TIMEOUT_MS = 6500;
+
+export class BackendUnavailableError extends Error {
+  constructor(message = `Servidor backend no disponible en ${SERVER_URL}`) {
+    super(message);
+    this.name = 'BackendUnavailableError';
+  }
+}
+
+function isNetworkFailure(err: unknown): boolean {
+  if (err instanceof BackendUnavailableError) return true;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true;
+  if (err instanceof Error && /failed to fetch|networkerror|connection refused|load failed/i.test(err.message)) {
+    return true;
+  }
+  return false;
+}
 
 export interface SpotifyPlaylistSummary {
   id: string;
@@ -85,7 +106,7 @@ function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null
 /**
  * Helper to get or acquire an authenticated JWT token from the server
  */
-async function getAuthToken(forceRefresh = false): Promise<string> {
+async function getAuthToken(forceRefresh = false, bypassBackoff = false): Promise<string> {
   if (forceRefresh) {
     localStorage.removeItem('auralis_jwt_token');
     guestTokenPromise = null;
@@ -95,11 +116,18 @@ async function getAuthToken(forceRefresh = false): Promise<string> {
     localStorage.getItem('auralis_admin_jwt_token');
 
   if (token && !forceRefresh) return token;
+  if (!bypassBackoff && Date.now() < backendDownUntil) return '';
   if (guestTokenPromise) return guestTokenPromise;
 
   guestTokenPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const res = await fetch(`${SERVER_URL}/api/auth/session`, { method: 'POST' });
+      const res = await fetch(`${SERVER_URL}/api/auth/session`, {
+        method: 'POST',
+        signal: controller.signal,
+      });
+      markBackendHealthy();
       if (res.ok) {
         const data = await res.json();
         if (data.token) {
@@ -108,10 +136,14 @@ async function getAuthToken(forceRefresh = false): Promise<string> {
         }
       }
     } catch {
-      console.warn(
-        `[useSpotifyPlayer] Servidor backend no disponible en ${SERVER_URL}. Inícialo con "npm run server".`
-      );
+      markBackendUnavailable();
+      if (consecutiveNetworkFailures <= 1) {
+        console.warn(
+          `[useSpotifyPlayer] Servidor backend no disponible en ${SERVER_URL}. Inícialo con "npm run server".`
+        );
+      }
     } finally {
+      clearTimeout(timer);
       guestTokenPromise = null;
     }
     return '';
@@ -121,26 +153,70 @@ async function getAuthToken(forceRefresh = false): Promise<string> {
 }
 
 /**
- * Petición autenticada a los endpoints de Spotify del backend.
+ * Petición autenticada a los endpoints de Spotify del backend con circuit breaker y timeout.
  */
-async function spotifyFetch(endpoint: string, options: RequestInit = {}): Promise<Response> {
-  let token = await getAuthToken();
-  const headers = new Headers(options.headers || {});
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+async function spotifyFetch(
+  endpoint: string,
+  options: RequestInit = {},
+  { bypassBackoff = false }: { bypassBackoff?: boolean } = {}
+): Promise<Response> {
+  if (!bypassBackoff && Date.now() < backendDownUntil) {
+    throw new BackendUnavailableError();
   }
-  let res = await fetch(`${SERVER_URL}/api/spotify${endpoint}`, { ...options, headers });
+
+  let token = await getAuthToken(false, bypassBackoff);
+  // Si getAuthToken falló por red caída justo ahora, abortar sin duplicar ERR_CONNECTION_REFUSED
+  if (!token && !bypassBackoff && Date.now() < backendDownUntil) {
+    throw new BackendUnavailableError();
+  }
+
+  const doFetch = async (authToken: string): Promise<Response> => {
+    const headers = new Headers(options.headers || {});
+    if (authToken) {
+      headers.set('Authorization', `Bearer ${authToken}`);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${SERVER_URL}/api/spotify${endpoint}`, {
+        ...options,
+        headers,
+        signal: options.signal ?? controller.signal,
+      });
+      markBackendHealthy();
+      return res;
+    } catch (err) {
+      if (isNetworkFailure(err)) {
+        markBackendUnavailable();
+        throw new BackendUnavailableError();
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let res = await doFetch(token);
 
   if (res.status === 401 && endpoint !== '/disconnect') {
-    token = await getAuthToken(true);
+    token = await getAuthToken(true, bypassBackoff);
     if (token) {
-      const retryHeaders = new Headers(options.headers || {});
-      retryHeaders.set('Authorization', `Bearer ${token}`);
-      res = await fetch(`${SERVER_URL}/api/spotify${endpoint}`, { ...options, headers: retryHeaders });
+      res = await doFetch(token);
     }
   }
 
   return res;
+}
+
+function pauseLocalAndYouTubeForSpotify() {
+  try {
+    audioEngine.pause();
+  } catch {
+    /* ignorar */
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+  }
 }
 
 let remotePlaying = false;
@@ -189,6 +265,21 @@ function markBackendUnavailable() {
   // Backoff exponencial (4s -> 8s -> 16s -> 32s -> 60s) para evitar spam de ERR_CONNECTION_REFUSED
   backendDownUntil = Date.now() + Math.min(60000, 4000 * Math.pow(2, consecutiveNetworkFailures - 1));
 }
+
+export function isBackendInBackoff(now = Date.now()): boolean {
+  return now < backendDownUntil;
+}
+
+export function resetSpotifyBackendStateForTests(): void {
+  consecutiveNetworkFailures = 0;
+  backendDownUntil = 0;
+  guestTokenPromise = null;
+  hasCheckedInitialStatus = false;
+  isCheckingInitialStatus = false;
+  isPollingInFlight = false;
+}
+
+export { spotifyFetch };
 
 async function fetchSpotifyQueueShared(force = false) {
   if (!usePlayerStore.getState().isSpotifyConnected || isQueueFetchInFlight) return;
@@ -303,8 +394,9 @@ export const useSpotifyPlayer = () => {
   const connectSpotify = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    markBackendHealthy();
     try {
-      const res = await spotifyFetch('/auth', { method: 'POST' });
+      const res = await spotifyFetch('/auth', { method: 'POST' }, { bypassBackoff: true });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         const rawMsg = errData.error || '';
@@ -372,7 +464,8 @@ export const useSpotifyPlayer = () => {
     if (!storeState.isSpotifyConnected || isPollingInFlight) return;
     if (!force && typeof document !== 'undefined' && document.hidden) return;
     const now = Date.now();
-    if (!force && now < backendDownUntil) return;
+    // Nunca saltar el circuit breaker cuando el backend está caído; `force` solo omite el throttle.
+    if (now < backendDownUntil) return;
     // Si la fuente activa es YouTube o archivo local, reducimos el sondeo de Spotify a cada 10s
     const nonSpotifyActive =
       storeState.currentTrack?.sourceType === 'youtube' ||
@@ -444,8 +537,9 @@ export const useSpotifyPlayer = () => {
         }
       }
     } catch (err) {
-      markBackendUnavailable();
-      console.debug('[Spotify Polling]', err);
+      if (!(err instanceof BackendUnavailableError)) {
+        console.debug('[Spotify Polling]', err);
+      }
     } finally {
       isPollingInFlight = false;
     }
@@ -481,7 +575,15 @@ export const useSpotifyPlayer = () => {
           isCheckingInitialStatus = false;
         });
     }
-  }, [setSpotifyConnected]);
+    const handleOnline = () => {
+      markBackendHealthy();
+      if (usePlayerStore.getState().isSpotifyConnected) {
+        void pollCurrentTrack(true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [setSpotifyConnected, pollCurrentTrack]);
 
   useEffect(() => {
     if (!isSpotifyConnected) {
@@ -502,6 +604,18 @@ export const useSpotifyPlayer = () => {
       void fetchSpotifyPlaylistsShared(false);
     }
   }, [isSpotifyConnected, pollCurrentTrack]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      markBackendHealthy();
+      if (usePlayerStore.getState().isSpotifyConnected) {
+        void pollCurrentTrack(true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [pollCurrentTrack]);
 
   const selectSpotifyPlaylist = useCallback(async (playlistId: string | null) => {
     if (!playlistId) {
@@ -554,14 +668,28 @@ export const useSpotifyPlayer = () => {
 
   // ── Transport Control Actions ──────────────────────────────────────────────
 
+  const reportTransportError = useCallback((context: string, err: unknown) => {
+    if (err instanceof BackendUnavailableError || isNetworkFailure(err)) {
+      const msg = `Servidor backend desconectado (${SERVER_URL}). Inicia el servidor o usa YouTube/local.`;
+      setError(msg);
+      usePlayerStore.getState().setAudioError(msg);
+      return;
+    }
+    console.error(`[Spotify ${context} Error]`, err);
+  }, []);
+
   const play = useCallback(async () => {
     try {
-      await spotifyFetch('/play', { method: 'POST' });
-      setTimeout(() => void pollCurrentTrack(true), 300);
+      const res = await spotifyFetch('/play', { method: 'POST' }, { bypassBackoff: true });
+      if (res.ok) {
+        remotePlaying = true;
+        pauseLocalAndYouTubeForSpotify();
+        setTimeout(() => void pollCurrentTrack(true), 300);
+      }
     } catch (err) {
-      console.error('[Spotify Play Error]', err);
+      reportTransportError('Play', err);
     }
-  }, [pollCurrentTrack]);
+  }, [pollCurrentTrack, reportTransportError]);
 
   const playUri = useCallback(
     async (trackUri: string, contextUri?: string | null, fallbackUris?: string[]): Promise<boolean> => {
@@ -645,6 +773,7 @@ export const useSpotifyPlayer = () => {
         }
 
         remotePlaying = true;
+        pauseLocalAndYouTubeForSpotify();
         setTimeout(() => {
           void pollCurrentTrack(true);
           void fetchSpotifyQueueShared(true);
@@ -657,21 +786,24 @@ export const useSpotifyPlayer = () => {
         }, 1250);
         return true;
       } catch (err) {
-        console.error('[Spotify Play URI Error]', err);
+        reportTransportError('Play URI', err);
         return false;
       }
     },
-    [pollCurrentTrack]
+    [pollCurrentTrack, reportTransportError]
   );
 
   const pause = useCallback(async () => {
     try {
-      await spotifyFetch('/pause', { method: 'POST' });
-      setTimeout(() => void pollCurrentTrack(true), 300);
+      const res = await spotifyFetch('/pause', { method: 'POST' });
+      if (res.ok) {
+        remotePlaying = false;
+        setTimeout(() => void pollCurrentTrack(true), 300);
+      }
     } catch (err) {
-      console.error('[Spotify Pause Error]', err);
+      reportTransportError('Pause', err);
     }
-  }, [pollCurrentTrack]);
+  }, [pollCurrentTrack, reportTransportError]);
 
   const togglePlayPause = useCallback(async () => {
     if (isPlaying) {
@@ -683,44 +815,54 @@ export const useSpotifyPlayer = () => {
 
   const next = useCallback(async () => {
     try {
-      await spotifyFetch('/next', { method: 'POST' });
-      setTimeout(() => {
-        void pollCurrentTrack(true);
-        void fetchSpotifyQueueShared(true);
-      }, 450);
+      const res = await spotifyFetch('/next', { method: 'POST' }, { bypassBackoff: true });
+      if (res.ok) {
+        remotePlaying = true;
+        pauseLocalAndYouTubeForSpotify();
+        setTimeout(() => {
+          void pollCurrentTrack(true);
+          void fetchSpotifyQueueShared(true);
+        }, 450);
+      }
     } catch (err) {
-      console.error('[Spotify Next Error]', err);
+      reportTransportError('Next', err);
     }
-  }, [pollCurrentTrack]);
+  }, [pollCurrentTrack, reportTransportError]);
 
   const previous = useCallback(async () => {
     try {
-      await spotifyFetch('/previous', { method: 'POST' });
-      setTimeout(() => {
-        void pollCurrentTrack(true);
-        void fetchSpotifyQueueShared(true);
-      }, 450);
+      const res = await spotifyFetch('/previous', { method: 'POST' }, { bypassBackoff: true });
+      if (res.ok) {
+        remotePlaying = true;
+        pauseLocalAndYouTubeForSpotify();
+        setTimeout(() => {
+          void pollCurrentTrack(true);
+          void fetchSpotifyQueueShared(true);
+        }, 450);
+      }
     } catch (err) {
-      console.error('[Spotify Previous Error]', err);
+      reportTransportError('Previous', err);
     }
-  }, [pollCurrentTrack]);
+  }, [pollCurrentTrack, reportTransportError]);
 
   const seek = useCallback(
     async (positionMs: number) => {
       try {
         const clampedMs = Math.max(0, Math.round(positionMs));
         feedPlaybackClock(clampedMs / 1000, usePlayerStore.getState().isPlaying, true);
-        await spotifyFetch('/seek', {
+        const res = await spotifyFetch('/seek', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ position_ms: clampedMs }),
         });
-        setTimeout(() => void pollCurrentTrack(true), 250);
+        if (res.ok) {
+          setTimeout(() => void pollCurrentTrack(true), 250);
+        }
       } catch (err) {
-        console.error('[Spotify Seek Error]', err);
+        reportTransportError('Seek', err);
       }
     },
-    [pollCurrentTrack]
+    [pollCurrentTrack, reportTransportError]
   );
 
   return {

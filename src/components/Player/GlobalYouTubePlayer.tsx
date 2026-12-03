@@ -362,6 +362,7 @@ function applyQuality() {
 }
 
 function playSafe() {
+  if (!latest.videoId || !latest.isPlaying) return;
   try {
     ytPlayer?.playVideo?.();
   } catch {
@@ -418,8 +419,17 @@ function createOrUpdatePlayer(_handlers: {
             ytPlayerReady = true;
             const store = usePlayerStore.getState();
             e.target.setVolume(store.isMuted ? 0 : Math.round(store.volume * 100));
+            // Si mientras cargaba se cambió a Spotify/local, pausar inmediatamente sin reproducir
+            if (!latest.videoId) {
+              try {
+                e.target.pauseVideo?.();
+              } catch {
+                /* ignorar */
+              }
+              return;
+            }
             // Si mientras cargaba se eligió otro video, se cambia ahora
-            if (latest.videoId && latest.videoId !== ytCurrentVideoId) {
+            if (latest.videoId !== ytCurrentVideoId) {
               ytCurrentVideoId = latest.videoId;
               lastQuality = "";
               lastQualityChangeAt = 0;
@@ -458,6 +468,7 @@ function createOrUpdatePlayer(_handlers: {
                 );
               }
             } else if (e.data === YTS.PAUSED) {
+              if (!isCurrent || !latest.videoId) return;
               // Un video cargándose puede reportar PAUSED brevemente: solo se refleja si el usuario pausó
               if (!latest.isPlaying) usePlayerStore.getState().setIsPlaying(false);
               else setTimeout(playSafe, 250);
@@ -466,7 +477,7 @@ function createOrUpdatePlayer(_handlers: {
               notifyYouTubeEvent({ type: 'ended', videoId: eventVideoId });
               liveHandlers.onEnded(eventVideoId);
             } else if (e.data === YTS.CUED || e.data === YTS.UNSTARTED) {
-              if (latest.isPlaying) setTimeout(playSafe, 300);
+              if (isCurrent && latest.videoId && latest.isPlaying) setTimeout(playSafe, 300);
             }
           },
           onError: (e: { data: number }) => {
@@ -783,7 +794,7 @@ export const GlobalYouTubeController: React.FC = () => {
     let seekTimer: ReturnType<typeof setTimeout> | null = null;
 
     const doSeek = (sec: number) => {
-      if (ytPlayer && ytPlayerReady) {
+      if (ytPlayer && ytPlayerReady && latest.videoId) {
         try {
           ytPlayer.seekTo(sec, true);
           feedPlaybackClock(sec, latest.isPlaying, true);
@@ -835,7 +846,19 @@ export const GlobalYouTubeController: React.FC = () => {
       }
     };
     window.addEventListener("aura:youtube-reload", handleReload);
-    return () => window.removeEventListener("aura:youtube-reload", handleReload);
+    const handlePauseEvent = () => {
+      if (!ytPlayer || !ytPlayerReady) return;
+      try {
+        ytPlayer.pauseVideo?.();
+      } catch {
+        /* ignorar */
+      }
+    };
+    window.addEventListener("aura:youtube-pause", handlePauseEvent);
+    return () => {
+      window.removeEventListener("aura:youtube-reload", handleReload);
+      window.removeEventListener("aura:youtube-pause", handlePauseEvent);
+    };
   }, []);
 
   /* ── 6. Sondeo de tiempo (100 ms) + vigilancia de atascos ─────────────────
