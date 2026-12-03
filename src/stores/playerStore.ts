@@ -1384,6 +1384,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         spotifyDanceability: danceability,
         spotifySyncTimestamp: performance.now(),
         spotifyProgressMs: rawProgressMs,
+        ...(isSameTrack ? {} : { lyricsOffset: getSavedLyricsOffset(track.id) }),
       };
     });
   },

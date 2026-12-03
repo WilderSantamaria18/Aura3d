@@ -1465,9 +1465,19 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyCurrentTrackCache.get(userId);
 
-  // Devolver respuesta en caché si tiene menos de 1.5s y no se pidió refresco forzado
-  if (!force && cached && now - cached.timestamp < 1500) {
+  // Devolver respuesta en caché solo si es muy reciente (< 650 ms) avanzando progressMs con exactitud
+  if (!force && cached && now - cached.timestamp < 650) {
     if (cached.status === 204) return res.status(204).end();
+    if (cached.data && !cached.data.isAd && cached.data.isPlaying) {
+      const elapsed = Math.max(0, now - cached.timestamp);
+      const maxMs = cached.data.duration_ms || Number.MAX_SAFE_INTEGER;
+      const adjustedProgressMs = Math.min(maxMs, (cached.data.progressMs || 0) + elapsed);
+      return res.status(cached.status || 200).json({
+        ...cached.data,
+        progressMs: adjustedProgressMs,
+        progress_ms: adjustedProgressMs,
+      });
+    }
     return res.status(cached.status || 200).json(cached.data);
   }
 
@@ -1509,27 +1519,12 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   }
 
   const { is_playing, progress_ms, item, context } = result.data;
+  const capturedAt = Date.now();
   const artistsStr = item.artists ? item.artists.map((a) => a.name).join(', ') : 'Spotify Artist';
   const cover = item.album?.images?.[0]?.url || '';
 
-  // Obtener características acústicas reales de Spotify (BPM, energía, bailabilidad)
-  let audioFeatures = item.id ? spotifyAudioFeaturesCache.get(item.id) : null;
-  if (!audioFeatures && item.id) {
-    try {
-      const featRes = await spotifyApiRequest(userId, `/audio-features/${item.id}`);
-      if (featRes.status === 200 && featRes.data) {
-        audioFeatures = {
-          tempo: Math.round(featRes.data.tempo || 124),
-          energy: featRes.data.energy !== undefined ? featRes.data.energy : 0.8,
-          danceability: featRes.data.danceability !== undefined ? featRes.data.danceability : 0.7,
-          loudness: featRes.data.loudness || -6,
-        };
-        spotifyAudioFeaturesCache.set(item.id, audioFeatures);
-      }
-    } catch {
-      // Ignorar errores en audio-features si la API está ocupada
-    }
-  }
+  // Leer características en caché sin bloquear el timestamp de reproducción con una segunda llamada HTTP
+  const audioFeatures = item.id ? spotifyAudioFeaturesCache.get(item.id) : null;
 
   const trackInfo = {
     isPlaying: !!is_playing,
@@ -1555,7 +1550,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     danceability: audioFeatures?.danceability !== undefined ? audioFeatures.danceability : 0.7,
   };
 
-  spotifyCurrentTrackCache.set(userId, { status: 200, data: trackInfo, timestamp: now });
+  spotifyCurrentTrackCache.set(userId, { status: 200, data: trackInfo, timestamp: capturedAt });
   res.json(trackInfo);
 });
 

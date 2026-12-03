@@ -22,10 +22,10 @@ const CORRECTION_S = 0.2; // en cuánto tiempo se absorbe el error de una muestr
 const MAX_EXTRAPOLATE_S = 5; // Spotify se sondea cada ~1.8 s: se sigue avanzando entre muestras sin congelar la letra
 
 export function getPlaybackTime(now: number = performance.now()): number {
-  const dt = (now - clock.stamp) / 1000;
+  const dt = Math.max(0, (now - clock.stamp) / 1000);
   const correction = clock.corr * Math.min(1, dt / CORRECTION_S);
-  if (!clock.playing) return clock.t0 + correction;
-  return clock.t0 + Math.min(dt, MAX_EXTRAPOLATE_S) + correction;
+  if (!clock.playing) return Math.max(0, clock.t0 + correction);
+  return Math.max(0, clock.t0 + Math.min(dt, MAX_EXTRAPOLATE_S) + correction);
 }
 
 /**

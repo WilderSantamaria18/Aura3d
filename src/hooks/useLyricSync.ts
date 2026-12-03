@@ -30,16 +30,28 @@ export function findActiveLine(lines: ReadonlyArray<{ time: number }>, t: number
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
- * Adelanto fijo (s) con el que se resalta cada línea/palabra. El ojo percibe la letra «tarde» si cambia
- * exactamente en el timestamp del LRC (latencia de render + latencia de salida de audio), así que se
- * anticipa un instante, igual que Apple Music / Spotify.
+ * Compensación fina de adelanto perceptual (s). En 0.0s respeta el timestamp exacto del LRC
+ * para audio local y YouTube (antes +0.2s adelantaba innecesariamente cada verso).
  */
-export const LYRIC_LEAD_S = 0.2;
+export const LYRIC_LEAD_S = 0;
 
-/** Tiempo efectivo de letra: reloj interpolado + desfase del usuario + adelanto perceptual */
+/**
+ * Compensación de latencia de salida de Spotify Connect (s).
+ * La Web API `/me/player/currently-playing` reporta `progress_ms` en la cabeza del buffer de
+ * decodificación (~1.4s por delante del audio real en altavoces en Spotify Desktop/Connect).
+ * Al restar este valor únicamente cuando la fuente activa es Spotify, las letras caen exactas.
+ */
+export const SPOTIFY_SYNC_COMPENSATION_S = 1.4;
+
+/** Tiempo efectivo de letra: reloj interpolado + offset del usuario − latencia de salida de la fuente */
 export function getLyricTime(): number {
-  const offset = usePlayerStore.getState().lyricsOffset || 0;
-  return Math.max(0, getPlaybackTime() + offset + LYRIC_LEAD_S);
+  const state = usePlayerStore.getState();
+  const offset = state.lyricsOffset || 0;
+  const isSpotifySource =
+    state.currentTrack?.sourceType === 'spotify' ||
+    (state.isSpotifyConnected && !state.currentTrack);
+  const sourceCompensation = isSpotifySource ? -SPOTIFY_SYNC_COMPENSATION_S : 0;
+  return Math.max(0, getPlaybackTime() + offset + LYRIC_LEAD_S + sourceCompensation);
 }
 
 export function useLyricSync(

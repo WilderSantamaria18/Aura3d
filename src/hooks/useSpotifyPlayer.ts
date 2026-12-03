@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { adGuardService } from '../services/adGuardService';
+import { feedPlaybackClock } from '../services/playbackClock';
 import type { Track } from '../types/audio';
 
 const SERVER_URL =
@@ -370,10 +371,9 @@ export const useSpotifyPlayer = () => {
     if (!usePlayerStore.getState().isSpotifyConnected || isPollingInFlight) return;
     const now = Date.now();
     if (!force && now < backendDownUntil) return;
-    if (!force && now - lastPollTimestamp < 1800) return;
+    if (!force && now - lastPollTimestamp < 1200) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
-    const requestStartedAt = performance.now();
 
     try {
       const res = await spotifyFetch(force ? '/current?force=1' : '/current');
@@ -409,9 +409,9 @@ export const useSpotifyPlayer = () => {
         }
         remotePlaying = !!(data.isPlaying ?? data.is_playing);
 
-        const responseLagMs = Math.min(400, (performance.now() - requestStartedAt) * 0.5);
-        const reportedProgressMs = data.progressMs || data.progress_ms || 0;
-        const compensatedProgressMs = reportedProgressMs + ((data.isPlaying ?? data.is_playing) ? responseLagMs : 0);
+        // Usar el progreso exacto reportado por Spotify sin inflar artificialmente con +RTT
+        // (Spotify Connect ya reporta por delante del audio real en altavoces).
+        const reportedProgressMs = Math.max(0, Number(data.progressMs ?? data.progress_ms ?? 0));
 
         updateFromSpotify({
           title: data.title,
@@ -420,9 +420,9 @@ export const useSpotifyPlayer = () => {
           duration: data.duration,
           coverUrl: data.coverUrl || '',
           spotifyUri: data.spotifyUri,
-          currentTime: compensatedProgressMs / 1000,
+          currentTime: reportedProgressMs / 1000,
           isPlaying: !!(data.isPlaying ?? data.is_playing),
-          progressMs: compensatedProgressMs,
+          progressMs: reportedProgressMs,
           tempo: data.tempo || data.bpm,
           bpm: data.bpm || data.tempo,
           energy: data.energy,
@@ -489,7 +489,7 @@ export const useSpotifyPlayer = () => {
       void fetchSpotifyQueueShared(true);
       void fetchSpotifyPlaylistsShared(true);
       void pollCurrentTrack();
-      sharedPollTimer = setInterval(pollCurrentTrack, 2000);
+      sharedPollTimer = setInterval(pollCurrentTrack, 1500);
     } else {
       void fetchSpotifyQueueShared(false);
       void fetchSpotifyPlaylistsShared(false);
@@ -701,12 +701,14 @@ export const useSpotifyPlayer = () => {
   const seek = useCallback(
     async (positionMs: number) => {
       try {
+        const clampedMs = Math.max(0, Math.round(positionMs));
+        feedPlaybackClock(clampedMs / 1000, usePlayerStore.getState().isPlaying, true);
         await spotifyFetch('/seek', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ position_ms: Math.round(positionMs) }),
+          body: JSON.stringify({ position_ms: clampedMs }),
         });
-        setTimeout(() => void pollCurrentTrack(true), 300);
+        setTimeout(() => void pollCurrentTrack(true), 250);
       } catch (err) {
         console.error('[Spotify Seek Error]', err);
       }

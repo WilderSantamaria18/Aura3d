@@ -6,6 +6,19 @@ import type { LyricLine, LyricsData, EnhancedLyricLine, EnhancedLyricsData, Lyri
 
 const LINE_TIME_REGEX = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]/g;
 const WORD_TAG_REGEX = /<(\d{2}):(\d{2})(?:\.(\d{2,3}))?>/g;
+const LRC_OFFSET_REGEX = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
+
+/** Extrae el tag `[offset:ms]` estándar LRC (positivo = adelantar letra → restar al timestamp). */
+function extractLrcOffsetSeconds(rawLines: string[]): number {
+  for (const raw of rawLines) {
+    const match = raw.trim().match(LRC_OFFSET_REGEX);
+    if (match) {
+      const ms = parseInt(match[1], 10);
+      if (Number.isFinite(ms)) return ms / 1000;
+    }
+  }
+  return 0;
+}
 
 function toSeconds(minutes: string, seconds: string, millis?: string): number {
   const m = parseInt(minutes, 10);
@@ -21,6 +34,7 @@ export function parseLRC(lrcText: string): LyricsData {
   }
 
   const rawLines = lrcText.split('\n');
+  const offsetSec = extractLrcOffsetSeconds(rawLines);
   const result: LyricLine[] = [];
   let autoId = 0;
 
@@ -36,7 +50,7 @@ export function parseLRC(lrcText: string): LyricsData {
     for (const match of matches) {
       result.push({
         id: ++autoId,
-        time: toSeconds(match[1], match[2], match[3]),
+        time: Math.max(0, toSeconds(match[1], match[2], match[3]) - offsetSec),
         text: text || '♪',
       });
     }
@@ -70,6 +84,7 @@ export function parseEnhancedLRC(lrcText: string): EnhancedLyricsData {
   }
 
   const rawLines = lrcText.split('\n');
+  const offsetSec = extractLrcOffsetSeconds(rawLines);
   const enhancedLines: EnhancedLyricLine[] = [];
   let autoId = 0;
 
@@ -87,14 +102,14 @@ export function parseEnhancedLRC(lrcText: string): EnhancedLyricsData {
     const cleanText = contentPart.replace(new RegExp(WORD_TAG_REGEX.source, 'g'), '').trim();
 
     for (const lineMatch of lineMatches) {
-      const lineTime = toSeconds(lineMatch[1], lineMatch[2], lineMatch[3]);
+      const lineTime = Math.max(0, toSeconds(lineMatch[1], lineMatch[2], lineMatch[3]) - offsetSec);
       let words: LyricWord[] | undefined;
 
       if (wordMatches.length > 0) {
         const parsed: LyricWord[] = wordMatches
           .map((match) => ({
             text: match[4].trim(),
-            startTime: toSeconds(match[1], match[2], match[3]),
+            startTime: Math.max(0, toSeconds(match[1], match[2], match[3]) - offsetSec),
             endTime: 0,
           }))
           .filter((word) => word.text.length > 0);
