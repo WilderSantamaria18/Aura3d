@@ -247,24 +247,39 @@ export const MiniPlayer: React.FC = () => {
       });
       setActiveTab('player');
 
-      const currentQueue = usePlayerStore.getState().queue;
-      const currentIndex = usePlayerStore.getState().queueIndex;
-      const recentHistory = currentQueue.slice(Math.max(0, currentIndex - 25), currentIndex + 1);
+      // Cola limpia anclada a la pista elegida + historial inmediato (máx 10 previas)
+      const liveState = usePlayerStore.getState();
+      const prevHistory = liveState.queue
+        .slice(Math.max(0, liveState.queueIndex - 10), liveState.queueIndex + 1)
+        .filter((t) => t.id !== track.id && t.youtubeId !== item.id);
+      const baseQueue = [...prevHistory, track];
+      const anchorIndex = baseQueue.length - 1;
+      setQueue(baseQueue, anchorIndex);
 
-      const baseQueue =
-        recentHistory.length > 0 && recentHistory[recentHistory.length - 1].id === track.id
-          ? recentHistory
-          : [...recentHistory.filter((t) => t.id !== track.id), track];
-      const newIndex = baseQueue.length - 1;
-      setQueue(baseQueue, newIndex);
+      // Cargar el Mix oficial de YouTube (`RD<videoId>`) verificando que siga siendo la canción activa
+      fetchRelatedTracks(item.id, item.title, item.artist, item.duration).then((mixTracks) => {
+        if (!mixTracks || mixTracks.length === 0) return;
+        const latest = usePlayerStore.getState();
+        const active = latest.currentTrack;
+        // Evitar desincronización si el usuario ya cambió a otra canción mientras cargaba el Mix
+        if (!active || (active.id !== track.id && active.youtubeId !== item.id)) return;
 
-      fetchRelatedTracks(item.id, item.title, item.artist, item.duration).then((related) => {
-        if (related && related.length > 0) {
-          const existingIds = new Set(baseQueue.map((t) => t.id || t.youtubeId));
-          const filtered = related.filter((r) => !existingIds.has(r.id || r.youtubeId));
-          if (filtered.length > 0) {
-            setQueue([...baseQueue, ...filtered], newIndex);
-          }
+        const currentIdx = latest.queue.findIndex(
+          (t) => t.id === active.id || (Boolean(active.youtubeId) && t.youtubeId === active.youtubeId)
+        );
+        const prefix =
+          currentIdx >= 0
+            ? latest.queue.slice(0, currentIdx + 1)
+            : [active];
+        const existingIds = new Set(prefix.flatMap((t) => [t.id, t.youtubeId].filter(Boolean)));
+        const freshMix = mixTracks.filter(
+          (r) => !existingIds.has(r.id) && !(r.youtubeId && existingIds.has(r.youtubeId))
+        );
+        if (freshMix.length > 0) {
+          usePlayerStore.setState({
+            queue: [...prefix, ...freshMix],
+            queueIndex: prefix.length - 1,
+          });
         }
       });
     } catch (err) {

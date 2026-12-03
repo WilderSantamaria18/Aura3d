@@ -573,21 +573,25 @@ export const useAudioPlayerActions = () => {
 
     let next = state.nextTrack();
 
-    // Auto Infinite Radio: if queue is ending, auto-fetch recommendations
-    if (!next || state.queueIndex >= state.queue.length - 2) {
-      const current = state.currentTrack;
+    // Auto Infinite Radio / YouTube Mix: si quedan menos de 5 pistas en la cola, expandir con el Mix real
+    if (!next || state.queueIndex >= state.queue.length - 5) {
+      const current = next || state.currentTrack;
       if (current) {
+        const seedId = current.youtubeId || current.id;
         fetchRelatedTracks(
-          current.youtubeId || current.id,
+          seedId,
           current.title,
           current.artist,
           current.duration
         )
           .then((newTracks) => {
             if (newTracks && newTracks.length > 0) {
-              const currentQ = usePlayerStore.getState().queue;
-              const existingIds = new Set(currentQ.map((t) => t.id || t.youtubeId));
-              const fresh = newTracks.filter((t) => !existingIds.has(t.id) && !existingIds.has(t.youtubeId));
+              const latest = usePlayerStore.getState();
+              const currentQ = latest.queue;
+              const existingIds = new Set(currentQ.flatMap((t) => [t.id, t.youtubeId].filter(Boolean)));
+              const fresh = newTracks.filter(
+                (t) => !existingIds.has(t.id) && !(t.youtubeId && existingIds.has(t.youtubeId))
+              );
               if (fresh.length > 0) {
                 usePlayerStore.setState({
                   queue: [...currentQ, ...fresh],
@@ -595,7 +599,7 @@ export const useAudioPlayerActions = () => {
               }
             }
           })
-          .catch((err) => console.warn('[playNext] Infinite radio fetch failed', err));
+          .catch((err) => console.warn('[playNext] YouTube Mix fetch failed', err));
       }
     }
 
@@ -791,7 +795,13 @@ export const useAudioPlayerActions = () => {
           if (!current || current.id !== track.id) return;
           const patch = buildYouTubeInfoPatch(info);
           if (Object.keys(patch).length === 0) return;
-          usePlayerStore.setState({ currentTrack: { ...current, ...patch } });
+          const updatedTrack = { ...current, ...patch };
+          const updatedQueue = state.queue.map((qItem) =>
+            qItem.id === current.id || (Boolean(current.youtubeId) && qItem.youtubeId === current.youtubeId)
+              ? { ...qItem, ...patch }
+              : qItem
+          );
+          usePlayerStore.setState({ currentTrack: updatedTrack, queue: updatedQueue });
           // Mientras el reproductor de YouTube no informe de la duración real, se usa la del servidor
           if (patch.duration && current.isIframePlayback && state.duration === FALLBACK_YOUTUBE_DURATION) {
             usePlayerStore.setState({ duration: patch.duration });

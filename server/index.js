@@ -523,126 +523,255 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   }
 });
 
-// ── YouTube Related & Similar Tracks Endpoint ──────────────────────────────
+/**
+ * Helper: extrae pistas del Mix real de YouTube (`list=RD<videoId>`) y videos sugeridos
+ * mediante Innertube `/youtubei/v1/next`, con expansión automática a ~45 canciones del Mix.
+ */
+async function fetchYouTubeMixViaInnertube(videoId, fallbackArtist = 'YouTube') {
+  const endpoint = 'https://www.youtube.com/youtubei/v1/next?prettyPrint=false';
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+  };
+  const clientContext = {
+    client: {
+      clientName: 'WEB',
+      clientVersion: '2.20250101.00.00',
+      hl: 'es',
+      gl: 'US',
+    },
+  };
+
+  const callNext = async (targetVideoId, playlistId) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5500);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers,
+        body: JSON.stringify({
+          videoId: targetVideoId,
+          ...(playlistId ? { playlistId } : {}),
+          context: clientContext,
+        }),
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  const extractPanelItems = (data) => {
+    const contents =
+      data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents || [];
+    const extracted = [];
+    for (const entry of contents) {
+      const v = entry?.playlistPanelVideoRenderer;
+      if (!v || !v.videoId) continue;
+      const itemTitle =
+        v.title?.simpleText ||
+        (Array.isArray(v.title?.runs) ? v.title.runs.map((r) => r.text).join('') : '') ||
+        '';
+      if (!itemTitle) continue;
+      const itemArtist =
+        v.shortBylineText?.runs?.[0]?.text ||
+        v.longBylineText?.runs?.[0]?.text ||
+        fallbackArtist ||
+        'YouTube';
+      const dur = parseDurationText(v.lengthText?.simpleText);
+      const thumb =
+        v.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+        `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`;
+      extracted.push({
+        id: v.videoId,
+        title: itemTitle,
+        artist: itemArtist,
+        duration: dur,
+        thumbnail: thumb,
+        url: `https://www.youtube.com/watch?v=${v.videoId}`,
+      });
+    }
+    return extracted;
+  };
+
+  const extractSecondaryItems = (data) => {
+    const secondary =
+      data?.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results ||
+      [];
+    const extracted = [];
+    for (const item of secondary) {
+      const compact = item?.compactVideoRenderer;
+      if (compact && compact.videoId) {
+        const itemTitle =
+          compact.title?.simpleText ||
+          (Array.isArray(compact.title?.runs) ? compact.title.runs.map((r) => r.text).join('') : '') ||
+          '';
+        if (!itemTitle) continue;
+        const itemArtist =
+          compact.shortBylineText?.runs?.[0]?.text ||
+          compact.ownerText?.runs?.[0]?.text ||
+          fallbackArtist ||
+          'YouTube';
+        const dur = parseDurationText(compact.lengthText?.simpleText);
+        const thumb =
+          compact.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+          `https://img.youtube.com/vi/${compact.videoId}/hqdefault.jpg`;
+        extracted.push({
+          id: compact.videoId,
+          title: itemTitle,
+          artist: itemArtist,
+          duration: dur,
+          thumbnail: thumb,
+          url: `https://www.youtube.com/watch?v=${compact.videoId}`,
+        });
+        continue;
+      }
+
+      // Soporte para el nuevo renderizador moderno lockupViewModel de YouTube
+      const lockup = item?.lockupViewModel;
+      if (lockup && lockup.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && lockup.contentId) {
+        const lockupId = String(lockup.contentId);
+        const lockupTitle =
+          lockup.metadata?.lockupMetadataViewModel?.title?.content || '';
+        if (!lockupTitle) continue;
+        const metaRows =
+          lockup.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel
+            ?.metadataRows || [];
+        const lockupArtist =
+          metaRows?.[0]?.metadataParts?.[0]?.text?.content || fallbackArtist || 'YouTube';
+        const overlayBadge =
+          lockup.contentImage?.thumbnailViewModel?.overlays
+            ?.flatMap((o) => o?.thumbnailBottomOverlayViewModel?.badges || [])
+            ?.find((b) => b?.thumbnailBadgeViewModel?.text)?.thumbnailBadgeViewModel?.text || '';
+        const dur = parseDurationText(overlayBadge);
+        const thumb =
+          lockup.contentImage?.thumbnailViewModel?.image?.sources?.slice(-1)[0]?.url ||
+          `https://img.youtube.com/vi/${lockupId}/hqdefault.jpg`;
+        extracted.push({
+          id: lockupId,
+          title: lockupTitle,
+          artist: lockupArtist,
+          duration: dur,
+          thumbnail: thumb,
+          url: `https://www.youtube.com/watch?v=${lockupId}`,
+        });
+      }
+    }
+    return extracted;
+  };
+
+  const mixId = `RD${videoId}`;
+  const firstPage = await callNext(videoId, mixId);
+  if (!firstPage) return { items: [], isMix: false };
+
+  const mixItems = extractPanelItems(firstPage);
+  const secondaryItems = extractSecondaryItems(firstPage);
+
+  // Expansión automática del Mix RD (2da página usando la última pista del primer bloque)
+  if (mixItems.length >= 12) {
+    const tail = mixItems[mixItems.length - 1];
+    if (tail && tail.id && tail.id !== videoId) {
+      try {
+        const secondPage = await callNext(tail.id, mixId);
+        if (secondPage) {
+          mixItems.push(...extractPanelItems(secondPage));
+        }
+      } catch {
+        // Si la segunda página falla, nos quedamos con el primer bloque del Mix
+      }
+    }
+  }
+
+  if (mixItems.length > 0) {
+    return { items: [...mixItems, ...secondaryItems], isMix: true };
+  }
+  return { items: secondaryItems, isMix: false };
+}
+
+// ── YouTube Mix & Related Tracks Endpoint ───────────────────────────────────
 app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
   try {
     const videoId = (req.query.v || req.query.id || '').toString().trim();
     const artist = (req.query.artist || '').toString().trim();
     const title = (req.query.title || '').toString().trim();
 
-    const cacheKey = `rel_${videoId || artist + '_' + title}`.toLowerCase();
+    const cacheKey = `mix_v2_${videoId || artist + '_' + title}`.toLowerCase();
     if (ytSearchCache.has(cacheKey)) {
-      return res.json({ results: ytSearchCache.get(cacheKey) });
+      return res.json(ytSearchCache.get(cacheKey));
     }
 
     let results = [];
+    let isMix = false;
 
-    // 1. Try to scrape YouTube watch page related videos (Up Next)
-    if (videoId) {
+    // 1. Prioridad absoluta: Mix oficial de YouTube (list=RD<videoId>) vía Innertube /next
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
       try {
-        const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const watchRes = await fetch(watchUrl, {
-          signal: controller.signal,
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-          },
-        });
-        clearTimeout(timeoutId);
-
-        if (watchRes.ok) {
-          const html = await watchRes.text();
-          const match = html.match(/var ytInitialData = ({.*?});<\/script>/);
-          if (match && match[1]) {
-            const data = JSON.parse(match[1]);
-            const secondaryItems =
-              data.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results ||
-              [];
-
-            for (const item of secondaryItems) {
-              const compact = item.compactVideoRenderer;
-              if (compact && compact.videoId && compact.videoId !== videoId) {
-                const itemTitle = compact.title?.simpleText || compact.title?.runs?.[0]?.text || '';
-                const itemArtist =
-                  compact.shortBylineText?.runs?.[0]?.text ||
-                  compact.ownerText?.runs?.[0]?.text ||
-                  artist ||
-                  'Artista de YouTube';
-                const dur = parseDurationText(compact.lengthText?.simpleText);
-                const thumb =
-                  compact.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
-                  `https://img.youtube.com/vi/${compact.videoId}/hqdefault.jpg`;
-
-                results.push({
-                  id: compact.videoId,
-                  title: itemTitle,
-                  artist: itemArtist,
-                  duration: dur,
-                  thumbnail: thumb,
-                  url: `https://www.youtube.com/watch?v=${compact.videoId}`,
-                });
-                if (results.length >= 35) break;
-              }
-            }
-          }
+        const mixRes = await fetchYouTubeMixViaInnertube(videoId, artist);
+        if (mixRes.items.length > 0) {
+          results.push(...mixRes.items);
+          isMix = mixRes.isMix;
         }
       } catch (e) {
-        console.debug('[YouTube Related Watch scrape fallback]:', e.message);
+        console.debug('[YouTube Mix Innertube fallback]:', e.message);
       }
     }
 
-    // 2. Extraer paquetes de canciones populares y álbumes del artista para llegar a 50+ canciones
-    if (artist && artist !== 'YouTube Stream' && artist !== 'Artista de YouTube') {
-      const queries = [
-        `${artist} canciones mejores exitos`,
-        `${artist} top tracks audio`,
-        `${artist} playlist album`,
-        `${artist} mix radio similar`,
-      ];
-      for (const q of queries) {
+    // 2. Respaldo ligero por búsqueda solo si el Mix devolvió menos de 15 canciones
+    if (results.length < 15) {
+      if (artist && artist !== 'YouTube Stream' && artist !== 'Artista de YouTube') {
+        const queries = [
+          `${artist} mix radio`,
+          `${artist} canciones oficiales`,
+        ];
+        for (const q of queries) {
+          try {
+            const searchRes = await searchYouTubeDirect(q);
+            if (searchRes && searchRes.length > 0) {
+              results.push(...searchRes);
+            }
+          } catch {}
+        }
+      } else if (title) {
+        const cleanT = title.replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
         try {
-          const searchRes = await searchYouTubeDirect(q);
-          if (searchRes && searchRes.length > 0) {
-            results.push(...searchRes);
-          }
+          const searchRes = await searchYouTubeDirect(`${cleanT} mix`);
+          if (searchRes && searchRes.length > 0) results.push(...searchRes);
         } catch {}
       }
-    } else if (title) {
-      const cleanT = title.replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
-      try {
-        const searchRes = await searchYouTubeDirect(`${cleanT} canciones similares mix`);
-        if (searchRes && searchRes.length > 0) results.push(...searchRes);
-      } catch {}
     }
 
-    // 3. Filter out duplicates of the current video and songs with the same title
+    // 3. Deduplicar preservando exactamente el orden curado del Mix de YouTube
     const cleanTitle = title.toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
-    const uniqueMap = new Map();
+    const seenIds = new Set([videoId]);
+    const seenTitles = new Set();
+    if (cleanTitle.length > 3) seenTitles.add(cleanTitle);
+    const finalResults = [];
 
     for (const r of results) {
-      if (r.id === videoId) continue;
-      const rTitleClean = r.title.toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
-
-      // Avoid same song / remix / live duplicate of current song
-      if (cleanTitle.length > 3 && (rTitleClean === cleanTitle || (rTitleClean.includes(cleanTitle) && rTitleClean.length < cleanTitle.length + 8))) {
-        continue;
-      }
-
-      if (!uniqueMap.has(r.id) && !uniqueMap.has(rTitleClean)) {
-        uniqueMap.set(r.id, r);
-        uniqueMap.set(rTitleClean, r);
-      }
+      if (!r || !r.id || seenIds.has(r.id)) continue;
+      const rTitleClean = (r.title || '').toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
+      if (!rTitleClean) continue;
+      if (seenTitles.has(rTitleClean)) continue;
+      seenIds.add(r.id);
+      seenTitles.add(rTitleClean);
+      finalResults.push(r);
+      if (finalResults.length >= 50) break;
     }
 
-    const finalResults = Array.from(new Set(uniqueMap.values())).slice(0, 60);
-    ytSearchCache.set(cacheKey, finalResults);
-    res.json({ results: finalResults });
+    const payload = {
+      results: finalResults,
+      source: isMix ? 'youtube_mix' : 'related',
+      mixId: isMix && videoId ? `RD${videoId}` : null,
+    };
+    ytSearchCache.set(cacheKey, payload);
+    res.json(payload);
   } catch (err) {
     console.warn('[YouTube Related Error]', err.message);
-    res.status(500).json({ error: 'Error al obtener canciones similares: ' + err.message, results: [] });
+    res.status(500).json({ error: 'Error al obtener canciones del Mix: ' + err.message, results: [] });
   }
 });
 
