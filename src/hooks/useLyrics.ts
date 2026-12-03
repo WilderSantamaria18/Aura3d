@@ -82,6 +82,20 @@ export const useLyrics = (): UseLyricsResult => {
       return;
     }
 
+    // Radios en vivo, pistas demo procedurales y captura en directo no tienen letra en API:
+    // omitir evita 404 innecesarios en consola.
+    if (
+      currentTrack.sourceType === 'radio' ||
+      currentTrack.sourceType === 'demo' ||
+      currentTrack.sourceType === 'mic' ||
+      currentTrack.sourceType === 'system'
+    ) {
+      setLyricsData(EMPTY_LYRICS);
+      setStatus('idle');
+      setStatusMessage(null);
+      return;
+    }
+
     // 2. Caché en memoria: la misma canción no vuelve a consultar LRCLIB en la sesión.
     const cached = lyricsPipeline.cached(metadata);
     if (cached && reloadToken === 0) {
