@@ -81,10 +81,10 @@ const YT_RELOAD_AFTER_MS = 18000;
 const YT_GIVE_UP_AFTER_MS = 12000;
 
 /** Respaldo ligero del hueco del vídeo: ResizeObserver + scroll cubren cambios inmediatos. */
-const SLOT_FALLBACK_INTERVAL_MS = 450;
+const SLOT_FALLBACK_INTERVAL_MS = 1200;
 
 let lastPlacedKey = "";
-let portalWidth = 0; // ancho actual visible (0 = oculto), para elegir la calidad
+let pauseRecoveryAttempts = 0;
 
 function getOrCreatePortal(): HTMLElement {
   let portal = document.getElementById(PORTAL_ID);
@@ -180,32 +180,43 @@ function placePortal(rect: {
   const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}`;
   if (key === lastPlacedKey) return; // sin cambios: no se toca el DOM
   lastPlacedKey = key;
-  portalWidth = w;
 
   const portal = getOrCreatePortal();
   portal.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   portal.style.width = `${w}px`;
   portal.style.height = `${h}px`;
+  portal.style.opacity = "1";
   portal.style.borderRadius = radius;
   portal.style.pointerEvents = interactive ? "auto" : "none";
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
-  scheduleQualityUpdate();
 }
 
 function hidePortal() {
-  if (lastPlacedKey === "hidden") return;
-  lastPlacedKey = "hidden";
-  portalWidth = 0;
+  const keepAlive = Boolean(latest.videoId);
+  const nextKey = keepAlive ? "hidden-keepalive" : "hidden";
+  if (lastPlacedKey === nextKey) return;
+  lastPlacedKey = nextKey;
   const portal = document.getElementById(PORTAL_ID);
   if (portal) {
-    portal.style.transform = OFFSCREEN;
-    portal.style.width = "1px";
-    portal.style.height = "1px";
-    portal.style.pointerEvents = "none";
+    if (keepAlive) {
+      // Micro-portal dentro del viewport (>= 200x120px, opacity 0.001): evita que Chromium/Edge
+      // apliquen Occlusion Throttling y pausen automáticamente el vídeo en segundo plano.
+      portal.style.transform = "translate3d(0px, 0px, 0)";
+      portal.style.width = "240px";
+      portal.style.height = "135px";
+      portal.style.opacity = "0.001";
+      portal.style.zIndex = "-1";
+      portal.style.pointerEvents = "none";
+    } else {
+      portal.style.transform = OFFSCREEN;
+      portal.style.width = "1px";
+      portal.style.height = "1px";
+      portal.style.opacity = "0";
+      portal.style.pointerEvents = "none";
+    }
   }
-  scheduleQualityUpdate();
 }
 
 interface HolderEntry {
@@ -307,58 +318,12 @@ function isCurrentVideoEvent(): boolean {
  * cambiar por unos píxeles y nunca se cambia mientras el vídeo está cargando o recién
  * arrancado.
  */
-const QUALITY_COOLDOWN_MS = 6000;
-const QUALITY_SETTLE_MS = 900;
-const QUALITY_STARTUP_GRACE_MS = 8000;
-
-let qualityTimer: ReturnType<typeof setTimeout> | undefined;
-let lastQualityChangeAt = 0;
-let playbackStartedAt = 0;
-
-function qualityForWidth(width: number): string {
-  if (width === 0) return "small";
-  if (width < 320) return "small";
-  if (width < 560) return "medium";
-  if (width < 940) return "large";
-  return "hd720";
-}
-
-/** Programa la revisión de calidad cuando el tamaño lleve un momento quieto. */
-function scheduleQualityUpdate() {
-  if (qualityTimer) clearTimeout(qualityTimer);
-  qualityTimer = setTimeout(() => {
-    qualityTimer = undefined;
-    applyQuality();
-  }, QUALITY_SETTLE_MS);
-}
-
+/**
+ * Calidad adaptativa (ABR): se delega al motor nativo de YouTube para no vaciar el buffer ni
+ * provocar micro-pausas al cambiar de tamaño de vista (MiniPlayer ↔ Lyrics ↔ Modo Cine).
+ */
 function applyQuality() {
-  if (!ytPlayer || !ytPlayerReady) return;
-
-  const now = performance.now();
-  const YTS = window.YT?.PlayerState;
-  let state: number | undefined;
-  try {
-    state = ytPlayer.getPlayerState?.();
-  } catch {
-    state = undefined;
-  }
-
-  // No tocar la calidad mientras el vídeo se está cargando ni en los primeros segundos:
-  // cada cambio reinicia el buffer.
-  if (state === YTS?.BUFFERING) return;
-  if (playbackStartedAt > 0 && now - playbackStartedAt < QUALITY_STARTUP_GRACE_MS) return;
-  if (now - lastQualityChangeAt < QUALITY_COOLDOWN_MS) return;
-
-  const q = qualityForWidth(portalWidth);
-  if (q === lastQuality) return;
-  lastQuality = q;
-  lastQualityChangeAt = now;
-  try {
-    ytPlayer.setPlaybackQuality?.(q);
-  } catch {
-    /* YouTube puede ignorarlo */
-  }
+  /* intencionalmente delegada al ABR nativo de YouTube */
 }
 
 function playSafe() {
@@ -432,8 +397,6 @@ function createOrUpdatePlayer(_handlers: {
             if (latest.videoId !== ytCurrentVideoId) {
               ytCurrentVideoId = latest.videoId;
               lastQuality = "";
-              lastQualityChangeAt = 0;
-              playbackStartedAt = 0;
               e.target.loadVideoById(latest.videoId);
             }
             applyQuality();
@@ -447,7 +410,7 @@ function createOrUpdatePlayer(_handlers: {
 
             if (e.data === YTS.PLAYING) {
               if (!isCurrent) return; // evento tardío de un vídeo ya reemplazado
-              if (playbackStartedAt === 0) playbackStartedAt = performance.now();
+              pauseRecoveryAttempts = 0;
               const state = usePlayerStore.getState();
               state.setIsPlaying(true);
               state.setPlaybackStatus(
@@ -469,9 +432,14 @@ function createOrUpdatePlayer(_handlers: {
               }
             } else if (e.data === YTS.PAUSED) {
               if (!isCurrent || !latest.videoId) return;
-              // Un video cargándose puede reportar PAUSED brevemente: solo se refleja si el usuario pausó
-              if (!latest.isPlaying) usePlayerStore.getState().setIsPlaying(false);
-              else setTimeout(playSafe, 250);
+              // Un video cargándose o moviéndose de slot puede reportar PAUSED brevemente:
+              // reanudar de forma escalonada (hasta 2 intentos) si el usuario no pausó.
+              if (!latest.isPlaying) {
+                usePlayerStore.getState().setIsPlaying(false);
+              } else if (pauseRecoveryAttempts < 2) {
+                pauseRecoveryAttempts += 1;
+                setTimeout(playSafe, pauseRecoveryAttempts === 1 ? 250 : 900);
+              }
             } else if (e.data === YTS.ENDED) {
               if (!isCurrent) return;
               notifyYouTubeEvent({ type: 'ended', videoId: eventVideoId });
@@ -537,10 +505,8 @@ function createOrUpdatePlayer(_handlers: {
   } else if (ytPlayerReady && ytCurrentVideoId !== videoId) {
     try {
       ytCurrentVideoId = videoId;
-      // Vídeo nuevo: se reinician los contadores de calidad y de gracia de arranque.
       lastQuality = "";
-      lastQualityChangeAt = 0;
-      playbackStartedAt = 0;
+      pauseRecoveryAttempts = 0;
       ytPlayer.loadVideoById(videoId);
       if (latest.isPlaying) setTimeout(playSafe, 200);
     } catch {
@@ -911,8 +877,7 @@ export const GlobalYouTubeController: React.FC = () => {
         const t = ytPlayer.getCurrentTime?.() || 0;
         console.warn('[YT] Atasco persistente: recargando el vídeo una sola vez.');
         lastQuality = "";
-        lastQualityChangeAt = 0;
-        playbackStartedAt = 0;
+        pauseRecoveryAttempts = 0;
         ytPlayer.loadVideoById?.({ videoId: id, startSeconds: Math.max(0, t - 1) });
         if (latest.isPlaying) setTimeout(playSafe, 300);
       } catch {
@@ -923,10 +888,10 @@ export const GlobalYouTubeController: React.FC = () => {
     let hiddenTicks = 0;
     intervalRef.current = window.setInterval(() => {
       if (!ytPlayer || !ytPlayerReady) return;
-      // En segundo plano reducimos el sondeo de 10 Hz a 1 Hz para ahorrar CPU/batería
+      // En segundo plano reducimos el sondeo de 5 Hz a 1 Hz para ahorrar CPU/batería
       if (document.hidden) {
         hiddenTicks += 1;
-        if (hiddenTicks % 10 !== 0) return;
+        if (hiddenTicks % 5 !== 0) return;
       } else {
         hiddenTicks = 0;
       }
@@ -996,7 +961,7 @@ export const GlobalYouTubeController: React.FC = () => {
       } catch {
         /* ignorar */
       }
-    }, 100);
+    }, 200);
 
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);

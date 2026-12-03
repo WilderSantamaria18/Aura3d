@@ -342,6 +342,8 @@ export const LUCID_THEMES: LucidTheme[] = [
 
 export type BackgroundAtmosphere =
   | 'none'
+  | 'minimal_wave'
+  | 'aurora_veil'
   | 'sunset'
   | 'rain'
   | 'sand'

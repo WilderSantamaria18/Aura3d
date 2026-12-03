@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import { ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphereMeta } from '../../config/vizAtmosphere';
+import { ATMOSPHERE_CATALOG, ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphereMeta } from '../../config/vizAtmosphere';
 import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -715,8 +715,9 @@ export const VisualizerPanel: React.FC = () => {
                 {(() => {
                   const policy = ATMOSPHERE_POLICY[schema.mode]!;
                   const current = (blobSettings?.backgroundAtmosphere ?? 'none') as BackgroundAtmosphere;
+                  const allIds = ATMOSPHERE_CATALOG.map((item) => item.id);
                   const options = Array.from(
-                    new Set<BackgroundAtmosphere>(['none', ...policy.recommended, current])
+                    new Set<BackgroundAtmosphere>(['none', ...policy.recommended, ...allIds, current])
                   );
                   return (
                     <div className="py-1.5">
@@ -731,9 +732,10 @@ export const VisualizerPanel: React.FC = () => {
                               role="radio"
                               aria-checked={selected}
                               onClick={() => updateBlobSettings({ backgroundAtmosphere: o })}
-                              className={`flex min-h-[48px] items-center gap-2.5 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press ${focusRing} ${
+                              title={meta.desc}
+                              className={`flex min-h-[48px] items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press ${focusRing} ${
                                 selected
-                                  ? 'ios-pill-active'
+                                  ? 'ios-pill-active !ring-0 !outline-none'
                                   : 'ios-glass-tile text-white/82 hover:text-white'
                               }`}
                             >
@@ -743,11 +745,11 @@ export const VisualizerPanel: React.FC = () => {
                                 style={{ background: meta.swatch }}
                               />
                               <span className="min-w-0 flex-1">
-                                <span className="block text-[11.5px] font-semibold leading-tight truncate">
+                                <span className="block text-[11px] font-semibold leading-tight truncate">
                                   {ATMOSPHERE_LABELS[o]}
                                 </span>
                                 <span
-                                  className={`block text-[10px] leading-tight mt-0.5 truncate ${
+                                  className={`block text-[9.5px] leading-tight mt-0.5 truncate ${
                                     selected ? 'text-[#05080f]/65' : 'text-white/45'
                                   }`}
                                 >
@@ -755,7 +757,7 @@ export const VisualizerPanel: React.FC = () => {
                                     ? 'Por defecto'
                                     : policy.recommended.includes(o)
                                       ? 'Sugerida'
-                                      : 'Activa'}
+                                      : 'Óptica'}
                                 </span>
                               </span>
                             </button>

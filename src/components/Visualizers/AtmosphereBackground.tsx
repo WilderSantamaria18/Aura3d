@@ -774,6 +774,93 @@ export const AtmosphereBackground: React.FC = () => {
           }
         }
 
+        // ── 9. minimal_wave → Onda Minimal (Ondas armónicas finas estilo estudio de mastering) ──
+        else if (mode === 'minimal_wave') {
+          paintObsidianBase('#05070e', '#090d18');
+
+          const waveCount = isEco ? 4 : 6;
+          const segs = isEco ? 44 : 84;
+          const t = timeSec * 0.55;
+          const cy = height * 0.52;
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (let w = 0; w < waveCount; w++) {
+            const norm = w / Math.max(1, waveCount - 1);
+            const freq = 1.6 + w * 0.42;
+            const amp = (16 + (1 - Math.abs(norm - 0.5) * 1.4) * 34) * (0.7 + sBass * 0.85 + kick * 0.45);
+            const yShift = (norm - 0.5) * height * 0.24;
+            const speed = (0.75 + norm * 0.65) * (w % 2 === 0 ? 1 : -0.82);
+
+            ctx.beginPath();
+            for (let i = 0; i <= segs; i++) {
+              const u = i / segs;
+              const x = u * width;
+              // Envolvente Hann suave en los extremos para una silueta minimalista limpia
+              const env = Math.sin(u * Math.PI);
+              const y =
+                cy +
+                yShift +
+                (Math.sin(u * Math.PI * 2 * freq + t * speed + w * 0.9) * amp +
+                  Math.sin(u * Math.PI * 4.5 - t * 1.1 + w) * (amp * 0.22 * (0.4 + sHighs))) *
+                  env;
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+
+            const strokeGrad = ctx.createLinearGradient(0, 0, width, 0);
+            const baseCol = w % 2 === 0 ? primaryColor : secondaryColor;
+            const alpha = Math.min(0.62, (0.14 + (1 - Math.abs(norm - 0.5) * 1.5) * 0.26 + sMids * 0.16) * glowMult);
+            strokeGrad.addColorStop(0, 'rgba(255,255,255,0)');
+            strokeGrad.addColorStop(0.22, hexToRgba(baseCol, alpha * 0.7));
+            strokeGrad.addColorStop(0.5, w === Math.floor(waveCount / 2) ? `rgba(255,255,255,${Math.min(0.75, alpha * 1.25)})` : hexToRgba(baseCol, alpha));
+            strokeGrad.addColorStop(0.78, hexToRgba(baseCol, alpha * 0.7));
+            strokeGrad.addColorStop(1, 'rgba(255,255,255,0)');
+
+            ctx.strokeStyle = strokeGrad;
+            ctx.lineWidth = w === Math.floor(waveCount / 2) ? 1.55 : 0.9;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // ── 10. aurora_veil → Aurora Líquida (Cortinas boreales de seda cromática) ──
+        else if (mode === 'aurora_veil') {
+          paintObsidianBase('#04060d', '#090d1a');
+
+          const ribbons = isEco ? 3 : 5;
+          const t = timeSec * 0.24;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+
+          for (let r = 0; r < ribbons; r++) {
+            const p = r / Math.max(1, ribbons - 1);
+            const cx = width * (0.2 + p * 0.6 + Math.sin(t * (0.7 + p * 0.4) + r * 1.4) * 0.12);
+            const cy = height * (0.28 + Math.cos(t * 0.5 + r * 1.1) * 0.12);
+            const rx = width * (0.34 + p * 0.14) * (1 + sBass * 0.18 + kick * 0.1);
+            const ry = height * (0.22 + (1 - p) * 0.12) * (1 + sMids * 0.15);
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(Math.sin(t * 0.35 + r) * 0.28 - 0.18);
+            ctx.scale(1, ry / Math.max(1, rx));
+
+            const col = r % 2 === 0 ? primaryColor : secondaryColor;
+            const alpha = Math.min(0.32, (0.11 + sEnergy * 0.1 + kick * 0.06) * glowMult);
+            const grad = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+            grad.addColorStop(0, hexToRgba(col, alpha));
+            grad.addColorStop(0.45, hexToRgba(r % 2 === 0 ? secondaryColor : primaryColor, alpha * 0.48));
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
         ctx.restore();
       };
 

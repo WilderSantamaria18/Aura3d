@@ -31,15 +31,29 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
     swatch: 'radial-gradient(circle at 50% 50%, #141824 0%, #05070d 75%)',
   },
   {
+    id: 'minimal_wave',
+    label: 'Onda Minimal',
+    shortLabel: 'Onda',
+    desc: 'Ondas armónicas finas de estudio reactivas al pulso',
+    swatch: 'linear-gradient(180deg, #060913 24%, rgba(255,255,255,0.42) 48%, rgba(148,197,255,0.22) 56%, #060913 80%)',
+  },
+  {
+    id: 'aurora_veil',
+    label: 'Aurora Líquida',
+    shortLabel: 'Aurora',
+    desc: 'Velos boreales en deriva lenta teñidos por la portada',
+    swatch: 'linear-gradient(135deg, #050812 10%, rgba(56,189,248,0.34) 42%, rgba(196,181,253,0.34) 68%, #050812 95%)',
+  },
+  {
     id: 'light_beams',
-    label: 'Caústicas de Cristal',
+    label: 'Caústicas',
     shortLabel: 'Caústicas',
     desc: 'Bandas de refracción líquida en vidrio óptico',
     swatch: 'linear-gradient(125deg, #070b14 15%, rgba(165,216,255,0.42) 48%, rgba(255,255,255,0.22) 55%, #070b14 85%)',
   },
   {
     id: 'quantum_waves',
-    label: 'Topografía Acústica',
+    label: 'Topografía',
     shortLabel: 'Topografía',
     desc: 'Curvas de nivel armónicas con profundidad de estudio',
     swatch: 'repeating-linear-gradient(172deg, #070b14 0px, #070b14 5px, rgba(148,197,255,0.28) 6px, #070b14 7px)',
@@ -60,7 +74,7 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
   },
   {
     id: 'rain',
-    label: 'Bokeh en Cristal',
+    label: 'Bokeh Cristal',
     shortLabel: 'Bokeh',
     desc: 'Gotas desenfocadas con brillo especular cinematográfico',
     swatch: 'radial-gradient(circle at 30% 35%, rgba(186,230,253,0.45) 0 18%, transparent 24%), radial-gradient(circle at 72% 62%, rgba(255,255,255,0.28) 0 14%, transparent 20%), #070b15',
@@ -74,7 +88,7 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
   },
   {
     id: 'radial_burst',
-    label: 'Lente Anamórfica',
+    label: 'Anamórfica',
     shortLabel: 'Anamórfica',
     desc: 'Barrido óptico horizontal con destellos de cine',
     swatch: 'linear-gradient(180deg, #05070e 36%, rgba(125,211,252,0.48) 50%, #05070e 64%)',
@@ -89,15 +103,20 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
 ];
 
 export const ATMOSPHERE_POLICY: Partial<Record<VisualizerMode, AtmospherePolicy>> = {
+  blob: {
+    dust: false,
+    recommended: ['minimal_wave', 'aurora_veil', 'light_beams', 'quantum_waves'],
+    note: 'Atmósferas minimalistas reactivas al ritmo detrás del núcleo de Rainbow Void.',
+  },
   lyrics_stage: {
     dust: false,
-    recommended: ['stardust_drift', 'light_beams', 'stars'],
+    recommended: ['aurora_veil', 'stardust_drift', 'minimal_wave', 'stars'],
     note: 'Desactivado por defecto. Letras Líquidas genera su propio escenario Kawarp adaptado a la portada.',
   },
   liquid_glass: {
     dust: false,
-    recommended: ['light_beams', 'quantum_waves', 'stardust_drift'],
-    note: 'Desactivado por defecto. Cristal Líquido ya genera su propia atmósfera óptica limpia.',
+    recommended: ['minimal_wave', 'light_beams', 'aurora_veil', 'quantum_waves'],
+    note: 'Combina ondas minimalistas y refracción óptica detrás de Cristal Líquido.',
   },
 };
 

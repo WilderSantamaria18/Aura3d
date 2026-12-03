@@ -86,31 +86,25 @@ export const useVisualizer = (smoothingFactor = 0.2, options: UseVisualizerOptio
     }
 
     const activeAnalyser = analyserRef.current || currentAnalyser;
+    let sum = 0;
 
-    if (!activeAnalyser) {
-      const d = decay(0.9);
-      smoothedRef.current.bass *= d;
-      smoothedRef.current.mids *= d;
-      smoothedRef.current.highs *= d;
-      smoothedRef.current.energy *= d;
-      for (let k = 0; k < 12; k++) smoothedRef.current.chroma[k] *= d;
-      return smoothedRef.current;
-    }
-
-    if (dataArrayRef.current.length !== activeAnalyser.frequencyBinCount) {
+    if (activeAnalyser && dataArrayRef.current.length !== activeAnalyser.frequencyBinCount) {
       const binCount = activeAnalyser.frequencyBinCount;
       dataArrayRef.current = new Uint8Array(binCount);
       smoothedRef.current.raw = new Uint8Array(binCount);
     }
 
     const raw = dataArrayRef.current;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    activeAnalyser.getByteFrequencyData(raw as any);
-
     const total = raw.length;
-    let sum = 0;
-    for (let i = 0; i < total; i++) {
-      sum += raw[i];
+
+    if (activeAnalyser) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      activeAnalyser.getByteFrequencyData(raw as any);
+      for (let i = 0; i < total; i++) {
+        sum += raw[i];
+      }
+    } else {
+      raw.fill(0);
     }
 
     const playerState = usePlayerStore.getState();
@@ -245,8 +239,8 @@ export const useVisualizer = (smoothingFactor = 0.2, options: UseVisualizerOptio
     }
 
     // ── Bandas por Hz (independiente de la sample rate del dispositivo) ──
-    const sampleRate = activeAnalyser.context?.sampleRate || 48000;
-    const binHz = sampleRate / activeAnalyser.fftSize;
+    const sampleRate = activeAnalyser?.context?.sampleRate || 48000;
+    const binHz = sampleRate / (activeAnalyser?.fftSize || Math.max(128, total * 2));
     const toBin = (hz: number) => Math.max(0, Math.min(total - 1, Math.round(hz / binHz)));
 
     // Bins delimitados con precisión musical:
