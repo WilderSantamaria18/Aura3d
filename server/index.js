@@ -859,6 +859,185 @@ app.get(['/api/youtube/info', '/youtube/info'], async (req, res) => {
   });
 });
 
+/**
+ * Caché LRU corta para subtítulos sincronizados de YouTube (`timedtext` json3).
+ */
+const ytCaptionsCache = new Map();
+const YT_CAPTIONS_CACHE_TTL_MS = 20 * 60 * 1000;
+const YT_CAPTIONS_CACHE_MAX = 100;
+
+function readCaptionsCache(key) {
+  const hit = ytCaptionsCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > YT_CAPTIONS_CACHE_TTL_MS) {
+    ytCaptionsCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function writeCaptionsCache(key, data) {
+  if (ytCaptionsCache.size >= YT_CAPTIONS_CACHE_MAX) {
+    const oldest = ytCaptionsCache.keys().next().value;
+    if (oldest) ytCaptionsCache.delete(oldest);
+  }
+  ytCaptionsCache.set(key, { ts: Date.now(), data });
+}
+
+function cleanCaptionText(raw) {
+  return String(raw || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\[(music|música|applause|aplausos|laughter|risas|cheering)\]/gi, '')
+    .replace(/[♪♫]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pickBestCaptionTrack(tracks, preferredLang = 'es') {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  const pref = preferredLang.toLowerCase().slice(0, 2);
+  const scored = tracks
+    .filter((t) => t && typeof t.baseUrl === 'string' && t.baseUrl.length > 0)
+    .map((t) => {
+      let score = 0;
+      const lang = String(t.languageCode || '').toLowerCase();
+      const isAuto = t.kind === 'asr';
+      if (!isAuto) score += 50; // subtítulos manuales siempre ganan a ASR
+      if (lang === pref || lang.startsWith(`${pref}-`)) score += 30;
+      else if (lang.startsWith('en') || lang.startsWith('es')) score += 15;
+      return { track: t, score, isAuto };
+    })
+    .sort((a, b) => b.score - a.score);
+  return scored[0] || null;
+}
+
+/**
+ * GET /api/youtube/captions?v=<videoId>&lang=es
+ * Extrae subtítulos sincronizados reales del vídeo de YouTube vía Innertube `/youtubei/v1/player`
+ * + `timedtext` (`fmt=json3`). Nunca responde 404/500 por falta de subtítulos: devuelve `lines: []`.
+ */
+app.get(['/api/youtube/captions', '/youtube/captions'], async (req, res) => {
+  const videoId = (req.query.v || req.query.id || '').toString().trim();
+  const preferredLang = (req.query.lang || 'es').toString().trim().slice(0, 5) || 'es';
+  if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
+    return res.status(400).json({ error: 'ID de video inválido' });
+  }
+
+  const cacheKey = `${videoId}:${preferredLang}`;
+  const cached = readCaptionsCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  const emptyPayload = { videoId, lang: '', isAuto: false, synced: false, lines: [] };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    let playerData = null;
+    try {
+      const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
+        },
+        body: JSON.stringify({
+          videoId,
+          context: {
+            client: {
+              clientName: 'ANDROID',
+              clientVersion: '19.09.37',
+              hl: preferredLang,
+              gl: 'US',
+            },
+          },
+        }),
+        signal: controller.signal,
+      });
+      if (playerRes.ok) {
+        playerData = await playerRes.json();
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const captionTracks =
+      playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+    const chosen = pickBestCaptionTrack(captionTracks, preferredLang);
+    if (!chosen) {
+      writeCaptionsCache(cacheKey, emptyPayload);
+      return res.json(emptyPayload);
+    }
+
+    const captionUrl = chosen.track.baseUrl.includes('fmt=')
+      ? chosen.track.baseUrl.replace(/fmt=[^&]+/, 'fmt=json3')
+      : `${chosen.track.baseUrl}&fmt=json3`;
+
+    const capCtrl = new AbortController();
+    const capTimer = setTimeout(() => capCtrl.abort(), 6000);
+    let json3 = null;
+    try {
+      const capRes = await fetch(captionUrl, { signal: capCtrl.signal });
+      if (capRes.ok) {
+        json3 = await capRes.json();
+      }
+    } finally {
+      clearTimeout(capTimer);
+    }
+
+    const events = Array.isArray(json3?.events) ? json3.events : [];
+    const lines = [];
+    for (const ev of events) {
+      if (!ev || typeof ev.tStartMs !== 'number' || !Array.isArray(ev.segs)) continue;
+      const startSec = Math.max(0, ev.tStartMs / 1000);
+      const durSec = typeof ev.dDurationMs === 'number' && ev.dDurationMs > 0 ? ev.dDurationMs / 1000 : 3.0;
+      const rawText = ev.segs.map((s) => (typeof s?.utf8 === 'string' ? s.utf8 : '')).join('');
+      const text = cleanCaptionText(rawText);
+      if (!text) continue;
+
+      const timedSegs = ev.segs.filter((s) => typeof s?.utf8 === 'string' && s.utf8.trim().length > 0);
+      let words;
+      if (timedSegs.length >= 2 && timedSegs.some((s) => typeof s.tOffsetMs === 'number')) {
+        words = timedSegs
+          .map((s, idx) => {
+            const wText = cleanCaptionText(s.utf8);
+            if (!wText) return null;
+            const wStart = startSec + (typeof s.tOffsetMs === 'number' ? s.tOffsetMs / 1000 : 0);
+            const nextSeg = timedSegs[idx + 1];
+            const wEnd =
+              nextSeg && typeof nextSeg.tOffsetMs === 'number'
+                ? Math.max(wStart + 0.08, startSec + nextSeg.tOffsetMs / 1000)
+                : Math.max(wStart + 0.12, startSec + durSec);
+            return { text: wText, startTime: Number(wStart.toFixed(3)), endTime: Number(wEnd.toFixed(3)) };
+          })
+          .filter(Boolean);
+        if (words.length < 2) words = undefined;
+      }
+
+      const prev = lines[lines.length - 1];
+      if (prev && prev.text === text && Math.abs(prev.time - startSec) < 0.8) continue;
+
+      lines.push({
+        time: Number(startSec.toFixed(3)),
+        text,
+        ...(words ? { words } : {}),
+      });
+    }
+
+    const payload = {
+      videoId,
+      lang: chosen.track.languageCode || '',
+      isAuto: chosen.isAuto,
+      synced: lines.length > 0,
+      lines,
+    };
+    writeCaptionsCache(cacheKey, payload);
+    return res.json(payload);
+  } catch (err) {
+    console.warn('[YouTube Captions] Error obteniendo subtítulos:', err?.message || err);
+    return res.json(emptyPayload);
+  }
+});
+
 function findCachedAudioFile(videoId) {
   try {
     // Si la descarga está activa en este momento, no leer archivos parciales

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { EnhancedLyricsData, EnhancedLyricLine } from '../types/lyrics';
 import { lyricsPipeline, type LyricsStatus } from '../services/lyrics/lyricsPipeline';
+import { fetchYouTubeCaptions } from '../services/lyrics/youtubeCaptions';
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
 import { parseEnhancedLRC } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
@@ -57,7 +58,12 @@ export const useLyrics = (): UseLyricsResult => {
   ]);
 
   const lrcContent = currentTrack?.lrcContent;
-  const lookupKey = metadata ? `${metadata.cacheKey}::${lrcContent ? 'lrc' : 'api'}` : '';
+  const youtubeVideoId =
+    currentTrack?.youtubeId ||
+    (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
+  const lookupKey = metadata
+    ? `${metadata.cacheKey}::${lrcContent ? 'lrc' : 'api'}::${youtubeVideoId || ''}`
+    : '';
 
   useEffect(() => {
     if (!currentTrack || !metadata) {
@@ -114,8 +120,28 @@ export const useLyrics = (): UseLyricsResult => {
 
     lyricsPipeline
       .lookup(metadata, { signal: controller.signal, force: reloadToken > 0 })
-      .then((result) => {
+      .then(async (result) => {
         if (isStale()) return; // respuesta de una canción anterior: se descarta
+
+        // Respaldo directo de subtítulos sincronizados de YouTube si LRCLIB/Lyrics.ovh no
+        // encontraron letra (o solo devolvieron texto plano sin sincronizar).
+        if (
+          youtubeVideoId &&
+          (result.status !== 'loaded' || !result.data.synced)
+        ) {
+          const ytCaptions = await fetchYouTubeCaptions(youtubeVideoId, {
+            signal: controller.signal,
+            force: reloadToken > 0,
+          });
+          if (isStale()) return;
+          if (ytCaptions && ytCaptions.lines.length > 0) {
+            setLyricsData(ytCaptions);
+            setStatus('loaded');
+            setStatusMessage(null);
+            return;
+          }
+        }
+
         setLyricsData(result.data);
         setStatus(result.status);
         setStatusMessage(result.message ?? null);
