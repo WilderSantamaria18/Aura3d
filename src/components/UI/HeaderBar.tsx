@@ -128,7 +128,6 @@ export const HeaderBar: React.FC = () => {
 
   const activeMood = getStudioMood(studioMood);
   const canCustomizeStage = !isCoverFlowOpen && visualizerMode !== 'blob';
-  const showFloatingLyricsButton = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
   const activeVizSettings = canCustomizeStage && isVisualizerSettingsOpen;
   const activeStageId = isCoverFlowOpen ? 'coverflow' : visualizerMode;
   const hasActiveSource = isSpotifyConnected || isMicActive || isPipActive;
@@ -161,7 +160,7 @@ export const HeaderBar: React.FC = () => {
       className="w-full px-2 sm:px-5 lg:px-7 pt-2 sm:pt-3 pointer-events-none select-none font-sans"
     >
       <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
-        {/* ── 1. IZQUIERDA: Marca + Música + Letras ── */}
+        {/* ── 1. IZQUIERDA: Marca + Música ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
           <div className="flex items-center gap-2 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5">
             <div className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
@@ -174,7 +173,7 @@ export const HeaderBar: React.FC = () => {
 
           <div className="w-px h-5 bg-white/12 shrink-0 hidden sm:block" />
 
-          <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Música y letras">
+          <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Biblioteca de música">
             <button
               type="button"
               onClick={() => {
@@ -199,27 +198,6 @@ export const HeaderBar: React.FC = () => {
                 </span>
               )}
             </button>
-
-            {showFloatingLyricsButton && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !isLyricsOpen;
-                  setLyricsOpen(next);
-                  if (next) {
-                    setActiveMenu(null);
-                    if (isBlobPanelOpen) setBlobPanelOpen(false);
-                  }
-                }}
-                aria-pressed={isLyricsOpen}
-                aria-label="Abrir panel de letras"
-                title="Panel flotante de letras"
-                className={navPillClass(isLyricsOpen, 'md')}
-              >
-                <AlignLeft className="w-4 h-4 shrink-0" />
-                <span className="hidden md:inline">Letras</span>
-              </button>
-            )}
           </nav>
         </div>
 

@@ -296,7 +296,7 @@ const NativeCoverVideo: React.FC<{
       muted
       playsInline
       loop
-      className="w-full h-full object-cover rounded-[24px]"
+      className="w-full h-full object-cover"
     />
   );
 };
@@ -761,6 +761,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         dragSnapToOrigin
         dragElastic={0.12}
         onDragEnd={handleDragEnd}
+        onWheel={handleWheel}
         className={`relative w-full flex items-center justify-center overflow-visible cursor-grab active:cursor-grabbing ${isOverlay && !showLyricsSplit ? 'h-[268px] sm:h-[360px]' : 'h-[232px] sm:h-[304px]'
           }`}
         style={{ perspective: 1400 }}
@@ -1080,7 +1081,10 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
   // Columna de letras sincronizadas inspirada en Liquify (tarjeta óptica transparente + blur progresivo + grow/shrink)
   const lyricsColumn = (
-    <div className="relative z-20 flex flex-col justify-center h-[290px] lg:h-[500px] w-full max-w-[540px] mx-auto px-3 sm:px-5">
+    <div
+      onWheel={(e) => e.stopPropagation()}
+      className="relative z-20 flex flex-col justify-center h-[290px] lg:h-[500px] w-full max-w-[540px] mx-auto px-3 sm:px-5"
+    >
       <div className="liquify-lyrics-card relative h-full w-full rounded-[26px] overflow-hidden">
         <div
           ref={lyricsScrollerRef}
@@ -1131,7 +1135,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     if (transparentBg) {
       return (
         <div
-          onWheel={handleWheel}
           className="relative w-full select-none flex flex-col justify-center"
         >
           {carouselStage}
@@ -1141,7 +1144,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
 
     return (
       <div
-        onWheel={handleWheel}
         className="relative w-full rounded-[26px] overflow-hidden select-none min-h-[470px] sm:min-h-[520px] flex flex-col justify-center py-8"
       >
         <CoverFlowKawarpBackdrop
@@ -1164,7 +1166,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.985 }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        onWheel={handleWheel}
         role="dialog"
         aria-modal="true"
         aria-label="Cover Flow Visualizer"
@@ -1407,55 +1408,81 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
           </div>
         </div>
 
-        {/* Escenario principal: Video HD con Letras Responsivas OR Pure Flow / Split Letras */}
+        {/* Escenario principal: Video HD 16:9 Responsivo en marco Liquid Glass OR Pure Flow / Split Letras */}
         {showVideoStage ? (
-          <div className="relative z-20 flex-1 min-h-0 w-full max-w-[1220px] mx-auto px-4 sm:px-8 py-3 flex items-center justify-center">
-            <div className="relative w-full max-h-full aspect-video rounded-[26px] overflow-hidden border border-white/[0.18] shadow-[0_32px_90px_-16px_rgba(0,0,0,0.92)] bg-black">
-              {hasYouTubeVideo ? (
-                <GlobalYouTubePlayer
-                  showVideoInPlayer={true}
-                  interactive={true}
-                  className="w-full h-full"
-                  borderRadius="24px"
-                  zIndex={58}
-                />
-              ) : hasNativeVideo && centeredItem.videoUrl ? (
-                <NativeCoverVideo
-                  src={centeredItem.videoUrl}
-                  isPlaying={isPlaying}
-                  currentTime={currentTime}
-                />
-              ) : null}
+          <motion.div
+            key="coverflow-video-stage"
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.34, ease: IOS_EASE.out }}
+            onAnimationComplete={() => {
+              window.dispatchEvent(new Event('aura:sync-yt-slot'));
+            }}
+            className="relative z-20 flex-1 min-h-0 w-full max-w-[1280px] mx-auto px-3 sm:px-8 py-2 sm:py-3 flex flex-col items-center justify-center gap-3 sm:gap-4"
+          >
+            {/* Marco cinematográfico 16:9 estrictamente responsivo (nunca se deforma ni pisa el dock) */}
+            <div
+              className="relative w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[width] duration-300 ease-out"
+              style={{
+                maxWidth: showVideoLyrics
+                  ? 'min(100%, calc((100dvh - 19.5rem) * 16 / 9), 980px)'
+                  : 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1060px)',
+                boxShadow: `0 30px 80px -20px rgba(0,0,0,0.88), 0 0 42px ${centeredItem.accent}26, var(--liquify-bevel)`,
+              }}
+            >
+              <div className="relative w-full aspect-video rounded-[16px] sm:rounded-[22px] overflow-hidden bg-black">
+                {hasYouTubeVideo ? (
+                  <GlobalYouTubePlayer
+                    showVideoInPlayer={true}
+                    interactive={!playlistMenuOpen && !playlistDrawerOpen}
+                    className="w-full h-full"
+                    borderRadius="20px"
+                    zIndex={playlistMenuOpen || playlistDrawerOpen ? 40 : 58}
+                  />
+                ) : hasNativeVideo && centeredItem.videoUrl ? (
+                  <NativeCoverVideo
+                    src={centeredItem.videoUrl}
+                    isPlaying={isPlaying}
+                    currentTime={currentTime}
+                  />
+                ) : null}
+              </div>
             </div>
 
-            {/* Zona segura responsiva para Letras superpuestas sobre Video HD (tercio inferior, nunca tapa el centro) */}
-            {showVideoLyrics && (
-              <div
-                aria-live="polite"
-                className="pointer-events-none fixed left-4 right-4 sm:left-10 sm:right-auto bottom-[118px] sm:bottom-[128px] sm:max-w-[580px] z-[64] flex flex-col items-center sm:items-start text-center sm:text-left"
-              >
-                <div className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-[22px] bg-black/55 border border-white/[0.14] shadow-[0_14px_40px_rgba(0,0,0,0.75)] max-w-full">
+            {/* Franja editorial armoniosa bajo el video: letras cinéticas o identidad del tema (nunca tapada por el iframe) */}
+            <div className="w-full max-w-[780px] px-2 text-center min-h-[44px] flex flex-col items-center justify-center">
+              {showVideoLyrics && activeLineText ? (
+                <div aria-live="polite" className="w-full flex flex-col items-center gap-0.5">
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.p
                       key={`video-lyric-${effectiveLyricIndex}-${activeLineText}`}
-                      initial={{ opacity: 0, y: 8 }}
+                      initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
+                      exit={{ opacity: 0, y: -6 }}
                       transition={IOS_SPRING.snappy}
-                      className="font-aesthetic text-[19px] sm:text-[26px] leading-[1.15] text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]"
+                      className="font-aesthetic text-[17px] sm:text-[22px] md:text-[25px] leading-[1.18] tracking-[-0.025em] text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] line-clamp-2"
                     >
                       {activeLineText}
                     </motion.p>
                   </AnimatePresence>
                   {nextLineText && (
-                    <p className="font-editorial-serif italic text-[14px] sm:text-[17px] text-white/62 mt-1 truncate">
+                    <p className="font-editorial-serif italic text-[14px] sm:text-[16px] text-white/58 truncate max-w-full">
                       {nextLineText}
                     </p>
                   )}
                 </div>
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="w-full flex flex-col items-center gap-0.5 min-w-0">
+                  <h3 className="font-aesthetic text-[16px] sm:text-[19px] font-bold text-white tracking-[-0.025em] truncate max-w-full">
+                    {centeredItem.title}
+                  </h3>
+                  <p className="font-editorial-serif italic text-[14px] sm:text-[16px] text-white/65 truncate max-w-full">
+                    {centeredItem.artist}
+                  </p>
+                </div>
+              )}
+            </div>
+          </motion.div>
         ) : (
           <div
             className={`relative z-20 flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-4 sm:px-8 flex items-center justify-center ${showLyricsSplit ? 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-8' : ''
