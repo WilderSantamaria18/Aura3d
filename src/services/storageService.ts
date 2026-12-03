@@ -23,7 +23,7 @@ const STORAGE_KEYS = {
   SPHERE_WAVE_INTENSITY: 'auralis_sphere_wave_intensity_v1',
   SPHERE_BASS_BOOM_THRESHOLD: 'auralis_sphere_bass_boom_threshold_v1',
   SPHERE_BASS_BOOM_INTENSITY: 'auralis_sphere_bass_boom_intensity_v1',
-  BLOB_SHAPE: 'auralis_blob_shape_v1',
+  BLOB_SHAPE: 'auralis_blob_shape_v2',
   BLOB_WAVE_MODE: 'auralis_blob_wave_mode_v1',
   BLOB_WAVE_INTENSITY: 'auralis_blob_wave_intensity_v1',
   BLOB_BASS_BOOM_THRESHOLD: 'auralis_blob_bass_boom_threshold_v1',

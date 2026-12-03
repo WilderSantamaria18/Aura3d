@@ -659,7 +659,7 @@ const PRESET_EFFECT_OVERRIDES: Record<string, BlobShape> = {
   factory_retro_synthwave: 'spectrum',
   factory_crimson_blood_horizon: 'electro',
   factory_midnight_cyber_rain: 'geometry',
-  factory_rainbow_void: 'spectrum',
+  factory_rainbow_void: 'fractal',
 };
 
 /** Efecto de Rainbow Void que corresponde a un preset (propio o guardado por el usuario) */
