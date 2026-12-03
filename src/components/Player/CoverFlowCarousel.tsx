@@ -13,8 +13,6 @@ import {
   Film,
   ListMusic,
   ChevronDown,
-  Eye,
-  EyeOff,
   RefreshCw,
   Loader2,
   Check,
@@ -379,7 +377,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   }, [manualIndex, initialIndex, items.length]);
 
   const [viewMode, setViewMode] = useState<CoverFlowViewMode>(variant === 'overlay' ? 'lyrics' : 'flow');
-  const [showVideoLyrics, setShowVideoLyrics] = useState(true);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [playlistDrawerOpen, setPlaylistDrawerOpen] = useState(false);
   const [failedCovers, setFailedCovers] = useState<Record<string, true>>({});
@@ -630,8 +627,9 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         if (item) onPlayItem?.(item, centerIndex);
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
-        if (viewMode === 'video') setShowVideoLyrics((v) => !v);
-        else setViewMode((m) => (m === 'lyrics' ? 'flow' : 'lyrics'));
+        if (viewMode !== 'video') {
+          setViewMode((m) => (m === 'lyrics' ? 'flow' : 'lyrics'));
+        }
       } else if ((e.key === 'v' || e.key === 'V') && hasVideo) {
         e.preventDefault();
         setViewMode((m) => (m === 'video' ? 'lyrics' : 'video'));
@@ -698,8 +696,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
     : fallbackDemoLines.map((text, idx) => ({ time: idx * 3, text }));
   const effectiveLyricIndex = hasRealLyrics ? activeLyricIndex : demoLineIdx;
   const activeLineText = displayLyrics[effectiveLyricIndex]?.text || centeredItem.title;
-  const nextLineText =
-    effectiveLyricIndex + 1 < displayLyrics.length ? displayLyrics[effectiveLyricIndex + 1]?.text : null;
 
   const isOverlay = variant === 'overlay';
   const coverSpreadBase = isOverlay && !showLyricsSplit ? 184 : 140;
@@ -1385,22 +1381,6 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               />
             </div>
 
-            {showVideoStage && (
-              <button
-                type="button"
-                onClick={() => setShowVideoLyrics((v) => !v)}
-                aria-pressed={showVideoLyrics}
-                className={`h-10 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer ios-press ${showVideoLyrics
-                  ? 'bg-white text-[#05080f]'
-                  : 'ios-glass-chrome text-white/80 hover:text-white'
-                  }`}
-                title="Mostrar u ocultar letras sobre el video (L)"
-              >
-                {showVideoLyrics ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">Letras</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={onClose}
@@ -1429,9 +1409,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
             <div
               className="relative w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[width] duration-300 ease-out"
               style={{
-                maxWidth: showVideoLyrics
-                  ? 'min(100%, calc((100dvh - 19.5rem) * 16 / 9), 980px)'
-                  : 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1060px)',
+                maxWidth: 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)',
                 boxShadow: `0 30px 80px -20px rgba(0,0,0,0.88), 0 0 42px ${centeredItem.accent}26, var(--liquify-bevel)`,
               }}
             >
@@ -1454,38 +1432,16 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               </div>
             </div>
 
-            {/* Franja editorial armoniosa bajo el video: letras cinéticas o identidad del tema (nunca tapada por el iframe) */}
-            <div className="w-full max-w-[780px] px-2 text-center min-h-[44px] flex flex-col items-center justify-center">
-              {showVideoLyrics && activeLineText ? (
-                <div aria-live="polite" className="w-full flex flex-col items-center gap-0.5">
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.p
-                      key={`video-lyric-${effectiveLyricIndex}-${activeLineText}`}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={IOS_SPRING.snappy}
-                      className="font-aesthetic text-[17px] sm:text-[22px] md:text-[25px] leading-[1.18] tracking-[-0.025em] text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] line-clamp-2"
-                    >
-                      {activeLineText}
-                    </motion.p>
-                  </AnimatePresence>
-                  {nextLineText && (
-                    <p className="font-editorial-serif italic text-[14px] sm:text-[16px] text-white/58 truncate max-w-full">
-                      {nextLineText}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="w-full flex flex-col items-center gap-0.5 min-w-0">
-                  <h3 className="font-aesthetic text-[16px] sm:text-[19px] font-bold text-white tracking-[-0.025em] truncate max-w-full">
-                    {centeredItem.title}
-                  </h3>
-                  <p className="font-editorial-serif italic text-[14px] sm:text-[16px] text-white/65 truncate max-w-full">
-                    {centeredItem.artist}
-                  </p>
-                </div>
-              )}
+            {/* En modo video dentro de Cover Flow no mostramos letras: solo la identidad limpia del tema */}
+            <div className="w-full max-w-[780px] px-2 text-center min-h-[40px] flex flex-col items-center justify-center">
+              <div className="w-full flex flex-col items-center gap-0.5 min-w-0">
+                <h3 className="font-aesthetic text-[16px] sm:text-[19px] font-bold text-white tracking-[-0.025em] truncate max-w-full">
+                  {centeredItem.title}
+                </h3>
+                <p className="font-editorial-serif italic text-[14px] sm:text-[16px] text-white/65 truncate max-w-full">
+                  {centeredItem.artist}
+                </p>
+              </div>
             </div>
           </motion.div>
         ) : (
