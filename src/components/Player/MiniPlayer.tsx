@@ -4,9 +4,11 @@ import { Loader2, Play, Search, Upload, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { fetchRelatedTracks, type YouTubeSearchResult } from '../../services/youtubeDiscovery';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_SPRING } from '../../motion/iosSprings';
+import type { Track } from '../../types/audio';
 
 const YouTubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -65,9 +67,18 @@ export const MiniPlayer: React.FC = () => {
     searchResults,
     isSearching,
   } = useAudioPlayerActions();
+  const {
+    isSpotifyConnected,
+    searchSpotifyTracks,
+    playUri,
+    connectSpotify,
+  } = useSpotifyPlayer();
 
+  const [searchSource, setSearchSource] = useState<'youtube' | 'spotify'>('youtube');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<'video' | 'playlist'>('video');
+  const [spotifyResults, setSpotifyResults] = useState<Track[]>([]);
+  const [isSearchingSpotify, setIsSearchingSpotify] = useState(false);
   const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -82,10 +93,35 @@ export const MiniPlayer: React.FC = () => {
   useEffect(() => {
     if (!isMiniPlayerOpen) return;
     const q = searchQuery.trim();
-    if (q.length >= 2) {
-      searchYouTube(q, false, searchFilter);
+    if (searchSource === 'youtube') {
+      if (q.length >= 2) {
+        searchYouTube(q, false, searchFilter);
+      }
+      return;
     }
-  }, [searchQuery, searchFilter, isMiniPlayerOpen, searchYouTube]);
+
+    // Búsqueda en catálogo real de Spotify con debounce
+    if (!isSpotifyConnected || q.length < 2) {
+      setSpotifyResults([]);
+      setIsSearchingSpotify(false);
+      return;
+    }
+    let cancelled = false;
+    setIsSearchingSpotify(true);
+    const timer = window.setTimeout(() => {
+      searchSpotifyTracks(q, 15)
+        .then((tracks) => {
+          if (!cancelled) setSpotifyResults(tracks);
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearchingSpotify(false);
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, searchFilter, searchSource, isMiniPlayerOpen, isSpotifyConnected, searchYouTube, searchSpotifyTracks]);
 
   useEffect(() => {
     if (!isMiniPlayerOpen) return;
@@ -154,6 +190,24 @@ export const MiniPlayer: React.FC = () => {
     }
   };
 
+  const handleSelectSpotifyTrack = async (track: Track, idx: number) => {
+    const uri = track.spotifyUri || track.id;
+    if (!uri) return;
+    setLoadingTrackId(track.id);
+    try {
+      const orderedUris = spotifyResults
+        .slice(idx)
+        .map((t) => t.spotifyUri || t.id)
+        .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+      const ok = await playUri(uri, null, orderedUris);
+      if (ok) {
+        setMiniPlayerOpen(false);
+      }
+    } finally {
+      setLoadingTrackId(null);
+    }
+  };
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       await loadAudioFile(e.target.files[0]);
@@ -191,14 +245,24 @@ export const MiniPlayer: React.FC = () => {
               borderColor: isLucid ? lucidTheme.borderColor : palette.border,
             }}
           >
-            {/* Cabecera limpia Spotlight */}
+            {/* Cabecera limpia Spotlight (YouTube + Spotify) */}
             <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-white/[0.08] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-xl bg-red-500/15 border border-red-400/25 text-red-400 flex items-center justify-center shrink-0">
-                  <YouTubeIcon className="w-3.5 h-3.5" />
+                <span
+                  className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${
+                    searchSource === 'spotify'
+                      ? 'bg-[#1DB954]/15 border-[#1DB954]/35 text-[#1DB954]'
+                      : 'bg-red-500/15 border-red-400/25 text-red-400'
+                  }`}
+                >
+                  {searchSource === 'spotify' ? (
+                    <Search className="w-3.5 h-3.5" />
+                  ) : (
+                    <YouTubeIcon className="w-3.5 h-3.5" />
+                  )}
                 </span>
                 <span className="font-aesthetic text-[15px] text-white tracking-[-0.02em] truncate">
-                  Buscar en YouTube
+                  {searchSource === 'spotify' ? 'Buscar en Spotify' : 'Buscar en YouTube'}
                 </span>
               </div>
 
@@ -224,8 +288,31 @@ export const MiniPlayer: React.FC = () => {
               </div>
             </div>
 
-            {/* Buscador y filtro Canciones / Playlists */}
+            {/* Selector de fuente (YouTube / Spotify) + Buscador */}
             <div className="px-4 pt-3 pb-2.5 flex flex-col gap-2.5 shrink-0">
+              <div className="flex items-center gap-1 p-0.5 liquify-segment-track rounded-full">
+                <button
+                  type="button"
+                  onClick={() => setSearchSource('youtube')}
+                  className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    searchSource === 'youtube' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  <YouTubeIcon className="w-3 h-3" />
+                  <span>YouTube</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchSource('spotify')}
+                  className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    searchSource === 'spotify' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                  <span>Spotify</span>
+                </button>
+              </div>
+
               <div className="relative flex items-center">
                 <Search className="absolute left-3.5 w-3.5 h-3.5 text-white/45 pointer-events-none" />
                 <input
@@ -233,10 +320,14 @@ export const MiniPlayer: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Canción, artista o playlist…"
+                  placeholder={
+                    searchSource === 'spotify'
+                      ? 'Buscar canción o artista en Spotify…'
+                      : 'Canción, artista o playlist en YouTube…'
+                  }
                   className="w-full pl-9 pr-8 py-2.5 rounded-full liquify-card text-[13px] text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/35 transition-all"
                 />
-                {isSearching ? (
+                {(searchSource === 'spotify' ? isSearchingSpotify : isSearching) ? (
                   <Loader2 className="absolute right-3.5 w-3.5 h-3.5 text-white/80 animate-spin" />
                 ) : searchQuery ? (
                   <button
@@ -250,99 +341,175 @@ export const MiniPlayer: React.FC = () => {
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-1 p-0.5 liquify-segment-track rounded-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchFilter('video');
-                    if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'video');
-                  }}
-                  className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
-                    searchFilter === 'video' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  Canciones
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchFilter('playlist');
-                    if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'playlist');
-                  }}
-                  className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
-                    searchFilter === 'playlist' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  Playlists
-                </button>
-              </div>
+              {searchSource === 'youtube' && (
+                <div className="flex items-center gap-1 p-0.5 liquify-segment-track rounded-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchFilter('video');
+                      if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'video');
+                    }}
+                    className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                      searchFilter === 'video' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    Canciones
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchFilter('playlist');
+                      if (searchQuery.trim().length >= 2) searchYouTube(searchQuery, true, 'playlist');
+                    }}
+                    className={`flex-1 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
+                      searchFilter === 'playlist' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    Playlists
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Resultados */}
             <div className="px-4 pb-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5">
-              {isSearching && searchResults.length === 0 && (
-                <div className="py-10 flex flex-col items-center justify-center gap-2 text-white/55 text-xs">
-                  <Loader2 className="w-5 h-5 text-white/75 animate-spin" />
-                  <span>Buscando…</span>
-                </div>
-              )}
-
-              {!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                <div className="py-10 text-center text-xs text-white/45">
-                  Sin resultados para «{searchQuery}»
-                </div>
-              )}
-
-              {!searchQuery.trim() && (
-                <div className="py-10 text-center text-xs text-white/45 flex flex-col items-center gap-1.5">
-                  <Search className="w-5 h-5 text-white/25" />
-                  <span>Escribe el nombre de una canción o artista</span>
-                </div>
-              )}
-
-              {searchResults.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectYouTubeTrack(item)}
-                  className="group w-full text-left flex items-center justify-between p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-white/15 transition-all cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
-                      <img
-                        src={item.thumbnail}
-                        alt={item.title}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`;
-                        }}
-                      />
-                      {loadingTrackId === item.id ? (
-                        <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
-                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
-                        </div>
-                      ) : (
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                          <Play className="w-3.5 h-3.5 text-white fill-current" />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col min-w-0 pr-1">
-                      <span className="font-aesthetic text-[13px] text-white truncate">
-                        {item.title}
-                      </span>
-                      <span className="font-editorial-serif italic text-[12.5px] text-white/60 truncate">
-                        {item.artist}
-                      </span>
-                    </div>
+              {searchSource === 'spotify' ? (
+                !isSpotifyConnected ? (
+                  <div className="py-8 px-3 text-center flex flex-col items-center gap-3">
+                    <p className="text-xs text-white/65">
+                      Conecta tu cuenta de Spotify para buscar y reproducir canciones directamente desde el buscador.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void connectSpotify()}
+                      className="px-4 py-2 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
+                    >
+                      Conectar Spotify
+                    </button>
                   </div>
+                ) : isSearchingSpotify && spotifyResults.length === 0 ? (
+                  <div className="py-10 flex flex-col items-center justify-center gap-2 text-white/55 text-xs">
+                    <Loader2 className="w-5 h-5 text-[#1DB954] animate-spin" />
+                    <span>Buscando en Spotify…</span>
+                  </div>
+                ) : !searchQuery.trim() ? (
+                  <div className="py-10 text-center text-xs text-white/45 flex flex-col items-center gap-1.5">
+                    <Search className="w-5 h-5 text-[#1DB954]/50" />
+                    <span>Escribe una canción o artista para buscar en Spotify</span>
+                  </div>
+                ) : !isSearchingSpotify && searchQuery.trim().length >= 2 && spotifyResults.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-white/45">
+                    Sin resultados en Spotify para «{searchQuery}»
+                  </div>
+                ) : (
+                  spotifyResults.map((track, idx) => (
+                    <button
+                      key={`${track.id}_${idx}`}
+                      type="button"
+                      onClick={() => void handleSelectSpotifyTrack(track, idx)}
+                      className="group w-full text-left flex items-center justify-between p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-[#1DB954]/35 transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
+                          {track.coverUrl ? (
+                            <img src={track.coverUrl} alt={track.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[#1DB954]">
+                              <Play className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                          {loadingTrackId === track.id ? (
+                            <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
+                              <Loader2 className="w-3.5 h-3.5 text-[#1DB954] animate-spin" />
+                            </div>
+                          ) : (
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Play className="w-3.5 h-3.5 text-[#1DB954] fill-current" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-col min-w-0 pr-1">
+                          <span className="font-aesthetic text-[13px] text-white truncate">
+                            {track.title}
+                          </span>
+                          <span className="font-editorial-serif italic text-[12.5px] text-white/60 truncate">
+                            {track.artist}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10.5px] font-mono tabular-nums text-white/45 group-hover:text-white/75 ml-2 shrink-0">
+                        {formatTime(track.duration)}
+                      </span>
+                    </button>
+                  ))
+                )
+              ) : (
+                <>
+                  {isSearching && searchResults.length === 0 && (
+                    <div className="py-10 flex flex-col items-center justify-center gap-2 text-white/55 text-xs">
+                      <Loader2 className="w-5 h-5 text-white/75 animate-spin" />
+                      <span>Buscando…</span>
+                    </div>
+                  )}
 
-                  <span className="text-[10.5px] font-mono tabular-nums text-white/45 group-hover:text-white/75 ml-2 shrink-0">
-                    {item.type === 'playlist' ? item.videoCount || 'Lista' : formatTime(item.duration)}
-                  </span>
-                </button>
-              ))}
+                  {!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+                    <div className="py-10 text-center text-xs text-white/45">
+                      Sin resultados para «{searchQuery}»
+                    </div>
+                  )}
+
+                  {!searchQuery.trim() && (
+                    <div className="py-10 text-center text-xs text-white/45 flex flex-col items-center gap-1.5">
+                      <Search className="w-5 h-5 text-white/25" />
+                      <span>Escribe el nombre de una canción o artista</span>
+                    </div>
+                  )}
+
+                  {searchResults.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectYouTubeTrack(item)}
+                      className="group w-full text-left flex items-center justify-between p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-white/15 transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
+                          <img
+                            src={item.thumbnail}
+                            alt={item.title}
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`;
+                            }}
+                          />
+                          {loadingTrackId === item.id ? (
+                            <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
+                              <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                            </div>
+                          ) : (
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Play className="w-3.5 h-3.5 text-white fill-current" />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col min-w-0 pr-1">
+                          <span className="font-aesthetic text-[13px] text-white truncate">
+                            {item.title}
+                          </span>
+                          <span className="font-editorial-serif italic text-[12.5px] text-white/60 truncate">
+                            {item.artist}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className="text-[10.5px] font-mono tabular-nums text-white/45 group-hover:text-white/75 ml-2 shrink-0">
+                        {item.type === 'playlist' ? item.videoCount || 'Lista' : formatTime(item.duration)}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
 
               {/* Estado de carga o error */}
               {(playbackStatus === 'searching' ||

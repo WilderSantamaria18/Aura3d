@@ -1233,6 +1233,22 @@ export const useSpotifyPlayer = () => {
     [reportTransportError]
   );
 
+  const searchSpotifyTracks = useCallback(async (query: string, limit = 15): Promise<Track[]> => {
+    const q = query.trim();
+    if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) return [];
+    try {
+      const res = await spotifyFetch(`/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+      return rawList
+        .map(normalizeServerSpotifyTrack)
+        .filter((t): t is Track => Boolean(t));
+    } catch {
+      return [];
+    }
+  }, []);
+
   const setMixMonographEnabled = useCallback((enabled: boolean) => {
     try {
       localStorage.setItem(MIX_MONOGRAPH_STORAGE_KEY, enabled ? 'on' : 'off');
@@ -1280,6 +1296,7 @@ export const useSpotifyPlayer = () => {
     setSpotifyRepeat,
     checkSpotifySaved,
     toggleSpotifySaved,
+    searchSpotifyTracks,
     setMixMonographEnabled,
     refreshSpotifyQueue: refreshSpotifyQueueStable,
     refreshSpotifyPlaylists: refreshSpotifyPlaylistsStable,

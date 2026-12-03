@@ -2144,6 +2144,37 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
 });
 
 /**
+ * GET /api/spotify/search?q=<query>&limit=15
+ * Busca canciones directamente en el catálogo real de Spotify
+ */
+app.get('/api/spotify/search', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 15));
+  if (!q || q.length < 2) {
+    return res.json({ tracks: [] });
+  }
+
+  const encoded = encodeURIComponent(q);
+  const result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=track&limit=${limit}`);
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+
+  const rawItems = Array.isArray(result.data?.tracks?.items) ? result.data.tracks.items : [];
+  const seen = new Set();
+  const tracks = [];
+  for (const raw of rawItems) {
+    const t = normalizeSpotifyTrack(raw);
+    if (t && !seen.has(t.spotifyUri)) {
+      seen.add(t.spotifyUri);
+      tracks.push(t);
+    }
+  }
+  res.json({ tracks });
+});
+
+/**
  * GET /api/spotify/recent
  * Canciones escuchadas recientemente en Spotify
  */

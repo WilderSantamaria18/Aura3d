@@ -39,7 +39,7 @@ import { camelotWheelService, type EnergyFilterType } from '../../services/camel
 import type { Track } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 
-type SidebarTab = 'queue' | 'albums' | 'favorites' | 'playlists' | 'radio';
+type SidebarTab = 'queue' | 'albums' | 'dj' | 'favorites' | 'playlists' | 'radio';
 
 function formatTotalDuration(tracks: Track[]): string {
   const totalSecs = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -124,6 +124,7 @@ export const PlaylistSidebar: React.FC = () => {
     selectSpotifyAlbum,
     playSpotifyAlbum,
     playSpotifyDJ,
+    searchSpotifyTracks,
     setMixMonographEnabled,
     refreshSpotifyQueue,
     refreshSpotifyPlaylists,
@@ -131,6 +132,7 @@ export const PlaylistSidebar: React.FC = () => {
     refreshSpotifyRecent,
     connectSpotify,
     playUri,
+    next: nextSpotify,
   } = useSpotifyPlayer();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
@@ -161,7 +163,38 @@ export const PlaylistSidebar: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<SidebarTab>('queue');
   const [searchQuery, setSearchQuery] = useState('');
-  const debouncedSearch = useDebounce(searchQuery, 150);
+  const debouncedSearch = useDebounce(searchQuery, 200);
+  const [spotifySearchResults, setSpotifySearchResults] = useState<Track[]>([]);
+  const [isSearchingSpotifyCatalog, setIsSearchingSpotifyCatalog] = useState(false);
+
+  // Buscar directamente en el catálogo real de Spotify cuando el usuario escribe en el buscador de la Biblioteca
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (!isSpotifyConnected || q.length < 2 || (activeTab !== 'queue' && activeTab !== 'playlists')) {
+      setSpotifySearchResults([]);
+      setIsSearchingSpotifyCatalog(false);
+      return;
+    }
+    let cancelled = false;
+    setIsSearchingSpotifyCatalog(true);
+    searchSpotifyTracks(q, 12)
+      .then((tracks) => {
+        if (!cancelled) setSpotifySearchResults(tracks);
+      })
+      .finally(() => {
+        if (!cancelled) setIsSearchingSpotifyCatalog(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedSearch, isSpotifyConnected, activeTab, searchSpotifyTracks]);
+
+  // Si la cuenta deja de ser Premium o desconecta Spotify mientras estaba en la pestaña DJ, volver a Cola
+  useEffect(() => {
+    if (activeTab === 'dj' && (!isSpotifyConnected || !isSpotifyPremium)) {
+      setActiveTab('queue');
+    }
+  }, [activeTab, isSpotifyConnected, isSpotifyPremium]);
 
   const [energyFilter, setEnergyFilter] = useState<EnergyFilterType>('all');
   const [isDjSorting, setIsDjSorting] = useState(false);
@@ -338,11 +371,14 @@ export const PlaylistSidebar: React.FC = () => {
     }
   };
 
-  // Tab Definitions
+  // Tab Definitions (DJ aparece exclusivamente para cuentas Spotify Premium)
   const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : queue.length;
   const tabs: TabItem<SidebarTab>[] = [
     { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
     { id: 'albums', label: 'Álbumes', count: spotifyAlbums.length, icon: <Disc3 className="w-3 h-3" /> },
+    ...(isSpotifyConnected && isSpotifyPremium
+      ? [{ id: 'dj' as const, label: 'DJ', icon: <Sparkles className="w-3 h-3" /> }]
+      : []),
     { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
     { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
     { id: 'radio', label: 'Radio', icon: <Radio className="w-3 h-3" /> },
@@ -678,17 +714,6 @@ export const PlaylistSidebar: React.FC = () => {
 
                         {showSpotifyQueue && (
                           <div className="flex items-center gap-1.5">
-                            {isSpotifyPremium && (
-                              <button
-                                type="button"
-                                onClick={() => void playSpotifyDJ()}
-                                className="h-7 px-2.5 rounded-full bg-white text-[#05080f] font-mono font-bold text-[10.5px] flex items-center gap-1 cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
-                                title="Iniciar Spotify AI DJ (DJ Fabi / X · Premium)"
-                              >
-                                <Sparkles className="w-3 h-3" />
-                                <span>DJ</span>
-                              </button>
-                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -782,6 +807,47 @@ export const PlaylistSidebar: React.FC = () => {
                               </button>
                             )}
                           </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Resultados directos del catálogo global de Spotify cuando el usuario busca en la Biblioteca */}
+                  {isSpotifyConnected && filterQuery.length >= 2 && (
+                    <div className="liquify-card rounded-2xl p-2.5 space-y-2 border border-[#1DB954]/20">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10.5px] font-mono font-semibold text-[#1DB954] flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                          CATÁLOGO SPOTIFY
+                        </span>
+                        <span className="text-[10px] font-mono text-white/50">
+                          {isSearchingSpotifyCatalog
+                            ? 'Buscando...'
+                            : `${spotifySearchResults.length} resultados`}
+                        </span>
+                      </div>
+                      {spotifySearchResults.length > 0 && (
+                        <div className="space-y-1">
+                          {spotifySearchResults.map((track, idx) => {
+                            const isTrackActive = currentTrack?.id === track.id;
+                            return (
+                              <TrackItem
+                                key={`sp_search_${track.id}_${idx}`}
+                                track={track}
+                                isActive={isTrackActive}
+                                isPlaying={isPlaying && isTrackActive}
+                                isFavorite={isFavTrack(track.id)}
+                                onPlay={() => {
+                                  const orderedUris = spotifySearchResults
+                                    .slice(idx)
+                                    .map((t) => t.spotifyUri || t.id)
+                                    .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                  void playUri(track.spotifyUri || track.id, null, orderedUris);
+                                }}
+                                onToggleFavorite={toggleFavorite}
+                              />
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1139,6 +1205,130 @@ export const PlaylistSidebar: React.FC = () => {
                       )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* TAB: SPOTIFY AI DJ (Exclusivo para cuentas Spotify Premium) */}
+              {activeTab === 'dj' && isSpotifyConnected && isSpotifyPremium && (
+                <div className="space-y-3">
+                  {/* Cabina AI DJ — diseño editorial con textura monográfica y pulso en vivo */}
+                  <div className="spotify-mix-monograph rounded-[22px] p-4 space-y-3.5 relative overflow-hidden">
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-11 h-11 rounded-full bg-white text-[#05080f] flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(255,255,255,0.35)]">
+                          <Sparkles className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-mono tracking-[0.14em] uppercase text-white/60">
+                            SPOTIFY PREMIUM · AI DJ
+                          </p>
+                          <h4 className="font-aesthetic text-[17px] text-white leading-tight truncate">
+                            DJ Fabi / X
+                          </h4>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[9.5px] font-mono font-bold tracking-wider border ${
+                          spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+                            ? 'bg-[#1DB954]/20 border-[#1DB954]/50 text-[#1DB954]'
+                            : 'bg-white/10 border-white/20 text-white/80'
+                        }`}
+                      >
+                        {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+                          ? 'EN VIVO'
+                          : 'LISTO'}
+                      </span>
+                    </div>
+
+                    <p className="relative z-10 text-xs text-white/70 leading-relaxed">
+                      Sesión inteligente personalizada con mezclas y bloques aleatorios según tu historial. Todos los visualizadores (Void, Cristal y Letras) siguen activos en tiempo real.
+                    </p>
+
+                    <div className="relative z-10 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void playSpotifyDJ()}
+                        className="flex-1 h-10 rounded-full bg-white text-[#05080f] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer hover:bg-white/90 active:scale-[0.98] transition-all"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>
+                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+                            ? 'Reiniciar sesión DJ'
+                            : 'Iniciar DJ'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void nextSpotify()}
+                        className="h-10 px-4 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-white text-xs font-semibold cursor-pointer active:scale-[0.98] transition-all"
+                        title="Cambiar de canción o vibra en el DJ"
+                      >
+                        Siguiente vibra
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Pista actual sonando en la sesión DJ */}
+                  {spotifyActive && currentTrack && (
+                    <div className="liquify-card rounded-2xl p-3 space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-white/50">
+                        Sonando en cabina
+                      </span>
+                      <TrackItem
+                        track={currentTrack}
+                        isActive
+                        isPlaying={isPlaying}
+                        isFavorite={isFavTrack(currentTrack.id)}
+                        onPlay={() => void playSpotifyDJ()}
+                        onToggleFavorite={toggleFavorite}
+                      />
+                    </div>
+                  )}
+
+                  {/* Siguientes canciones aleatorias generadas por el DJ */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold text-white/75">
+                        Selección aleatoria del DJ
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void refreshSpotifyQueue()}
+                        className="text-[10.5px] font-mono text-white/60 hover:text-white flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
+                        <span>Actualizar</span>
+                      </button>
+                    </div>
+                    {spotifyQueue.length === 0 ? (
+                      <EmptyState
+                        icon={Sparkles}
+                        title="Inicia tu sesión DJ"
+                        description="Pulsa «Iniciar DJ» para que Spotify mezcle bloques personalizados."
+                      />
+                    ) : (
+                      spotifyQueue.slice(0, 15).map((track, idx) => {
+                        const isTrackActive = currentTrack?.id === track.id;
+                        return (
+                          <TrackItem
+                            key={`dj_q_${track.id}_${idx}`}
+                            track={track}
+                            isActive={isTrackActive}
+                            isPlaying={isPlaying && isTrackActive}
+                            isFavorite={isFavTrack(track.id)}
+                            onPlay={() => {
+                              const orderedUris = spotifyQueue
+                                .slice(idx)
+                                .map((t) => t.spotifyUri || t.id)
+                                .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                              void playUri(track.spotifyUri || track.id, spotifyContextUri, orderedUris);
+                            }}
+                            onToggleFavorite={toggleFavorite}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
 
