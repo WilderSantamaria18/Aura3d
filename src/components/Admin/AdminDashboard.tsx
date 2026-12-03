@@ -163,15 +163,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
         label: 'Reproducciones',
         data: metrics.topSongs.map((s) => s.count),
         backgroundColor: [
-          'rgba(0, 242, 254, 0.75)',
-          'rgba(255, 8, 138, 0.75)',
-          'rgba(57, 255, 20, 0.75)',
-          'rgba(255, 230, 0, 0.75)',
-          'rgba(196, 113, 237, 0.75)',
+          'rgba(248, 250, 252, 0.85)',
+          'rgba(203, 213, 225, 0.78)',
+          'rgba(148, 163, 184, 0.72)',
+          'rgba(100, 116, 139, 0.72)',
+          'rgba(56, 189, 248, 0.72)',
         ],
-        borderColor: ['#00f2fe', '#ff088a', '#39FF14', '#ffe600', '#c471ed'],
-        borderWidth: 1.5,
-        borderRadius: 8,
+        borderColor: ['#f8fafc', '#cbd5e1', '#94a3b8', '#64748b', '#38bdf8'],
+        borderWidth: 1,
+        borderRadius: 6,
       },
     ],
   };
@@ -183,10 +183,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: 'rgba(11, 15, 30, 0.95)',
-        titleColor: '#00f2fe',
-        bodyColor: '#fff',
-        borderColor: 'rgba(255, 255, 255, 0.1)',
+        backgroundColor: 'rgba(8, 11, 20, 0.96)',
+        titleColor: '#ffffff',
+        bodyColor: '#e2e8f0',
+        borderColor: 'rgba(255, 255, 255, 0.14)',
         borderWidth: 1,
         padding: 10,
       },
@@ -210,17 +210,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       {
         data: metrics.genreDistribution.map((g) => g.count),
         backgroundColor: [
-          '#00f2fe',
-          '#ff088a',
-          '#39FF14',
-          '#ffe600',
-          '#c471ed',
-          '#ff5e00',
-          '#00ffb3',
+          '#f8fafc',
+          '#cbd5e1',
+          '#94a3b8',
+          '#64748b',
+          '#38bdf8',
+          '#e2c889',
+          '#34c759',
         ],
-        borderColor: '#0b0f1e',
+        borderColor: '#06080f',
         borderWidth: 2,
-        hoverOffset: 6,
+        hoverOffset: 4,
       },
     ],
   };
@@ -239,10 +239,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
         },
       },
       tooltip: {
-        backgroundColor: 'rgba(11, 15, 30, 0.95)',
-        titleColor: '#00f2fe',
-        bodyColor: '#fff',
-        borderColor: 'rgba(255, 255, 255, 0.1)',
+        backgroundColor: 'rgba(8, 11, 20, 0.96)',
+        titleColor: '#ffffff',
+        bodyColor: '#e2e8f0',
+        borderColor: 'rgba(255, 255, 255, 0.14)',
         borderWidth: 1,
       },
     },
@@ -254,8 +254,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       {/* ── Top Bar Header ── */}
       <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-white/10">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-400/30 text-cyan-300">
-            <Radio className="w-4 h-4 animate-pulse" />
+          <div className="w-9 h-9 rounded-2xl ios-glass-tile flex items-center justify-center text-white/90">
+            <Radio className="w-4 h-4" />
           </div>
           <div>
             <h2 className="text-sm sm:text-base font-bold tracking-wider flex items-center gap-2">
@@ -306,150 +306,123 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
         </div>
       </div>
 
-      {/* ── Navigation Tab Bar (Liquid Glass Chips) ── */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wider uppercase transition-all border ${
-            activeTab === 'dashboard'
-              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30 shadow-[0_0_15px_rgba(0,242,254,0.2)]'
-              : 'bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border-white/5'
-          }`}
-        >
-          <LayoutDashboard className="w-3.5 h-3.5" />
-          <span>Dashboard Principal</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wider uppercase transition-all border ${
-            activeTab === 'users'
-              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30 shadow-[0_0_15px_rgba(0,242,254,0.2)]'
-              : 'bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border-white/5'
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" />
-          <span>Gestión de Usuarios</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('sessions')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wider uppercase transition-all border ${
-            activeTab === 'sessions'
-              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30 shadow-[0_0_15px_rgba(0,242,254,0.2)]'
-              : 'bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border-white/5'
-          }`}
-        >
-          <Music className="w-3.5 h-3.5" />
-          <span>Análisis de Sesiones</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('performance')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wider uppercase transition-all border ${
-            activeTab === 'performance'
-              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30 shadow-[0_0_15px_rgba(0,242,254,0.2)]'
-              : 'bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border-white/5'
-          }`}
-        >
-          <Cpu className="w-3.5 h-3.5" />
-          <span>Rendimiento del Sistema</span>
-        </button>
+      {/* ── Navigation Tab Bar (Liquid Glass Segmented Pills) ── */}
+      <div className="flex items-center gap-1.5 p-1 rounded-full liquify-segment-track overflow-x-auto scrollbar-none">
+        {(
+          [
+            { id: 'dashboard', label: 'Resumen', icon: LayoutDashboard },
+            { id: 'users', label: 'Usuarios', icon: Users },
+            { id: 'sessions', label: 'Sesiones', icon: Music },
+            { id: 'performance', label: 'Sistema', icon: Cpu },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 min-w-fit flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ios-press whitespace-nowrap ${
+                isActive
+                  ? 'ios-pill-active'
+                  : 'text-white/65 hover:text-white hover:bg-white/[0.06]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ── Tab Content ── */}
       {activeTab === 'dashboard' && (
         <div className="space-y-4">
-          {/* ── 4 Main Live Stat Cards ── */}
+          {/* ── Resumen numérico hairline (sin tarjetas neón) ── */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* Active Users */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col justify-between shadow-[0_10px_30px_rgba(0,0,0,0.6)] group hover:border-cyan-400/30 transition-all">
-              <div className="flex items-center justify-between text-white/50 text-[10px] uppercase tracking-widest font-bold">
+            <div className="p-4 rounded-2xl liquify-card flex flex-col justify-between gap-1">
+              <div className="flex items-center justify-between text-white/55 text-[11px] font-medium">
                 <span className="flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-cyan-400" />
-                  USUARIOS ACTIVOS
+                  <Users className="w-3.5 h-3.5 text-white/75" />
+                  Usuarios activos
                 </span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#34c759]" />
               </div>
-              <span className="text-3xl font-bold text-white tracking-tight my-1">
+              <span className="font-aesthetic text-3xl font-bold text-white tracking-tight tabular-nums">
                 {metrics.activeUsersCount}
               </span>
-              <span className="text-[10px] text-cyan-300/70">Conexiones en tiempo real</span>
+              <span className="text-[11px] text-white/45">Conexiones en vivo</span>
             </div>
 
-            {/* Active Cameras */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col justify-between shadow-[0_10px_30px_rgba(0,0,0,0.6)] group hover:border-emerald-400/30 transition-all">
-              <div className="flex items-center justify-between text-white/50 text-[10px] uppercase tracking-widest font-bold">
+            <div className="p-4 rounded-2xl liquify-card flex flex-col justify-between gap-1">
+              <div className="flex items-center justify-between text-white/55 text-[11px] font-medium">
                 <span className="flex items-center gap-1.5">
-                  <Video className="w-3.5 h-3.5 text-emerald-400" />
-                  CÁMARAS ACTIVAS
+                  <Video className="w-3.5 h-3.5 text-white/75" />
+                  Cámaras activas
                 </span>
-                <span className="text-[9px] text-emerald-400 font-bold">
+                <span className="font-mono text-[10.5px] text-white/65 tabular-nums">
                   {Math.round((metrics.camerasActiveCount / Math.max(1, metrics.activeUsersCount)) * 100)}%
                 </span>
               </div>
-              <span className="text-3xl font-bold text-emerald-300 tracking-tight my-1">
+              <span className="font-aesthetic text-3xl font-bold text-white tracking-tight tabular-nums">
                 {metrics.camerasActiveCount}
               </span>
-              <span className="text-[10px] text-emerald-300/70">Tracking de gestos activo</span>
+              <span className="text-[11px] text-white/45">Tracking activo</span>
             </div>
 
-            {/* Average Intensity Score */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col justify-between shadow-[0_10px_30px_rgba(0,0,0,0.6)] group hover:border-pink-400/30 transition-all">
-              <div className="flex items-center justify-between text-white/50 text-[10px] uppercase tracking-widest font-bold">
+            <div className="p-4 rounded-2xl liquify-card flex flex-col justify-between gap-1">
+              <div className="flex items-center justify-between text-white/55 text-[11px] font-medium">
                 <span className="flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-pink-400" />
-                  SCORE PROMEDIO
+                  <Activity className="w-3.5 h-3.5 text-white/75" />
+                  Score promedio
                 </span>
-                <Flame className="w-3.5 h-3.5 text-yellow-400" />
+                <Flame className="w-3.5 h-3.5 text-white/50" />
               </div>
-              <span className="text-3xl font-bold text-pink-400 tracking-tight my-1">
+              <span className="font-aesthetic text-3xl font-bold text-white tracking-tight tabular-nums">
                 {metrics.averageScore}{' '}
-                <span className="text-xs text-white/30 font-normal">/100</span>
+                <span className="text-xs text-white/40 font-mono font-normal">/100</span>
               </span>
-              <span className="text-[10px] text-pink-300/70">Intensidad de movimiento</span>
+              <span className="text-[11px] text-white/45">Intensidad media</span>
             </div>
 
-            {/* Total Sessions / Tracks */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col justify-between shadow-[0_10px_30px_rgba(0,0,0,0.6)] group hover:border-yellow-400/30 transition-all">
-              <div className="flex items-center justify-between text-white/50 text-[10px] uppercase tracking-widest font-bold">
+            <div className="p-4 rounded-2xl liquify-card flex flex-col justify-between gap-1">
+              <div className="flex items-center justify-between text-white/55 text-[11px] font-medium">
                 <span className="flex items-center gap-1.5">
-                  <Music className="w-3.5 h-3.5 text-yellow-400" />
-                  REPRODUCCIONES
+                  <Music className="w-3.5 h-3.5 text-white/75" />
+                  Reproducciones
                 </span>
-                <TrendingUp className="w-3.5 h-3.5 text-yellow-400" />
+                <TrendingUp className="w-3.5 h-3.5 text-white/50" />
               </div>
-              <span className="text-3xl font-bold text-yellow-300 tracking-tight my-1">
+              <span className="font-aesthetic text-3xl font-bold text-white tracking-tight tabular-nums">
                 {metrics.totalSessionsCount}
               </span>
-              <span className="text-[10px] text-yellow-300/70">Sesiones registradas</span>
+              <span className="text-[11px] text-white/45">Sesiones registradas</span>
             </div>
           </div>
 
           {/* ── Visual Analytics: 2 Charts Side-by-Side ── */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {/* Top 5 Songs Bar Chart */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.6)]">
-              <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                <h3 className="text-xs font-bold text-cyan-300 tracking-widest uppercase flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5" />
-                  TOP 5 CANCIONES MÁS REPRODUCIDAS
+            <div className="p-4 rounded-2xl liquify-card flex flex-col gap-2">
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+                <h3 className="text-xs font-semibold text-white/90 flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-white/70" />
+                  Top 5 pistas reproducidas
                 </h3>
-                <span className="text-[10px] text-white/30">Total plays</span>
+                <span className="text-[10.5px] text-white/45">Total plays</span>
               </div>
               <div className="h-48 w-full pt-1">
                 <Bar data={barChartData} options={barChartOptions} />
               </div>
             </div>
 
-            {/* Detected Genres Doughnut Chart */}
-            <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.6)]">
-              <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                <h3 className="text-xs font-bold text-pink-300 tracking-widest uppercase flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  DISTRIBUCIÓN DE GÉNEROS (DSP SPECTRAL)
+            <div className="p-4 rounded-2xl liquify-card flex flex-col gap-2">
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+                <h3 className="text-xs font-semibold text-white/90 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-white/70" />
+                  Distribución de géneros
                 </h3>
-                <span className="text-[10px] text-white/30">Análisis espectral</span>
+                <span className="text-[10.5px] text-white/45">Análisis espectral</span>
               </div>
               <div className="h-48 w-full flex items-center justify-center pt-1">
                 <Doughnut data={doughnutData} options={doughnutOptions} />
@@ -458,52 +431,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
           </div>
 
           {/* ── Live Connected Users Table ── */}
-          <div className="p-4 rounded-2xl bg-[#0b0f1e]/85 border border-white/10 backdrop-blur-2xl flex flex-col gap-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.6)]">
+          <div className="p-4 rounded-2xl liquify-card flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-white tracking-widest uppercase flex items-center gap-2">
-                <Users className="w-3.5 h-3.5 text-emerald-400" />
-                TABLA DE USUARIOS Y SESIONES EN VIVO
+              <h3 className="text-xs font-semibold text-white flex items-center gap-2">
+                <Users className="w-3.5 h-3.5 text-white/75" />
+                Usuarios y sesiones en vivo
               </h3>
-              <span className="text-[10px] text-white/40">
-                {metrics.activeUsersList.length} conectados ahora
+              <span className="text-[11px] font-mono text-white/50 tabular-nums">
+                {metrics.activeUsersList.length} conectados
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/10">
+            <div className="overflow-x-auto rounded-xl border border-white/[0.08]">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-white/5 border-b border-white/10 text-white/50 text-[10px] uppercase tracking-widest font-bold">
+                  <tr className="bg-white/[0.04] border-b border-white/[0.08] text-white/55 text-[10.5px] uppercase tracking-wider font-semibold">
                     <th className="p-3">Usuario</th>
-                    <th className="p-3">Canción Actual</th>
-                    <th className="p-3">Género Detectado</th>
+                    <th className="p-3">Canción actual</th>
+                    <th className="p-3">Género</th>
                     <th className="p-3">Score</th>
-                    <th className="p-3">Cámara Tracking</th>
+                    <th className="p-3">Cámara</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-white/[0.06]">
                   {metrics.activeUsersList.map((user, idx) => (
-                    <tr key={user.socketId || idx} className="hover:bg-white/5 transition-colors">
-                      <td className="p-3 font-bold text-white flex items-center gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                    <tr key={user.socketId || idx} className="hover:bg-white/[0.04] transition-colors">
+                      <td className="p-3 font-semibold text-white flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-white/75" />
                         <span>{user.username}</span>
                       </td>
                       <td className="p-3 text-white/70">{user.currentTrack}</td>
                       <td className="p-3">
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-cyan-500/10 border border-cyan-400/20 text-cyan-300">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.08] border border-white/[0.12] text-white/85">
                           {user.genre}
                         </span>
                       </td>
-                      <td className="p-3 font-bold" style={{ color: user.score >= 70 ? '#ff088a' : '#00f2fe' }}>
+                      <td className="p-3 font-mono font-semibold tabular-nums text-white/90">
                         {user.score} / 100
                       </td>
                       <td className="p-3">
                         {user.hasCamera ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-200 border border-emerald-400/30">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#34c759]" />
                             Activa
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9px] uppercase bg-white/5 text-white/40 border border-white/5">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] bg-white/[0.05] text-white/45 border border-white/[0.08]">
                             Inactiva
                           </span>
                         )}

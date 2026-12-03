@@ -1,153 +1,139 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, Music, Radio, X, RotateCcw, Sparkles, BarChart2 } from 'lucide-react';
+import { RotateCcw, BarChart2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { sessionStatsService } from '../../services/sessionStatsService';
 import type { SessionStatsData } from '../../types/audio';
-import { useShallow } from 'zustand/react/shallow';
+import { StudioModal } from './studio/StudioModal';
+import { StudioButton } from './studio/StudioButton';
+
+function formatHoursMinutes(totalSec: number): string {
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
 
 export const SessionStatsModal: React.FC = () => {
-  const { isSessionStatsOpen, setSessionStatsOpen } = usePlayerStore(useShallow((s) => ({ isSessionStatsOpen: s.isSessionStatsOpen, setSessionStatsOpen: s.setSessionStatsOpen })));
+  const { isSessionStatsOpen, setSessionStatsOpen } = usePlayerStore(
+    useShallow((s) => ({
+      isSessionStatsOpen: s.isSessionStatsOpen,
+      setSessionStatsOpen: s.setSessionStatsOpen,
+    }))
+  );
   const [stats, setStats] = useState<SessionStatsData>(sessionStatsService.getStats());
 
   useEffect(() => {
-    const unsub = sessionStatsService.subscribe((s) => setStats(s));
-    return unsub;
+    return sessionStatsService.subscribe((s) => setStats(s));
   }, []);
 
   if (!isSessionStatsOpen) return null;
 
-  const formatHoursMinutes = (totalSec: number) => {
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0) return `${h}h ${m}m`;
-    if (m > 0) return `${m}m ${s}s`;
-    return `${s}s`;
-  };
-
   const focusPercent =
-    stats.totalSeconds > 0
-      ? Math.round((stats.focusSeconds / stats.totalSeconds) * 100)
-      : 0;
+    stats.totalSeconds > 0 ? Math.round((stats.focusSeconds / stats.totalSeconds) * 100) : 0;
 
   const sortedKeys = Object.entries(stats.keysDistribution).sort((a, b) => b[1] - a[1]);
-  const dominantKey = sortedKeys.length > 0 ? sortedKeys[0][0] : '--';
+  const dominantKey = sortedKeys.length > 0 ? sortedKeys[0][0] : '—';
+  const maxKeyCount = sortedKeys.length > 0 ? sortedKeys[0][1] : 1;
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/65 animate-aura-backdrop"
-      onClick={() => setSessionStatsOpen(false)}
+    <StudioModal
+      isOpen={isSessionStatsOpen}
+      onClose={() => setSessionStatsOpen(false)}
+      title="Sesión de Escucha"
+      subtitle="Registro local de reproducción y balance armónico"
+      icon={<BarChart2 className="w-4 h-4" />}
+      maxWidth="md"
     >
-      <div
-        className="w-full max-w-md rounded-[28px] ios-glass-sheet p-5 flex flex-col gap-4 font-display text-xs text-white/90 z-10 animate-aura-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-[12px] liquify-card text-white/90">
-              <BarChart2 className="w-4 h-4" />
-            </div>
+      <div className="space-y-5 text-white">
+        {/* Cifra protagonista + barra de enfoque */}
+        <div className="space-y-2.5">
+          <div className="flex items-baseline justify-between gap-4">
             <div>
-              <h3 className="text-base font-bold text-white font-aesthetic tracking-tight">Estadísticas de la Sesión</h3>
-              <p className="text-[11px] text-white/55 font-editorial-serif italic">Telemetría de escucha &amp; enfoque en tiempo real</p>
+              <div className="text-[11px] uppercase tracking-[0.14em] text-white/45 font-semibold">
+                Tiempo activo
+              </div>
+              <div className="font-aesthetic text-4xl font-bold tracking-tight tabular-nums text-white mt-0.5">
+                {formatHoursMinutes(stats.totalSeconds)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] uppercase tracking-[0.14em] text-white/45 font-semibold">
+                Enfoque
+              </div>
+              <div className="font-mono text-lg font-semibold tabular-nums text-white/90 mt-0.5">
+                {focusPercent}%
+              </div>
             </div>
           </div>
-          <button
-            onClick={() => setSessionStatsOpen(false)}
-            className="dock-btn w-8 h-8 flex items-center justify-center text-white/60 hover:text-white"
-            aria-label="Cerrar estadísticas"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-2 gap-2.5">
-          {/* Total Time */}
-          <div className="p-3 rounded-[18px] liquify-card flex flex-col gap-1">
-            <span className="text-[10px] text-white/55 uppercase tracking-wider flex items-center gap-1 font-display">
-              <Clock className="w-3 h-3 text-white/80" /> Tiempo Total
-            </span>
-            <span className="text-2xl font-bold text-white font-aesthetic font-tabular">
-              {formatHoursMinutes(stats.totalSeconds)}
-            </span>
-            <span className="text-[10px] text-white/45 tracking-wide">Reproducción activa</span>
+          <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-white/85 transition-[width] duration-300"
+              style={{ width: `${Math.min(100, focusPercent)}%` }}
+            />
           </div>
-
-          {/* Focus & Lo-Fi Time */}
-          <div className="p-3 rounded-[18px] liquify-card flex flex-col gap-1">
-            <span className="text-[10px] text-white/55 uppercase tracking-wider flex items-center gap-1 font-display">
-              <Sparkles className="w-3 h-3 text-amber-300" /> Modo Focus &amp; Lo-Fi
-            </span>
-            <span className="text-2xl font-bold text-amber-200 font-aesthetic font-tabular">
-              {formatHoursMinutes(stats.focusSeconds)}
-            </span>
-            <span className="text-[10px] text-amber-300/70 font-semibold tracking-wide">{focusPercent}% de la sesión</span>
-          </div>
-
-          {/* Tracks Count */}
-          <div className="p-3 rounded-[18px] liquify-card flex flex-col gap-1">
-            <span className="text-[10px] text-white/55 uppercase tracking-wider flex items-center gap-1 font-display">
-              <Music className="w-3 h-3 text-white/80" /> Canciones
-            </span>
-            <span className="text-2xl font-bold text-white font-aesthetic font-tabular">
-              {stats.tracksPlayed}
-            </span>
-            <span className="text-[10px] text-white/45 tracking-wide">Pistas escuchadas</span>
-          </div>
-
-          {/* Dominant Harmonic Key */}
-          <div className="p-3 rounded-[18px] liquify-card flex flex-col gap-1">
-            <span className="text-[10px] text-white/55 uppercase tracking-wider flex items-center gap-1 font-display">
-              <Radio className="w-3 h-3 text-emerald-300" /> Tonalidad Predilecta
-            </span>
-            <span className="text-2xl font-bold text-emerald-200 font-aesthetic font-tabular">
-              {dominantKey}
-            </span>
-            <span className="text-[10px] text-white/45 tracking-wide">Código Camelot dominante</span>
+          <div className="flex items-center justify-between text-[11px] text-white/50 font-mono tabular-nums">
+            <span>Focus / Lo-Fi: {formatHoursMinutes(stats.focusSeconds)}</span>
+            <span>Estudio libre: {formatHoursMinutes(Math.max(0, stats.totalSeconds - stats.focusSeconds))}</span>
           </div>
         </div>
 
-        {/* Camelot Keys Histogram */}
+        {/* Tabla hairline de métricas clave */}
+        <dl className="divide-y divide-white/[0.08] border-y border-white/[0.08] text-xs">
+          <div className="py-2.5 flex items-center justify-between">
+            <dt className="text-white/60">Pistas reproducidas</dt>
+            <dd className="font-mono font-semibold tabular-nums text-white">{stats.tracksPlayed}</dd>
+          </div>
+          <div className="py-2.5 flex items-center justify-between">
+            <dt className="text-white/60">Tonalidad Camelot predominante</dt>
+            <dd className="font-mono font-semibold tabular-nums text-white">{dominantKey}</dd>
+          </div>
+        </dl>
+
+        {/* Distribución armónica */}
         {sortedKeys.length > 0 && (
-          <div className="p-3 rounded-[var(--radius-card)] bg-white/[0.02] border border-[var(--border-subtle)] flex flex-col gap-2">
-            <span className="text-[10px] text-white/50 uppercase tracking-wider font-display">
-              Claves Armónicas Detectadas
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {sortedKeys.map(([k, count]) => (
-                <div
-                  key={k}
-                  className="px-2 py-1 rounded-[var(--radius-badge)] bg-white/[0.04] border border-[var(--border-subtle)] flex items-center gap-1 text-[10px]"
-                >
-                  <span className="font-bold text-white">{k}</span>
-                  <span className="text-white/40">×{count}</span>
+          <div className="space-y-2">
+            <div className="text-[11px] uppercase tracking-[0.14em] text-white/45 font-semibold">
+              Distribución de claves
+            </div>
+            <div className="space-y-1.5">
+              {sortedKeys.slice(0, 6).map(([k, count]) => (
+                <div key={k} className="flex items-center gap-3 text-xs">
+                  <span className="w-9 font-mono font-semibold text-white/90 tabular-nums">{k}</span>
+                  <div className="flex-1 h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-white/70"
+                      style={{ width: `${Math.max(8, (count / maxKeyCount) * 100)}%` }}
+                    />
+                  </div>
+                  <span className="w-7 text-right font-mono text-[11px] text-white/55 tabular-nums">
+                    {count}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Footer Actions */}
+        {/* Pie de acciones */}
         <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
-          <button
+          <StudioButton
+            variant="ghost"
+            size="sm"
             onClick={() => sessionStatsService.resetStats()}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-control)] bg-white/[0.04] hover:bg-white/[0.08] text-white/60 hover:text-white btn-spring transition-all text-[11px]"
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
           >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reiniciar Sesión</span>
-          </button>
-
-          <button
-            onClick={() => setSessionStatsOpen(false)}
-            className="px-4 py-1.5 rounded-[var(--radius-control)] bg-white hover:bg-white/90 text-black font-semibold btn-spring transition-all text-[11px] shadow-[var(--shadow-subtle)]"
-          >
-            Aceptar
-          </button>
+            Reiniciar
+          </StudioButton>
+          <StudioButton variant="primary" size="sm" onClick={() => setSessionStatsOpen(false)}>
+            Listo
+          </StudioButton>
         </div>
       </div>
-    </div>
+    </StudioModal>
   );
 };
 

@@ -26,7 +26,6 @@ import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { WallpaperBackground } from './components/Wallpapers/WallpaperBackground';
 import { LivingAlbumBackdrop } from './components/Wallpapers/LivingAlbumBackdrop';
 import { LiquifyGlassFilterHost } from './components/Effects/LiquifyGlassFilterHost';
-import { VisualFeedbackRippleRoot } from './components/UI/VisualFeedbackRipple';
 
 const loadHeaderBar = () => import('./components/UI/HeaderBar').then((m) => ({ default: m.HeaderBar }));
 const loadMiniPlayer = () => import('./components/Player/MiniPlayer').then((m) => ({ default: m.MiniPlayer }));
@@ -52,6 +51,7 @@ const SynthwaveGridVisualizer = lazy(() => import('./components/Visualizers/Synt
 const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
 const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
 const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
+const EqualizerModal = lazy(() => import('./components/UI/EqualizerModal'));
 const PlaylistSidebar = lazy(() => import('./components/UI/PlaylistSidebar'));
 const LyricsOverlay = lazy(() => import('./components/Lyrics/LyricsOverlay'));
 const KeyboardShortcutsModal = lazy(() => import('./components/UI/KeyboardShortcutsModal'));
@@ -64,8 +64,6 @@ const RgbGlitchOverlay = lazy(() => import('./components/Visualizers/RgbGlitchOv
 const RetroCrtOverlay = lazy(() => import('./components/UI/RetroCrtOverlay').then((m) => ({ default: m.RetroCrtOverlay })));
 const AmbientGlow = lazy(() => import('./components/UI/AmbientGlow').then((m) => ({ default: m.AmbientGlow })));
 const Ambilight360Layer = lazy(() => import('./components/Effects/Ambilight360Layer').then((m) => ({ default: m.Ambilight360Layer })));
-const CameraPresetBar = lazy(() => import('./components/UI/CameraPresetBar').then((m) => ({ default: m.CameraPresetBar })));
-const CinematicStagePostFx = lazy(() => import('./components/Visualizers/CinematicStagePostFx').then((m) => ({ default: m.CinematicStagePostFx })));
 const VideoTheaterModal = lazy(() => import('./components/Player/VideoTheaterModal'));
 const StudioCoverFlowModal = lazy(() => import('./components/Player/StudioCoverFlowModal'));
 const FloatingLyricsStrip = lazy(() => import('./components/Lyrics/FloatingLyricsStrip'));
@@ -91,10 +89,8 @@ export const App: React.FC = () => {
       void loadAtmosphereBackground();
       void loadWallpaperPanel();
       void loadAudioAnnouncer();
-      void import('./components/Visualizers/CinematicStagePostFx');
       void import('./components/Effects/Ambilight360Layer');
       void import('./components/UI/AmbientGlow');
-      void import('./components/UI/CameraPresetBar');
     };
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
     if (idle) idle(preload);
@@ -116,6 +112,7 @@ export const App: React.FC = () => {
   const isKaraokeFullscreen = usePlayerStore((s) => s.isKaraokeFullscreen);
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const isAdminModalOpen = usePlayerStore((s) => s.isAdminModalOpen);
+  const isEqualizerOpen = usePlayerStore((s) => s.isEqualizerOpen);
   const isSysReqModalOpen = usePlayerStore((s) => s.isSysReqModalOpen);
   const setSysReqModalOpen = usePlayerStore((s) => s.setSysReqModalOpen);
   const blobSettings = usePlayerStore((s) => s.blobSettings);
@@ -126,6 +123,12 @@ export const App: React.FC = () => {
 
   const studioMood = useAestheticStore((s) => s.studioMood);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const edgeLightMode = useAestheticStore((s) => s.edgeLightMode);
+  const hasActiveBackdropEffect =
+    livingAlbumBackdrop ||
+    edgeLightMode !== 'off' ||
+    (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings?.backgroundAtmosphere !== 'none');
   const isSplitLyricsActive =
     hasStarted && isLyricsOpen && !isKaraokeFullscreen && !isCoverFlowOpen && !isSidebarOpen;
   const activeMood = getStudioMood(studioMood);
@@ -285,9 +288,9 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* 0.05 Capas sutiles de iluminación ambiente */}
-      <AmbientGlowLayer />
-      <CausticsOverlay />
+      {/* 0.05 Capas sutiles de iluminación ambiente (solo cuando hay un efecto de fondo activo) */}
+      {hasActiveBackdropEffect && <AmbientGlowLayer />}
+      {hasActiveBackdropEffect && <CausticsOverlay />}
 
       {/* 0.1 Restaurar interfaz cuando está oculta en Modo Galería */}
       {isUiHidden && hasStarted && (
@@ -360,28 +363,10 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />
-          <CinematicStagePostFx />
           <AmbientGlow />
           <Ambilight360Layer />
         </Suspense>
       )}
-
-      {/* Perspectivas de cámara 3D en Terreno */}
-      <AnimatePresence>
-        {hasStarted && !shouldHideUI && (
-          <motion.div
-            key="camera-presets"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <Suspense fallback={null}>
-              <CameraPresetBar />
-            </Suspense>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* 3. Barra de Navegación Superior iOS Liquid Glass (Auto-ocultación Cinemática Zero-Chrome) */}
       {hasStarted && (
@@ -445,6 +430,11 @@ export const App: React.FC = () => {
           <AdminModal />
         </Suspense>
       )}
+      {isEqualizerOpen && (
+        <Suspense fallback={null}>
+          <EqualizerModal />
+        </Suspense>
+      )}
 
       {/* MiniPlayer, Cover Flow Visualizer (Spotify) y Letras Flotantes únicas */}
       {hasStarted && (
@@ -484,8 +474,6 @@ export const App: React.FC = () => {
           <AudioAnnouncer />
         </Suspense>
       )}
-
-      <VisualFeedbackRippleRoot />
     </div>
   );
 };

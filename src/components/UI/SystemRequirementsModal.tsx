@@ -1,5 +1,5 @@
 import React from 'react';
-import { Monitor, Sparkles } from 'lucide-react';
+import { Monitor } from 'lucide-react';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
 import { detectLowPowerGpu } from '../../utils/gpuDetector';
@@ -8,6 +8,24 @@ interface SystemRequirementsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+const QUALITY_TIERS = [
+  {
+    name: 'Eco',
+    target: 'Móviles y GPU integrada',
+    specs: 'DPR 0.85 · 900 partículas · 60 FPS priorizando batería',
+  },
+  {
+    name: 'Media',
+    target: 'Portátiles modernos (Iris Xe / Vega)',
+    specs: 'DPR 1.0 · 1,600 partículas · equilibrio entre nitidez y carga',
+  },
+  {
+    name: 'Alta',
+    target: 'GPU dedicada o Apple Silicon',
+    specs: 'DPR hasta 1.5 · 2,400 partículas · post-procesado completo',
+  },
+];
 
 export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = ({
   isOpen,
@@ -18,107 +36,72 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mem = typeof navigator !== 'undefined' ? (navigator as any).deviceMemory || 4 : 4;
   const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1).toFixed(1) : '1.0';
+  const cleanGpu =
+    hardware.gpuName.replace(/angle\s*\(/i, '').replace(/\)/g, '').slice(0, 32) || 'WebGL2';
 
   return (
     <StudioModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Requisitos Recomendados del Sistema"
-      subtitle="Diagnóstico de hardware en vivo para una experiencia 3D fluida y reactiva"
-      badge="HARDWARE TELEMETRY"
-      maxWidth="xl"
+      title="Perfil de Hardware"
+      subtitle="Capacidad detectada localmente para renderizado WebGL"
+      icon={<Monitor className="w-4 h-4" />}
+      maxWidth="lg"
     >
-      <div className="space-y-4 font-sans select-none">
-        {/* Hardware Status Live Card */}
-        <div className="p-3.5 rounded-[18px] liquify-card space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-medium text-white/90 flex items-center gap-1.5">
-              <Monitor className="w-3.5 h-3.5" />
-              Tu Hardware Detectado
+      <div className="space-y-5 text-white select-none">
+        {/* Resumen del equipo detectado (tabla hairline sin tarjetas anidadas) */}
+        <div>
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50">
+              Equipo actual
             </span>
-            <span className="liquify-badge text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 text-white/85">
-              {hardware.isIntegrated ? 'GPU Integrada / Modo Ahorro' : 'GPU Dedicada / Acelerada'}
+            <span className="text-[11px] font-medium text-white/75">
+              {hardware.isIntegrated ? 'GPU integrada' : 'GPU acelerada'}
             </span>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono pt-1">
-            <div className="p-2 rounded-[8px] bg-black/40 border border-white/[0.04]">
-              <span className="text-[10px] text-white/65 block">GPU</span>
-              <span className="text-white truncate block text-[11px]" title={hardware.gpuName}>
-                {hardware.gpuName.replace(/angle\s*\(/i, '').replace(/\)/g, '').slice(0, 18) || 'WebGL2'}
-              </span>
+          <dl className="divide-y divide-white/[0.08] border-y border-white/[0.08] text-xs">
+            <div className="py-2 flex items-center justify-between gap-4">
+              <dt className="text-white/55">Adaptador gráfico</dt>
+              <dd className="font-mono text-white/95 truncate max-w-[260px]" title={hardware.gpuName}>
+                {cleanGpu}
+              </dd>
             </div>
-            <div className="p-2 rounded-[8px] bg-black/40 border border-white/[0.04]">
-              <span className="text-[10px] text-white/65 block">CPU Cores</span>
-              <span className="text-white block text-[11px]">{cores} Hilos</span>
+            <div className="py-2 flex items-center justify-between gap-4">
+              <dt className="text-white/55">Procesador y memoria</dt>
+              <dd className="font-mono text-white/95 tabular-nums">
+                {cores} hilos · ~{mem} GB RAM
+              </dd>
             </div>
-            <div className="p-2 rounded-[8px] bg-black/40 border border-white/[0.04]">
-              <span className="text-[10px] text-white/65 block">RAM Estimada</span>
-              <span className="text-white block text-[11px]">~{mem} GB+</span>
+            <div className="py-2 flex items-center justify-between gap-4">
+              <dt className="text-white/55">Densidad de pantalla</dt>
+              <dd className="font-mono text-white/95 tabular-nums">{dpr}× DPR</dd>
             </div>
-            <div className="p-2 rounded-[8px] bg-black/40 border border-white/[0.04]">
-              <span className="text-[10px] text-white/65 block">Escala DPR</span>
-              <span className="text-white block text-[11px]">{dpr}x</span>
-            </div>
-          </div>
+          </dl>
         </div>
 
-        {/* Requirements Comparison Table - 3 Tiers */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {/* Tier 1: Rendimiento Alto */}
-          <div className="p-3.5 rounded-[16px] liquify-card space-y-2">
-            <div className="flex items-center gap-1.5 text-white font-mono font-semibold text-xs">
-              <span className="w-2 h-2 rounded-full bg-white" />
-              <span>Rendimiento Alto (Eco)</span>
-            </div>
-            <ul className="space-y-1.5 text-white/70 font-mono text-[11px] leading-relaxed">
-              <li>• Cualquier CPU Dual-Core o móvil.</li>
-              <li>• GPU integrada básica o navegador móvil.</li>
-              <li>• 900 partículas y DPR 0.85 optimizado.</li>
-              <li>• 60 FPS garantizados con mínimo consumo de batería.</li>
-            </ul>
+        {/* Niveles gráficos comparados */}
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50 pb-2">
+            Niveles de calidad disponibles
           </div>
-
-          {/* Tier 2: Gráficos Medios */}
-          <div className="p-3.5 rounded-[12px] bg-amber-400/[0.03] border border-amber-400/20 space-y-2">
-            <div className="flex items-center gap-1.5 text-amber-300 font-mono font-semibold text-xs">
-              <span className="w-2 h-2 rounded-full bg-amber-400" />
-              <span>Gráficos Medios (Balance)</span>
-            </div>
-            <ul className="space-y-1.5 text-white/70 font-mono text-[11px] leading-relaxed">
-              <li>• CPU Quad-Core (Intel i3/i5 o Ryzen 3/5).</li>
-              <li>• GPU integrada moderna (Intel Iris Xe, AMD Vega).</li>
-              <li>• 1,600 partículas y DPR 1.0 nítido.</li>
-              <li>• Balance idóneo entre detalle visual y fluidez.</li>
-            </ul>
+          <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+            {QUALITY_TIERS.map((tier) => (
+              <div key={tier.name} className="py-2.5 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-aesthetic text-[13.5px] font-bold text-white">{tier.name}</span>
+                  <span className="text-[11.5px] text-white/55">{tier.target}</span>
+                </div>
+                <span className="font-mono text-[11px] text-white/70 tabular-nums">{tier.specs}</span>
+              </div>
+            ))}
           </div>
-
-          {/* Tier 3: Gráficos Altos */}
-          <div className="p-3.5 rounded-[12px] bg-purple-500/[0.03] border border-purple-500/20 space-y-2">
-            <div className="flex items-center gap-1.5 text-purple-300 font-mono font-semibold text-xs">
-              <span className="w-2 h-2 rounded-full bg-purple-400" />
-              <span>Gráficos Altos (Ultra)</span>
-            </div>
-            <ul className="space-y-1.5 text-white/80 font-mono text-[11px] leading-relaxed">
-              <li>• CPU 6+ Cores y 8GB+ RAM.</li>
-              <li>• GPU dedicada (NVIDIA RTX / GTX, AMD Radeon, Apple Silicon M1+).</li>
-              <li>• 2,400 partículas Fibonacci y DPR hasta 1.5.</li>
-              <li>• Sombras volumétricas, bloom y shockwaves multicapa.</li>
-            </ul>
-          </div>
+          <p className="text-[11.5px] text-white/50 mt-2.5 leading-relaxed">
+            Puedes cambiar de nivel en cualquier momento desde <strong className="text-white/80 font-semibold">Estilo → Calidad</strong>.
+          </p>
         </div>
 
-        {/* Studio Tip */}
-        <div className="p-3 rounded-[14px] liquify-card text-[11px] font-mono text-white/65 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-white/85 shrink-0" />
-          <span>
-            Puedes alternar entre los 3 niveles en cualquier momento desde el indicador <strong>[RENDIMIENTO]</strong> en la barra superior o desde tu perfil de estudio.
-          </span>
-        </div>
-
-        {/* Footer */}
-        <div className="pt-3 border-t border-white/[0.06] flex justify-end">
-          <StudioButton variant="secondary" size="sm" onClick={onClose}>
+        <div className="pt-2 border-t border-white/[0.08] flex justify-end">
+          <StudioButton variant="primary" size="sm" onClick={onClose}>
             Entendido
           </StudioButton>
         </div>

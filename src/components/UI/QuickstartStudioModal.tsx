@@ -1,29 +1,48 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Sliders, Box, Volume2, ArrowRight, Check } from 'lucide-react';
+import { Sparkles, Grid, Droplets, ArrowRight, ListMusic, Radio, Command } from 'lucide-react';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
 import { usePlayerStore } from '../../stores/playerStore';
 
+const STAGE_CHOICES = [
+  {
+    id: 'blob' as const,
+    name: 'Rainbow Void',
+    desc: 'Núcleo circular reactivo con geometría paramétrica',
+    icon: Sparkles,
+  },
+  {
+    id: 'synthwave' as const,
+    name: 'Synthwave 3D',
+    desc: 'Horizonte arquitectónico y carretera nocturna',
+    icon: Grid,
+  },
+  {
+    id: 'liquid_glass' as const,
+    name: 'Cristal Líquido',
+    desc: 'Portada en vidrio óptico con aro espectral',
+    icon: Droplets,
+  },
+];
+
 export const QuickstartStudioModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
   const setVisualizerMode = usePlayerStore((s) => s.setVisualizerMode);
   const currentVisualizer = usePlayerStore((s) => s.visualizerMode);
+  const setSidebarOpen = usePlayerStore((s) => s.setSidebarOpen);
 
   useEffect(() => {
-    // Show only on first launch if not previously dismissed
     const hasSeenOnboarding = localStorage.getItem('aura3d_studio_onboarded_v1');
     if (!hasSeenOnboarding) {
-      const timer = setTimeout(() => {
-        setIsOpen(true);
-      }, 1200);
+      const timer = setTimeout(() => setIsOpen(true), 900);
       return () => clearTimeout(timer);
     }
   }, []);
 
-  const handleComplete = () => {
+  const handleComplete = (openLibrary = false) => {
     localStorage.setItem('aura3d_studio_onboarded_v1', 'true');
     setIsOpen(false);
+    if (openLibrary) setSidebarOpen(true);
   };
 
   if (!isOpen) return null;
@@ -31,189 +50,102 @@ export const QuickstartStudioModal: React.FC = () => {
   return (
     <StudioModal
       isOpen={isOpen}
-      onClose={handleComplete}
-      title="Bienvenido a Aura3D Studio"
-      subtitle="Inicialización de tu entorno de visualización y audio inmersivo"
-      badge="ONBOARDING"
-      maxWidth="xl"
+      onClose={() => handleComplete(false)}
+      title="Aura3D Studio"
+      subtitle="Elige tu escenario inicial y empieza a escuchar"
+      maxWidth="lg"
     >
-      <div className="space-y-5">
-        {/* Progress Tracker Steps */}
-        <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-          {[
-            { num: 1, label: 'Arquitectura' },
-            { num: 2, label: 'Visualizador' },
-            { num: 3, label: 'Comandos' },
-          ].map((item) => (
-            <div key={item.num} className="flex items-center gap-2">
-              <div
-                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono transition-colors ${
-                  step === item.num
-                    ? 'ios-pill-active font-semibold'
-                    : step > item.num
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                    : 'bg-white/5 text-white/60 border border-white/10'
-                }`}
-              >
-                {step > item.num ? <Check className="w-3 h-3" /> : item.num}
-              </div>
-              <span
-                className={`text-xs font-mono tracking-wider uppercase ${
-                  step === item.num ? 'text-white font-medium' : 'text-white/60'
-                }`}
-              >
-                {item.label}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        {/* Step 1: Core Architecture */}
-        {step === 1 && (
-          <div className="space-y-4 animate-fade-in">
-            <div className="p-4 rounded-[18px] liquify-card flex gap-3">
-              <Sparkles className="w-5 h-5 text-white/85 shrink-0 mt-0.5" />
-              <div className="text-xs text-white/90 leading-relaxed">
-                Aura3D transforma tu música en esculturas 3D en tiempo real mediante análisis de transformada rápida de Fourier (FFT) y shaders WebGL de precisión milimétrica.
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-[16px] liquify-card space-y-1">
-                <div className="text-white flex items-center gap-1.5 font-medium">
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>Audio Local / Spotify</span>
-                </div>
-                <p className="text-[11px] text-white/70">
-                  Arrastra archivos MP3, WAV, FLAC o conecta tu cuenta de Spotify Premium.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-[16px] liquify-card space-y-1">
-                <div className="text-white/90 flex items-center gap-1.5 font-medium">
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>DSP &amp; Control</span>
-                </div>
-                <p className="text-[11px] text-white/70">
-                  Calibración de audio espacial, limitador y respuesta reactiva en tiempo real.
-                </p>
-              </div>
-            </div>
+      <div className="space-y-5 text-white">
+        {/* Selector directo de escenario */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50">
+            Escenario visual
           </div>
-        )}
-
-        {/* Step 2: Visualizer Selection */}
-        {step === 2 && (
-          <div className="space-y-3 animate-fade-in">
-            <div className="text-xs text-white/80">
-              Elige tu motor visual de inicio (puedes alternar en cualquier momento con la tecla <kbd className="px-1.5 py-0.5 rounded-[6px] bg-white/10 font-mono text-white">V</kbd>):
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {[
-                { id: 'blob', name: 'Rainbow Void', desc: 'Orgánico cromático con deformación FFT' },
-                { id: 'synthwave', name: 'Synthwave 3D', desc: 'Carretera retro y atardecer neón' },
-                { id: 'liquid_glass', name: 'Cristal Líquido', desc: 'Escenario Liquid Glass para Spotify y YouTube' },
-              ].map((v) => (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {STAGE_CHOICES.map((stage) => {
+              const Icon = stage.icon;
+              const selected = currentVisualizer === stage.id;
+              return (
                 <button
-                  key={v.id}
-                  onClick={() => setVisualizerMode(v.id as any)}
-                  aria-pressed={currentVisualizer === v.id}
-                  aria-label={`Seleccionar visualizador ${v.name}`}
-                  className={`p-3 rounded-[16px] text-left border transition-all flex flex-col justify-between h-28 cursor-pointer ${
-                    currentVisualizer === v.id
-                      ? 'bg-white/14 border-white/45 shadow-[var(--liquify-shadow-soft)]'
-                      : 'liquify-card hover:bg-white/[0.06]'
+                  key={stage.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setVisualizerMode(stage.id)}
+                  className={`p-3 rounded-2xl text-left flex flex-col gap-2 transition-all cursor-pointer ios-press ${
+                    selected
+                      ? 'ios-pill-active'
+                      : 'ios-glass-tile text-white/85 hover:text-white'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <Box className={`w-4 h-4 ${currentVisualizer === v.id ? 'text-white' : 'text-white/60'}`} />
-                    {currentVisualizer === v.id && (
-                      <span className="w-2 h-2 rounded-full bg-white" />
-                    )}
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                      selected ? 'bg-[#05080f]/10 text-[#05080f]' : 'bg-white/[0.08] text-white/85'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
                   </div>
-                  <div>
-                    <div className="text-xs font-aesthetic font-semibold text-white">{v.name}</div>
-                    <div className="text-[10px] text-white/65 leading-tight mt-0.5">{v.desc}</div>
+                  <div className="min-w-0">
+                    <div className="font-aesthetic text-[13.5px] font-bold leading-tight">
+                      {stage.name}
+                    </div>
+                    <p
+                      className={`text-[11px] leading-snug mt-0.5 ${
+                        selected ? 'text-[#05080f]/70' : 'text-white/50'
+                      }`}
+                    >
+                      {stage.desc}
+                    </p>
                   </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        )}
+        </div>
 
-        {/* Step 3: Key Commands & Ready */}
-        {step === 3 && (
-          <div className="space-y-3 animate-fade-in">
-            <div className="text-xs text-white/80">
-              Comandos de acceso rápido para control de nivel de estudio:
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
-                <span className="text-white/75">Play / Pausa</span>
-                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">Espacio</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
-                <span className="text-white/75">Paleta de Comandos</span>
-                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">K</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
-                <span className="text-white/75">Cambiar Visualizador</span>
-                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">V</kbd>
-              </div>
-              <div className="flex items-center justify-between p-2.5 rounded-[14px] liquify-card">
-                <span className="text-white/75">Letras Sincronizadas</span>
-                <kbd className="px-2 py-0.5 rounded-[6px] bg-white/12 text-white text-[11px]">L</kbd>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-[10px] bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300">
-              ✓ Todo listo. Arrastra una canción o selecciona una pista para comenzar la experiencia.
-            </div>
+        {/* Tres referencias prácticas en filas limpias (sin tarjetas anidadas) */}
+        <div className="divide-y divide-white/[0.07] border-y border-white/[0.07]">
+          <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="flex items-center gap-2.5 text-white/85">
+              <ListMusic className="w-4 h-4 text-white/60 shrink-0" />
+              <span>Arrastra archivos FLAC, WAV o MP3 en cualquier punto</span>
+            </span>
+            <kbd className="font-mono text-[10.5px] text-white/55 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] shrink-0">
+              B
+            </kbd>
           </div>
-        )}
+          <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="flex items-center gap-2.5 text-white/85">
+              <Radio className="w-4 h-4 text-white/60 shrink-0" />
+              <span>Conecta Spotify, micrófono en vivo o radio 24/7 desde Fuentes</span>
+            </span>
+            <kbd className="font-mono text-[10.5px] text-white/55 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] shrink-0">
+              C
+            </kbd>
+          </div>
+          <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="flex items-center gap-2.5 text-white/85">
+              <Command className="w-4 h-4 text-white/60 shrink-0" />
+              <span>Abre la paleta rápida de comandos y controles DSP</span>
+            </span>
+            <kbd className="font-mono text-[10.5px] text-white/55 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] shrink-0">
+              ⌘K
+            </kbd>
+          </div>
+        </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center justify-between pt-3 border-t border-white/[0.06]">
-          <button
-            onClick={handleComplete}
-            className="text-xs font-mono text-white/60 hover:text-white transition-colors cursor-pointer"
+        {/* Acciones */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <StudioButton variant="secondary" size="sm" onClick={() => handleComplete(true)}>
+            Abrir biblioteca
+          </StudioButton>
+          <StudioButton
+            variant="primary"
+            size="md"
+            onClick={() => handleComplete(false)}
+            icon={<ArrowRight className="w-4 h-4" />}
           >
-            Omitir introducción
-          </button>
-
-          <div className="flex items-center gap-2">
-            {step > 1 && (
-              <StudioButton
-                variant="secondary"
-                size="sm"
-                onClick={() => setStep((s) => (s - 1) as any)}
-              >
-                Atrás
-              </StudioButton>
-            )}
-
-            {step < 3 ? (
-              <StudioButton
-                variant="primary"
-                size="sm"
-                icon={<ArrowRight className="w-3.5 h-3.5" />}
-                onClick={() => setStep((s) => (s + 1) as any)}
-              >
-                Siguiente
-              </StudioButton>
-            ) : (
-              <StudioButton
-                variant="primary"
-                size="sm"
-                icon={<Check className="w-3.5 h-3.5" />}
-                onClick={handleComplete}
-              >
-                Iniciar Aura3D
-              </StudioButton>
-            )}
-          </div>
+            Entrar al estudio
+          </StudioButton>
         </div>
       </div>
     </StudioModal>

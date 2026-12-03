@@ -31,7 +31,6 @@ import {
   Volume2,
   Sparkles,
   Video,
-  Activity,
   RefreshCw,
   Copy,
   Check,
@@ -41,6 +40,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import type { LyricsPosition, LyricsSize } from './LyricsOverlay';
 import type { LyricLine, EnhancedLyricLine } from '../../types/lyrics';
 import { useLyricSync } from '../../hooks/useLyricSync';
+import { useLiquidLyricsEngine, type LiquidWordToken } from '../../hooks/useLiquidLyricsEngine';
 import { FullscreenControls } from './FullscreenControls';
 import { LyricsSettingsModal } from './LyricsSettingsModal';
 import { PlaceholderLines } from './PlaceholderLines';
@@ -244,13 +244,67 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
     };
   }, [isFullscreen, lyricsHideDelay]);
 
-  // ── Word-by-word sync ──────────────────────────────────────────────────────
+  // ── Liquid-Lyrics 60fps Engine (llenado líquido palabra/letra + interludios) ──
   const enhancedLines = lyrics as unknown as EnhancedLyricLine[];
-  // Sincronía a 60 fps sin re-renderizar por fotograma: solo cambian los índices de línea y
-  // palabra; el progreso continuo va por variables CSS (--line-progress / --word-progress).
-  const { activeLineIndex, activeWordIndex } = useLyricSync(enhancedLines, [fullscreenContainerRef, contentRef]);
+  const syncRoots = useMemo(() => [fullscreenContainerRef, contentRef], []);
+  const { activeLineIndex } = useLyricSync(enhancedLines, syncRoots);
+  const liquidModel = useLiquidLyricsEngine(
+    enhancedLines,
+    activeLineIndex,
+    isPlaying,
+    syncRoots,
+    isFullscreen ? 'fullscreen' : 'panel'
+  );
 
   const activeIndex = activeLineIndex >= 0 ? activeLineIndex : 0;
+
+  const renderLiquidWords = useCallback(
+    (words: LiquidWordToken[], isActive: boolean, isPast: boolean, extraClass = '') =>
+      words.map((word, wi) => {
+        const stateCls = isActive ? 'll-future' : isPast ? 'll-sung' : 'll-future';
+        if (word.animateLetters) {
+          return (
+            <span
+              key={wi}
+              data-ll-word={wi}
+              className={`ll-word ll-word--long ${stateCls} ${extraClass}`}
+            >
+              {word.letters.map((ch, li) => (
+                <span key={li} data-ll-letter={li} className="ll-letter">
+                  {ch}
+                </span>
+              ))}
+            </span>
+          );
+        }
+        return (
+          <span key={wi} data-ll-word={wi} className={`ll-word ${stateCls} ${extraClass}`}>
+            {word.text}
+          </span>
+        );
+      }),
+    []
+  );
+
+  const renderLiquidInterlude = useCallback(
+    (interludeKey: string, centered: boolean, large: boolean) => (
+      <div
+        key={interludeKey}
+        data-ll-interlude={interludeKey}
+        aria-label="Interludio instrumental"
+        className={`ll-interlude ${centered ? 'll-interlude--centered' : ''}`}
+      >
+        {[0, 1, 2].map((di) => (
+          <span
+            key={di}
+            data-ll-dot={di}
+            className={`ll-interlude-dot ${large ? 'll-interlude-dot--lg' : ''}`}
+          />
+        ))}
+      </div>
+    ),
+    []
+  );
 
   // Font customization state with local persistence
   const [selectedFont, setSelectedFont] = useState<LyricsFontType>(() => {
@@ -560,12 +614,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               {coverUrl ? (
                 <img src={coverUrl} alt={title} className="w-full h-full object-cover" />
               ) : (
-                <Mic className="w-5 h-5" style={{ color: activeColor }} />
-              )}
-              {isPlaying && (
-                <div className="absolute inset-0 bg-black/20 backdrop-blur-[1px] flex items-center justify-center">
-                  <span className="w-2 h-2 rounded-full animate-ping" style={{ backgroundColor: activeColor }} />
-                </div>
+                <Mic className="w-5 h-5 text-white/80" />
               )}
             </div>
             <div className="flex flex-col min-w-0">
@@ -590,8 +639,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   {artist}
                 </p>
                 <span className="text-white/25 text-xs hidden sm:inline">·</span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300/85 tabular-nums">
-                  <Sparkles className="w-2.5 h-2.5" />
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono text-white/70 tabular-nums">
                   {harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM
                 </span>
               </div>
@@ -626,7 +674,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               >
                 A-
               </button>
-              <span className="px-2 font-mono text-[11px] text-cyan-300 font-bold">
+              <span className="px-2 font-mono text-[11px] text-white font-semibold tabular-nums">
                 {fontSizeOffset === 0 ? 'Base' : `${fontSizeOffset > 0 ? '+' : ''}${fontSizeOffset}`}
               </span>
               <button
@@ -726,19 +774,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 </p>
               )}
 
-              {/* Dynamic Badges: Camelot Key + Hi-Res (sin blurs anidados ni pulse innecesario) */}
+              {/* Harmonic Metadata Pill */}
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <div
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold ios-glass-tile text-white/90"
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold tabular-nums ios-glass-tile text-white/90"
                   title="Clave Armónica Camelot & BPM"
                 >
-                  <Sparkles className="w-3 h-3" style={{ color: activeColor }} />
+                  <Sparkles className="w-3 h-3 text-white/75" />
                   <span>{harmonics.camelotKey} · {Math.round(harmonics.bpm)} BPM</span>
                 </div>
-
-                <span className="px-2.5 py-1 rounded-full text-[10.5px] font-mono text-white/55 ios-glass-tile">
-                  Spatial Hi-Res
-                </span>
               </div>
 
               {/* Video Theater Trigger if track has video */}
@@ -748,7 +792,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   onClick={() => setVideoTheaterOpen(true)}
                   className="mt-3 w-full py-2.5 px-3 rounded-2xl ios-glass-tile ios-press text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Video className="w-4 h-4 text-cyan-400" />
+                  <Video className="w-4 h-4 text-white/85" />
                   <span>Ver Video Musical</span>
                 </button>
               )}
@@ -756,7 +800,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           </div>
 
           {/* Compact Top Header for Mobile/Small Screens (< md) */}
-          <div className="md:hidden w-full flex items-center justify-between px-3 py-2 rounded-2xl bg-white/[0.06] border border-white/10 backdrop-blur-xl flex-shrink-0">
+          <div className="md:hidden w-full flex items-center justify-between px-3 py-2 rounded-2xl liquify-card flex-shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               {coverUrl && (
                 <img
@@ -801,152 +845,89 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                   <PlaceholderLines count={6} />
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center gap-4 text-white/50 py-20">
-                  <div
-                    className="w-16 h-16 rounded-3xl flex items-center justify-center border shadow-xl"
-                    style={{
-                      backgroundColor: `${activeColor}15`,
-                      borderColor: `${activeColor}35`,
-                      boxShadow: `0 12px 35px ${activeColor}25`,
-                    }}
-                  >
-                    <Disc3 className="w-8 h-8 animate-spin text-cyan-400" style={{ animationDuration: '8s' }} />
+                <div className="flex flex-col items-center justify-center gap-4 text-white/55 py-20">
+                  <div className="w-16 h-16 rounded-3xl ios-glass-tile flex items-center justify-center">
+                    <Disc3 className="w-7 h-7 text-white/75" />
                   </div>
                   <div className="text-center">
-                    <p className="text-xl font-bold text-white">
+                    <p className="font-aesthetic text-xl text-white">
                       {lyricsStatusMessage || 'Sin letras sincronizadas disponibles'}
                     </p>
-                    <p className="text-xs text-white/40 mt-1 max-w-sm">
+                    <p className="text-xs text-white/50 mt-1 max-w-sm">
                       {lyricsStatus === 'temporarily_unavailable'
                         ? 'El servicio de letras está saturado: puedes reintentar en unos segundos.'
-                        : 'Puedes cargar un archivo .LRC sincronizado o buscarlo automáticamente.'}
+                        : 'Puedes cargar un archivo .LRC sincronizado o esperar la detección automática.'}
                     </p>
                   </div>
-                  {lyricsStatus === 'temporarily_unavailable' && onRetryLyrics && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                    {lyricsStatus === 'temporarily_unavailable' && onRetryLyrics && (
+                      <button
+                        type="button"
+                        onClick={onRetryLyrics}
+                        className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reintentar</span>
+                      </button>
+                    )}
                     <button
-                      onClick={onRetryLyrics}
-                      className="mt-2 px-5 py-2.5 rounded-full bg-cyan-400/15 hover:bg-cyan-400/25 text-white text-xs font-mono transition-all flex items-center gap-2 border border-cyan-300/30 shadow-lg active:scale-95 backdrop-blur-xl"
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
                     >
-                      <RefreshCw className="w-4 h-4 text-cyan-300" />
-                      <span>Reintentar búsqueda</span>
+                      <Upload className="w-3.5 h-3.5 text-white/80" />
+                      <span>Cargar archivo .LRC</span>
                     </button>
-                  )}
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="mt-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-mono transition-all flex items-center gap-2 border border-white/20 shadow-lg active:scale-95 backdrop-blur-xl"
-                  >
-                    <Upload className="w-4 h-4 text-cyan-400" />
-                    <span>Cargar archivo .LRC</span>
-                  </button>
+                  </div>
                 </div>
               )
             ) : (
               <>
-                {/* Intro instrumental badge before first verse */}
-                {activeLineIndex < 0 && (
-                  <div className="flex items-center justify-center md:justify-start gap-2.5 py-6 font-mono text-sm">
-                    <div
-                      className="px-4 py-2 rounded-2xl flex items-center gap-2 border backdrop-blur-xl animate-pulse"
-                      style={{
-                        backgroundColor: `${activeColor}15`,
-                        borderColor: `${activeColor}35`,
-                        color: activeColor,
-                      }}
-                    >
-                      <Activity className="w-4 h-4" />
-                      <span>♪ Introducción Instrumental ♪</span>
-                    </div>
-                  </div>
-                )}
+                {/* Interludio instrumental de entrada estilo Liquid-Lyrics (3 gotas de vidrio) */}
+                {liquidModel.interludes.has(-1) && renderLiquidInterlude('interlude-intro', true, true)}
 
                 {lyrics.map((line, index) => {
                   const isActive = index === activeIndex && activeLineIndex >= 0;
-                  const isJustPassed = activeLineIndex > 0 && index === activeIndex - 1;
+                  const isPast = activeLineIndex >= 0 && index < activeIndex;
                   const isHovered = hoveredLineIndex === index;
                   const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.abs(index);
-                  const eLine = enhancedLines[index];
-                  const hasWords = eLine?.words && eLine.words.length > 0;
+                  const lineModel = liquidModel.lineModels[index];
+                  const hasLiquidWords = Boolean(lineModel && lineModel.words.length > 0);
+                  const afterInterlude = liquidModel.interludes.get(index);
 
                   return (
-                    <div
-                      key={index}
-                      data-fullscreen-line={index}
-                      role="listitem"
-                      aria-current={isActive ? 'true' : undefined}
-                      onClick={() => handleLineSeek(line.time)}
-                      onMouseEnter={() => setHoveredLineIndex(index)}
-                      onMouseLeave={() => setHoveredLineIndex(null)}
-                      className={`group relative cursor-pointer transition-transform transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] py-4 px-5 sm:px-6 rounded-3xl ${isActive
-                        ? 'scale-[1.03] -translate-y-1 liquify-card liquify-lyric-active'
-                        : isJustPassed
-                          ? 'liquify-lyric-past'
-                          : isHovered
-                            ? 'scale-[1.015] bg-white/[0.04]'
-                            : ''
-                        }`}
-                      style={{
-                        opacity: isActive ? 1 : isHovered ? 0.95 : Math.max(0.18, 0.72 - distance * 0.15),
-                        filter: isActive || isHovered || distance > 2 ? 'none' : `blur(${Math.min(2.4, distance * 1.1)}px)`,
-                        transformOrigin: 'left center',
-                        boxShadow: isActive ? `0 20px 50px rgba(0,0,0,0.45), 0 0 36px ${activeColor}28` : undefined,
-                      }}
-                    >
-                      {/* Timestamp seek badge on hover */}
-                      {isHovered && !isActive && (
-                        <div className="absolute -top-2 right-4 md:right-auto md:-left-2 md:-top-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full liquify-badge text-[11px] font-mono text-white/90 animate-fadeIn z-10 pointer-events-none">
-                          <Play className="w-2.5 h-2.5 fill-current" />
-                          <span>{formatTimestamp(line.time)}</span>
-                        </div>
-                      )}
+                    <React.Fragment key={index}>
+                      <div
+                        data-fullscreen-line={index}
+                        data-ll-line={index}
+                        role="listitem"
+                        aria-current={isActive ? 'true' : undefined}
+                        onClick={() => handleLineSeek(line.time)}
+                        onMouseEnter={() => setHoveredLineIndex(index)}
+                        onMouseLeave={() => setHoveredLineIndex(null)}
+                        className={`ll-line ll-stage group relative cursor-pointer py-3.5 px-5 sm:px-6 rounded-3xl ${
+                          isActive
+                            ? 'll-line--active'
+                            : isPast
+                              ? 'll-line--past'
+                              : 'll-line--future'
+                        } ${isHovered && !isActive ? 'bg-white/[0.04]' : ''}`}
+                        style={{
+                          '--ll-line-opacity': isActive ? 1 : isHovered ? 0.92 : Math.max(0.18, 0.72 - distance * 0.15),
+                          '--ll-line-blur': `${isActive || isHovered || distance > 2 ? 0 : Math.min(2.4, distance * 1.1)}px`,
+                          '--ll-accent-tint': `${activeColor}48`,
+                        } as React.CSSProperties}
+                      >
+                        {/* Timestamp seek badge on hover */}
+                        {isHovered && !isActive && (
+                          <div className="absolute -top-2 right-4 md:right-auto md:-left-2 md:-top-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full liquify-badge text-[11px] font-mono text-white/90 z-10 pointer-events-none">
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                            <span>{formatTimestamp(line.time)}</span>
+                          </div>
+                        )}
 
-                      {isActive && hasWords ? (
-                        // Word-by-word Glassify / Apple Music Sing liquid-ink sweep (Pure GPU, 0 layout reflow)
-                        <div className="flex flex-wrap items-baseline justify-center md:justify-start gap-x-3 gap-y-2">
-                          {eLine.words!.map((word, wi) => {
-                            const isPast = wi < activeWordIndex;
-                            const isCurrent = wi === activeWordIndex;
-                            const isNext = wi === activeWordIndex + 1;
-                            const stateClass = isCurrent
-                              ? 'glassify-word--current'
-                              : isPast
-                                ? 'glassify-word--past'
-                                : isNext
-                                  ? 'glassify-word--next'
-                                  : 'glassify-word--upcoming';
-                            return (
-                              <span
-                                key={wi}
-                                className={`glassify-word text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight ${stateClass}`}
-                                style={
-                                  isCurrent
-                                    ? ({ '--word-glow': `${activeColor}88` } as React.CSSProperties)
-                                    : undefined
-                                }
-                              >
-                                {word.text}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        // Line-level verse in Cinema Mode
-                        <h2
-                          className={`text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight transition-all duration-300 ${isActive ? '' : 'text-white/60 group-hover:text-white'
-                            }`}
-                          style={
-                            isActive
-                              ? {
-                                backgroundImage: `linear-gradient(105deg, #ffffff 0%, #ffffff 30%, color-mix(in srgb, ${activeColor} 65%, white) 65%, color-mix(in srgb, ${secondaryColor} 55%, white) 100%)`,
-                                WebkitBackgroundClip: 'text',
-                                backgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent',
-                                color: 'transparent',
-                                filter: `drop-shadow(0 0 26px ${activeColor}99) drop-shadow(0 0 50px ${secondaryColor}55)`,
-                              }
-                              : undefined
-                          }
-                        >
-                          {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
+                        {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
+                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight text-white">
                             <ruby>
                               {romanizedMap[index].furigana!.map((seg, si) => (
                                 <React.Fragment key={si}>
@@ -955,33 +936,26 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                 </React.Fragment>
                               ))}
                             </ruby>
-                          ) : (
-                            line.text
-                          )}
-                        </h2>
-                      )}
+                          </h2>
+                        ) : hasLiquidWords ? (
+                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-[1.18] tracking-tight">
+                            {renderLiquidWords(lineModel.words, isActive, isPast)}
+                          </h2>
+                        ) : (
+                          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight tracking-tight text-white">
+                            {line.text}
+                          </h2>
+                        )}
 
-                      {/* Romaji / Hangul / Cyrillic Romanization Subtitle (active & adjacent lines) */}
-                      {(isActive || distance <= 2) && romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
-                        <p className={`text-center md:text-left font-editorial-serif italic tracking-normal mt-1.5 transition-opacity duration-300 ${isActive ? 'text-base sm:text-xl text-white/80' : 'text-sm sm:text-base text-white/45'}`}>
-                          {romanizedMap[index].romanized}
-                        </p>
-                      )}
-
-                      {/* Active line progress bar in Cinema mode (GPU scaleX, 0 layout reflow) */}
-                      {isActive && (
-                        <div className="w-48 sm:w-72 mx-auto md:mx-0 h-1 rounded-full bg-white/10 overflow-hidden mt-4">
-                          <div
-                            className="h-full w-full rounded-full origin-left"
-                            style={{
-                              transform: 'scaleX(var(--line-progress, 0))',
-                              background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                              boxShadow: `0 0 12px ${activeColor}`,
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
+                        {/* Romaji / Hangul / Cyrillic Romanization Subtitle (active & adjacent lines) */}
+                        {(isActive || distance <= 2) && romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
+                          <p className={`text-center md:text-left font-editorial-serif italic tracking-normal mt-1.5 transition-opacity duration-300 ${isActive ? 'text-base sm:text-xl text-white/80' : 'text-sm sm:text-base text-white/45'}`}>
+                            {romanizedMap[index].romanized}
+                          </p>
+                        )}
+                      </div>
+                      {afterInterlude && renderLiquidInterlude(afterInterlude.key, false, true)}
+                    </React.Fragment>
                   );
                 })}
               </>
@@ -1211,15 +1185,15 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
             </div>
           )}
           {vocalMode === 'acappella' && (
-            <div className="w-full px-3 py-1.5 liquify-card rounded-xl flex items-center justify-between text-[10.5px] font-mono text-purple-200">
-              <span className="flex items-center gap-1.5 font-medium">
-                <Volume2 className="w-3 h-3 text-purple-300" />
-                <span>Modo Acapella • Solo Voz Aislada</span>
+            <div className="w-full px-3 py-1.5 liquify-card rounded-xl flex items-center justify-between text-[10.5px] font-medium text-white/90">
+              <span className="flex items-center gap-1.5">
+                <Volume2 className="w-3 h-3 text-white/80" />
+                <span>Modo Acapella · Solo voz aislada</span>
               </span>
               <button
                 type="button"
                 onClick={toggleVocalMode}
-                className="text-[10px] text-purple-300/80 hover:text-white underline cursor-pointer"
+                className="text-[10.5px] text-white/70 hover:text-white underline cursor-pointer"
               >
                 Normal
               </button>
@@ -1394,12 +1368,13 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
                 {/* Section 3: File Upload Option */}
                 <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-white/40">Archivo de Letras</span>
+                  <span className="text-[11px] text-white/50">Archivo de Letras</span>
                   <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white/80 hover:text-white text-[11px] font-medium border border-white/15 transition-colors shadow-sm"
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full ios-glass-tile ios-press text-white/85 hover:text-white text-[11px] font-medium cursor-pointer"
                   >
-                    <Upload className="w-3 h-3 text-cyan-400" />
+                    <Upload className="w-3 h-3 text-white/80" />
                     <span>Cargar .LRC</span>
                   </button>
                 </div>
@@ -1417,29 +1392,34 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           aria-label="Letras sincronizadas"
           className="flex-1 overflow-y-auto px-5 select-none custom-scrollbar lyrics-mask relative z-10"
         >
-          <div ref={contentRef} className="pt-20 pb-32 space-y-4 min-h-full">
+          <div
+            ref={contentRef}
+            className="ll-stage pt-20 pb-32 space-y-3 min-h-full"
+            style={{ '--ll-accent-tint': `${activeColor}44` } as React.CSSProperties}
+          >
             {lyrics.length === 0 ? (
               isLoading ? (
                 <div className="py-8">
                   <PlaceholderLines count={8} />
                 </div>
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center p-6 text-white/50">
-                  <AlignLeft className="w-10 h-10 mb-3 opacity-30 animate-pulse text-cyan-400" />
-                  <p className="text-sm font-semibold text-white/80 mb-1">
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 text-white/55">
+                  <AlignLeft className="w-9 h-9 mb-3 text-white/35" />
+                  <p className="font-aesthetic text-base text-white/90 mb-1">
                     {lyricsStatusMessage || 'Sin letras sincronizadas disponibles'}
                   </p>
-                  <p className="text-xs text-white/40 max-w-xs mb-4">
+                  <p className="text-xs text-white/45 max-w-xs mb-4">
                     {lyricsStatus === 'temporarily_unavailable'
                       ? 'El servicio de letras está saturado: puedes reintentar en unos segundos.'
                       : 'Reproduce una pista con soporte de sincronización o importa un archivo .LRC.'}
                   </p>
                   {lyricsStatus === 'temporarily_unavailable' && onRetryLyrics && (
                     <button
+                      type="button"
                       onClick={onRetryLyrics}
-                      className="mb-2 px-4 py-1.5 rounded-full bg-cyan-400/15 hover:bg-cyan-400/25 text-white text-xs font-medium transition-colors flex items-center gap-1.5 border border-cyan-300/30 shadow-sm"
+                      className="mb-2 px-4 py-1.5 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-1.5 cursor-pointer ios-press"
                     >
-                      <RefreshCw className="w-3.5 h-3.5 text-cyan-300" />
+                      <RefreshCw className="w-3.5 h-3.5" />
                       Reintentar búsqueda
                     </button>
                   )}
@@ -1454,148 +1434,77 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
               )
             ) : (
               <>
-                {/* Apple Music Sing style instrumental intro dots (• • •) */}
-                {activeLineIndex < 0 && (
-                  <div className="flex items-center justify-center gap-2.5 py-5 text-white/75" aria-label="Introducción instrumental">
-                    {[0, 1, 2].map((dot) => (
-                      <span
-                        key={dot}
-                        className={`w-2 h-2 rounded-full transition-opacity ${isPlaying ? 'animate-pulse' : 'opacity-40'}`}
-                        style={{
-                          backgroundColor: activeColor,
-                          animationDelay: `${dot * 220}ms`,
-                          boxShadow: `0 0 10px ${activeColor}99`,
-                        }}
-                      />
-                    ))}
-                  </div>
-                )}
+                {/* Interludio instrumental de entrada estilo Liquid-Lyrics (3 gotas de vidrio) */}
+                {liquidModel.interludes.has(-1) && renderLiquidInterlude('interlude-intro', false, false)}
+
                 {lyrics.map((line, index) => {
                   const isActive = index === activeIndex && activeLineIndex >= 0;
                   const isPast = activeLineIndex >= 0 && index < activeIndex;
                   const isIntro = activeLineIndex < 0;
                   const isHovered = hoveredLineIndex === index;
                   const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.min(3, index);
-                  const eLine = enhancedLines[index];
-                  const hasWords = eLine?.words && eLine.words.length > 0;
+                  const lineModel = liquidModel.lineModels[index];
+                  const hasLiquidWords = Boolean(lineModel && lineModel.words.length > 0);
+                  const afterInterlude = liquidModel.interludes.get(index);
                   const lineStyle = getLineStyle(distance, isActive, isIntro);
 
-                  // Responsive font size classes
+                  // Escala tipográfica Liquid-Lyrics (expresiva y editorial)
                   const baseSizeClass =
                     fontSizeOffset === -2
-                      ? 'text-xs py-1.5 px-3'
+                      ? 'text-[14px] py-1.5 px-3'
                       : fontSizeOffset === -1
-                        ? 'text-xs sm:text-sm py-2 px-3'
+                        ? 'text-[16px] py-2 px-3'
                         : fontSizeOffset === 1
-                          ? 'text-base sm:text-lg py-3 px-3.5'
+                          ? 'text-[21px] sm:text-[23px] py-2.5 px-3.5'
                           : fontSizeOffset >= 2
-                            ? 'text-lg sm:text-xl py-3.5 px-4'
-                            : 'text-sm sm:text-base py-2.5 px-3';
+                            ? 'text-[24px] sm:text-[27px] py-3 px-4'
+                            : 'text-[18px] sm:text-[20px] py-2 px-3';
 
                   return (
-                    <div
-                      key={index}
-                      data-line-index={index}
-                      role="listitem"
-                      tabIndex={0}
-                      aria-current={isActive ? 'true' : undefined}
-                      onClick={() => handleLineSeek(line.time)}
-                      onMouseEnter={() => setHoveredLineIndex(index)}
-                      onMouseLeave={() => setHoveredLineIndex(null)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleLineSeek(line.time);
-                        }
-                      }}
-                      className={`liquify-lyric-line group relative rounded-2xl cursor-pointer ${baseSizeClass} ${
-                        isActive
-                          ? 'liquify-lyric-line--active'
-                          : isPast
-                            ? 'liquify-lyric-line--past'
-                            : ''
-                      } ${isHovered && !isActive ? 'bg-white/[0.06]' : ''}`}
-                      style={{
-                        '--lyric-opacity': isHovered ? 0.96 : lineStyle.opacity,
-                        '--lyric-blur': `${isActive || isHovered ? 0 : lineStyle.blur}px`,
-                        transformOrigin: 'left center',
-                        willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
-                      } as React.CSSProperties}
-                    >
-                      {/* Active line: Liquify optical glass highlight */}
-                      {isActive && (
-                        <div className="absolute inset-0 rounded-2xl liquify-card pointer-events-none" />
-                      )}
+                    <React.Fragment key={index}>
+                      <div
+                        data-line-index={index}
+                        data-ll-line={index}
+                        role="listitem"
+                        tabIndex={0}
+                        aria-current={isActive ? 'true' : undefined}
+                        onClick={() => handleLineSeek(line.time)}
+                        onMouseEnter={() => setHoveredLineIndex(index)}
+                        onMouseLeave={() => setHoveredLineIndex(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleLineSeek(line.time);
+                          }
+                        }}
+                        className={`ll-line group relative rounded-2xl ${baseSizeClass} ${
+                          isActive
+                            ? 'll-line--active'
+                            : isPast
+                              ? 'll-line--past'
+                              : 'll-line--future'
+                        } ${isHovered && !isActive ? 'bg-white/[0.06]' : ''}`}
+                        style={{
+                          '--ll-line-opacity': isHovered ? 0.95 : lineStyle.opacity,
+                          '--ll-line-blur': `${isActive || isHovered ? 0 : lineStyle.blur}px`,
+                          willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
+                        } as React.CSSProperties}
+                      >
+                        {/* Timestamp seek badge on hover (Docked mode) */}
+                        {isHovered && !isActive && (
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full liquify-badge text-[10px] font-mono text-white/90 opacity-95 pointer-events-none z-10">
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                            <span>{formatTimestamp(line.time)}</span>
+                          </span>
+                        )}
 
-                      {/* Left Accent Beacon */}
-                      {isActive && (
-                        <div
-                          className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-5 rounded-full"
-                          style={{
-                            backgroundColor: activeColor,
-                            boxShadow: `0 0 10px ${activeColor}, 0 0 20px ${activeColor}50`,
-                          }}
-                        />
-                      )}
-
-                      {/* Timestamp seek badge on hover (Docked mode) */}
-                      {isHovered && !isActive && (
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full liquify-badge text-[10px] font-mono text-white/90 opacity-95 pointer-events-none">
-                          <Play className="w-2.5 h-2.5 fill-current" />
-                          <span>{formatTimestamp(line.time)}</span>
-                        </span>
-                      )}
-
-                      <div className={`flex flex-col gap-1 ${isActive ? 'pl-2' : ''}`}>
-                        {/* Word-by-word or full line text */}
-                        <div className="flex items-baseline justify-between gap-3">
-                          {isActive && hasWords ? (
-                            // ── Word-by-word Glassify liquid-ink sweep (Docked, pure GPU) ──
-                            <p
-                              className="leading-snug flex-1 text-white tracking-tight"
-                              style={{ fontWeight: lineStyle.fontWeight }}
-                            >
-                              {eLine!.words!.map((word, wi) => {
-                                const isPast = wi < activeWordIndex;
-                                const isCurrent = wi === activeWordIndex;
-                                const isNext = wi === activeWordIndex + 1;
-                                const stateClass = isCurrent
-                                  ? 'glassify-word--current'
-                                  : isPast
-                                    ? 'glassify-word--past'
-                                    : isNext
-                                      ? 'glassify-word--next'
-                                      : 'glassify-word--upcoming';
-                                return (
-                                  <span
-                                    key={wi}
-                                    className={`glassify-word mr-[0.25em] ${stateClass}`}
-                                    style={
-                                      isCurrent
-                                        ? ({ '--word-glow': `${activeColor}77` } as React.CSSProperties)
-                                        : undefined
-                                    }
-                                  >
-                                    {word.text}
-                                  </span>
-                                );
-                              })}
-                            </p>
-                          ) : (
-                            // ── Line-level render ──
-                            <div className="flex-1">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-baseline justify-between gap-2.5">
+                            <div className="flex-1 min-w-0">
                               {romanizationMode === 'furigana' && romanizedMap[index]?.furigana ? (
                                 <p
-                                  className={`transition-[color,text-shadow] duration-300 leading-snug ${isActive
-                                    ? 'text-white tracking-tight lyrics-active-glow'
-                                    : 'text-white group-hover:text-white'
-                                    }`}
-                                  style={{
-                                    fontWeight: lineStyle.fontWeight,
-                                    textShadow: isActive ? lineStyle.textShadow : 'none',
-                                    ['--accent-color' as string]: activeColor,
-                                    ['--accent-color-dim' as string]: `${activeColor}66`,
-                                  }}
+                                  className="leading-[1.28] text-white tracking-tight"
+                                  style={{ fontWeight: isActive ? 800 : lineStyle.fontWeight }}
                                 >
                                   <ruby>
                                     {romanizedMap[index].furigana!.map((seg, si) => (
@@ -1606,96 +1515,61 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                     ))}
                                   </ruby>
                                 </p>
+                              ) : hasLiquidWords ? (
+                                <p
+                                  className="leading-[1.24] tracking-[-0.02em]"
+                                  style={{ fontWeight: isActive ? 800 : 700 }}
+                                >
+                                  {renderLiquidWords(lineModel.words, isActive, isPast)}
+                                </p>
                               ) : (
                                 <p
-                                  className={`transition-[color,text-shadow] duration-300 leading-snug ${isActive
-                                    ? 'text-white tracking-tight lyrics-active-glow'
-                                    : 'text-white group-hover:text-white'
-                                    }`}
-                                  style={{
-                                    fontWeight: lineStyle.fontWeight,
-                                    textShadow: isActive ? lineStyle.textShadow : 'none',
-                                    ['--accent-color' as string]: activeColor,
-                                    ['--accent-color-dim' as string]: `${activeColor}66`,
-                                  }}
+                                  className="leading-[1.28] text-white tracking-[-0.02em]"
+                                  style={{ fontWeight: isActive ? 800 : 700 }}
                                 >
                                   {line.text}
                                 </p>
                               )}
                               {romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
-                                <span className="text-[13px] font-editorial-serif italic text-white/75 tracking-normal block mt-0.5">
+                                <span className="text-[13px] font-editorial-serif italic text-white/72 tracking-normal block mt-0.5">
                                   {romanizedMap[index].romanized}
                                 </span>
                               )}
                             </div>
-                          )}
 
-                          {/* Copy verse + Timestamp */}
-                          <div className="flex items-center gap-1.5 flex-shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => handleCopyLine(e, line.text, index)}
-                              className={`p-1 rounded-full transition-opacity cursor-pointer text-white/55 hover:text-white hover:bg-white/10 ${
-                                copiedLineIndex === index
-                                  ? 'opacity-100 text-emerald-300'
-                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-                              }`}
-                              title={copiedLineIndex === index ? 'Verso copiado' : 'Copiar verso'}
-                              aria-label="Copiar verso"
-                            >
-                              {copiedLineIndex === index ? (
-                                <Check className="w-3 h-3" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
-                            <span
-                              className={`text-[10px] font-mono tabular-nums transition-opacity ${isActive
-                                ? 'text-white/90 font-semibold'
-                                : 'text-white/40 opacity-0 group-hover:opacity-100'
+                            {/* Copy verse + Timestamp */}
+                            <div className="flex items-center gap-1 flex-shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopyLine(e, line.text, index)}
+                                className={`p-1 rounded-full transition-opacity cursor-pointer text-white/55 hover:text-white hover:bg-white/10 ${
+                                  copiedLineIndex === index
+                                    ? 'opacity-100 text-emerald-300'
+                                    : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                                 }`}
-                            >
-                              {formatTimestamp(line.time)}
-                            </span>
+                                title={copiedLineIndex === index ? 'Verso copiado' : 'Copiar verso'}
+                                aria-label="Copiar verso"
+                              >
+                                {copiedLineIndex === index ? (
+                                  <Check className="w-3 h-3" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                              <span
+                                className={`text-[10px] font-mono tabular-nums transition-opacity ${isActive
+                                  ? 'text-white/70 font-semibold'
+                                  : 'text-white/40 opacity-0 group-hover:opacity-100'
+                                  }`}
+                              >
+                                {formatTimestamp(line.time)}
+                              </span>
+                            </div>
                           </div>
                         </div>
-
-                        {/* Active line: full-width progress bar (GPU scaleX, 0 layout reflow) */}
-                        {isActive && (
-                          <div className="w-full h-[2px] rounded-full bg-white/10 overflow-hidden mt-1">
-                            <div
-                              className="h-full w-full rounded-full origin-left"
-                              style={{
-                                transform: 'scaleX(var(--line-progress, 0))',
-                                background: `linear-gradient(to right, ${activeColor}, ${secondaryColor})`,
-                                boxShadow: `0 0 8px ${activeColor}`,
-                              }}
-                            />
-                          </div>
-                        )}
-
-                        {/* Puente instrumental intermedio (> 6.5 s hasta el siguiente verso) */}
-                        {isActive &&
-                          index + 1 < lyrics.length &&
-                          lyrics[index + 1].time - line.time > 6.5 && (
-                            <div
-                              className="flex items-center gap-1.5 pt-2"
-                              aria-label="Puente instrumental"
-                            >
-                              {[0, 1, 2].map((dot) => (
-                                <span
-                                  key={dot}
-                                  className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'animate-pulse' : 'opacity-35'}`}
-                                  style={{
-                                    backgroundColor: activeColor,
-                                    animationDelay: `${dot * 240}ms`,
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          )}
                       </div>
-                    </div>
+                      {afterInterlude && renderLiquidInterlude(afterInterlude.key, false, false)}
+                    </React.Fragment>
                   );
                 })}
               </>

@@ -97,7 +97,7 @@ const MASTER_PRESETS = [
     desc: 'Geometría sagrada de 8 pétalos, rotación suave y paleta Aurora mística',
     icon: Sparkles,
     badge: 'Místico',
-    gradient: 'from-emerald-400 to-cyan-400',
+    accentDot: '#6ee7b7',
     settings: {
       blobShape: 'fractal',
       catEarsCount: 8,
@@ -125,7 +125,7 @@ const MASTER_PRESETS = [
     desc: 'Vértices afilados de alta velocidad, bloom neón 2.4x y golpe de graves masivo',
     icon: Zap,
     badge: 'Club / Bass',
-    gradient: 'from-pink-500 to-cyan-400',
+    accentDot: '#f472b6',
     settings: {
       blobShape: 'geometry',
       catEarsCount: 6,
@@ -154,7 +154,7 @@ const MASTER_PRESETS = [
     desc: 'Núcleo flotante con aura expansiva reactiva y estela de partículas cósmicas',
     icon: Sun,
     badge: 'Espacial',
-    gradient: 'from-amber-400 to-rose-400',
+    accentDot: '#fbbf24',
     settings: {
       blobShape: 'particles',
       catEarsCount: 4,
@@ -182,7 +182,7 @@ const MASTER_PRESETS = [
     desc: 'Lujo en obsidiana con geometría concéntrica en oro champán y halo pulido',
     icon: Gem,
     badge: 'Luxury',
-    gradient: 'from-amber-300 to-amber-600',
+    accentDot: '#e2c889',
     settings: {
       blobShape: 'fractal',
       catEarsCount: 8,
@@ -210,7 +210,7 @@ const MASTER_PRESETS = [
     desc: '12 vértices diamante, dispersión cromática arcoíris y rotación invertida',
     icon: Disc3,
     badge: 'Prismático',
-    gradient: 'from-cyan-300 via-white to-fuchsia-400',
+    accentDot: '#e2e8f0',
     settings: {
       blobShape: 'crystal',
       catEarsCount: 12,
@@ -239,7 +239,7 @@ const MASTER_PRESETS = [
     desc: 'Estética purista monocroma, trazo ultrafino y reactividad sutil al audio',
     icon: Circle,
     badge: 'Minimal',
-    gradient: 'from-gray-300 to-zinc-600',
+    accentDot: '#94a3b8',
     settings: {
       blobShape: 'wave',
       catEarsCount: 2,
@@ -299,13 +299,18 @@ const PresetsTab: React.FC = () => {
                   : 'liquify-card border-white/10 hover:bg-white/[0.08] hover:border-white/20'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br ${p.gradient} text-black font-bold shadow-md`}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ios-glass-tile text-white relative"
                 >
                   <Icon className="w-4 h-4" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#06080e]"
+                    style={{ backgroundColor: p.accentDot }}
+                  />
                 </div>
-                <div className="flex flex-col">
+                <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-aesthetic text-xs font-bold text-white tracking-tight">{p.title}</span>
                     <span className="text-[9px] font-mono font-semibold px-2 py-0.2 rounded-full bg-white/10 text-white/80 border border-white/10">
@@ -523,7 +528,7 @@ const MusicTab: React.FC<{ registerMeter: RainbowCalibrationBodyProps['registerM
                   ref={(el) => {
                     registerMeter(key, el);
                   }}
-                  className="absolute inset-0 origin-left bg-gradient-to-r from-cyan-400 via-sky-300 to-violet-400 shadow-[0_0_8px_rgba(0,229,255,0.5)]"
+                  className="absolute inset-0 origin-left bg-white/85 rounded-full"
                   style={{ transform: 'scaleX(0)' }}
                 />
               </div>
@@ -696,16 +701,16 @@ const LookTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
           hint="Acelera o frena la rotación angular del mándala."
         />
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-xs font-medium text-white/90">Dirección de Rotación</span>
-          <div className="flex gap-1.5 p-1 bg-black/40 rounded-xl border border-white/10">
+          <div className="flex gap-1 p-1 rounded-full liquify-segment-track">
             <button
               type="button"
               onClick={() => update({ rotationDirection: 'clockwise' })}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ios-press ${
                 isClockwise
-                  ? 'bg-cyan-500/25 border border-cyan-400/60 text-white shadow-sm'
-                  : 'text-white/60 hover:text-white'
+                  ? 'ios-pill-active'
+                  : 'text-white/65 hover:text-white'
               }`}
             >
               Horario ↻
@@ -713,10 +718,10 @@ const LookTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
             <button
               type="button"
               onClick={() => update({ rotationDirection: 'counter_clockwise' })}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ios-press ${
                 !isClockwise
-                  ? 'bg-cyan-500/25 border border-cyan-400/60 text-white shadow-sm'
-                  : 'text-white/60 hover:text-white'
+                  ? 'ios-pill-active'
+                  : 'text-white/65 hover:text-white'
               }`}
             >
               Antihorario ↺
@@ -736,10 +741,10 @@ const LookTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
                 type="button"
                 aria-pressed={on}
                 onClick={() => update({ sacredPalette: pal.id as never })}
-                className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-95 ${
+                className={`p-2.5 rounded-2xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-all ios-press ${
                   on
-                    ? 'bg-cyan-500/25 border-cyan-400/70 text-white font-bold shadow-[0_0_12px_rgba(0,229,255,0.25)]'
-                    : 'bg-white/[0.04] border-white/10 text-white/70 hover:text-white hover:bg-white/[0.08]'
+                    ? 'bg-white/14 border-white/45 text-white font-bold shadow-[var(--liquify-shadow-soft)]'
+                    : 'liquify-card border-white/10 text-white/75 hover:text-white hover:bg-white/[0.08]'
                 }`}
               >
                 <div className="min-w-0">
@@ -796,9 +801,9 @@ const LookTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
 
       {/* Logotipo Central */}
       <Section title="Logotipo & Arte Central" hint="Personaliza la imagen que vibra en el centro del mándala.">
-        <div className="flex items-center gap-2 pt-1">
-          <label className="flex-1 py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-center text-xs font-semibold text-white/90 hover:text-white cursor-pointer transition-all flex items-center justify-center gap-1.5 active:scale-95">
-            <Upload className="w-3.5 h-3.5 text-cyan-300" />
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <label className="flex-1 min-w-[140px] min-h-[38px] py-2 px-3 rounded-full ios-glass-tile ios-press text-center text-xs font-semibold text-white/90 hover:text-white cursor-pointer transition-all flex items-center justify-center gap-1.5">
+            <Upload className="w-3.5 h-3.5 text-white/80" />
             <span>Subir Imagen</span>
             <input type="file" accept="image/*" onChange={p.onUploadLogo} className="hidden" />
           </label>
@@ -808,15 +813,16 @@ const LookTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
               <button
                 type="button"
                 onClick={p.onEditLogo}
-                className="py-2 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-semibold cursor-pointer transition-all active:scale-95"
+                className="min-h-[38px] py-2 px-3.5 rounded-full ios-glass-tile ios-press text-white/90 hover:text-white text-xs font-semibold cursor-pointer transition-all"
               >
                 Editar
               </button>
               <button
                 type="button"
                 onClick={p.onRemoveLogo}
-                className="p-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 cursor-pointer transition-all active:scale-95"
+                className="w-9 h-9 rounded-full bg-rose-500/18 hover:bg-rose-500/28 border border-rose-400/35 text-rose-200 flex items-center justify-center cursor-pointer transition-all ios-press shrink-0"
                 title="Quitar logotipo personalizado"
+                aria-label="Quitar logotipo personalizado"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -844,7 +850,7 @@ const LayersTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
               full
                 ? 'bg-amber-500/25 text-amber-300 border-amber-400/50'
                 : p.proActiveCount > 0
-                ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
+                ? 'bg-white/15 text-white border-white/30'
                 : 'bg-white/[0.06] text-white/50 border-white/10'
             }`}
           >
@@ -861,7 +867,7 @@ const LayersTab: React.FC<RainbowCalibrationBodyProps> = (p) => {
                 key={eff.id}
                 className={`p-3 rounded-2xl border space-y-2 transition-all ${
                   on
-                    ? 'bg-cyan-500/15 border-cyan-400/50 shadow-[0_0_10px_rgba(0,229,255,0.15)]'
+                    ? 'bg-white/12 border-white/35 shadow-[var(--liquify-shadow-soft)]'
                     : 'bg-white/[0.03] border-white/10'
                 }`}
               >

@@ -230,8 +230,6 @@ const SYNTHWAVE: VizModeSchema = {
 const LIQUID_GLASS: VizModeSchema = {
   mode: 'liquid_glass',
   title: 'Cristal Líquido',
-  cameras: [],
-  defaultCamera: 'front',
   groups: [
     {
       id: 'glass_style',

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import { ATMOSPHERE_LABELS, ATMOSPHERE_POLICY } from '../../config/vizAtmosphere';
+import { ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphereMeta } from '../../config/vizAtmosphere';
 import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -173,7 +173,12 @@ const ChoiceGrid: React.FC<{
 }> = ({ control, value, disabledReason, onChange }) => {
   const id = useId();
   const disabled = !!disabledReason;
-  const cols = control.cols === 4 ? 'grid-cols-4' : control.cols === 3 ? 'grid-cols-3' : 'grid-cols-2';
+  const cols =
+    control.cols === 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : control.cols === 3
+        ? 'grid-cols-2 sm:grid-cols-3'
+        : 'grid-cols-2';
   const renderOption = (o: ChoiceControl['options'][number]) => {
     const selected = value === o.value;
     return (
@@ -357,7 +362,8 @@ export const VisualizerPanel: React.FC = () => {
   }, []);
 
   const hasPresets = !!schema && schema.presets.length > 0;
-  const hasEssentials = hasPresets || !!schema?.cameras;
+  const hasCameras = !!schema?.cameras && schema.cameras.length > 0;
+  const hasEssentials = hasPresets || hasCameras;
 
   const openSyncKey = `${isOpen ? '1' : '0'}:${schema?.mode ?? ''}:${hasEssentials ? '1' : '0'}`;
   const [prevOpenSyncKey, setPrevOpenSyncKey] = useState(openSyncKey);
@@ -527,7 +533,7 @@ export const VisualizerPanel: React.FC = () => {
                     {active ? active.name : 'Personalizado'}
                   </span>
                 </div>
-                <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-3 gap-1.5 md:grid-cols-1">
+                <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-1.5 md:grid-cols-1">
                   {schema.presets.map((p) => {
                     const selected = active?.id === p.id;
                     return (
@@ -561,12 +567,12 @@ export const VisualizerPanel: React.FC = () => {
               </div>
             )}
 
-            {schema.cameras && (
+            {hasCameras && schema.cameras && (
               <div className="rounded-[22px] liquify-card p-3.5">
                 <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">
                   Ángulo de cámara
                 </div>
-                <div role="radiogroup" aria-label="Cámara" className="grid grid-cols-5 gap-1.5">
+                <div role="radiogroup" aria-label="Cámara" className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                   {schema.cameras.map((c) => {
                     const selected = cameraPreset === c.id;
                     return (
@@ -669,8 +675,8 @@ export const VisualizerPanel: React.FC = () => {
                   kind: 'toggle',
                   key: 'livingBackdrop',
                   label: 'Fondo vivo de portada (Kawarp)',
-                  def: true,
-                  hint: 'Mezcla la carátula difuminada detrás del visualizador.',
+                  def: false,
+                  hint: 'Desactivado por defecto. Mezcla la carátula difuminada detrás del visualizador.',
                 }}
                 value={livingAlbumBackdrop}
                 disabledReason={null}
@@ -709,13 +715,15 @@ export const VisualizerPanel: React.FC = () => {
                 {(() => {
                   const policy = ATMOSPHERE_POLICY[schema.mode]!;
                   const current = (blobSettings?.backgroundAtmosphere ?? 'none') as BackgroundAtmosphere;
-                  const options: BackgroundAtmosphere[] = ['none', ...policy.recommended];
-                  if (!options.includes(current)) options.push(current);
+                  const options = Array.from(
+                    new Set<BackgroundAtmosphere>(['none', ...policy.recommended, current])
+                  );
                   return (
                     <div className="py-1.5">
                       <div role="radiogroup" aria-label="Atmósfera" className="grid grid-cols-2 gap-1.5">
                         {options.map((o) => {
                           const selected = current === o;
+                          const meta = getAtmosphereMeta(o);
                           return (
                             <button
                               key={o}
@@ -723,18 +731,33 @@ export const VisualizerPanel: React.FC = () => {
                               role="radio"
                               aria-checked={selected}
                               onClick={() => updateBlobSettings({ backgroundAtmosphere: o })}
-                              className={`flex min-h-[44px] flex-col justify-center rounded-2xl px-3 py-1.5 text-left transition-all cursor-pointer ios-press ${focusRing} ${
+                              className={`flex min-h-[48px] items-center gap-2.5 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press ${focusRing} ${
                                 selected
                                   ? 'ios-pill-active'
                                   : 'ios-glass-tile text-white/82 hover:text-white'
                               }`}
                             >
-                              <span className="text-[12px] font-semibold leading-tight">{ATMOSPHERE_LABELS[o]}</span>
-                              {policy.recommended.includes(o) && (
-                                <span className={`text-[10.5px] leading-tight mt-0.5 ${selected ? 'text-[#05080f]/65' : 'text-white/45'}`}>
-                                  Recomendada
+                              <span
+                                aria-hidden="true"
+                                className="w-6 h-6 rounded-lg shrink-0 border border-white/15"
+                                style={{ background: meta.swatch }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[11.5px] font-semibold leading-tight truncate">
+                                  {ATMOSPHERE_LABELS[o]}
                                 </span>
-                              )}
+                                <span
+                                  className={`block text-[10px] leading-tight mt-0.5 truncate ${
+                                    selected ? 'text-[#05080f]/65' : 'text-white/45'
+                                  }`}
+                                >
+                                  {o === 'none'
+                                    ? 'Por defecto'
+                                    : policy.recommended.includes(o)
+                                      ? 'Sugerida'
+                                      : 'Activa'}
+                                </span>
+                              </span>
                             </button>
                           );
                         })}

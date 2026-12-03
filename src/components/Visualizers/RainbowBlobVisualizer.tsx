@@ -1277,7 +1277,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
       {/* Panel de Control Editable — Inspector iOS Liquid Glass */}
       {isBlobPanelOpen && (
         <div
-          className={`fixed top-16 sm:top-[76px] right-3 sm:right-5 left-3 sm:left-auto sm:w-[420px] z-50 ios-glass-sheet rounded-[28px] p-4 sm:p-5 space-y-4 max-h-[calc(100dvh-6rem)] overflow-y-auto custom-scrollbar pointer-events-auto text-white font-sans ${
+          className={`fixed top-[68px] sm:top-[76px] right-2.5 sm:right-5 left-2.5 sm:left-auto sm:w-[420px] z-50 ios-glass-sheet rounded-[28px] p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 max-h-[calc(100dvh-10.5rem)] sm:max-h-[calc(100dvh-9.5rem)] overflow-y-auto custom-scrollbar pointer-events-auto text-white font-sans ${
             isLucid ? 'lucid-panel' : ''
           }`}
         >

@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
 import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { AudioEngine } from '../../services/audioEngine';
 import { extractDominantColor } from '../../services/colorExtractor';
-import { IOS_SPRING } from '../../motion/iosSprings';
+import { IOS_SPRING, IOS_EASE } from '../../motion/iosSprings';
+import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
+import { ensureLiquidGlassFilter } from '../../utils/liquidGlassFilter';
 
 type RGB = [number, number, number];
 
@@ -78,13 +81,40 @@ export const LiquidGlassVisualizer: React.FC = () => {
   const { playNext: localPlayNext, playPrevious: localPlayPrevious } = useAudioPlayerActions();
   const { playNext: spotifyPlayNext, playPrevious: spotifyPlayPrevious } = useSpotifyPlayer();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
+  const hasExternalAtmosphere =
+    livingAlbumBackdrop ||
+    Boolean(blobSettings?.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none');
+
+  const [paletteHex, setPaletteHex] = useState<{ primary: string; secondary: string }>({
+    primary: '#a5c6ff',
+    secondary: '#223056',
+  });
+  const [navDir, setNavDir] = useState<1 | -1>(1);
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  const coverFailed = Boolean(currentTrack?.coverUrl && failedCoverUrl === currentTrack.coverUrl);
+  const glassFilterUrl = 'url(#aura-liquid-stage-glass)';
+
+  useEffect(() => {
+    ensureLiquidGlassFilter({
+      filterId: 'aura-liquid-stage-glass',
+      width: 320,
+      height: 320,
+      borderRadius: 26,
+      borderWidth: 0.08,
+      distortionScale: -36,
+      blur: 10,
+    });
+  }, []);
 
   const handleCoverSwipe = useCallback(
     (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
       if (info.offset.x < -48 || info.velocity.x < -280) {
+        setNavDir(1);
         if (spotifyActive) spotifyPlayNext();
         else localPlayNext();
       } else if (info.offset.x > 48 || info.velocity.x > 280) {
+        setNavDir(-1);
         if (spotifyActive) spotifyPlayPrevious();
         else localPlayPrevious();
       }
@@ -145,6 +175,10 @@ export const LiquidGlassVisualizer: React.FC = () => {
         if (cancelled || !colors?.primary) return;
         liveRef.current.targetPrimary = hexToRgb(colors.primary);
         liveRef.current.targetSecondary = hexToRgb(colors.secondary || colors.primary);
+        setPaletteHex({
+          primary: colors.primary,
+          secondary: colors.secondary || colors.primary,
+        });
       })
       .catch(() => undefined);
     return () => {
@@ -222,8 +256,12 @@ export const LiquidGlassVisualizer: React.FC = () => {
     let phase = 0;
     let vinylAngle = 0;
     let vinylVel = 0;
-    let prevBass = 0;
-    const ripples: { r: number; alpha: number }[] = [];
+    // Pesos de morph suave entre modos (prism / horizon / vinyl_glass) para transiciones sin cortes
+    const modeWeights = {
+      prism: liveRef.current.liquidStyle === 'prism' ? 1 : 0,
+      horizon: liveRef.current.liquidStyle === 'horizon' ? 1 : 0,
+      vinyl_glass: liveRef.current.liquidStyle === 'vinyl_glass' ? 1 : 0,
+    };
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -298,12 +336,6 @@ export const LiquidGlassVisualizer: React.FC = () => {
       }
       const bass = bassSum / 10;
 
-      // Disparar onda óptica sutil al detectar golpe de graves
-      if (cfg.isPlaying && bass - prevBass > 0.14 && bass > 0.36 && ripples.length < 4 && !reducedMotion) {
-        ripples.push({ r: 0, alpha: 0.36 * cfg.glassIntensity });
-      }
-      prevBass = bass;
-
       // Limpieza del lienzo
       ctx.clearRect(0, 0, width, height);
 
@@ -340,25 +372,18 @@ export const LiquidGlassVisualizer: React.FC = () => {
       ctx.fillStyle = grad3;
       ctx.fillRect(0, 0, width, height);
 
-      // ── CAPA 2: Ondas de pulso óptico (Ripples) ──
       const baseCoverRadius = Math.min(114, minDim * 0.165) * cfg.coverScale;
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const rp = ripples[i];
-        rp.r += dt * (110 + bass * 90);
-        rp.alpha -= dt * 0.24;
-        if (rp.alpha <= 0.005) {
-          ripples.splice(i, 1);
-          continue;
-        }
-        ctx.beginPath();
-        ctx.arc(cx, cy, baseCoverRadius + 16 + rp.r, 0, Math.PI * 2);
-        ctx.strokeStyle = rgba(curPrimary, rp.alpha * 0.65);
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
-      }
 
-      // ── CAPA 3: Modo específico (Cristal Óptico / Onda Minimal / Vinilo de Cristal) ──
-      if (cfg.liquidStyle === 'prism') {
+      // Interpolación fluida de pesos entre estilos (morph continuo sin saltos)
+      const morphRate = Math.min(1, dt * 6.5);
+      modeWeights.prism = lerp(modeWeights.prism, cfg.liquidStyle === 'prism' ? 1 : 0, morphRate);
+      modeWeights.horizon = lerp(modeWeights.horizon, cfg.liquidStyle === 'horizon' ? 1 : 0, morphRate);
+      modeWeights.vinyl_glass = lerp(modeWeights.vinyl_glass, cfg.liquidStyle === 'vinyl_glass' ? 1 : 0, morphRate);
+
+      // ── CAPA 2: Modo específico con crossfade óptico (Cristal / Onda / Vinilo de Cristal) ──
+      if (modeWeights.prism > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.prism;
         const ringBase = baseCoverRadius + 24 + bass * 10;
 
         // Halo exterior translúcido coloreado
@@ -426,7 +451,12 @@ export const LiquidGlassVisualizer: React.FC = () => {
           null,
           1.2
         );
-      } else if (cfg.liquidStyle === 'horizon') {
+        ctx.restore();
+      }
+
+      if (modeWeights.horizon > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.horizon;
         // 3 cintas armónicas horizontales de vidrio líquido
         const drawRibbon = (
           yOffset: number,
@@ -491,13 +521,18 @@ export const LiquidGlassVisualizer: React.FC = () => {
           rgba(curSecondary, 0.52 * gi),
           rgba(curSecondary, 0.08 * gi)
         );
-      } else if (cfg.liquidStyle === 'vinyl_glass') {
-        // Vinilo de cristal esmerilado girando suavemente tras la carátula
+        ctx.restore();
+      }
+
+      if (modeWeights.vinyl_glass > 0.015) {
+        ctx.save();
+        ctx.globalAlpha = modeWeights.vinyl_glass;
+        // Vinilo de cristal esmerilado girando suavemente tras la carátula con inercia real
         const targetVel = cfg.isPlaying && !reducedMotion ? 0.55 * cfg.flowSpeed : 0;
-        vinylVel = lerp(vinylVel, targetVel, 0.05);
+        vinylVel = lerp(vinylVel, targetVel, 0.045);
         vinylAngle += dt * vinylVel;
 
-        const vinylCx = cx + baseCoverRadius * 0.42;
+        const vinylCx = cx + baseCoverRadius * (0.28 + 0.18 * modeWeights.vinyl_glass);
         const vinylCy = cy;
         const vinylR = baseCoverRadius * 0.94;
 
@@ -530,10 +565,10 @@ export const LiquidGlassVisualizer: React.FC = () => {
 
         // Reflejo especular giratorio de cristal
         const sheenGrad = ctx.createLinearGradient(-vinylR, -vinylR, vinylR, vinylR);
-        sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
+        sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
         sheenGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
         sheenGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
-        sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.14)');
+        sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.16)');
         ctx.beginPath();
         ctx.arc(0, 0, vinylR - 1, 0, Math.PI * 2);
         ctx.fillStyle = sheenGrad;
@@ -557,6 +592,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
         ctx.strokeStyle = rgba(curPrimary, (0.28 + bass * 0.35) * gi);
         ctx.lineWidth = 1.5;
         ctx.stroke();
+        ctx.restore();
       }
     };
 
@@ -574,19 +610,34 @@ export const LiquidGlassVisualizer: React.FC = () => {
       ? 'lg:translate-x-16'
       : '';
 
+  const trackKey = currentTrack?.spotifyUri || currentTrack?.id || 'idle';
+
   return (
     <div
       ref={stageRef}
       className="relative w-full h-full overflow-hidden select-none flex items-center justify-center bg-[#05070e]"
     >
+      {/* Fondo Kawarp líquido derivado de la portada (como Cover Flow) */}
+      {!hasExternalAtmosphere && (
+        <div className="absolute inset-0 opacity-85 pointer-events-none" aria-hidden="true">
+          <CoverFlowKawarpBackdrop
+            coverUrl={currentTrack?.coverUrl}
+            coverKey={trackKey}
+            primaryColor={paletteHex.primary}
+            secondaryColor={paletteHex.secondary}
+            isPlaying={isPlaying}
+          />
+        </div>
+      )}
+
       {/* Lienzo óptico Liquid Glass (60/120Hz GPU) */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full pointer-events-none"
+        className="absolute inset-0 z-[5] w-full h-full pointer-events-none"
       />
 
-      {/* Centro óptico minimalista: Portada en cristal (con swipe táctil) + Tipografía editorial */}
+      {/* Centro óptico minimalista: Portada en cristal con refracción SVG + Tipografía editorial */}
       <motion.div
         initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -605,6 +656,8 @@ export const LiquidGlassVisualizer: React.FC = () => {
             width: coverCardSize,
             height: coverCardSize,
             willChange: 'transform',
+            backdropFilter: glassFilterUrl ? `${glassFilterUrl} blur(14px)` : undefined,
+            WebkitBackdropFilter: glassFilterUrl ? `${glassFilterUrl} blur(14px)` : undefined,
             boxShadow: 'var(--glass-shadow-lg), var(--liquify-bevel)',
           }}
         >
@@ -617,19 +670,20 @@ export const LiquidGlassVisualizer: React.FC = () => {
           >
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
-                initial={{ rotateY: -22, opacity: 0, scale: 0.94 }}
+                key={trackKey}
+                initial={{ rotateY: navDir > 0 ? -24 : 24, opacity: 0, scale: 0.93 }}
                 animate={{ rotateY: 0, opacity: 1, scale: 1 }}
-                exit={{ rotateY: 22, opacity: 0, scale: 0.94 }}
+                exit={{ rotateY: navDir > 0 ? 24 : -24, opacity: 0, scale: 0.93 }}
                 transition={IOS_SPRING.snappy}
                 className="w-full h-full flex items-center justify-center"
               >
-                {currentTrack?.coverUrl ? (
+                {currentTrack?.coverUrl && !coverFailed ? (
                   <img
                     src={currentTrack.coverUrl}
                     alt={currentTrack.title}
                     draggable={false}
                     decoding="async"
+                    onError={() => setFailedCoverUrl(currentTrack.coverUrl || null)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -643,6 +697,20 @@ export const LiquidGlassVisualizer: React.FC = () => {
               </motion.div>
             </AnimatePresence>
 
+            {/* Barrido especular direccional al cambiar de canción */}
+            <motion.div
+              key={`lq-sweep-${trackKey}`}
+              aria-hidden="true"
+              initial={{ x: navDir > 0 ? '-130%' : '130%', opacity: 0.72 }}
+              animate={{ x: navDir > 0 ? '130%' : '-130%', opacity: 0 }}
+              transition={{ duration: 0.56, ease: IOS_EASE.out }}
+              className="pointer-events-none absolute inset-y-0 -inset-x-6 skew-x-[-20deg]"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0.05) 64%, transparent 100%)',
+              }}
+            />
+
             {/* Reflejo especular dinámico ligado al puntero (cristal óptico Glassify) */}
             <div
               aria-hidden="true"
@@ -653,24 +721,58 @@ export const LiquidGlassVisualizer: React.FC = () => {
               }}
             />
           </div>
+
+          {/* Reflejo sutil de espejo líquido bajo la funda */}
+          {currentTrack?.coverUrl && !coverFailed && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2 right-2 top-[calc(100%+6px)] h-[42px] rounded-[19px] overflow-hidden opacity-[0.20]"
+              style={{
+                transform: 'scaleY(-1)',
+                filter: 'blur(1.5px)',
+                maskImage: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent 82%)',
+                WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent 82%)',
+              }}
+            >
+              <img src={currentTrack.coverUrl} alt="" draggable={false} className="w-full h-full object-cover" />
+            </div>
+          )}
         </div>
 
-        {/* Metadatos editoriales minimalistas (sin desbordamiento) */}
+        {/* Metadatos editoriales con stagger direccional de 2 tiempos */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={currentTrack?.spotifyUri || currentTrack?.id || 'idle-meta'}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={IOS_SPRING.snappy}
-            className="mt-4 w-full max-w-[min(84vw,320px)] min-w-0 flex flex-col items-center gap-0.5"
+            key={`${trackKey}-meta`}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            variants={{
+              enter: {},
+              center: { transition: { staggerChildren: 0.045 } },
+              exit: {},
+            }}
+            className="mt-5 w-full max-w-[min(84vw,320px)] min-w-0 flex flex-col items-center gap-0.5"
           >
-            <h2 className="w-full truncate font-aesthetic text-[18px] sm:text-[21px] font-bold text-white tracking-tight leading-tight">
+            <motion.h2
+              variants={{
+                enter: { opacity: 0, x: navDir * 18, y: 4 },
+                center: { opacity: 1, x: 0, y: 0, transition: { duration: 0.28, ease: IOS_EASE.out } },
+                exit: { opacity: 0, x: -navDir * 14, y: -3, transition: { duration: 0.16, ease: IOS_EASE.out } },
+              }}
+              className="w-full truncate font-aesthetic text-[19px] sm:text-[22px] font-bold text-white tracking-tight leading-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
+            >
               {currentTrack?.title || 'Cristal Líquido'}
-            </h2>
-            <p className="w-full truncate font-editorial-serif italic text-[15px] sm:text-[17px] text-white/70 leading-snug">
+            </motion.h2>
+            <motion.p
+              variants={{
+                enter: { opacity: 0, x: navDir * 14, y: 5 },
+                center: { opacity: 1, x: 0, y: 0, transition: { duration: 0.3, ease: IOS_EASE.out } },
+                exit: { opacity: 0, x: -navDir * 10, y: -2, transition: { duration: 0.14, ease: IOS_EASE.out } },
+              }}
+              className="w-full truncate font-editorial-serif italic text-[15px] sm:text-[18px] text-white/74 leading-snug"
+            >
               {currentTrack?.artist || 'Reproduce en Spotify, YouTube o audio local'}
-            </p>
+            </motion.p>
           </motion.div>
         </AnimatePresence>
       </motion.div>

@@ -28,15 +28,15 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
 
   const variantStyles = {
     primary:
-      'glass-btn is-active [--glass-accent:255,255,255] text-white font-semibold',
+      'rounded-full ios-pill-active font-semibold ios-press',
     secondary:
-      'glass-btn text-white/85 hover:text-white',
+      'rounded-full ios-glass-tile text-white/85 hover:text-white ios-press',
     ghost:
-      'rounded-full bg-transparent text-white/60 hover:text-white hover:bg-white/[0.08] border border-transparent transition-colors',
+      'rounded-full bg-transparent text-white/65 hover:text-white hover:bg-white/[0.08] border border-transparent transition-colors ios-press',
     active:
-      'glass-btn is-active text-white',
+      'rounded-full ios-pill-active font-semibold ios-press',
     danger:
-      'glass-btn is-danger text-rose-200',
+      'rounded-full bg-rose-500/18 hover:bg-rose-500/28 border border-rose-400/35 text-rose-100 font-semibold transition-colors ios-press',
   };
 
   return (

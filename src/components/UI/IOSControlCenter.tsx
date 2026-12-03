@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Headphones,
   Waves,
-  Sparkles,
+  Sliders,
   Image,
   Maximize,
   Minimize,
@@ -25,7 +25,6 @@ import {
   useAestheticStore,
   type EdgeLightMode,
 } from '../../stores/aestheticStore';
-import { useWallpaperStore } from '../../stores/wallpaperStore';
 import { IOS_SPRING, iosPopoverVariants } from '../../motion/iosSprings';
 
 interface IOSControlCenterProps {
@@ -40,7 +39,7 @@ interface IOSControlCenterProps {
  *
  * Reemplaza el antiguo Modo Lúcido con 6 Studio Moods curados + modo adaptativo por
  * portada, controles directos de Edge Light 25, Portada Viva Kawarp, Letras Flotantes,
- * audio espacial (8D / Reverb / Crossfade) y sistema. Sin cámara, EQ ni capturas.
+ * DSP de audio (Audio 8D / Reverb / Crossfade / Ecualizador 10 bandas) y sistema.
  */
 export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   isOpen,
@@ -78,6 +77,8 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     toggle8DAudio,
     isCrossfadeActive,
     toggleCrossfade,
+    isEqualizerOpen,
+    setEqualizerOpen,
     reverbPreset,
     setReverbPreset,
     sleepTimerMinutes,
@@ -93,6 +94,8 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
       toggle8DAudio: s.toggle8DAudio,
       isCrossfadeActive: s.isCrossfadeActive,
       toggleCrossfade: s.toggleCrossfade,
+      isEqualizerOpen: s.isEqualizerOpen,
+      setEqualizerOpen: s.setEqualizerOpen,
       reverbPreset: s.reverbPreset,
       setReverbPreset: s.setReverbPreset,
       sleepTimerMinutes: s.sleepTimerMinutes,
@@ -205,7 +208,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 <Image className="w-4 h-4 text-white/75 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-[12.5px] font-semibold text-white">Fondo vivo de portada</div>
-                  <div className="text-[11px] text-white/50 truncate">Difuminado Kawarp detrás del visualizador</div>
+                  <div className="text-[11px] text-white/50 truncate">Desactivado por defecto · Kawarp detrás</div>
                 </div>
               </div>
               <span
@@ -272,7 +275,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       key={mode.id}
                       type="button"
                       onClick={() => setEdgeLightMode(mode.id)}
-                      className={`relative h-7 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                      className={`relative h-7 px-1 rounded-full text-[10.5px] sm:text-[11px] font-semibold cursor-pointer transition-colors truncate ${
                         active ? 'text-[#05080f] font-bold' : 'text-white/70 hover:text-white'
                       }`}
                     >
@@ -353,15 +356,22 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
             <button
               type="button"
               onClick={() => {
-                useWallpaperStore.getState().setPanelOpen(true);
+                setEqualizerOpen(true);
                 onClose();
               }}
-              className="min-h-[54px] rounded-2xl ios-glass-tile px-3 py-2 flex items-center gap-2.5 text-left text-white/85 hover:text-white transition-all cursor-pointer ios-press"
+              aria-pressed={isEqualizerOpen}
+              className={`min-h-[54px] rounded-2xl px-3 py-2 flex items-center gap-2.5 text-left transition-all cursor-pointer ios-press ${
+                isEqualizerOpen
+                  ? 'ios-pill-active'
+                  : 'ios-glass-tile text-white/85 hover:text-white'
+              }`}
             >
-              <Sparkles className="w-4 h-4 shrink-0" />
+              <Sliders className="w-4 h-4 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[12px] font-semibold leading-tight">Fondos 4K</div>
-                <div className="text-[10.5px] text-white/55 leading-tight mt-0.5">Galería e IA</div>
+                <div className="text-[12px] font-semibold leading-tight">Ecualizador</div>
+                <div className={`text-[10.5px] leading-tight mt-0.5 ${isEqualizerOpen ? 'text-[#05080f]/65' : 'text-white/55'}`}>
+                  10 bandas DSP
+                </div>
               </div>
             </button>
           </div>

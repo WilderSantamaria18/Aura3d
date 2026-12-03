@@ -23,7 +23,7 @@ import {
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { isSameTrack, isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useLiquidGlassScrollbar } from '../../hooks/useLiquidGlassScrollbar';
 import { RADIO_STATIONS } from '../../config/radioStations';
@@ -124,7 +124,7 @@ export const PlaylistSidebar: React.FC = () => {
       activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
         ? spotifyPlaylistTracks
         : spotifyQueue;
-    if (spotifyActive && currentTrack && !base.some((t) => t.id === currentTrack.id)) {
+    if (spotifyActive && currentTrack && !base.some((t) => isSameTrack(t, currentTrack))) {
       return [currentTrack, ...base];
     }
     return base;
@@ -415,7 +415,7 @@ export const PlaylistSidebar: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Biblioteca de Audio de Estudio"
-            className="fixed left-4 top-[80px] bottom-4 w-[clamp(320px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-3 max-sm:bottom-3 max-sm:top-[80px] max-sm:w-auto"
+            className="fixed left-4 top-[76px] bottom-4 w-[clamp(308px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-2.5 max-sm:bottom-3 max-sm:top-[68px] max-sm:w-auto"
           >
             {/* Drag & Drop Visual Overlay Feedback (sin backdrop-blur anidado) */}
             {isDragging && (
@@ -479,9 +479,9 @@ export const PlaylistSidebar: React.FC = () => {
               }
             />
 
-            {/* Action Bar: Responsive iOS Action Pills (etiquetas claras en móvil y escritorio) */}
-            <div className="px-4 pt-3 pb-1 flex flex-wrap items-center gap-2">
-              <label className="flex-1 min-w-[140px] min-h-[42px] rounded-full ios-glass-tile ios-press flex items-center justify-center gap-2 py-2 px-3.5 text-[12.5px] font-semibold text-white cursor-pointer">
+            {/* Action Bar: Balanced Responsive iOS Action Pills */}
+            <div className="px-3 sm:px-4 pt-3 pb-1 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <label className="col-span-2 sm:col-span-1 sm:flex-1 min-w-0 sm:min-w-[140px] min-h-[40px] rounded-full ios-glass-tile ios-press flex items-center justify-center gap-2 py-2 px-3.5 text-[12px] sm:text-[12.5px] font-semibold text-white cursor-pointer">
                 <Upload className="w-3.5 h-3.5 text-white/85 shrink-0" />
                 <span className="truncate">Importar audio</span>
                 <input
@@ -498,7 +498,7 @@ export const PlaylistSidebar: React.FC = () => {
                   type="button"
                   onClick={handleDjSmartSort}
                   disabled={isDjSorting}
-                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
+                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isDjSorting
                       ? 'ios-pill-active'
                       : 'ios-glass-tile text-white/85 hover:text-white'
@@ -506,7 +506,7 @@ export const PlaylistSidebar: React.FC = () => {
                   title="DJ Smart Sort: Reorganizar por armonía Camelot y BPM"
                 >
                   <Disc3 className="w-3.5 h-3.5 shrink-0" />
-                  <span>DJ Sort</span>
+                  <span className="truncate">DJ Sort</span>
                 </button>
               )}
 
@@ -515,7 +515,7 @@ export const PlaylistSidebar: React.FC = () => {
                   type="button"
                   onClick={toggleInfiniteRadio}
                   aria-pressed={isInfiniteRadioActive}
-                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
+                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isInfiniteRadioActive
                       ? 'ios-pill-active'
                       : 'ios-glass-tile text-white/75 hover:text-white'
@@ -523,7 +523,7 @@ export const PlaylistSidebar: React.FC = () => {
                   title={isInfiniteRadioActive ? 'Radio Infinita activa: reproduce temas similares sin parar' : 'Activar Radio Infinita'}
                 >
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>Radio Infinita</span>
+                  <span className="truncate">Radio Infinita</span>
                 </button>
               )}
 
@@ -531,7 +531,7 @@ export const PlaylistSidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleClearQueueClick}
-                  className={`min-h-[42px] px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ios-press ${
+                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
                     isConfirmingClear
                       ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
                       : 'ios-glass-tile text-white/75 hover:text-rose-200'
@@ -540,13 +540,13 @@ export const PlaylistSidebar: React.FC = () => {
                 >
                   {isConfirmingClear ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-rose-300" />
-                      <span>Confirmar</span>
+                      <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                      <span className="truncate">Confirmar</span>
                     </>
                   ) : (
                     <>
-                      <Eraser className="w-3.5 h-3.5" />
-                      <span>Limpiar</span>
+                      <Eraser className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Limpiar</span>
                     </>
                   )}
                 </button>
@@ -730,7 +730,15 @@ export const PlaylistSidebar: React.FC = () => {
                               isFavorite={isFavTrack(track.id)}
                               onPlay={() => {
                                 if (track.sourceType === 'spotify' && (track.spotifyUri || track.id) && isSpotifyConnected) {
-                                  void playUri(track.spotifyUri || track.id, activeSpotifyPlaylistUri || spotifyContextUri);
+                                  const orderedUris = filteredQueue
+                                    .slice(idx)
+                                    .map((t) => t.spotifyUri || t.id)
+                                    .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                  void playUri(
+                                    track.spotifyUri || track.id,
+                                    activeSpotifyPlaylistUri || spotifyContextUri,
+                                    orderedUris
+                                  );
                                 } else {
                                   void playTrack(track);
                                 }
@@ -933,8 +941,8 @@ export const PlaylistSidebar: React.FC = () => {
                           Esta playlist no tiene canciones aún
                         </div>
                       ) : (
-                        filteredPlaylistTracks.map((track) => {
-                          const isTrackActive = currentTrack?.id === track.id;
+                        filteredPlaylistTracks.map((track, plIdx) => {
+                          const isTrackActive = isSameTrack(currentTrack, track);
                           return (
                             <TrackItem
                               key={track.id}
@@ -942,7 +950,17 @@ export const PlaylistSidebar: React.FC = () => {
                               isActive={isTrackActive}
                               isPlaying={isPlaying && isTrackActive}
                               isFavorite={isFavTrack(track.id)}
-                              onPlay={() => playTrack(track)}
+                              onPlay={() => {
+                                if (track.sourceType === 'spotify' && (track.spotifyUri || track.id) && isSpotifyConnected) {
+                                  const orderedUris = filteredPlaylistTracks
+                                    .slice(plIdx)
+                                    .map((t) => t.spotifyUri || t.id)
+                                    .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                  void playUri(track.spotifyUri || track.id, undefined, orderedUris);
+                                } else {
+                                  void playTrack(track);
+                                }
+                              }}
                               onToggleFavorite={toggleFavorite}
                               onPlayNext={playNext}
                               onRemove={() => removeFromPlaylist(activePlaylist!.id, track.id)}

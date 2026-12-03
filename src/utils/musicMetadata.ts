@@ -390,6 +390,13 @@ export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQuerySt
   const useArtist = Boolean(artist) && meta.artistConfidence !== 'low';
   const exactHasExtras = Boolean(meta.album) || meta.durationTrusted;
 
+  // En colaboraciones de Spotify ("MNZR, Young Rebxl, Rafaell Cocoa"), LRCLIB y Lyrics.ovh
+  // suelen indexar por el artista principal: extraerlo mejora el acierto y evita 404 innecesarios.
+  const primaryArtist =
+    artist
+      .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b)\s*/i)[0]
+      ?.trim() || artist;
+
   if (!useArtist) {
     steps.push({
       id: 'lrclib-search',
@@ -405,7 +412,7 @@ export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQuerySt
   }
 
   if (exactHasExtras) {
-    const params = new URLSearchParams({ track_name: title, artist_name: artist });
+    const params = new URLSearchParams({ track_name: title, artist_name: primaryArtist });
     if (meta.album) params.set('album_name', meta.album);
     if (meta.durationTrusted && meta.duration) params.set('duration', String(meta.duration));
     steps.push({
@@ -418,17 +425,17 @@ export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQuerySt
   steps.push({
     id: 'lrclib-simple',
     label: 'LRCLIB · coincidencia simplificada',
-    url: `${LRCLIB_BASE}/get?${new URLSearchParams({ track_name: title, artist_name: artist }).toString()}`,
+    url: `${LRCLIB_BASE}/get?${new URLSearchParams({ track_name: title, artist_name: primaryArtist }).toString()}`,
   });
   steps.push({
     id: 'lrclib-search',
     label: 'LRCLIB · búsqueda',
-    url: `${LRCLIB_BASE}/search?${new URLSearchParams({ track_name: title, artist_name: artist }).toString()}`,
+    url: `${LRCLIB_BASE}/search?${new URLSearchParams({ track_name: title, artist_name: primaryArtist }).toString()}`,
   });
   steps.push({
     id: 'lyrics-ovh',
     label: 'Lyrics.ovh · respaldo',
-    url: `${LYRICS_OVH_BASE}/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+    url: `${LYRICS_OVH_BASE}/${encodeURIComponent(primaryArtist)}/${encodeURIComponent(title)}`,
   });
 
   return steps.slice(0, 4);

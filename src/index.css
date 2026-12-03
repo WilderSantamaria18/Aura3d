@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./styles/liquidLyrics.css";
 
 /* ── Tokens tipográficos de Tailwind (DESIGN.md §8) ──────────────────────────
    Sin este bloque, `font-mono` caía en la pila por defecto de Tailwind
@@ -864,18 +865,18 @@ body.in-player #root {
 /* ──────────────────────────────────────────────────────────────────
    CAUSTICS — Refracción de cristal sobre la UI (visionOS)
    ────────────────────────────────────────────────────────────────── */
+/* ── CAUSTICS — Subtle optical sheen (sin malla de rayas genérica) ── */
 .liquid-caustics-overlay {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  mix-blend-mode: overlay;
-  opacity: 0.035;
-  background-image: 
-    repeating-linear-gradient(45deg, transparent 0, rgba(255,255,255,0.5) 1px, transparent 2px),
-    repeating-linear-gradient(-45deg, transparent 0, var(--glass-tint-active, rgba(0,229,255,0.3)) 1px, transparent 2px);
-  filter: blur(0.5px);
-  will-change: transform;
+  opacity: 0.04;
+  background: radial-gradient(
+    ellipse 68% 36% at 50% 0%,
+    rgba(255, 255, 255, 0.65) 0%,
+    transparent 74%
+  );
 }
 
 /* ──────────────────────────────────────────────────────────────────
@@ -1997,20 +1998,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
     inset 0 1px 1.5px rgba(255, 255, 255, 0.22);
 }
 
-/* Caustics overlay — refracción de cristal global */
-.liquid-caustics-overlay {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  mix-blend-mode: overlay;
-  opacity: 0.03;
-  background-image: 
-    repeating-linear-gradient(45deg, transparent 0, rgba(255,255,255,0.5) 1px, transparent 2px),
-    repeating-linear-gradient(-45deg, transparent 0, rgba(0,229,255,0.3) 1px, transparent 2px);
-  filter: blur(0.5px);
-  will-change: opacity;
-}
+/* Caustics overlay duplicado eliminado — definido arriba como velo cenital limpio */
 
 /* Ambient glow — resplandor que sigue al cursor */
 .liquid-ambient-glow {
@@ -2779,40 +2767,40 @@ input.studio-range::-moz-range-thumb {
   }
 }
 
-/* 3. Micro-física elástica Liquify (botones, tarjetas y rebote de popups) */
+/* 3. Micro-física precisa con desaceleración exponencial (cero rebote genérico) */
 .liquify-card-spring {
-  transition: transform 0.28s cubic-bezier(0.4, 3, 0.32, 1), background-color 180ms ease, border-color 180ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease;
 }
 .liquify-card-spring:hover {
-  transform: scale(1.03);
+  transform: scale(1.015);
 }
 .liquify-card-spring:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 .liquify-btn-spring {
-  transition: transform 0.28s cubic-bezier(0.3, 2.25, 0.32, 1), background-color 160ms ease, color 160ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, color 160ms ease;
 }
 .liquify-btn-spring:hover {
-  transform: scale(1.05);
+  transform: scale(1.025);
 }
 .liquify-btn-spring:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
 @keyframes liquify-popup-in {
   from {
     opacity: 0;
-    transform: scale(0.86);
+    transform: translateY(-6px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 .liquify-popup-enter {
   transform-origin: top center;
-  animation: liquify-popup-in 240ms cubic-bezier(0.34, 1.7, 0.64, 1) both;
+  animation: liquify-popup-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* 4. Vinilo realista + surcos radiales + etiqueta central + brazo fonocaptor */

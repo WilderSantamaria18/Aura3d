@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Music, Disc3, Maximize2, Layers } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Disc3, Search, Layers } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { AudioEngine } from '../../services/audioEngine';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -9,6 +9,7 @@ import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { VolumeControl } from './VolumeControl';
+import { LiquifyCoverArt } from './LiquifyCoverArt';
 
 /**
  * Controles de la cápsula inferior.
@@ -31,6 +32,7 @@ export const Controls: React.FC = React.memo(() => {
     isSpotifyConnected,
     isMiniPlayerOpen,
     toggleMiniPlayer,
+    setSidebarOpen,
   } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
@@ -47,6 +49,7 @@ export const Controls: React.FC = React.memo(() => {
       isSpotifyConnected: s.isSpotifyConnected,
       isMiniPlayerOpen: s.isMiniPlayerOpen,
       toggleMiniPlayer: s.toggleMiniPlayer,
+      setSidebarOpen: s.setSidebarOpen,
     }))
   );
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
@@ -84,6 +87,13 @@ export const Controls: React.FC = React.memo(() => {
     else setRepeatMode('off');
   }, [repeatMode, setRepeatMode]);
 
+  const handleToggleMiniPlayer = useCallback(() => {
+    if (!isMiniPlayerOpen) {
+      setSidebarOpen(false);
+    }
+    toggleMiniPlayer();
+  }, [isMiniPlayerOpen, setSidebarOpen, toggleMiniPlayer]);
+
   const handleVinylTapeStop = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
@@ -104,20 +114,17 @@ export const Controls: React.FC = React.memo(() => {
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 w-full select-none">
       {/* Pista actual */}
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="dock-cover w-10 h-10 rounded-[14px] flex items-center justify-center flex-shrink-0 overflow-hidden">
-          {currentTrack?.coverUrl ? (
-            <img
-              src={currentTrack.coverUrl}
-              alt={currentTrack.title}
-              className="w-full h-full object-cover"
-              decoding="async"
-              loading="lazy"
-              draggable={false}
-            />
-          ) : (
-            <Music className="w-4 h-4 text-white/40" />
-          )}
-        </div>
+        <LiquifyCoverArt
+          trackKey={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
+          coverUrl={currentTrack?.coverUrl}
+          alt={currentTrack?.title || 'Sin pista seleccionada'}
+          isPlaying={isPlaying}
+          allowVinyl={true}
+          showTonearm={false}
+          roundedClass="rounded-[12px]"
+          className="w-10 h-10 dock-cover"
+          iconSizeClass="w-4 h-4"
+        />
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -153,15 +160,27 @@ export const Controls: React.FC = React.memo(() => {
           </button>
         )}
 
-        {/* Móvil: volumen y consola */}
-        <div className="flex sm:hidden items-center gap-1">
+        {/* Móvil: volumen, Cover Flow y consola */}
+        <div className="flex sm:hidden items-center gap-1 shrink-0">
           <VolumeControl />
           <button
-            onClick={toggleMiniPlayer}
-            className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/55'}`}
-            aria-label="Consola MiniPlayer"
+            type="button"
+            onClick={toggleCoverFlow}
+            className={`dock-btn w-8 h-8 ${isCoverFlowOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
+            aria-label="Cover Flow 3D"
+            aria-pressed={isCoverFlowOpen}
           >
-            <Maximize2 className="w-3.5 h-3.5" />
+            <Layers className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleMiniPlayer}
+            className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
+            title={isMiniPlayerOpen ? 'Cerrar Aura Player' : 'Aura Player — Buscar en YouTube, Video y Tono'}
+            aria-label="Consola MiniPlayer"
+            aria-pressed={isMiniPlayerOpen}
+          >
+            <Search className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -244,13 +263,13 @@ export const Controls: React.FC = React.memo(() => {
         </button>
         <button
           type="button"
-          onClick={toggleMiniPlayer}
+          onClick={handleToggleMiniPlayer}
           className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
-          title={isMiniPlayerOpen ? 'Cerrar consola MiniPlayer' : 'Abrir consola MiniPlayer (YouTube y Cola)'}
+          title={isMiniPlayerOpen ? 'Cerrar Aura Player' : 'Aura Player — Buscar en YouTube, Video y Tono'}
           aria-label="Consola MiniPlayer"
           aria-pressed={isMiniPlayerOpen}
         >
-          <Maximize2 className="w-3.5 h-3.5" />
+          <Search className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

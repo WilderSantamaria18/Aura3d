@@ -98,7 +98,8 @@ interface AestheticState {
   setLiquifyCoverTiles: (enabled: boolean) => void;
 }
 
-const STORAGE_KEY = 'aura3d_aesthetic_v2';
+const STORAGE_KEY = 'aura3d_aesthetic_v3';
+const LEGACY_STORAGE_KEY = 'aura3d_aesthetic_v2';
 const EDGE_MODES: EdgeLightMode[] = ['perimeter25', 'orbit', 'pulse', 'off'];
 
 type PersistedAesthetic = Pick<
@@ -134,8 +135,23 @@ function loadSaved(): Partial<PersistedAesthetic> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw);
+    if (raw) return JSON.parse(raw);
+    // Migrar preferencias de usuario preservando mood/letras/vinilo pero con fondos desactivados por defecto
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!legacyRaw) return {};
+    const legacy = JSON.parse(legacyRaw) as Partial<PersistedAesthetic>;
+    return {
+      studioMood: legacy.studioMood,
+      floatingLyricsStrip: legacy.floatingLyricsStrip,
+      liquifyRefraction: legacy.liquifyRefraction,
+      liquifyVinylMode: legacy.liquifyVinylMode,
+      liquifyTonearm: legacy.liquifyTonearm,
+      liquifyCoverAnim: legacy.liquifyCoverAnim,
+      liquifyPlaybarEq: legacy.liquifyPlaybarEq,
+      livingAlbumBackdrop: false,
+      edgeLightMode: 'off',
+      liquifyCoverTiles: false,
+    };
   } catch {
     return {};
   }
@@ -153,10 +169,10 @@ function persist(next: PersistedAesthetic) {
 const initial = loadSaved();
 
 export const useAestheticStore = create<AestheticState>((set, get) => ({
-  edgeLightMode: initial.edgeLightMode ?? 'perimeter25',
+  edgeLightMode: initial.edgeLightMode ?? 'off',
   studioMood: initial.studioMood ?? 'cover',
   isCoverFlowOpen: false,
-  livingAlbumBackdrop: initial.livingAlbumBackdrop ?? true,
+  livingAlbumBackdrop: initial.livingAlbumBackdrop ?? false,
   floatingLyricsStrip: initial.floatingLyricsStrip ?? true,
   liquifyRefraction: initial.liquifyRefraction ?? true,
   liquifyVinylMode: initial.liquifyVinylMode ?? false,

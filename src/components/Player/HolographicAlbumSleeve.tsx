@@ -1,7 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, Music } from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
 import type { ChameleonPalette } from '../../services/chameleonPaletteService';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 interface HolographicAlbumSleeveProps {
   coverUrl?: string;
@@ -69,6 +71,8 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const auraRef = useRef<HTMLDivElement>(null);
   const vinylRef = useRef<HTMLDivElement>(null);
+  const sleeveRef = useRef<HTMLDivElement>(null);
+  const sheenRef = useRef<HTMLDivElement>(null);
 
   const [isHovered, setIsHovered] = useState(false);
 
@@ -159,8 +163,30 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 
   const handleMouseEnter = () => setIsHovered(true);
 
+  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const el = containerRef.current;
+    const sleeve = sleeveRef.current;
+    if (!el || !sleeve) return;
+    const rect = el.getBoundingClientRect();
+    const tilt = computeTiltCoordinates(e.clientX, e.clientY, rect);
+    const { rotX, rotY, sheenAngle } = computeSleeveRotations(tilt);
+    sleeve.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.04)`;
+    if (sheenRef.current) {
+      sheenRef.current.style.opacity = '0.68';
+      sheenRef.current.style.background = `linear-gradient(${sheenAngle.toFixed(1)}deg, transparent 22%, rgba(255,255,255,0.22) 45%, rgba(255,255,255,0.62) 50%, rgba(255,255,255,0.22) 55%, transparent 78%)`;
+    }
+  }, []);
+
   const handleMouseLeave = () => {
     setIsHovered(false);
+    if (sleeveRef.current) {
+      sleeveRef.current.style.transform = 'rotateX(0deg) rotateY(0deg) scale(1)';
+    }
+    if (sheenRef.current) {
+      sheenRef.current.style.opacity = '0.45';
+      sheenRef.current.style.background =
+        'linear-gradient(120deg, transparent 25%, rgba(255, 255, 255, 0.18) 46%, rgba(255, 255, 255, 0.55) 50%, rgba(255, 255, 255, 0.18) 54%, transparent 75%)';
+    }
   };
 
   const sleeveSizeClass = size === 'large' ? 'w-36 h-36 sm:w-40 sm:h-40' : 'w-28 h-28 sm:w-32 sm:h-32';
@@ -171,6 +197,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     <div
       ref={containerRef}
       onMouseEnter={handleMouseEnter}
+      onPointerMove={handlePointerMove}
       onMouseLeave={handleMouseLeave}
       className="relative flex items-center justify-center p-2 select-none cursor-pointer group"
       style={{ perspective: '900px' }}
@@ -231,9 +258,10 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 
       {/* ── 2. Main 3D Holographic Album Sleeve ── */}
       <div
-        className={`relative z-10 ${sleeveSizeClass} rounded-2xl overflow-hidden shadow-2xl border transition-all duration-200 ease-out`}
+        ref={sleeveRef}
+        className={`relative z-10 ${sleeveSizeClass} rounded-2xl overflow-hidden shadow-2xl border transition-transform duration-200 ease-out will-change-transform`}
         style={{
-          transform: `scale(${isHovered ? 1.04 : 1})`,
+          transform: 'rotateX(0deg) rotateY(0deg) scale(1)',
           transformStyle: 'preserve-3d',
           borderColor: isHovered ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.18)',
           boxShadow: `
@@ -243,28 +271,40 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
           `,
         }}
       >
-        {/* Cover Artwork Image */}
-        {coverUrl ? (
-          <img
-            src={coverUrl}
-            alt={title}
-            className={`w-full h-full object-cover transition-transform duration-500 ${
-              isPlaying ? 'scale-105' : 'scale-100 opacity-95'
-            }`}
-            onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&h=300&fit=crop&q=80';
-            }}
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-br from-slate-900 to-black flex items-center justify-center text-white/50">
-            <Music className="w-8 h-8" />
-          </div>
-        )}
+        {/* Cover Artwork Image with smooth track change animation */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={coverUrl || title || 'empty-sleeve'}
+            initial={{ opacity: 0.25, rotateY: -28, scale: 0.94 }}
+            animate={{ opacity: 1, rotateY: 0, scale: 1 }}
+            exit={{ opacity: 0.25, rotateY: 28, scale: 0.94 }}
+            transition={IOS_SPRING.snappy}
+            className="w-full h-full"
+          >
+            {coverUrl ? (
+              <img
+                src={coverUrl}
+                alt={title}
+                className={`w-full h-full object-cover transition-transform duration-500 ${
+                  isPlaying ? 'scale-105' : 'scale-100 opacity-95'
+                }`}
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src =
+                    'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&h=300&fit=crop&q=80';
+                }}
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 to-black flex items-center justify-center text-white/50">
+                <Music className="w-8 h-8" />
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
 
         {/* ── 3. Polarized Prismatic Holographic Sheen Layer ── */}
         <div
-          className="absolute inset-0 pointer-events-none mix-blend-overlay"
+          ref={sheenRef}
+          className="absolute inset-0 pointer-events-none mix-blend-overlay transition-opacity duration-200"
           style={{
             opacity: 0.45,
             background: `linear-gradient(

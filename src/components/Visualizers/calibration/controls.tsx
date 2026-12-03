@@ -94,7 +94,7 @@ export const Choice: React.FC<{
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.id)}
-            className={`min-h-[34px] px-2.5 rounded-[12px] text-[12px] cursor-pointer transition-colors ios-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white ${
+            className={`min-h-[34px] min-w-0 px-1.5 sm:px-2.5 py-1 rounded-[12px] text-[11px] sm:text-[12px] leading-tight cursor-pointer transition-colors ios-press focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white ${
               on
                 ? 'ios-pill-active font-semibold'
                 : 'text-white/68 hover:text-white hover:bg-white/[0.06] font-medium'

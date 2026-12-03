@@ -6,6 +6,7 @@ import { getStudioMood, useAestheticStore } from '../../stores/aestheticStore';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
 import { clampDelta, frameScale, rateForDt, smoothToward } from '../../utils/frameTiming';
 import { useMotionScaleRef } from '../../hooks/useMotionScale';
+import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 
 interface PalmTree {
   side: 'left' | 'right';
@@ -54,6 +55,7 @@ export const SynthwaveGridVisualizer: React.FC = () => {
   const { getSmoothedData } = useVisualizer(0.12);
   const effectiveTier = usePlayerStore((s) => s.effectiveTier);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
   const musicSensitivity = usePlayerStore((s) => s.musicSensitivity);
   const isLucid = usePlayerStore((s) => s.isLucid);
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
@@ -148,11 +150,11 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       z: (i / PALM_COUNT) * 30,
       height: 65 + Math.random() * 25,
     }));
-    const particles: RoadParticle[] = Array.from({ length: MAX_PARTICLES }, () => ({
-      x: (Math.random() - 0.5) * 0.25,
+    const particles: RoadParticle[] = Array.from({ length: MAX_PARTICLES }, (_, idx) => ({
+      x: (Math.random() - 0.5) * 0.28,
       z: Math.random() * 30,
-      size: Math.random() * 2.2 + 0.8,
-      color: Math.random() > 0.5 ? '#00f5ff' : '#ff007f',
+      size: Math.random() * 2.4 + 1.1,
+      color: idx % 3 === 0 ? 'primary' : idx % 3 === 1 ? 'secondary' : 'white',
     }));
     // Alturas ya suavizadas (el FFT crudo salta de un frame a otro)
     const mountainSm = new Float32Array(MOUNTAIN_POINTS + 1);
@@ -240,14 +242,15 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         skyBottom = '#4c1408';
       }
 
-      // ── 1. Cielo + bruma luminosa en el horizonte (integrado con Kawarp iOS) ──
+      // ── 1. Cielo + bruma luminosa en el horizonte (integrado con Kawarp líquido) ──
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, skyTop);
       skyGrad.addColorStop(0.55, skyMid);
       skyGrad.addColorStop(0.88, skyBottom);
       skyGrad.addColorStop(1, '#04050c');
       ctx.save();
-      if (c.translucentSky) ctx.globalAlpha = 0.22;
+      // Cielo semitranslúcido para dejar respirar el Kawarp líquido de la portada detrás
+      ctx.globalAlpha = c.translucentSky ? 0.24 : 0.62;
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, W, horizonY + 2);
       ctx.restore();
@@ -396,7 +399,40 @@ export const SynthwaveGridVisualizer: React.FC = () => {
           ctx.fillStyle = '#09011a';
           ctx.fillRect(vanishingX - sunRadius - 10, stripeY, sunRadius * 2 + 20, stripeHeight);
         }
+        // Bisel especular de cristal curvo sobre el sol
+        const glassHighlight = ctx.createRadialGradient(
+          vanishingX - sunRadius * 0.32,
+          sunCenterY - sunRadius * 0.34,
+          sunRadius * 0.05,
+          vanishingX,
+          sunCenterY,
+          sunRadius * 1.05
+        );
+        glassHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
+        glassHighlight.addColorStop(0.35, 'rgba(255, 255, 255, 0.06)');
+        glassHighlight.addColorStop(1, 'rgba(0, 0, 0, 0.24)');
+        ctx.fillStyle = glassHighlight;
+        ctx.fillRect(vanishingX - sunRadius, sunCenterY - sunRadius, sunRadius * 2, sunRadius * 2);
       }
+      ctx.restore();
+
+      // Anillo óptico prismático + destello anamórfico horizontal tipo lente cinematográfica
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(vanishingX, sunCenterY, sunRadius * (1.035 + bass * 0.025), Math.PI * 1.08, Math.PI * 1.92);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      const flareWidth = sunRadius * (2.6 + bass * 1.15);
+      const anamorphic = ctx.createLinearGradient(vanishingX - flareWidth, sunCenterY, vanishingX + flareWidth, sunCenterY);
+      anamorphic.addColorStop(0, 'rgba(255,255,255,0)');
+      anamorphic.addColorStop(0.35, `${secondaryColor}30`);
+      anamorphic.addColorStop(0.5, `rgba(255,255,255,${(0.38 + bass * 0.28).toFixed(2)})`);
+      anamorphic.addColorStop(0.65, `${primaryColor}30`);
+      anamorphic.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = anamorphic;
+      ctx.fillRect(vanishingX - flareWidth, sunCenterY - 1.2, flareWidth * 2, 2.4);
       ctx.restore();
 
       // ── 4. Skyline arquitectónico realista y cordilleras en doble plano ──
@@ -561,24 +597,34 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       if (c.isPlaying) gridOffset = (gridOffset + speed * f) % 1;
 
       const roadCurve = (Math.sin(timeSec * 0.9) * 0.14 * motion + (mouseX - 0.5) * 0.22 * cursor) * curveIntensity;
-      const project = (xRatio: number, zNorm: number) => {
+      const project = (xRatio: number, zNorm: number, withLiquidWave = false) => {
         const depth = Math.pow(zNorm, 2.3);
-        const screenY = horizonY + depth * (H - horizonY);
+        let screenY = horizonY + depth * (H - horizonY);
+        if (withLiquidWave) {
+          const distRoad = Math.max(0, Math.abs(xRatio - 0.5) - 0.08);
+          const wave =
+            Math.sin(zNorm * 11 - timeSec * 2.4 * motion + distRoad * 14) *
+            (2.2 + bass * 13 + mid * 5) *
+            zNorm *
+            Math.min(1, distRoad * 4.5);
+          screenY += wave;
+        }
         const spread = (screenY - horizonY) / (H - horizonY);
         const curveOffset = Math.sin((1 - zNorm) * Math.PI * 0.85) * roadCurve * W;
         return { x: vanishingX + curveOffset + (xRatio - 0.5) * W * (0.8 + spread * 3.9), y: screenY };
       };
 
-      // ── 6. Rejilla del entorno (latitudes + longitudes fuera de la calzada) ─
+      // ── 6. Rejilla líquida del entorno (superficie de cristal ondulante) ──
       ctx.save();
       for (let i = 0; i < GRID_LINES_Z; i++) {
         const zNorm = (i + gridOffset) / GRID_LINES_Z;
         ctx.strokeStyle = i % 2 === 0 ? secondaryColor : primaryColor;
-        ctx.globalAlpha = Math.pow(zNorm, 1.5) * 0.8;
-        ctx.lineWidth = 1 + zNorm * 1.6;
+        ctx.globalAlpha = Math.pow(zNorm, 1.55) * 0.72;
+        ctx.lineWidth = 0.9 + zNorm * 1.5;
         ctx.beginPath();
         for (let j = 0; j <= GRID_LINES_X; j++) {
-          const p = project(j / GRID_LINES_X, zNorm);
+          const isRoadInterior = j > ROAD_LEFT_J && j < ROAD_RIGHT_J;
+          const p = project(j / GRID_LINES_X, zNorm, !isRoadInterior);
           if (j === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
@@ -587,11 +633,11 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       for (let j = 0; j <= GRID_LINES_X; j++) {
         if (j >= ROAD_LEFT_J && j <= ROAD_RIGHT_J) continue; // la calzada se dibuja aparte
         ctx.strokeStyle = j % 3 === 0 ? primaryColor : secondaryColor;
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1.1;
+        ctx.globalAlpha = 0.44;
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
         for (let i = 0; i < GRID_LINES_Z; i++) {
-          const p = project(j / GRID_LINES_X, (i + gridOffset) / GRID_LINES_Z);
+          const p = project(j / GRID_LINES_X, (i + gridOffset) / GRID_LINES_Z, true);
           if (i === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
@@ -621,15 +667,33 @@ export const SynthwaveGridVisualizer: React.FC = () => {
       ctx.closePath();
       ctx.fill();
 
-      // Estela de reflejo solar húmedo sobre el centro de la calzada
+      // Estela de reflejo solar húmedo + ondas de espejo líquido refractado sobre la calzada
       ctx.save();
       ctx.clip();
       const wetRoadSheen = ctx.createLinearGradient(0, horizonY, 0, H);
-      wetRoadSheen.addColorStop(0, `${primaryColor}50`);
-      wetRoadSheen.addColorStop(0.38, `${secondaryColor}1e`);
+      wetRoadSheen.addColorStop(0, `${primaryColor}58`);
+      wetRoadSheen.addColorStop(0.42, `${secondaryColor}22`);
       wetRoadSheen.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = wetRoadSheen;
       ctx.fillRect(0, horizonY, W, H - horizonY);
+
+      // 14 bandas líquidas de reflejo solar refractado sobre el asfalto mojado
+      const shimmerCount = 14;
+      for (let sh = 0; sh < shimmerCount; sh++) {
+        const zS = ((sh + gridOffset * 1.4) % shimmerCount) / shimmerCount;
+        const pMid = project(0.5, Math.max(0.02, zS));
+        const halfW = (24 + zS * W * 0.085) * (0.75 + 0.35 * Math.sin(timeSec * 3.1 + sh * 1.7));
+        const sway = Math.sin(timeSec * 2.2 + sh * 2.1) * (4 + zS * 12) * motion;
+        const bandH = Math.max(1.2, 1.4 + zS * 4.2);
+        const alpha = (1 - zS) * (0.28 + bass * 0.25);
+        const shGrad = ctx.createLinearGradient(pMid.x + sway - halfW, pMid.y, pMid.x + sway + halfW, pMid.y);
+        shGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        shGrad.addColorStop(0.5, sh % 2 === 0 ? `${primaryColor}` : '#ffffff');
+        shGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = Math.max(0, Math.min(0.65, alpha));
+        ctx.fillStyle = shGrad;
+        ctx.fillRect(pMid.x + sway - halfW, pMid.y, halfW * 2, bandH);
+      }
       ctx.restore();
 
       for (const edgeX of [leftX, rightX]) {
@@ -738,23 +802,31 @@ export const SynthwaveGridVisualizer: React.FC = () => {
         });
       }
 
-      // ── 9. Partículas de asfalto ─────────────────────────────────────────
-      const drawParticles = Math.min(MAX_PARTICLES, Math.round(40 * particleDensity));
+      // ── 9. Partículas bokeh ópticas en profundidad de campo ──────────────
+      const drawParticles = Math.min(MAX_PARTICLES, Math.round(42 * particleDensity));
       for (let i = 0; i < drawParticles; i++) {
         const rp = particles[i];
         if (c.isPlaying) {
-          rp.z -= speed * 2 * f;
+          rp.z -= speed * 1.85 * f;
           if (rp.z <= 0) {
             rp.z += 30;
-            rp.x = (Math.random() - 0.5) * 0.16;
+            rp.x = (Math.random() - 0.5) * 0.22;
           }
         }
         const zNorm = rp.z / 30;
         const p = project(0.5 + rp.x, zNorm);
-        ctx.fillStyle = rp.color;
-        ctx.globalAlpha = Math.pow(zNorm, 1.6) * 0.75;
+        const radius = rp.size * (0.9 + zNorm * 2.2);
+        const col = rp.color === 'primary' ? primaryColor : rp.color === 'secondary' ? secondaryColor : '#ffffff';
+        const alpha = Math.pow(zNorm, 1.55) * 0.72;
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, rp.size * (1 + zNorm * 1.5), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, radius * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius * 0.65, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -798,17 +870,34 @@ export const SynthwaveGridVisualizer: React.FC = () => {
 
   const scan = blobSettings.synthwaveScanlines ?? 0.1;
 
+  const moodPreset = studioMood !== 'cover' ? getStudioMood(studioMood) : null;
+  const backdropPrimary = moodPreset?.primary || albumPalette.primary || '#ff3d7f';
+  const backdropSecondary = moodPreset?.secondary || albumPalette.secondary || '#38bdf8';
+
   return (
     <div
       className="relative w-full h-full overflow-hidden select-none pointer-events-auto"
-      style={{ backgroundColor: hasAtmosphere ? 'transparent' : '#000000' }}
+      style={{ backgroundColor: hasAtmosphere ? 'transparent' : '#04050b' }}
     >
-      <canvas ref={canvasRef} data-visualizer="true" className="absolute inset-0 w-full h-full block" />
+      {/* Fondo Kawarp líquido de la portada fundiendo el cielo superior */}
+      {!hasAtmosphere && (
+        <div className="absolute inset-0 opacity-75 pointer-events-none" aria-hidden="true">
+          <CoverFlowKawarpBackdrop
+            coverUrl={currentTrack?.coverUrl}
+            coverKey={currentTrack?.spotifyUri || currentTrack?.id || 'synth-idle'}
+            primaryColor={backdropPrimary}
+            secondaryColor={backdropSecondary}
+            isPlaying={isPlaying}
+          />
+        </div>
+      )}
+
+      <canvas ref={canvasRef} data-visualizer="true" className="relative z-10 w-full h-full block" />
 
       {/* Líneas de escaneo retro (intensidad ajustable; 0 las quita) */}
       {scan > 0 && (
         <div
-          className="absolute inset-0 pointer-events-none"
+          className="absolute inset-0 z-20 pointer-events-none"
           style={{
             opacity: scan,
             backgroundImage: 'linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.6) 50%)',

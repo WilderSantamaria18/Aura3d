@@ -32,6 +32,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SPOTIFY_TOKENS_FILE = path.join(DATA_DIR, 'spotify_tokens.json');
 
 // High-speed native audio caching directories
 const YTDLP_BIN = path.resolve(__dirname, '..', '.cache', 'bin', 'yt-dlp.exe');
@@ -1118,9 +1119,42 @@ const SPOTIFY_SCOPES = [
 // In-Memory Spotify Auth Sessions: state -> { userId, codeVerifier, createdAt }
 const spotifyAuthSessions = new Map();
 
-// In-Memory Spotify Tokens: userId -> { accessToken, refreshToken, expiresAt }
+// Spotify Tokens persistidos en disco local (server/data/ ignorado en git) para sobrevivir reinicios
 // NEVER exposed to client/frontend
 const userSpotifyTokens = new Map();
+
+function saveSpotifyTokensToDisk() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const obj = Object.fromEntries(userSpotifyTokens.entries());
+    fs.writeFileSync(SPOTIFY_TOKENS_FILE, JSON.stringify(obj, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('[Spotify Storage] Error al guardar tokens:', err.message);
+  }
+}
+
+function loadSpotifyTokensFromDisk() {
+  try {
+    if (!fs.existsSync(SPOTIFY_TOKENS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SPOTIFY_TOKENS_FILE, 'utf-8'));
+    if (raw && typeof raw === 'object') {
+      for (const [uid, tok] of Object.entries(raw)) {
+        if (tok && typeof tok === 'object' && tok.refreshToken) {
+          userSpotifyTokens.set(uid, tok);
+        }
+      }
+      if (userSpotifyTokens.size > 0) {
+        console.log(`[Spotify Storage] ${userSpotifyTokens.size} sesión(es) de Spotify restauradas desde disco.`);
+      }
+    }
+  } catch (err) {
+    console.warn('[Spotify Storage] Error al cargar tokens:', err.message);
+  }
+}
+
+loadSpotifyTokensFromDisk();
 
 // Periodically clean up stale PKCE auth sessions (> 10 mins old)
 setInterval(() => {
@@ -1184,6 +1218,7 @@ async function getValidSpotifyToken(userId) {
       console.error('[Spotify Refresh Error]', response.status, errBody);
       if (response.status === 400 || response.status === 401) {
         userSpotifyTokens.delete(userId);
+        saveSpotifyTokensToDisk();
       }
       return null;
     }
@@ -1195,6 +1230,7 @@ async function getValidSpotifyToken(userId) {
     }
     tokenData.expiresAt = Date.now() + (data.expires_in - 60) * 1000;
     userSpotifyTokens.set(userId, tokenData);
+    saveSpotifyTokensToDisk();
     return tokenData.accessToken;
   } catch (err) {
     console.error('[Spotify Refresh Exception]', err);
@@ -1358,12 +1394,13 @@ app.get('/api/spotify/callback', async (req, res) => {
 
     const tokenData = await tokenRes.json();
 
-    // Guardar tokens de forma segura en memoria/backend exclusivamente
+    // Guardar tokens de forma segura en backend (memoria + disco local)
     userSpotifyTokens.set(session.userId, {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       expiresAt: Date.now() + (tokenData.expires_in - 60) * 1000,
     });
+    saveSpotifyTokensToDisk();
 
     console.log(`[Spotify] Usuario autenticado correctamente: ${session.userId}`);
     res.redirect(`${targetFrontendUrl}/?spotify=connected`);
@@ -1607,10 +1644,10 @@ app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
     }
   }
 
-  // 3. Si la cola real viene vacía/restringida, cargar la playlist o álbum que el usuario está escuchando ahora mismo
-  if (upcomingFromQueue === 0 && activeContextUri) {
+  // 3. Si la cola real viene vacía o muy corta (< 3 pistas), cargar la playlist o álbum que el usuario está escuchando ahora mismo
+  if (upcomingFromQueue < 2 && activeContextUri) {
     const contextTracks = await fetchSpotifyContextTracks(userId, activeContextUri, currentNorm?.spotifyUri);
-    if (contextTracks.length > 0) {
+    if (contextTracks.length > tracks.length) {
       source = 'context';
       seen.clear();
       tracks.length = 0;
@@ -1648,12 +1685,13 @@ app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
 app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const now = Date.now();
+  const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyPlaylistsCache.get(userId);
-  if (cached && now - cached.timestamp < 20000) {
+  if (!force && cached && now - cached.timestamp < 20000) {
     return res.json(cached.data);
   }
 
-  const result = await spotifyApiRequest(userId, '/me/playlists?limit=20');
+  const result = await spotifyApiRequest(userId, '/me/playlists?limit=35');
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
@@ -1693,7 +1731,7 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.json(cached.data);
   }
 
-  const result = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=35`);
+  const result = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`);
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
@@ -1721,14 +1759,49 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
  */
 app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const { uris, context_uri, offset } = req.body || {};
+  const { uris, context_uri, offset, fallback_uris } = req.body || {};
   const payload = {};
-  if (Array.isArray(uris) && uris.length > 0) payload.uris = uris;
+  if (Array.isArray(uris) && uris.length > 0) payload.uris = uris.slice(0, 50);
   if (typeof context_uri === 'string' && context_uri) payload.context_uri = context_uri;
   if (offset && typeof offset === 'object') payload.offset = offset;
 
-  const hasBody = Object.keys(payload).length > 0;
-  const result = await spotifyApiRequest(userId, '/me/player/play', 'PUT', hasBody ? payload : null);
+  // Lista de respaldo (empezando por la pista elegida + continuación de la lista) para nunca borrar la cola
+  const fallbackList =
+    Array.isArray(fallback_uris) && fallback_uris.length > 0
+      ? fallback_uris.filter((u) => typeof u === 'string' && u.startsWith('spotify:track:')).slice(0, 50)
+      : payload.offset?.uri
+        ? [payload.offset.uri]
+        : null;
+
+  const tryPlay = async (body, deviceId) => {
+    const endpoint = deviceId
+      ? `/me/player/play?device_id=${encodeURIComponent(deviceId)}`
+      : '/me/player/play';
+    const hasBody = body && Object.keys(body).length > 0;
+    return spotifyApiRequest(userId, endpoint, 'PUT', hasBody ? body : null);
+  };
+
+  let result = await tryPlay(payload);
+
+  // Si falló con context_uri + offset.uri (p.ej. track fuera del contexto actual -> 400/403),
+  // reintentar preservando la lista completa a partir de la canción elegida (nunca 1 sola pista si hay lista).
+  if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
+    result = await tryPlay({ uris: fallbackList });
+  }
+
+  // Si Spotify responde 404 (sin dispositivo activo seleccionado), intentar despertar el primer dispositivo disponible
+  if (result.status === 404) {
+    const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
+    const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
+    const targetDevice = devices.find((d) => d && !d.is_restricted && d.is_active) || devices.find((d) => d && !d.is_restricted);
+    if (targetDevice?.id) {
+      result = await tryPlay(payload, targetDevice.id);
+      if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
+        result = await tryPlay({ uris: fallbackList }, targetDevice.id);
+      }
+    }
+  }
+
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
@@ -1747,6 +1820,12 @@ app.post('/api/spotify/pause', authMiddleware, async (req, res) => {
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true });
+  }
+  // Spotify devuelve 403 cuando ya estaba pausado ("Restriction violated") o cuenta Free (PREMIUM_REQUIRED):
+  // responder 200 idempotente para no generar errores falsos en consola al cambiar de fuente.
+  if (result.status === 403 || result.status === 404) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
+    return res.json({ success: false, restricted: true, reason });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al pausar reproducción' });
 });
@@ -1804,6 +1883,7 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
 app.post('/api/spotify/disconnect', authMiddleware, (req, res) => {
   const userId = req.user.userId || req.user.id;
   userSpotifyTokens.delete(userId);
+  saveSpotifyTokensToDisk();
   spotifyCurrentTrackCache.delete(userId);
   spotifyQueueCache.delete(userId);
   spotifyPlaylistsCache.delete(userId);

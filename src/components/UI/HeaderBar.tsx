@@ -55,6 +55,7 @@ export const HeaderBar: React.FC = () => {
     setLyricsOpen,
     isSidebarOpen,
     setSidebarOpen,
+    setMiniPlayerOpen,
     queue,
     isSpotifyConnected,
     isBlobPanelOpen,
@@ -70,6 +71,7 @@ export const HeaderBar: React.FC = () => {
       setLyricsOpen: s.setLyricsOpen,
       isSidebarOpen: s.isSidebarOpen,
       setSidebarOpen: s.setSidebarOpen,
+      setMiniPlayerOpen: s.setMiniPlayerOpen,
       queue: s.queue,
       isSpotifyConnected: s.isSpotifyConnected,
       isBlobPanelOpen: s.isBlobPanelOpen,
@@ -134,22 +136,36 @@ export const HeaderBar: React.FC = () => {
   const hasActiveSource = isSpotifyConnected || isMicActive || isPipActive;
 
   // Estilo unificado de botones Liquify + Editorial iOS Liquid Glass
-  const navPillClass = (active: boolean) =>
-    `h-9 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-all cursor-pointer ios-press whitespace-nowrap ${
+  // Cuando el texto está oculto en un breakpoint, el botón mantiene forma circular w-9 h-9 en lugar de un óvalo vacío.
+  const navPillClass = (active: boolean, expandAt: 'always' | 'min440' | 'sm' | 'md' | 'xl' | '2xl' = 'always') => {
+    const sizeByBreakpoint =
+      expandAt === 'always'
+        ? 'h-9 px-3 sm:px-3.5'
+        : expandAt === 'min440'
+          ? 'w-9 h-9 min-[440px]:w-auto min-[440px]:px-3.5'
+          : expandAt === 'sm'
+            ? 'w-9 h-9 sm:w-auto sm:px-3.5'
+            : expandAt === 'md'
+              ? 'w-9 h-9 md:w-auto md:px-3.5'
+              : expandAt === 'xl'
+                ? 'w-9 h-9 xl:w-auto xl:px-3.5'
+                : 'w-9 h-9 2xl:w-auto 2xl:px-3.5';
+    return `${sizeByBreakpoint} rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-all cursor-pointer ios-press whitespace-nowrap shrink-0 ${
       active
         ? 'ios-pill-active'
         : 'text-white/82 hover:text-white hover:bg-white/[0.11]'
     }`;
+  };
 
   return (
     <header
       ref={menuRef}
-      className="w-full px-2.5 sm:px-5 lg:px-7 pt-2 sm:pt-3 pointer-events-none select-none font-sans"
+      className="w-full px-2 sm:px-5 lg:px-7 pt-2 sm:pt-3 pointer-events-none select-none font-sans"
     >
-      <div className="w-full flex items-center justify-between gap-2">
+      <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
         {/* ── 1. IZQUIERDA: Marca + Música + Letras ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-1 gap-1 pointer-events-auto">
-          <div className="flex items-center gap-2 pl-1.5 pr-1.5">
+        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
+          <div className="flex items-center gap-2 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5">
             <div className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
               <Disc3 className="w-4 h-4" style={{ color: activeMood.primary }} />
             </div>
@@ -160,21 +176,25 @@ export const HeaderBar: React.FC = () => {
 
           <div className="w-px h-5 bg-white/12 shrink-0 hidden sm:block" />
 
-          <nav className="flex items-center gap-1" aria-label="Música y letras">
+          <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Música y letras">
             <button
               type="button"
-              onClick={() => setSidebarOpen(!isSidebarOpen)}
+              onClick={() => {
+                const next = !isSidebarOpen;
+                setSidebarOpen(next);
+                if (next) setMiniPlayerOpen(false);
+              }}
               aria-pressed={isSidebarOpen}
               aria-label="Abrir biblioteca de música (B)"
               title="Biblioteca, cola, favoritos y radios (B)"
-              className={navPillClass(isSidebarOpen)}
+              className={`${navPillClass(isSidebarOpen, 'min440')} relative`}
             >
               <ListMusic className="w-4 h-4 shrink-0" />
               <span className="hidden min-[440px]:inline">Música</span>
               {queue.length > 0 && (
                 <span
-                  className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none ${
-                    isSidebarOpen ? 'bg-[#05080f] text-white' : 'bg-white/16 text-white'
+                  className={`min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full text-[9.5px] sm:text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none max-[439px]:absolute max-[439px]:-top-0.5 max-[439px]:-right-0.5 ${
+                    isSidebarOpen ? 'bg-[#05080f] text-white' : 'bg-white/20 text-white'
                   }`}
                 >
                   {queue.length > 99 ? '99+' : queue.length}
@@ -195,7 +215,7 @@ export const HeaderBar: React.FC = () => {
               aria-pressed={isLyricsOpen}
               aria-label="Abrir panel de letras"
               title="Letras sincronizadas"
-              className={navPillClass(isLyricsOpen)}
+              className={navPillClass(isLyricsOpen, 'md')}
             >
               <AlignLeft className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Letras</span>
@@ -204,7 +224,7 @@ export const HeaderBar: React.FC = () => {
         </div>
 
         {/* ── 2. CENTRO: Selector Segmentado iOS de Visualizadores ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-1 pointer-events-auto">
+        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
           {/* Desktop (lg+): 4 modos con píldora editorial blanca deslizante */}
           <div
             className="hidden lg:flex items-center p-0.5 rounded-full liquify-segment-track"
@@ -345,7 +365,7 @@ export const HeaderBar: React.FC = () => {
         </div>
 
         {/* ── 3. DERECHA: Personalizar · Fondos · Fuentes · Estilo/Ajustes · Pantalla ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-1 gap-1 pointer-events-auto">
+        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
           {/* Personalizar visualizador activo */}
           <button
             type="button"
@@ -366,7 +386,7 @@ export const HeaderBar: React.FC = () => {
             aria-pressed={activeVizSettings}
             aria-label="Personalizar visualizador actual"
             title="Abrir personalización del visualizador actual"
-            className={navPillClass(activeVizSettings)}
+            className={navPillClass(activeVizSettings, 'xl')}
           >
             <SlidersHorizontal className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">Personalizar</span>
@@ -378,7 +398,7 @@ export const HeaderBar: React.FC = () => {
             onClick={() => useWallpaperStore.getState().togglePanel()}
             aria-label="Abrir fondos de pantalla (W)"
             title="Fondos de pantalla 4K y atmósferas (W)"
-            className={navPillClass(false)}
+            className={navPillClass(false, '2xl')}
           >
             <Image className="w-4 h-4 shrink-0" />
             <span className="hidden 2xl:inline">Fondos</span>
@@ -402,12 +422,12 @@ export const HeaderBar: React.FC = () => {
               aria-expanded={activeMenu === 'sources'}
               aria-label="Fuentes de audio"
               title="Conectar Spotify, Micrófono, Radio 24/7 o Ventana Flotante"
-              className={navPillClass(activeMenu === 'sources')}
+              className={`${navPillClass(activeMenu === 'sources', 'md')} relative`}
             >
               <Radio className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">{isSpotifyConnected ? 'Spotify' : 'Fuentes'}</span>
               {hasActiveSource && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#34c759] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#34c759] shrink-0 max-md:absolute max-md:top-1.5 max-md:right-1.5" />
               )}
             </button>
 
@@ -542,7 +562,7 @@ export const HeaderBar: React.FC = () => {
               aria-expanded={activeMenu === 'control_center'}
               aria-label="Estilo y ajustes del estudio"
               title="Estilo de color, Edge Light, Portada Viva, Audio 8D y Rendimiento"
-              className={navPillClass(activeMenu === 'control_center')}
+              className={navPillClass(activeMenu === 'control_center', 'sm')}
             >
               <Palette className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Estilo</span>
@@ -556,11 +576,11 @@ export const HeaderBar: React.FC = () => {
             />
           </div>
 
-          {/* Pantalla Completa */}
+          {/* Pantalla Completa (en móvil vive dentro de Estilo para mantener la barra limpia) */}
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/[0.09] transition-colors cursor-pointer ios-press"
+            className="hidden sm:flex w-9 h-9 rounded-full items-center justify-center text-white/80 hover:text-white hover:bg-white/[0.09] transition-colors cursor-pointer ios-press shrink-0"
             title={isFullscreen ? 'Salir de pantalla completa (F)' : 'Pantalla completa (F)'}
             aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
           >

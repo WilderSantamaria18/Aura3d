@@ -1,0 +1,283 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Aura3D × Liquid-Lyrics Engine (adaptado de NMWplays/Liquid-Lyrics)
+   - CSS Houdini custom properties animables sin reflow
+   - Llenado líquido por palabra/sílaba + onda letra por letra en notas largas
+   - Elevación física vertical + glow dinámico (--ll-glow)
+   - Interludios de 3 gotas de vidrio líquido (Apple Music / Liquid-Lyrics)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@property --ll-line-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -20;
+}
+
+@property --ll-syl-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -20;
+}
+
+@property --ll-letter-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -20;
+}
+
+@property --ll-glow {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --ll-interlude-visibility {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* ── Contenedor de escenario Liquid Lyrics ── */
+.ll-stage {
+  --ll-fill-bright: rgba(255, 255, 255, 1);
+  --ll-fill-dim: rgba(255, 255, 255, 0.3);
+  --ll-word-glow-blur: 11px;
+  --ll-word-glow-alpha: 0.52;
+  --ll-letter-glow-blur: 14px;
+  --ll-letter-glow-alpha: 0.8;
+  --ll-accent-tint: rgba(255, 255, 255, 0.24);
+}
+
+/* ── Línea Liquid-Lyrics (escala, profundidad focal, blur progresivo) ── */
+.ll-line {
+  position: relative;
+  cursor: pointer;
+  transform-origin: left center;
+  opacity: var(--ll-line-opacity, 0.32);
+  filter: blur(var(--ll-line-blur, 0px));
+  transform: translate3d(0, 0, 0) scale(0.955);
+  transition:
+    opacity 480ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 560ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 500ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms ease;
+}
+
+.ll-line--centered {
+  transform-origin: center center;
+}
+
+.ll-line:hover:not(.ll-line--active) {
+  opacity: 0.78 !important;
+  filter: blur(0px) !important;
+}
+
+.ll-line--active {
+  opacity: 1 !important;
+  filter: blur(0px) !important;
+  transform: translate3d(0, -2px, 0) scale(1.035);
+  will-change: transform, opacity;
+}
+
+.ll-line--active.ll-line--glow {
+  filter:
+    saturate(1.08)
+    drop-shadow(0 0 10px rgba(255, 255, 255, 0.28))
+    drop-shadow(0 0 24px var(--ll-accent-tint)) !important;
+}
+
+.ll-line--past {
+  opacity: var(--ll-line-opacity, 0.26);
+}
+
+/* ── Sílaba / Palabra con llenado líquido progresivo (clip-text) ── */
+.ll-word {
+  display: inline-block;
+  position: relative;
+  color: transparent;
+  transform-origin: center bottom;
+  --ll-syl-progress: -20;
+  --ll-glow: 0;
+  background: linear-gradient(
+    to right,
+    var(--ll-fill-bright) calc(var(--ll-syl-progress) * 1%),
+    var(--ll-fill-dim) calc((var(--ll-syl-progress) * 1%) + 20%),
+    var(--ll-fill-dim) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transition:
+    transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 180ms ease;
+}
+
+.ll-word:not(:last-child) {
+  margin-right: 0.28ch;
+}
+
+.ll-word.ll-singing {
+  will-change: transform;
+  transition:
+    transform 110ms linear,
+    filter 160ms ease;
+  filter: drop-shadow(
+    0 0 calc(var(--ll-word-glow-blur) * var(--ll-glow))
+      rgba(255, 255, 255, calc(var(--ll-word-glow-alpha) * var(--ll-glow)))
+  );
+}
+
+.ll-word.ll-sung {
+  --ll-syl-progress: 100;
+  background: none;
+  -webkit-text-fill-color: var(--ll-fill-bright);
+  filter: none;
+}
+
+.ll-word.ll-future {
+  --ll-syl-progress: -20;
+  background: none;
+  -webkit-text-fill-color: var(--ll-fill-dim);
+  filter: none;
+}
+
+.ll-line--past .ll-word {
+  --ll-syl-progress: 100;
+  background: none;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.92);
+}
+
+.ll-line--future .ll-word {
+  --ll-syl-progress: -20;
+  background: none;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+}
+
+/* ── Palabras largas sostenidas: onda letra por letra ── */
+.ll-word--long {
+  white-space: nowrap;
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: currentColor !important;
+  filter: none !important;
+}
+
+.ll-letter {
+  display: inline-block;
+  color: transparent;
+  transform-origin: center bottom;
+  --ll-letter-progress: -20;
+  --ll-glow: 0;
+  background: linear-gradient(
+    to right,
+    var(--ll-fill-bright) calc(var(--ll-letter-progress) * 1%),
+    var(--ll-fill-dim) calc((var(--ll-letter-progress) * 1%) + 20%),
+    var(--ll-fill-dim) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transition:
+    transform 340ms cubic-bezier(0.22, 0.8, 0.22, 1),
+    filter 180ms ease;
+}
+
+.ll-word.ll-singing .ll-letter {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 150ms ease;
+  filter: drop-shadow(
+    0 0 calc(var(--ll-letter-glow-blur) * var(--ll-glow))
+      rgba(255, 255, 255, calc(var(--ll-letter-glow-alpha) * var(--ll-glow)))
+  );
+}
+
+.ll-word.ll-sung .ll-letter,
+.ll-line--past .ll-letter {
+  --ll-letter-progress: 100;
+  background: none;
+  -webkit-text-fill-color: var(--ll-fill-bright);
+  filter: none;
+}
+
+.ll-word.ll-future .ll-letter,
+.ll-line--future .ll-letter {
+  --ll-letter-progress: -20;
+  background: none;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+  filter: none;
+}
+
+/* ── Interludio instrumental de 3 gotas de vidrio líquido ── */
+.ll-interlude {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 0;
+  opacity: 0;
+  overflow: visible;
+  pointer-events: none;
+  transform: translate3d(0, var(--ll-interlude-y, -10px), 0) scale(var(--ll-interlude-scale, 0.78));
+  transform-origin: left center;
+  transition:
+    height 480ms cubic-bezier(0.16, 1, 0.3, 1),
+    padding 480ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ll-interlude--centered {
+  justify-content: center;
+  transform-origin: center center;
+}
+
+.ll-interlude--active {
+  height: 44px;
+  padding: 10px 4px;
+  opacity: var(--ll-interlude-visibility, 1);
+  pointer-events: auto;
+}
+
+.ll-interlude-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.25) 62%),
+    rgba(255, 255, 255, 0.2);
+  opacity: 0.45;
+  transform-origin: center;
+  transition:
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ll-interlude-dot--lg {
+  width: 13px;
+  height: 13px;
+}
+
+.ll-interlude-dot.lit {
+  opacity: 1;
+  background:
+    radial-gradient(circle at 35% 28%, #ffffff, rgba(255, 255, 255, 0.78) 58%),
+    rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 0 10px rgba(255, 255, 255, 0.45),
+    0 0 22px var(--ll-accent-tint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-line,
+  .ll-word,
+  .ll-letter,
+  .ll-interlude,
+  .ll-interlude-dot {
+    transition-duration: 140ms !important;
+  }
+  .ll-line--active {
+    transform: none !important;
+  }
+}

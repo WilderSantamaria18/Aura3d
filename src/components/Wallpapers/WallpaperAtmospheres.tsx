@@ -1,26 +1,30 @@
 import React from 'react';
 import { Gauge, SunMedium, RotateCcw, Check } from 'lucide-react';
-import { usePlayerStore } from '../../stores/playerStore';
-import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { ATMOSPHERE_CATALOG, getAtmosphereMeta } from '../../config/vizAtmosphere';
+import type { BackgroundAtmosphere } from '../../types/audio';
 
-const ATMOSPHERE_MODES: { id: BackgroundAtmosphere; label: string; desc: string }[] = [
-  { id: 'none', label: 'Sin Efecto', desc: 'Fondo limpio y minimalista' },
-  { id: 'sunset', label: 'Atardecer Épico', desc: 'Sol gigante, velo dorado y partículas' },
-  { id: 'rain', label: 'Lluvia Neón', desc: 'Gotas veloces con destellos cian y magenta' },
-  { id: 'sand', label: 'Tormenta de Arena', desc: 'Partículas doradas en deriva continua' },
-  { id: 'stars', label: 'Estrellas 3D', desc: 'Túnel hiperespacial reactivo al compás' },
-  { id: 'radial_burst', label: 'Estallido Radial', desc: 'Ondas expansivas desde el centro' },
-  { id: 'stardust_drift', label: 'Polvo Cósmico', desc: 'Bruma orbital de micropartículas' },
-  { id: 'light_beams', label: 'Haces de Luz', desc: 'Rayos volumétricos cinematográficos' },
-  { id: 'quantum_waves', label: 'Ondas Cuánticas', desc: 'Líneas sinusoidales armónicas' },
+const BLEND_IDS: BackgroundAtmosphere[] = [
+  'none',
+  'light_beams',
+  'quantum_waves',
+  'stardust_drift',
+  'rain',
+  'stars',
+  'radial_burst',
 ];
 
 export const WallpaperAtmospheres: React.FC = () => {
-  const { blobSettings, updateBlobSettings } = usePlayerStore(useShallow((s) => ({ blobSettings: s.blobSettings, updateBlobSettings: s.updateBlobSettings })));
+  const { blobSettings, updateBlobSettings } = usePlayerStore(
+    useShallow((s) => ({
+      blobSettings: s.blobSettings,
+      updateBlobSettings: s.updateBlobSettings,
+    }))
+  );
 
-  const currentAtmosphere = blobSettings?.backgroundAtmosphere || 'none';
-  const currentBlend = blobSettings?.atmosphereBlend || 'none';
+  const currentAtmosphere = (blobSettings?.backgroundAtmosphere || 'none') as BackgroundAtmosphere;
+  const currentBlend = (blobSettings?.atmosphereBlend || 'none') as BackgroundAtmosphere;
   const speed = blobSettings?.atmosphereSpeed || 1.0;
   const glow = blobSettings?.atmosphereGlow || 1.0;
 
@@ -30,68 +34,85 @@ export const WallpaperAtmospheres: React.FC = () => {
       atmosphereBlend: 'none',
       atmosphereSpeed: 1.0,
       atmosphereGlow: 1.0,
-      atmosphereSmoothing: 0.20,
+      atmosphereSmoothing: 0.2,
     });
   };
 
   return (
     <div className="flex flex-col gap-4 text-white">
-      {/* Primary Atmosphere Grid */}
+      {/* Selector óptico principal */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between text-xs font-mono text-white/60">
-          <span className="uppercase tracking-wider">Efecto Atmosférico Principal</span>
-          <span className="text-white font-bold capitalize">
-            {ATMOSPHERE_MODES.find((m) => m.id === currentAtmosphere)?.label || currentAtmosphere}
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-white/55">
+            Atmósfera óptica
+          </span>
+          <span className="font-semibold text-white truncate">
+            {getAtmosphereMeta(currentAtmosphere).label}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {ATMOSPHERE_MODES.map((mode) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {ATMOSPHERE_CATALOG.map((mode) => {
             const isActive = currentAtmosphere === mode.id;
             return (
               <button
                 key={mode.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => updateBlobSettings({ backgroundAtmosphere: mode.id })}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ios-press flex flex-col justify-between ${
+                className={`p-2 rounded-2xl border text-left transition-all cursor-pointer ios-press flex flex-col gap-1.5 ${
                   isActive
                     ? 'bg-white/14 text-white border-white/45 shadow-[var(--liquify-shadow-soft)]'
-                    : 'liquify-card text-white/70 border-white/[0.08] hover:text-white hover:bg-white/[0.06] hover:border-white/20'
+                    : 'liquify-card text-white/75 border-white/[0.08] hover:text-white hover:bg-white/[0.06] hover:border-white/20'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="font-aesthetic text-xs font-bold">{mode.label}</span>
-                  {isActive && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                <div
+                  aria-hidden="true"
+                  className="w-full h-9 rounded-xl border border-white/10 relative overflow-hidden"
+                  style={{ background: mode.swatch }}
+                >
+                  {isActive && (
+                    <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-white text-[#05080f] flex items-center justify-center shadow">
+                      <Check className="w-2.5 h-2.5 stroke-[3]" />
+                    </span>
+                  )}
                 </div>
-                <p className="text-[10px] text-white/50 leading-tight">{mode.desc}</p>
+                <div className="min-w-0 px-0.5">
+                  <div className="font-aesthetic text-[12px] font-bold leading-tight truncate text-white">
+                    {mode.label}
+                  </div>
+                  <p className="text-[10px] text-white/50 leading-snug line-clamp-2 mt-0.5">
+                    {mode.desc}
+                  </p>
+                </div>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Atmospheric Speed & Glow Controls */}
+      {/* Controles de dinámica y mezcla secundaria */}
       {currentAtmosphere !== 'none' && (
         <div className="flex flex-col gap-3 p-3.5 rounded-2xl liquify-card">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-bold text-white/85">Dinámica del Efecto</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-white/90">Dinámica del efecto</span>
             <button
               type="button"
               onClick={handleResetAtmosphere}
-              className="flex items-center gap-1 text-[10px] font-mono text-white/55 hover:text-white transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full ios-glass-tile text-[10.5px] font-medium text-white/70 hover:text-white transition-colors cursor-pointer ios-press"
             >
-              <RotateCcw className="w-3 h-3 text-white/75" />
-              <span>Restablecer</span>
+              <RotateCcw className="w-3 h-3" />
+              <span>Desactivar</span>
             </button>
           </div>
 
           <div className="flex flex-col gap-1">
-            <div className="flex justify-between text-[11px] font-mono text-white/60">
-              <div className="flex items-center gap-1">
-                <Gauge className="w-3 h-3 text-white/75" />
-                <span>Velocidad de Movimiento</span>
+            <div className="flex justify-between text-[11px] text-white/70">
+              <div className="flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5 text-white/75" />
+                <span>Velocidad de deriva</span>
               </div>
-              <span className="text-white font-mono font-bold tabular-nums">{speed.toFixed(2)}x</span>
+              <span className="text-white font-mono font-semibold tabular-nums">{speed.toFixed(2)}×</span>
             </div>
             <input
               type="range"
@@ -105,54 +126,52 @@ export const WallpaperAtmospheres: React.FC = () => {
           </div>
 
           <div className="flex flex-col gap-1">
-            <div className="flex justify-between text-[11px] font-mono text-white/60">
-              <div className="flex items-center gap-1">
-                <SunMedium className="w-3 h-3 text-amber-400" />
-                <span>Intensidad de Iluminación</span>
+            <div className="flex justify-between text-[11px] text-white/70">
+              <div className="flex items-center gap-1.5">
+                <SunMedium className="w-3.5 h-3.5 text-white/75" />
+                <span>Luminancia óptica</span>
               </div>
-              <span className="text-amber-300 font-mono font-bold">{glow.toFixed(2)}x</span>
+              <span className="text-white font-mono font-semibold tabular-nums">{glow.toFixed(2)}×</span>
             </div>
             <input
               type="range"
               min="0.30"
-              max="2.5"
+              max="1.80"
               step="0.10"
-              value={glow}
+              value={Math.min(1.8, glow)}
               onChange={(e) => updateBlobSettings({ atmosphereGlow: parseFloat(e.target.value) })}
-              className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-amber-400"
+              className="w-full h-1.5 bg-white/10 rounded-lg cursor-pointer accent-white"
             />
           </div>
 
-          {/* Secondary Blend Selector */}
-          <div className="flex flex-col gap-1.5 pt-2 border-t border-white/[0.08]">
-            <div className="flex items-center justify-between text-[11px] font-mono text-white/60">
-              <span>Combinar con Segundo Efecto</span>
-              <span className="text-purple-300 font-bold capitalize">
-                {ATMOSPHERE_MODES.find((m) => m.id === currentBlend)?.label || 'Sin Mezcla'}
+          {/* Mezcla secundaria */}
+          <div className="flex flex-col gap-2 pt-2 border-t border-white/[0.08]">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-white/65">
+              <span>Superponer segunda capa</span>
+              <span className="text-white font-semibold truncate">
+                {currentBlend === 'none' ? 'Ninguna' : getAtmosphereMeta(currentBlend).shortLabel}
               </span>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {[
-                { id: 'none', label: 'Ninguno' },
-                { id: 'stars', label: 'Estrellas' },
-                { id: 'rain', label: 'Lluvia' },
-                { id: 'stardust_drift', label: 'Polvo' },
-                { id: 'light_beams', label: 'Haces' },
-                { id: 'radial_burst', label: 'Estallido' },
-              ].map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => updateBlobSettings({ atmosphereBlend: b.id as any })}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono transition-all ${
-                    currentBlend === b.id
-                      ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50 font-bold'
-                      : 'bg-white/[0.04] text-white/50 border border-white/[0.06] hover:text-white'
-                  }`}
-                >
-                  {b.label}
-                </button>
-              ))}
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+              {BLEND_IDS.map((id) => {
+                const meta = getAtmosphereMeta(id);
+                const selected = currentBlend === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => updateBlobSettings({ atmosphereBlend: id })}
+                    className={`min-h-[32px] px-2 py-1 rounded-xl text-[10.5px] font-semibold transition-all cursor-pointer ios-press truncate ${
+                      selected
+                        ? 'ios-pill-active'
+                        : 'ios-glass-tile text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {id === 'none' ? 'Ninguna' : meta.shortLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

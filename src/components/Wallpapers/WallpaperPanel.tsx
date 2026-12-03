@@ -24,7 +24,6 @@ import { WallpaperSettings } from './WallpaperSettings';
 import { WallpaperPreview } from './WallpaperPreview';
 import { triggerVisualShockwave } from '../UI/VisualFeedbackRipple';
 import type { WallpaperPreset, WallpaperGenerationResult } from '../../types/wallpaper';
-import './wallpapers.css';
 
 export const WallpaperPanel: React.FC = () => {
   const isPanelOpen = useWallpaperStore((s) => s.isPanelOpen);
@@ -96,8 +95,8 @@ export const WallpaperPanel: React.FC = () => {
   return (
     <>
       <AnimatePresence>
-        {/* Card anclado bajo el header: sin velo, para ver el fondo mientras se ajusta */}
-        <div className="fixed top-[76px] right-4 z-50 w-[min(440px,calc(100vw-2rem))] max-h-[calc(100dvh-92px)] flex pointer-events-none">
+        {/* Card anclado bajo el header: sin velo, respetando dock inferior en móvil y escritorio */}
+        <div className="fixed top-[68px] sm:top-[76px] inset-x-2.5 sm:inset-x-auto sm:right-4 z-50 w-auto sm:w-[min(456px,calc(100vw-2rem))] max-h-[calc(100dvh-154px)] sm:max-h-[calc(100dvh-100px)] flex pointer-events-none">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -10 }}
             animate={{ opacity: isPeeking ? 0.08 : 1, scale: 1, y: 0 }}
@@ -126,12 +125,12 @@ export const WallpaperPanel: React.FC = () => {
               </div>
 
               {/* Action Buttons: Peek Preview & Close */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsPeeking(!isPeeking)}
-                  className={`glass-btn p-2 ${
-                    isPeeking ? 'is-active text-white' : 'text-white/75 hover:text-white'
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                    isPeeking ? 'ios-pill-active' : 'ios-glass-tile text-white/75 hover:text-white'
                   }`}
                   title={isPeeking ? 'Volver a ver el panel' : 'Vista previa rápida (ver fondo sin el panel)'}
                   aria-label="Vista previa transparente"
@@ -142,8 +141,9 @@ export const WallpaperPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setPanelOpen(false)}
-                  className="glass-btn p-2 text-white/75 hover:text-white"
+                  className="w-9 h-9 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
                   title="Cerrar panel (Esc o W)"
+                  aria-label="Cerrar panel de fondos"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -208,12 +208,12 @@ export const WallpaperPanel: React.FC = () => {
               )}
             </div>
 
-            {/* Navigation Tabs — iOS Liquid Pill */}
-            <div className="px-4 pt-3 pb-2.5 border-b border-white/[0.06]">
+            {/* Navigation Tabs — iOS Liquid Pill (5 columnas limpias en móvil, inline en escritorio) */}
+            <div className="px-3 sm:px-4 pt-2.5 pb-2.5 border-b border-white/[0.06]">
               <div
                 role="tablist"
                 aria-label="Secciones de fondos de pantalla"
-                className="flex items-center gap-0.5 p-1 rounded-full bg-black/35 border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] overflow-x-auto custom-scrollbar"
+                className="grid grid-cols-5 sm:flex items-center gap-0.5 p-1 rounded-[18px] sm:rounded-full liquify-segment-track"
               >
                 {TABS.map((tab) => {
                   const Icon = tab.icon;
@@ -225,19 +225,19 @@ export const WallpaperPanel: React.FC = () => {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setActiveTab(tab.id as any)}
-                      className={`relative flex-1 py-1.5 px-2.5 rounded-full text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap min-h-[34px] ${
-                        isActive ? 'text-[#05080f]' : 'text-white/65 hover:text-white'
+                      className={`relative flex-1 min-w-0 py-1.5 px-1 sm:px-2.5 rounded-[14px] sm:rounded-full text-[10px] sm:text-[11.5px] font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-colors cursor-pointer min-h-[42px] sm:min-h-[34px] ${
+                        isActive ? 'text-[#05080f] font-bold' : 'text-white/65 hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <motion.div
                           layoutId="wallpaper-active-tab"
-                          className="absolute inset-0 rounded-full bg-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.45)] z-0"
+                          className="absolute inset-0 rounded-[14px] sm:rounded-full ios-pill-active z-0"
                           transition={IOS_SPRING.snappy}
                         />
                       )}
                       <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
-                      <span className="relative z-10">{tab.label}</span>
+                      <span className="relative z-10 truncate max-w-full leading-none">{tab.label}</span>
                     </button>
                   );
                 })}

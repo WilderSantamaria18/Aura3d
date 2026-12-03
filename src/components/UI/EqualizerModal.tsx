@@ -607,14 +607,21 @@ export const EqualizerModal: React.FC = () => {
           ...(isLucid
             ? {
                 backgroundColor: lucidTheme.glassColor || 'rgba(15, 15, 22, 0.65)',
-                borderColor: `${activeColor}40`,
+                backgroundImage: 'none',
                 borderTopColor: `${activeColor}80`,
+                borderRightColor: `${activeColor}40`,
+                borderBottomColor: `${activeColor}40`,
+                borderLeftColor: `${activeColor}40`,
                 boxShadow: `0 32px 80px -10px rgba(0,0,0,0.85), 0 0 35px ${activeColor}20, inset 0 1px 1.5px rgba(255,255,255,0.30)`,
               }
             : {
-                background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.09) 0%, rgba(18, 18, 22, 0.58) 45%, rgba(8, 8, 12, 0.80) 100%)',
-                borderColor: 'rgba(255, 255, 255, 0.14)',
+                backgroundColor: 'rgba(10, 12, 18, 0.72)',
+                backgroundImage:
+                  'linear-gradient(145deg, rgba(255, 255, 255, 0.09) 0%, rgba(18, 18, 22, 0.58) 45%, rgba(8, 8, 12, 0.80) 100%)',
                 borderTopColor: 'rgba(255, 255, 255, 0.35)',
+                borderRightColor: 'rgba(255, 255, 255, 0.14)',
+                borderBottomColor: 'rgba(255, 255, 255, 0.14)',
+                borderLeftColor: 'rgba(255, 255, 255, 0.14)',
                 boxShadow: '0 32px 80px -10px rgba(0, 0, 0, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.30)',
               }),
         }}
@@ -630,21 +637,21 @@ export const EqualizerModal: React.FC = () => {
         />
 
         {/* ── Header ── */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08] flex-shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08] flex-shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div
-              className="glass-item !rounded-2xl w-9 h-9 flex items-center justify-center"
+              className="glass-item !rounded-2xl w-9 h-9 flex items-center justify-center shrink-0"
               style={{ color: isLucid ? activeColor : '#ffffff' }}
             >
               <Sliders className="w-4 h-4" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[18px] sm:text-[20px]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[17px] sm:text-[20px] truncate">
                   Ecualizador de Estudio
                 </h2>
                 <span
-                  className="text-[10px] font-mono tracking-wider px-2 py-0.5 rounded-full uppercase font-bold transition-colors"
+                  className="text-[10px] font-mono tracking-wider px-2 py-0.5 rounded-full uppercase font-bold transition-colors shrink-0"
                   style={{
                     backgroundColor: isLucid ? `${activeColor}18` : 'rgba(255, 255, 255, 0.08)',
                     borderColor: isLucid ? `${activeColor}40` : 'rgba(255, 255, 255, 0.16)',
@@ -655,13 +662,13 @@ export const EqualizerModal: React.FC = () => {
                   DSP 10 BANDAS
                 </span>
               </div>
-              <p className="font-editorial-serif italic text-white/68 text-[14.5px] mt-0.5">
+              <p className="font-editorial-serif italic text-white/68 text-[13.5px] sm:text-[14.5px] mt-0.5 truncate">
                 Calibración de frecuencia en tiempo real · 20 Hz – 20 kHz
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Bypass Button */}
             <button
               onClick={handleToggleBypass}
@@ -699,8 +706,8 @@ export const EqualizerModal: React.FC = () => {
         <div className="flex-1 overflow-y-auto space-y-4 py-3 scrollbar-thin scrollbar-thumb-white/10 pr-1">
           {/* 1. Curva de Respuesta de Frecuencia & Vector-Scope de Fase */}
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-mono text-white/60 uppercase">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 px-1 text-[10px] font-mono text-white/60 uppercase">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                 <span className="flex items-center gap-1.5 font-bold tracking-wider">
                   <Activity
                     className="w-3 h-3"
@@ -720,7 +727,7 @@ export const EqualizerModal: React.FC = () => {
                   onChange={setVisViewMode}
                   layoutId="eq-vis-view-mode"
                   ariaLabel="Modo de visualización del ecualizador"
-                  className="w-[240px]"
+                  className="w-full sm:w-[252px]"
                 />
               </div>
 
@@ -809,7 +816,7 @@ export const EqualizerModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-6 gap-1.5">
               {EQ_PRESETS.map((preset) => {
                 const isSelected = activePresetId === preset.id && !isBypassed;
                 return (

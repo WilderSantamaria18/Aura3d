@@ -1,4 +1,5 @@
 import React, { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
@@ -46,6 +47,7 @@ export const StudioCoverFlowModal: React.FC = () => {
 
   const {
     playTrack,
+    playSavedTrack,
     togglePlayPause: localTogglePlayPause,
     playNext: localPlayNext,
     playPrevious: localPlayPrevious,
@@ -61,7 +63,11 @@ export const StudioCoverFlowModal: React.FC = () => {
     activeSpotifyPlaylistName,
     activeSpotifyPlaylistUri,
     spotifyPlaylistTracks,
+    isLoadingSpotifyPlaylists,
+    isLoadingSpotifyPlaylistTracks,
     selectSpotifyPlaylist,
+    refreshSpotifyQueue,
+    refreshSpotifyPlaylists,
     connectSpotify,
     playUri,
     togglePlayPause: spotifyTogglePlayPause,
@@ -69,6 +75,19 @@ export const StudioCoverFlowModal: React.FC = () => {
     playPrevious: spotifyPlayPrevious,
     seek: spotifySeek,
   } = useSpotifyPlayer();
+
+  // Al abrir Cover Flow con Spotify conectado, refrescar una sola vez (nunca en bucle)
+  const refreshedOnOpenRef = useRef(false);
+  useEffect(() => {
+    if (!isCoverFlowOpen || !isSpotifyConnected) {
+      refreshedOnOpenRef.current = false;
+      return;
+    }
+    if (refreshedOnOpenRef.current) return;
+    refreshedOnOpenRef.current = true;
+    void refreshSpotifyPlaylists();
+    void refreshSpotifyQueue();
+  }, [isCoverFlowOpen, isSpotifyConnected, refreshSpotifyPlaylists, refreshSpotifyQueue]);
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const { lyricsData, activeLineIndex } = useLyrics();
@@ -118,15 +137,25 @@ export const StudioCoverFlowModal: React.FC = () => {
       if (!map.has(key)) map.set(key, t);
     };
 
-    if (spotifyActive) {
-      if (activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0) {
+    // 1. Si el usuario eligió una playlist de Spotify, mostrar estrictamente esa playlist
+    if (isSpotifyConnected && activeSpotifyPlaylistId) {
+      if (spotifyPlaylistTracks.length > 0) {
         spotifyPlaylistTracks.forEach(push);
-      } else {
-        // Mantener historial previo solo si no rompe el orden de la cola activa
-        spotifyQueue.forEach(push);
-        if (map.size < 3) {
-          spotifyHistory.forEach(push);
-        }
+        return Array.from(map.values());
+      }
+      // Mientras cargan los tracks de la playlist elegida, mantener cola/pista actual para no parpadear vacío
+      spotifyQueue.forEach(push);
+      if (currentTrack && !map.has(getTrackCanonicalKey(currentTrack))) {
+        return [currentTrack, ...Array.from(map.values())];
+      }
+      return Array.from(map.values());
+    }
+
+    // 2. Si Spotify está sonando activamente, mostrar su cola real (sin mezclar archivos locales/YouTube)
+    if (spotifyActive) {
+      spotifyQueue.forEach(push);
+      if (map.size < 3) {
+        spotifyHistory.forEach(push);
       }
       if (currentTrack && !map.has(getTrackCanonicalKey(currentTrack))) {
         return [currentTrack, ...Array.from(map.values())];
@@ -134,9 +163,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       return Array.from(map.values());
     }
 
-    if (isSpotifyConnected && activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0) {
-      spotifyPlaylistTracks.forEach(push);
-    }
+    // 3. Reproducción local / YouTube / Favoritos (o respaldo de Spotify si no hay cola local)
     queue.forEach(push);
     favorites.forEach(push);
     if (isSpotifyConnected && map.size === 0) {
@@ -162,6 +189,7 @@ export const StudioCoverFlowModal: React.FC = () => {
   const items: CoverFlowItem[] = useMemo(() => {
     if (sourceTracks.length > 0) {
       return sourceTracks.map((t, idx) => {
+        const canonicalId = getTrackCanonicalKey(t);
         const isActiveTrack = isSameTrack(currentTrack, t);
         const [fallbackAccent, fallbackSec] = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
         const accent = isActiveTrack ? dominantPalette.primary : fallbackAccent;
@@ -169,14 +197,14 @@ export const StudioCoverFlowModal: React.FC = () => {
         const ytId = t.youtubeId || (t.id.startsWith('yt_') ? t.id.replace(/^yt_/, '') : undefined);
         const directVideo = t.url && VIDEO_EXT_RE.test(t.url) ? t.url : undefined;
         return {
-          id: t.id,
+          id: canonicalId,
           title: t.title,
           artist: t.artist || 'Aura3D Studio',
           subtitle:
             t.sourceType === 'spotify'
               ? t.bpm
-                ? `SPOTIFY · ${Math.round(t.bpm)} BPM`
-                : 'SPOTIFY'
+                ? `${Math.round(t.bpm)} BPM`
+                : 'FLOW'
               : ytId || directVideo
                 ? 'VIDEO HD'
                 : t.bpm
@@ -211,7 +239,7 @@ export const StudioCoverFlowModal: React.FC = () => {
         ],
       };
     });
-  }, [sourceTracks, currentTrack?.id, dominantPalette]);
+  }, [sourceTracks, currentTrack, dominantPalette]);
 
   // Precarga de portadas vecinas (patrón Liquify: elimina parpadeos al pasar de canción)
   useEffect(() => {
@@ -276,16 +304,42 @@ export const StudioCoverFlowModal: React.FC = () => {
   const handlePlayItem = useCallback(
     (item: CoverFlowItem) => {
       if (sourceTracks.length > 0) {
-        const track = sourceTracks.find((t) => t.id === item.id);
+        const track = sourceTracks.find(
+          (t) =>
+            getTrackCanonicalKey(t) === item.id ||
+            t.id === item.id ||
+            (Boolean(item.spotifyUri) && t.spotifyUri === item.spotifyUri)
+        );
         if (!track) return;
         if (isSameTrack(currentTrack, track)) {
           if (spotifyActive) spotifyTogglePlayPause();
           else localTogglePlayPause();
         } else if (track.sourceType === 'spotify' && track.spotifyUri && isSpotifyConnected) {
-          // Reproduce exactamente la pista elegida conservando el contexto activo (playlist o álbum)
-          void playUri(track.spotifyUri, activeSpotifyPlaylistUri || spotifyContextUri);
+          // Conservar SIEMPRE la playlist/contexto activo y pasar el resto de URIs como respaldo
+          // para que Spotify nunca borre la lista ni pierda la sincronización.
+          const clickedIdx = sourceTracks.findIndex(
+            (t) =>
+              getTrackCanonicalKey(t) === item.id ||
+              t.id === item.id ||
+              (Boolean(item.spotifyUri) && t.spotifyUri === item.spotifyUri)
+          );
+          const orderedUris = (clickedIdx >= 0 ? sourceTracks.slice(clickedIdx) : sourceTracks)
+            .map((t) => t.spotifyUri || t.id)
+            .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+          const contextToUse = activeSpotifyPlaylistUri || spotifyContextUri;
+          void playUri(track.spotifyUri, contextToUse, orderedUris);
         } else {
-          void playTrack(track);
+          const hasDirectSource = Boolean(
+            track.file ||
+              track.url ||
+              track.youtubeId ||
+              track.id.startsWith('yt_')
+          );
+          if (hasDirectSource) {
+            void playTrack(track).catch(() => undefined);
+          } else {
+            void playSavedTrack(track).catch(() => undefined);
+          }
         }
         return;
       }
@@ -307,6 +361,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       spotifyTogglePlayPause,
       localTogglePlayPause,
       playTrack,
+      playSavedTrack,
       playRadioStation,
     ]
   );
@@ -332,35 +387,44 @@ export const StudioCoverFlowModal: React.FC = () => {
     else localPlayPrevious();
   }, [spotifyActive, spotifyPlayPrevious, localPlayPrevious]);
 
-  if (!isCoverFlowOpen) return null;
-
   return (
-    <CoverFlowCarousel
-      variant="overlay"
-      items={items}
-      activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
-      isPlaying={isPlaying}
-      currentTime={currentTime}
-      duration={duration}
-      onSeekTime={handleSeek}
-      onSkipNext={handleSkipNext}
-      onSkipPrev={handleSkipPrev}
-      sourceInfo={{
-        isSpotifyActive: spotifyActive,
-        isSpotifyConnected,
-        onConnectSpotify: connectSpotify,
-        playlists: spotifyPlaylists,
-        activePlaylistId: activeSpotifyPlaylistId,
-        activePlaylistName: activeSpotifyPlaylistName,
-        onSelectPlaylist: (id) => void selectSpotifyPlaylist(id),
-      }}
-      lyricsLines={lyricsLines}
-      activeLyricIndex={activeLineIndex}
-      onSeekLyric={handleSeek}
-      onPlayItem={handlePlayItem}
-      getSignal={getHybridSignal}
-      onClose={() => setCoverFlowOpen(false)}
-    />
+    <AnimatePresence>
+      {isCoverFlowOpen && (
+        <CoverFlowCarousel
+          key="studio-cover-flow-modal"
+          variant="overlay"
+          items={items}
+          activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          onSeekTime={handleSeek}
+          onSkipNext={handleSkipNext}
+          onSkipPrev={handleSkipPrev}
+          sourceInfo={{
+            isSpotifyActive: spotifyActive,
+            isSpotifyConnected,
+            onConnectSpotify: connectSpotify,
+            playlists: spotifyPlaylists,
+            activePlaylistId: activeSpotifyPlaylistId,
+            activePlaylistName: activeSpotifyPlaylistName,
+            isLoadingPlaylists: isLoadingSpotifyPlaylists,
+            isLoadingPlaylistTracks: isLoadingSpotifyPlaylistTracks,
+            onSelectPlaylist: (id) => void selectSpotifyPlaylist(id),
+            onRefreshPlaylists: () => {
+              void refreshSpotifyPlaylists();
+              void refreshSpotifyQueue();
+            },
+          }}
+          lyricsLines={lyricsLines}
+          activeLyricIndex={activeLineIndex}
+          onSeekLyric={handleSeek}
+          onPlayItem={handlePlayItem}
+          getSignal={getHybridSignal}
+          onClose={() => setCoverFlowOpen(false)}
+        />
+      )}
+    </AnimatePresence>
   );
 };
 

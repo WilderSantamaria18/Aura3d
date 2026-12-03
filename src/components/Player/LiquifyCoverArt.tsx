@@ -145,12 +145,15 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
   );
 
   return (
-    <div className={`relative shrink-0 select-none ${className}`}>
+    <div
+      className={`relative shrink-0 select-none ${className}`}
+      style={{ perspective: 560 }}
+    >
       <div
-        className={`relative w-full h-full overflow-hidden ${
-          isVinyl ? 'liquify-vinyl-disc' : `${roundedClass} liquify-bevel-frame`
-        }`}
-        style={{ perspective: 520 }}
+        className={`relative w-full h-full ${
+          anim === 'flip' ? 'overflow-visible' : 'overflow-hidden'
+        } ${isVinyl ? 'liquify-vinyl-disc' : `${roundedClass} liquify-bevel-frame`}`}
+        style={{ transformStyle: 'preserve-3d' }}
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -158,7 +161,10 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
             initial={variants.initial}
             animate={variants.animate}
             exit={variants.exit}
-            className="w-full h-full flex items-center justify-center bg-white/[0.06]"
+            style={{ backfaceVisibility: 'hidden', transformStyle: 'preserve-3d' }}
+            className={`w-full h-full overflow-hidden flex items-center justify-center bg-white/[0.06] ${
+              isVinyl ? 'rounded-full' : roundedClass
+            }`}
           >
             {coverUrl ? (
               <img

@@ -110,7 +110,7 @@ export const LandingMinimal: React.FC = () => {
   return (
     <div
       data-motion={motionForced() ? 'on' : undefined}
-      className="lp-root landing-root selection:bg-cyan-500/30 selection:text-white w-full min-h-[100dvh] overflow-x-clip"
+      className="lp-root landing-root selection:bg-white/20 selection:text-white w-full min-h-[100dvh] overflow-x-clip"
     >
       <a
         href="#hero"

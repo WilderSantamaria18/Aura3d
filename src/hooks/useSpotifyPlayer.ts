@@ -28,6 +28,8 @@ interface SpotifyCatalogSnapshot {
   activePlaylistName: string | null;
   activePlaylistUri: string | null;
   playlistTracks: Track[];
+  isLoadingPlaylists: boolean;
+  isLoadingPlaylistTracks: boolean;
 }
 
 let guestTokenPromise: Promise<string> | null = null;
@@ -46,6 +48,8 @@ let catalogSnapshot: SpotifyCatalogSnapshot = {
   activePlaylistName: null,
   activePlaylistUri: null,
   playlistTracks: [],
+  isLoadingPlaylists: false,
+  isLoadingPlaylistTracks: false,
 };
 const catalogListeners = new Set<() => void>();
 let lastQueueFetchAt = 0;
@@ -164,17 +168,35 @@ function syncSpotifyTracksIntoStoreQueue(tracks: Track[]) {
 }
 
 let isPollingInFlight = false;
+let isQueueFetchInFlight = false;
+let isPlaylistsFetchInFlight = false;
 let sharedPollTimer: ReturnType<typeof setInterval> | null = null;
 let lastPollTimestamp = 0;
+let backendDownUntil = 0;
+let consecutiveNetworkFailures = 0;
+
+function markBackendHealthy() {
+  consecutiveNetworkFailures = 0;
+  backendDownUntil = 0;
+}
+
+function markBackendUnavailable() {
+  consecutiveNetworkFailures = Math.min(5, consecutiveNetworkFailures + 1);
+  // Backoff progresivo: 4s -> 8s -> 12s -> 16s -> 20s mientras el servidor arranca o está apagado
+  backendDownUntil = Date.now() + consecutiveNetworkFailures * 4000;
+}
 
 async function fetchSpotifyQueueShared(force = false) {
-  if (!usePlayerStore.getState().isSpotifyConnected) return;
+  if (!usePlayerStore.getState().isSpotifyConnected || isQueueFetchInFlight) return;
   const now = Date.now();
+  if (now < backendDownUntil) return;
   if (!force && now - lastQueueFetchAt < 6500) return;
+  isQueueFetchInFlight = true;
   lastQueueFetchAt = now;
   emitCatalogUpdate({ isSyncingQueue: true });
   try {
     const res = await spotifyFetch(force ? '/queue?force=1' : '/queue');
+    markBackendHealthy();
     if (!res.ok) {
       emitCatalogUpdate({ isSyncingQueue: false });
       return;
@@ -188,37 +210,65 @@ async function fetchSpotifyQueueShared(force = false) {
       data?.source === 'queue' || data?.source === 'context' || data?.source === 'recent'
         ? data.source
         : null;
-    const contextUri = typeof data?.contextUri === 'string' ? data.contextUri : catalogSnapshot.contextUri;
+    const contextUri = typeof data?.contextUri === 'string' && data.contextUri
+      ? data.contextUri
+      : catalogSnapshot.contextUri;
+
+    // Protección: si Spotify devuelve temporalmente 0 o 1 pista tras un salto de canción
+    // pero ya teníamos una lista válida con varias canciones, conservar la lista sin borrarla.
+    const shouldPreserveExistingQueue =
+      normalized.length <= 1 && catalogSnapshot.queueTracks.length > 1;
+    const nextQueueTracks = shouldPreserveExistingQueue
+      ? catalogSnapshot.queueTracks
+      : normalized;
+
     emitCatalogUpdate({
-      queueTracks: normalized,
-      queueSource: source,
+      queueTracks: nextQueueTracks,
+      queueSource: shouldPreserveExistingQueue ? catalogSnapshot.queueSource : source,
       contextUri,
       needsReauth: Boolean(data?.requiresReauth),
       isSyncingQueue: false,
     });
-    if (!catalogSnapshot.activePlaylistId && normalized.length > 0) {
-      syncSpotifyTracksIntoStoreQueue(normalized);
+    if (!catalogSnapshot.activePlaylistId && nextQueueTracks.length > 0) {
+      syncSpotifyTracksIntoStoreQueue(nextQueueTracks);
     }
   } catch {
+    markBackendUnavailable();
     emitCatalogUpdate({ isSyncingQueue: false });
+  } finally {
+    isQueueFetchInFlight = false;
   }
 }
 
 async function fetchSpotifyPlaylistsShared(force = false) {
-  if (!usePlayerStore.getState().isSpotifyConnected) return;
+  if (!usePlayerStore.getState().isSpotifyConnected || isPlaylistsFetchInFlight) return;
   const now = Date.now();
-  if (!force && now - lastPlaylistsFetchAt < 30000) return;
+  if (now < backendDownUntil) return;
+  if (!force && now - lastPlaylistsFetchAt < 30000 && catalogSnapshot.playlists.length > 0) return;
+  isPlaylistsFetchInFlight = true;
   lastPlaylistsFetchAt = now;
+  emitCatalogUpdate({ isLoadingPlaylists: true });
   try {
-    const res = await spotifyFetch('/playlists');
-    if (!res.ok) return;
+    const res = await spotifyFetch(force ? '/playlists?force=1' : '/playlists');
+    markBackendHealthy();
+    if (!res.ok) {
+      emitCatalogUpdate({ isLoadingPlaylists: false });
+      return;
+    }
     const data = await res.json();
     const list: SpotifyPlaylistSummary[] = Array.isArray(data?.playlists) ? data.playlists : [];
-    emitCatalogUpdate({ playlists: list });
+    emitCatalogUpdate({ playlists: list, isLoadingPlaylists: false });
   } catch {
-    /* degradación silenciosa */
+    markBackendUnavailable();
+    emitCatalogUpdate({ isLoadingPlaylists: false });
+  } finally {
+    isPlaylistsFetchInFlight = false;
   }
 }
+
+// Referencias estables a nivel de módulo (nunca cambian entre renders y no disparan loops en useEffect)
+const refreshSpotifyQueueStable = () => fetchSpotifyQueueShared(true);
+const refreshSpotifyPlaylistsStable = () => fetchSpotifyPlaylistsShared(true);
 
 /**
  * useSpotifyPlayer
@@ -304,6 +354,8 @@ export const useSpotifyPlayer = () => {
         activePlaylistName: null,
         activePlaylistUri: null,
         playlistTracks: [],
+        isLoadingPlaylists: false,
+        isLoadingPlaylistTracks: false,
       });
       lastPolledUri = '';
       lastPolledContextUri = '';
@@ -314,6 +366,7 @@ export const useSpotifyPlayer = () => {
   const pollCurrentTrack = useCallback(async (force = false) => {
     if (!usePlayerStore.getState().isSpotifyConnected || isPollingInFlight) return;
     const now = Date.now();
+    if (!force && now < backendDownUntil) return;
     if (!force && now - lastPollTimestamp < 1800) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
@@ -321,6 +374,7 @@ export const useSpotifyPlayer = () => {
 
     try {
       const res = await spotifyFetch(force ? '/current?force=1' : '/current');
+      markBackendHealthy();
 
       if (res.status === 401) {
         setSpotifyConnected(false);
@@ -375,6 +429,7 @@ export const useSpotifyPlayer = () => {
         }
       }
     } catch (err) {
+      markBackendUnavailable();
       console.debug('[Spotify Polling]', err);
     } finally {
       isPollingInFlight = false;
@@ -422,12 +477,14 @@ export const useSpotifyPlayer = () => {
       return;
     }
 
-    void fetchSpotifyQueueShared(true);
-    void fetchSpotifyPlaylistsShared(true);
-
     if (!sharedPollTimer) {
+      void fetchSpotifyQueueShared(true);
+      void fetchSpotifyPlaylistsShared(true);
       void pollCurrentTrack();
       sharedPollTimer = setInterval(pollCurrentTrack, 2000);
+    } else {
+      void fetchSpotifyQueueShared(false);
+      void fetchSpotifyPlaylistsShared(false);
     }
   }, [isSpotifyConnected, pollCurrentTrack]);
 
@@ -438,6 +495,7 @@ export const useSpotifyPlayer = () => {
         activePlaylistName: null,
         activePlaylistUri: null,
         playlistTracks: [],
+        isLoadingPlaylistTracks: false,
       });
       if (catalogSnapshot.queueTracks.length > 0) {
         syncSpotifyTracksIntoStoreQueue(catalogSnapshot.queueTracks);
@@ -446,9 +504,18 @@ export const useSpotifyPlayer = () => {
     }
 
     const meta = catalogSnapshot.playlists.find((p) => p.id === playlistId);
+    emitCatalogUpdate({
+      activePlaylistId: playlistId,
+      activePlaylistName: meta?.name || 'Playlist Spotify',
+      activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
+      isLoadingPlaylistTracks: true,
+    });
     try {
       const res = await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/tracks`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        emitCatalogUpdate({ isLoadingPlaylistTracks: false });
+        return;
+      }
       const data = await res.json();
       const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
       const tracks = rawList
@@ -459,12 +526,14 @@ export const useSpotifyPlayer = () => {
         activePlaylistName: meta?.name || 'Playlist Spotify',
         activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
         playlistTracks: tracks,
+        isLoadingPlaylistTracks: false,
       });
       if (tracks.length > 0) {
         syncSpotifyTracksIntoStoreQueue(tracks);
       }
     } catch (err) {
       console.warn('[Spotify Playlist Tracks]', err);
+      emitCatalogUpdate({ isLoadingPlaylistTracks: false });
     }
   }, []);
 
@@ -480,22 +549,101 @@ export const useSpotifyPlayer = () => {
   }, [pollCurrentTrack]);
 
   const playUri = useCallback(
-    async (trackUri: string, contextUri?: string | null) => {
+    async (trackUri: string, contextUri?: string | null, fallbackUris?: string[]): Promise<boolean> => {
       try {
-        const body = contextUri
-          ? { context_uri: contextUri, offset: { uri: trackUri } }
-          : { uris: [trackUri] };
-        await spotifyFetch('/play', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
+        // 1. Construir cola ordenada desde la pista elegida para jamás borrar la lista de reproducción
+        const buildOrderedUris = (): string[] => {
+          const seen = new Set<string>();
+          const result: string[] = [];
+          const pushUri = (u?: string) => {
+            if (u && u.startsWith('spotify:track:') && !seen.has(u)) {
+              seen.add(u);
+              result.push(u);
+            }
+          };
+          pushUri(trackUri);
+
+          if (fallbackUris && fallbackUris.length > 0) {
+            const startIdx = fallbackUris.indexOf(trackUri);
+            if (startIdx >= 0) {
+              fallbackUris.slice(startIdx).forEach(pushUri);
+            } else {
+              fallbackUris.forEach(pushUri);
+            }
+          } else {
+            const sourceList =
+              catalogSnapshot.activePlaylistId && catalogSnapshot.playlistTracks.length > 0
+                ? catalogSnapshot.playlistTracks
+                : catalogSnapshot.queueTracks;
+            const uris = sourceList
+              .map((t) => t.spotifyUri || t.id)
+              .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+            const startIdx = uris.indexOf(trackUri);
+            if (startIdx >= 0) {
+              uris.slice(startIdx).forEach(pushUri);
+            } else {
+              uris.forEach(pushUri);
+            }
+          }
+          return result.slice(0, 50);
+        };
+
+        const orderedUris = buildOrderedUris();
+        const candidateContext = contextUri || catalogSnapshot.activePlaylistUri || catalogSnapshot.contextUri;
+        // Spotify solo soporta offset.uri dentro de contextos playlist o album (no artist/collection)
+        const usableContext =
+          candidateContext && /^spotify:(playlist|album):/.test(candidateContext)
+            ? candidateContext
+            : null;
+
+        const sendPlay = (body: Record<string, unknown>) =>
+          spotifyFetch('/play', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+
+        let res = await sendPlay(
+          usableContext
+            ? {
+                context_uri: usableContext,
+                offset: { uri: trackUri },
+                fallback_uris: orderedUris,
+              }
+            : { uris: orderedUris }
+        );
+
+        // Fallback cliente adicional preservando TODA la lista desde la canción elegida
+        if (!res.ok && usableContext) {
+          res = await sendPlay({ uris: orderedUris });
+        }
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          console.warn('[Spotify Play URI] Rejected:', res.status, errData);
+          if (res.status === 404) {
+            usePlayerStore
+              .getState()
+              .setAudioError('Abre Spotify en algún dispositivo para reproducir esta canción.');
+          }
+          return false;
+        }
+
+        remotePlaying = true;
         setTimeout(() => {
           void pollCurrentTrack(true);
           void fetchSpotifyQueueShared(true);
-        }, 400);
+        }, 380);
+        // Segundo sondeo ligero por si el dispositivo remoto tardó en reportar la nueva pista
+        setTimeout(() => {
+          if (lastPolledUri !== trackUri) {
+            void pollCurrentTrack(true);
+          }
+        }, 1250);
+        return true;
       } catch (err) {
         console.error('[Spotify Play URI Error]', err);
+        return false;
       }
     },
     [pollCurrentTrack]
@@ -572,8 +720,11 @@ export const useSpotifyPlayer = () => {
     activeSpotifyPlaylistName: catalog.activePlaylistName,
     activeSpotifyPlaylistUri: catalog.activePlaylistUri,
     spotifyPlaylistTracks: catalog.playlistTracks,
+    isLoadingSpotifyPlaylists: catalog.isLoadingPlaylists,
+    isLoadingSpotifyPlaylistTracks: catalog.isLoadingPlaylistTracks,
     selectSpotifyPlaylist,
-    refreshSpotifyQueue: () => fetchSpotifyQueueShared(true),
+    refreshSpotifyQueue: refreshSpotifyQueueStable,
+    refreshSpotifyPlaylists: refreshSpotifyPlaylistsStable,
     connectSpotify,
     disconnectSpotify,
     play,
