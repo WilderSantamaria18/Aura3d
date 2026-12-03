@@ -602,7 +602,7 @@ export const useSpotifyPlayer = () => {
     const nonSpotifyActive =
       storeState.currentTrack?.sourceType === 'youtube' ||
       storeState.currentTrack?.sourceType === 'local';
-    const minIntervalMs = nonSpotifyActive ? 10000 : 1200;
+    const minIntervalMs = nonSpotifyActive ? 10000 : 800;
     if (!force && now - lastPollTimestamp < minIntervalMs) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
@@ -748,7 +748,7 @@ export const useSpotifyPlayer = () => {
       void fetchSpotifyAlbumsShared(false);
       void fetchSpotifyRecentShared(false);
       void pollCurrentTrack();
-      sharedPollTimer = setInterval(pollCurrentTrack, 1500);
+      sharedPollTimer = setInterval(pollCurrentTrack, 1000);
     } else {
       void fetchSpotifyProfileShared();
       void fetchSpotifyQueueShared(false);
@@ -806,12 +806,18 @@ export const useSpotifyPlayer = () => {
       const tracks = rawList
         .map(normalizeServerSpotifyTrack)
         .filter((t): t is Track => Boolean(t));
+      const updatedPlaylists =
+        tracks.length > 0 && meta && meta.total === 0
+          ? catalogSnapshot.playlists.map((p) => (p.id === playlistId ? { ...p, total: tracks.length } : p))
+          : catalogSnapshot.playlists;
       emitCatalogUpdate({
+        playlists: updatedPlaylists,
         activePlaylistId: playlistId,
         activePlaylistName: meta?.name || 'Playlist Spotify',
         activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
         activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
         playlistTracks: tracks,
+        needsReauth: catalogSnapshot.needsReauth || Boolean(data?.requiresReauth),
         isLoadingPlaylistTracks: false,
       });
       if (tracks.length > 0) {

@@ -39,7 +39,7 @@ import { camelotWheelService, type EnergyFilterType } from '../../services/camel
 import type { Track } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 
-type SidebarTab = 'queue' | 'favorites' | 'playlists' | 'radio';
+type SidebarTab = 'queue' | 'albums' | 'favorites' | 'playlists' | 'radio';
 
 function formatTotalDuration(tracks: Track[]): string {
   const totalSecs = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -110,11 +110,14 @@ export const PlaylistSidebar: React.FC = () => {
     activeSpotifyPlaylistUri,
     activeSpotifyPlaylistHasMix,
     spotifyPlaylistTracks,
+    isLoadingSpotifyPlaylistTracks,
     spotifyAlbums,
     activeSpotifyAlbumId,
     activeSpotifyAlbumName,
     activeSpotifyAlbumUri,
     spotifyAlbumTracks,
+    isLoadingSpotifyAlbums,
+    isLoadingSpotifyAlbumTracks,
     spotifyRecentTracks,
     mixMonographEnabled,
     selectSpotifyPlaylist,
@@ -123,6 +126,7 @@ export const PlaylistSidebar: React.FC = () => {
     playSpotifyDJ,
     setMixMonographEnabled,
     refreshSpotifyQueue,
+    refreshSpotifyPlaylists,
     refreshSpotifyAlbums,
     refreshSpotifyRecent,
     connectSpotify,
@@ -131,7 +135,7 @@ export const PlaylistSidebar: React.FC = () => {
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const [queueOriginPref, setQueueOriginPref] = useState<'auto' | 'spotify' | 'local'>('auto');
-  const [spotifySection, setSpotifySection] = useState<'queue' | 'playlists' | 'albums' | 'recent'>('queue');
+  const [spotifySection, setSpotifySection] = useState<'queue' | 'playlists' | 'recent'>('queue');
   const showSpotifyQueue =
     isSpotifyConnected &&
     (queueOriginPref === 'spotify' ||
@@ -139,11 +143,8 @@ export const PlaylistSidebar: React.FC = () => {
 
   const liveSpotifyTracks = useMemo(() => {
     if (spotifySection === 'recent') return spotifyRecentTracks;
-    if (activeSpotifyAlbumId && spotifyAlbumTracks.length > 0) return spotifyAlbumTracks;
-    const base =
-      activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
-        ? spotifyPlaylistTracks
-        : spotifyQueue;
+    if (activeSpotifyPlaylistId) return spotifyPlaylistTracks;
+    const base = spotifyQueue;
     if (spotifyActive && currentTrack && !base.some((t) => isSameTrack(t, currentTrack))) {
       return [currentTrack, ...base];
     }
@@ -151,8 +152,6 @@ export const PlaylistSidebar: React.FC = () => {
   }, [
     spotifySection,
     spotifyRecentTracks,
-    activeSpotifyAlbumId,
-    spotifyAlbumTracks,
     activeSpotifyPlaylistId,
     spotifyPlaylistTracks,
     spotifyQueue,
@@ -343,6 +342,7 @@ export const PlaylistSidebar: React.FC = () => {
   const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : queue.length;
   const tabs: TabItem<SidebarTab>[] = [
     { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
+    { id: 'albums', label: 'Álbumes', count: spotifyAlbums.length, icon: <Disc3 className="w-3 h-3" /> },
     { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
     { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
     { id: 'radio', label: 'Radio', icon: <Radio className="w-3 h-3" /> },
@@ -399,13 +399,32 @@ export const PlaylistSidebar: React.FC = () => {
     );
   }, [filterQuery]);
 
+  const filteredSpotifyAlbums = useMemo(() => {
+    if (!filterQuery) return spotifyAlbums;
+    return spotifyAlbums.filter(
+      (a) =>
+        a.name.toLowerCase().includes(filterQuery) ||
+        a.artist.toLowerCase().includes(filterQuery)
+    );
+  }, [spotifyAlbums, filterQuery]);
+
+  const filteredSpotifyAlbumTracks = useMemo(() => {
+    if (!filterQuery) return spotifyAlbumTracks;
+    return spotifyAlbumTracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(filterQuery) ||
+        t.artist.toLowerCase().includes(filterQuery)
+    );
+  }, [spotifyAlbumTracks, filterQuery]);
+
   // Current active track list for telemetry
   const currentTabTracks = useMemo(() => {
     if (activeTab === 'queue') return filteredQueue;
+    if (activeTab === 'albums') return activeSpotifyAlbumId ? filteredSpotifyAlbumTracks : [];
     if (activeTab === 'favorites') return filteredFavorites;
     if (activeTab === 'playlists' && activePlaylist) return filteredPlaylistTracks;
     return [];
-  }, [activeTab, filteredQueue, filteredFavorites, activePlaylist, filteredPlaylistTracks]);
+  }, [activeTab, filteredQueue, activeSpotifyAlbumId, filteredSpotifyAlbumTracks, filteredFavorites, activePlaylist, filteredPlaylistTracks]);
 
   const isFavTrack = (trackId: string) => favorites.some((f) => f.id === trackId);
 
@@ -493,6 +512,9 @@ export const PlaylistSidebar: React.FC = () => {
               onChange={(tab) => {
                 setActiveTab(tab);
                 if (tab !== 'playlists') setSelectedPlaylistId(null);
+                if (tab === 'albums' && isSpotifyConnected && spotifyAlbums.length === 0) {
+                  void refreshSpotifyAlbums();
+                }
               }}
             />
 
@@ -503,6 +525,8 @@ export const PlaylistSidebar: React.FC = () => {
               placeholder={
                 activeTab === 'radio'
                   ? 'Buscar emisora en vivo...'
+                  : activeTab === 'albums'
+                  ? 'Buscar álbum o artista...'
                   : activeTab === 'playlists'
                   ? 'Buscar en playlists...'
                   : 'Buscar por título o artista...'
@@ -669,7 +693,7 @@ export const PlaylistSidebar: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 void refreshSpotifyQueue();
-                                void refreshSpotifyAlbums();
+                                void refreshSpotifyPlaylists();
                                 void refreshSpotifyRecent();
                               }}
                               className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
@@ -681,14 +705,13 @@ export const PlaylistSidebar: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Sub-navegación Spotify: En vivo · Playlists · Álbumes · Recientes */}
+                      {/* Sub-navegación Spotify: En vivo · Playlists · Recientes */}
                       {showSpotifyQueue && (
                         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar relative z-10">
                           {(
                             [
                               ['queue', 'En vivo'],
                               ['playlists', `Playlists (${spotifyPlaylists.length})`],
-                              ['albums', `Álbumes (${spotifyAlbums.length})`],
                               ['recent', 'Recientes'],
                             ] as const
                           ).map(([id, label]) => (
@@ -699,9 +722,8 @@ export const PlaylistSidebar: React.FC = () => {
                                 setSpotifySection(id);
                                 if (id === 'queue') {
                                   void selectSpotifyPlaylist(null);
-                                  void selectSpotifyAlbum(null);
-                                } else if (id === 'albums' && spotifyAlbums.length === 0) {
-                                  void refreshSpotifyAlbums();
+                                } else if (id === 'playlists' && spotifyPlaylists.length === 0) {
+                                  void refreshSpotifyPlaylists();
                                 } else if (id === 'recent' && spotifyRecentTracks.length === 0) {
                                   void refreshSpotifyRecent();
                                 }
@@ -721,10 +743,10 @@ export const PlaylistSidebar: React.FC = () => {
                       {showSpotifyQueue && (
                         <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
                           <span className="truncate">
-                            {activeSpotifyAlbumName
-                              ? `Álbum: ${activeSpotifyAlbumName}`
-                              : activeSpotifyPlaylistName
-                                ? `Playlist: ${activeSpotifyPlaylistName}`
+                            {activeSpotifyPlaylistName
+                              ? `Playlist: ${activeSpotifyPlaylistName}`
+                              : spotifySection === 'playlists'
+                                ? 'Selecciona una playlist de Spotify'
                                 : spotifySection === 'recent'
                                   ? 'Escuchado recientemente en Spotify'
                                   : spotifyQueueSource === 'queue'
@@ -795,84 +817,42 @@ export const PlaylistSidebar: React.FC = () => {
                           </div>
                           <div className="relative z-10 min-w-0">
                             <p className="text-[12px] font-semibold text-white truncate">{pl.name}</p>
-                            <p className="text-[10px] font-mono text-white/50">{pl.total} pistas</p>
+                            <p className="text-[10px] font-mono text-white/50">
+                              {pl.total > 0 ? `${pl.total} canciones` : 'Abrir playlist'}
+                            </p>
                           </div>
                         </button>
                       ))}
                     </div>
                   )}
 
-                  {/* Vista de Álbumes guardados de Spotify */}
-                  {showSpotifyQueue && spotifySection === 'albums' && !activeSpotifyAlbumId && (
-                    <div className="grid grid-cols-2 gap-2">
-                      {spotifyAlbums.map((alb) => (
-                        <div
-                          key={alb.id}
-                          className="liquify-card rounded-2xl p-2 flex flex-col gap-1.5 group"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void selectSpotifyAlbum(alb.id)}
-                            className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.06] cursor-pointer"
-                          >
-                            {alb.coverUrl ? (
-                              <img src={alb.coverUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center">
-                                <ListMusic className="w-6 h-6 text-white/35" />
-                              </div>
-                            )}
-                          </button>
-                          <div className="flex items-center justify-between gap-1 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => void selectSpotifyAlbum(alb.id)}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              <p className="text-[12px] font-semibold text-white truncate">{alb.name}</p>
-                              <p className="text-[10px] text-white/55 truncate">{alb.artist}</p>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void playSpotifyAlbum(alb.uri)}
-                              className="w-7 h-7 rounded-full bg-white text-[#05080f] flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform"
-                              title={`Reproducir álbum ${alb.name}`}
-                              aria-label={`Reproducir álbum ${alb.name}`}
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Botón volver cuando se inspecciona una playlist o álbum de Spotify */}
-                  {showSpotifyQueue && (activeSpotifyPlaylistId || activeSpotifyAlbumId) && (
+                  {/* Botón volver cuando se inspecciona una playlist de Spotify */}
+                  {showSpotifyQueue && activeSpotifyPlaylistId && (
                     <div className="flex items-center justify-between gap-2 px-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          void selectSpotifyPlaylist(null);
-                          void selectSpotifyAlbum(null);
-                        }}
-                        className="text-[11px] font-semibold text-white/75 hover:text-white cursor-pointer"
+                        onClick={() => void selectSpotifyPlaylist(null)}
+                        className="text-[11px] font-semibold text-white/75 hover:text-white cursor-pointer flex items-center gap-1"
                       >
-                        ← Volver a {activeSpotifyAlbumId ? 'Álbumes' : 'Playlists'}
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Volver a Playlists</span>
                       </button>
-                      {activeSpotifyAlbumUri && (
-                        <button
-                          type="button"
-                          onClick={() => void playSpotifyAlbum(activeSpotifyAlbumUri)}
-                          className="px-2.5 py-1 rounded-full bg-white text-[#05080f] text-[10.5px] font-bold cursor-pointer"
-                        >
-                          Reproducir álbum
-                        </button>
-                      )}
+                      <span className="text-[10px] font-mono text-white/50">
+                        {isLoadingSpotifyPlaylistTracks
+                          ? 'Cargando...'
+                          : `${spotifyPlaylistTracks.length} canciones`}
+                      </span>
                     </div>
                   )}
 
-                  {filteredQueue.length === 0 ? (
+                  {/* No mostrar la cola de pistas mientras el usuario explora la grilla de playlists */}
+                  {!(showSpotifyQueue && spotifySection === 'playlists' && !activeSpotifyPlaylistId) &&
+                    (showSpotifyQueue && activeSpotifyPlaylistId && isLoadingSpotifyPlaylistTracks ? (
+                      <div className="liquify-card rounded-2xl p-6 flex items-center justify-center gap-2.5 text-xs text-white/75">
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Cargando canciones de la playlist...</span>
+                      </div>
+                    ) : filteredQueue.length === 0 ? (
                     <EmptyState
                       icon={filterQuery ? Music : showSpotifyQueue ? Disc3 : Upload}
                       title={
@@ -967,6 +947,197 @@ export const PlaylistSidebar: React.FC = () => {
                         </React.Fragment>
                       );
                     })
+                  ))}
+                </div>
+              )}
+
+              {/* TAB: ÁLBUMES DE SPOTIFY (Sección dedicada aparte con sus canciones) */}
+              {activeTab === 'albums' && (
+                <div className="space-y-3">
+                  {!isSpotifyConnected ? (
+                    <div className="liquify-card rounded-2xl p-6 text-center space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/10 mx-auto flex items-center justify-center">
+                        <Disc3 className="w-6 h-6 text-white/60" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-white">Tus Álbumes de Spotify</p>
+                        <p className="text-xs text-white/55 mt-1">
+                          Conecta tu cuenta de Spotify para ver y reproducir todos tus álbumes guardados y sus canciones.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void connectSpotify()}
+                        className="px-4 py-2 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
+                      >
+                        Conectar Spotify
+                      </button>
+                    </div>
+                  ) : activeSpotifyAlbumId ? (
+                    <div className="space-y-2.5">
+                      <div className="liquify-card rounded-2xl p-3 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void selectSpotifyAlbum(null)}
+                          className="text-xs font-semibold text-white/80 hover:text-white flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                          <span>Álbumes</span>
+                        </button>
+                        <div className="min-w-0 flex-1 text-center px-1">
+                          <p className="text-xs font-semibold text-white truncate">{activeSpotifyAlbumName}</p>
+                          <p className="text-[10px] font-mono text-white/50">
+                            {isLoadingSpotifyAlbumTracks
+                              ? 'Cargando pistas...'
+                              : `${filteredSpotifyAlbumTracks.length} canciones`}
+                          </p>
+                        </div>
+                        {activeSpotifyAlbumUri && (
+                          <button
+                            type="button"
+                            onClick={() => void playSpotifyAlbum(activeSpotifyAlbumUri)}
+                            className="px-3 py-1.5 rounded-full bg-white text-[#05080f] text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer hover:bg-white/90 transition-all"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Reproducir</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {isLoadingSpotifyAlbumTracks ? (
+                        <div className="liquify-card rounded-2xl p-6 flex items-center justify-center gap-2.5 text-xs text-white/75">
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Cargando canciones del álbum...</span>
+                        </div>
+                      ) : filteredSpotifyAlbumTracks.length === 0 ? (
+                        <EmptyState
+                          icon={Disc3}
+                          title="Sin canciones disponibles"
+                          description="No se pudieron cargar las pistas de este álbum. Intenta reconectar Spotify."
+                        />
+                      ) : (
+                        filteredSpotifyAlbumTracks.map((track, idx) => {
+                          const isTrackActive = currentTrack?.id === track.id;
+                          return (
+                            <TrackItem
+                              key={`${track.id}_${idx}`}
+                              track={track}
+                              isActive={isTrackActive}
+                              isPlaying={isPlaying && isTrackActive}
+                              isFavorite={isFavTrack(track.id)}
+                              onPlay={() => {
+                                const orderedUris = filteredSpotifyAlbumTracks
+                                  .slice(idx)
+                                  .map((t) => t.spotifyUri || t.id)
+                                  .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                void playUri(
+                                  track.spotifyUri || track.id,
+                                  activeSpotifyAlbumUri,
+                                  orderedUris
+                                );
+                              }}
+                              onToggleFavorite={toggleFavorite}
+                            />
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="liquify-card rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white">Álbumes guardados</p>
+                          <p className="text-[10.5px] text-white/55">
+                            {spotifyAlbums.length > 0
+                              ? `${spotifyAlbums.length} álbumes en tu biblioteca Spotify`
+                              : 'Sincroniza o reconecta para ver tus álbumes'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {spotifyNeedsReauth && (
+                            <button
+                              type="button"
+                              onClick={() => void connectSpotify()}
+                              className="px-2.5 py-1 rounded-full bg-[#1DB954] text-[#05080f] text-[10.5px] font-bold cursor-pointer"
+                            >
+                              Reconectar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void refreshSpotifyAlbums()}
+                            className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                            title="Actualizar álbumes de Spotify"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isLoadingSpotifyAlbums ? 'animate-spin' : ''}`} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isLoadingSpotifyAlbums && spotifyAlbums.length === 0 ? (
+                        <div className="liquify-card rounded-2xl p-6 flex items-center justify-center gap-2.5 text-xs text-white/75">
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Cargando tus álbumes de Spotify...</span>
+                        </div>
+                      ) : filteredSpotifyAlbums.length === 0 ? (
+                        <EmptyState
+                          icon={Disc3}
+                          title={filterQuery ? 'Sin álbumes coincidentes' : 'Sin álbumes guardados'}
+                          description={
+                            spotifyNeedsReauth
+                              ? 'Pulsa «Reconectar» para autorizar el acceso a tu biblioteca de álbumes.'
+                              : 'Guarda álbumes en Spotify o pulsa actualizar para verlos aquí.'
+                          }
+                        />
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {filteredSpotifyAlbums.map((alb) => (
+                            <div
+                              key={alb.id}
+                              className="liquify-card rounded-2xl p-2.5 flex flex-col gap-2 group hover:bg-white/[0.07] transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => void selectSpotifyAlbum(alb.id)}
+                                className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.06] cursor-pointer"
+                              >
+                                {alb.coverUrl ? (
+                                  <img src={alb.coverUrl} alt="" className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300" loading="lazy" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <Disc3 className="w-7 h-7 text-white/35" />
+                                  </div>
+                                )}
+                                {alb.total > 0 && (
+                                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/75 text-white text-[9px] font-mono border border-white/15">
+                                    {alb.total} canciones
+                                  </span>
+                                )}
+                              </button>
+                              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void selectSpotifyAlbum(alb.id)}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <p className="text-[12px] font-semibold text-white truncate">{alb.name}</p>
+                                  <p className="text-[10.5px] text-white/55 truncate">{alb.artist}</p>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void playSpotifyAlbum(alb.uri)}
+                                  className="w-7 h-7 rounded-full bg-white text-[#05080f] flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform"
+                                  title={`Reproducir álbum ${alb.name}`}
+                                  aria-label={`Reproducir álbum ${alb.name}`}
+                                >
+                                  <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

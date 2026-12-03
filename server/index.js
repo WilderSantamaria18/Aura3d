@@ -1776,8 +1776,8 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyCurrentTrackCache.get(userId);
 
-  // Devolver respuesta en caché solo si es muy reciente (< 650 ms) avanzando progressMs con exactitud
-  if (!force && cached && now - cached.timestamp < 650) {
+  // Devolver respuesta en caché solo si es muy reciente (< 350 ms) avanzando progressMs con exactitud
+  if (!force && cached && now - cached.timestamp < 350) {
     if (cached.status === 204) return res.status(204).end();
     if (cached.data && !cached.data.isAd && cached.data.isPlaying) {
       const elapsed = Math.max(0, now - cached.timestamp);
@@ -1792,6 +1792,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(cached.status || 200).json(cached.data);
   }
 
+  const apiReqStart = Date.now();
   const result = await spotifyApiRequest(userId, '/me/player/currently-playing');
 
   if (result.status === 401) {
@@ -1831,6 +1832,10 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
 
   const { is_playing, progress_ms, item, context } = result.data;
   const capturedAt = Date.now();
+  // Compensar la mitad del RTT entre el servidor y la API de Spotify para evitar desfase acumulado
+  const spotifyHalfRttMs = is_playing ? Math.min(250, Math.max(0, Math.round((capturedAt - apiReqStart) * 0.5))) : 0;
+  const maxDurationMs = item.duration_ms || Number.MAX_SAFE_INTEGER;
+  const syncedProgressMs = Math.min(maxDurationMs, Math.max(0, (progress_ms || 0) + spotifyHalfRttMs));
   const artistsStr = item.artists ? item.artists.map((a) => a.name).join(', ') : 'Spotify Artist';
   const cover = item.album?.images?.[0]?.url || '';
 
@@ -1840,8 +1845,8 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const trackInfo = {
     isPlaying: !!is_playing,
     is_playing: !!is_playing,
-    progressMs: progress_ms || 0,
-    progress_ms: progress_ms || 0,
+    progressMs: syncedProgressMs,
+    progress_ms: syncedProgressMs,
     title: item.name || 'Sin título',
     artist: artistsStr,
     artists: artistsStr,
@@ -1876,9 +1881,13 @@ async function fetchSpotifyContextTracks(userId, contextUri, currentTrackUri) {
 
   let rawTracks = [];
   if (playlistMatch) {
-    const res = await spotifyApiRequest(userId, `/playlists/${playlistMatch[1]}/tracks?limit=50`);
+    // Spotify Web API 2026: probar /items primero y degradar a /tracks (soportando entry.item y entry.track)
+    let res = await spotifyApiRequest(userId, `/playlists/${playlistMatch[1]}/items?limit=50`);
+    if (res.status !== 200 || !Array.isArray(res.data?.items) || res.data.items.length === 0) {
+      res = await spotifyApiRequest(userId, `/playlists/${playlistMatch[1]}/tracks?limit=50`);
+    }
     if (res.status === 200 && Array.isArray(res.data?.items)) {
-      rawTracks = res.data.items.map((entry) => entry?.track).filter(Boolean);
+      rawTracks = res.data.items.map((entry) => entry?.item || entry?.track).filter(Boolean);
     }
   } else if (albumMatch) {
     const res = await spotifyApiRequest(userId, `/albums/${albumMatch[1]}`);
@@ -2034,7 +2043,8 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
             description,
             uri: p.uri || `spotify:playlist:${p.id}`,
             coverUrl: p.images?.[0]?.url || '',
-            total: p.tracks?.total || 0,
+            // Spotify Web API 2026 renombró `tracks` a `items`; leer ambos campos para no mostrar 0 canciones
+            total: Number(p.items?.total ?? p.tracks?.total ?? 0),
             hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
           };
         })
@@ -2085,7 +2095,7 @@ app.get('/api/spotify/albums', authMiddleware, async (req, res) => {
           artist: Array.isArray(a.artists) ? a.artists.map((ar) => ar.name).join(', ') : 'Artista',
           uri: a.uri || `spotify:album:${a.id}`,
           coverUrl: a.images?.[0]?.url || '',
-          total: a.total_tracks || 0,
+          total: Number(a.total_tracks ?? a.tracks?.total ?? a.items?.total ?? 0),
           releaseDate: a.release_date || '',
         }))
     : [];
@@ -2108,19 +2118,28 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
   const album = albumRes.data || {};
   const coverUrl = album.images?.[0]?.url || '';
   const albumName = album.name || '';
-  const rawTracks = Array.isArray(album.tracks?.items) ? album.tracks.items : [];
+  let rawTracks = Array.isArray(album.tracks?.items) ? album.tracks.items : [];
+  if (rawTracks.length === 0) {
+    const fallbackTracksRes = await spotifyApiRequest(userId, `/albums/${albumId}/tracks?limit=50`);
+    if (fallbackTracksRes.status === 200 && Array.isArray(fallbackTracksRes.data?.items)) {
+      rawTracks = fallbackTracksRes.data.items;
+    }
+  }
   const tracks = rawTracks
-    .filter((t) => t && t.uri)
-    .map((t) => ({
-      id: t.uri,
-      spotifyUri: t.uri,
-      title: t.name || 'Sin título',
-      artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : 'Spotify',
-      album: albumName,
-      duration: Math.round((t.duration_ms || 0) / 1000),
-      coverUrl,
-      sourceType: 'spotify',
-    }));
+    .filter((t) => t && (t.uri || t.id))
+    .map((t) => {
+      const uri = t.uri || `spotify:track:${t.id}`;
+      return {
+        id: uri,
+        spotifyUri: uri,
+        title: t.name || 'Sin título',
+        artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : 'Spotify',
+        album: albumName,
+        duration: Math.round((t.duration_ms || 0) / 1000),
+        coverUrl,
+        sourceType: 'spotify',
+      };
+    });
   res.json({ tracks, albumUri: album.uri || `spotify:album:${albumId}` });
 });
 
@@ -2241,25 +2260,51 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.json(cached.data);
   }
 
-  const result = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`);
+  // Spotify Web API 2026: probar /items, luego /tracks, y finalmente el objeto completo de la playlist
+  let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=50`);
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
-  const seen = new Set();
-  const tracks = [];
-  if (result.status === 200 && Array.isArray(result.data?.items)) {
-    for (const entry of result.data.items) {
-      const t = normalizeSpotifyTrack(entry?.track);
-      if (t && !seen.has(t.spotifyUri)) {
-        seen.add(t.spotifyUri);
-        tracks.push(t);
-      }
+  let rawEntries =
+    result.status === 200 && Array.isArray(result.data?.items) ? result.data.items : [];
+
+  if (rawEntries.length === 0) {
+    const legacyRes = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`);
+    if (legacyRes.status === 401) {
+      return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    }
+    if (legacyRes.status === 200 && Array.isArray(legacyRes.data?.items)) {
+      rawEntries = legacyRes.data.items;
+      result = legacyRes;
     }
   }
 
-  const payload = { playlistId, tracks };
-  spotifyPlaylistTracksCache.set(cacheKey, { data: payload, timestamp: now });
+  if (rawEntries.length === 0) {
+    const fullRes = await spotifyApiRequest(userId, `/playlists/${playlistId}`);
+    if (fullRes.status === 200 && fullRes.data) {
+      const fromItems = Array.isArray(fullRes.data.items?.items) ? fullRes.data.items.items : [];
+      const fromTracks = Array.isArray(fullRes.data.tracks?.items) ? fullRes.data.tracks.items : [];
+      rawEntries = fromItems.length > 0 ? fromItems : fromTracks;
+      result = fullRes;
+    }
+  }
+
+  const seen = new Set();
+  const tracks = [];
+  for (const entry of rawEntries) {
+    const candidate = entry?.item || entry?.track || entry;
+    const t = normalizeSpotifyTrack(candidate);
+    if (t && !seen.has(t.spotifyUri)) {
+      seen.add(t.spotifyUri);
+      tracks.push(t);
+    }
+  }
+
+  const payload = { playlistId, tracks, requiresReauth: result.status === 403 };
+  if (tracks.length > 0) {
+    spotifyPlaylistTracksCache.set(cacheKey, { data: payload, timestamp: now });
+  }
   res.json(payload);
 });
 

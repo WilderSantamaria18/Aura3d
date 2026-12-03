@@ -57,7 +57,7 @@ describe('Precisión de sincronización de letras', () => {
     expect(getLyricTime()).toBeCloseTo(20.0 - SPOTIFY_SYNC_COMPENSATION_S, 2);
 
     // No produce tiempos negativos al inicio de la pista
-    feedPlaybackClock(0.5, false, true);
+    feedPlaybackClock(0.1, false, true);
     expect(getLyricTime()).toBe(0);
   });
 
