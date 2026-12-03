@@ -139,6 +139,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
   // timeBased: suavizado, auto-gain y detector de bombo en función del tiempo real (no del nº de frames)
   const { getSmoothedData } = useVisualizer(0.2, { timeBased: true });
   const albumPalette = useChameleonPalette();
+  const albumPaletteRef = useRef(albumPalette);
+  useEffect(() => {
+    albumPaletteRef.current = albumPalette;
+  }, [albumPalette]);
+  const liquifyVinylMode = useAestheticStore((s) => s.liquifyVinylMode);
 
   // Logo de la canción actual: carátula propia de la canción + estilo guardado (no una sola imagen global)
   const activeLogo = useActiveLogo();
@@ -387,45 +392,40 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
       if (haloRef.current) {
         haloRef.current.style.borderRadius = borderRadius;
-        haloRef.current.style.transform = `scale(${escala}) rotate(${angle}deg)`;
+        haloRef.current.style.transform = `scale(${escala}) rotate(${angle * 0.65}deg)`;
         haloRef.current.style.display = 'block';
         if (isSunset) {
           haloRef.current.style.opacity = `${blobSettings.dhonkioOpacity ?? 0.42}`;
         } else if (isTransparentHalo || isEarLikeShape) {
-          // Halo reactivo con presencia luminosa nítida que acompaña el bajo y el kick
-          haloRef.current.style.opacity = isAudioActive ? `${0.12 + sBass * 0.28}` : '0.04';
-          haloRef.current.style.boxShadow = isAudioActive
-            ? `0 0 ${Math.round(24 + sBass * 32)}px rgba(0, 242, 254, ${0.15 + sBass * 0.25}), 0 0 ${Math.round(40 + sBass * 45)}px rgba(255, 8, 138, ${0.12 + sBass * 0.20})`
-            : 'none';
-          haloRef.current.style.backdropFilter = isAudioActive ? 'blur(12px) saturate(140%)' : 'none';
+          // Aro Fresnel óptico sutil: sigue el pulso del bajo sin dona de neón genérica
+          haloRef.current.style.opacity = isAudioActive
+            ? `${Math.min(0.78, 0.26 + sBass * 0.36 + kickEnvRef.current * 0.18)}`
+            : '0.18';
         } else {
-          haloRef.current.style.opacity = '1.0';
-          haloRef.current.style.backdropFilter = 'blur(18px) saturate(160%)';
+          haloRef.current.style.opacity = isAudioActive
+            ? `${Math.min(0.92, 0.48 + sBass * 0.34)}`
+            : '0.32';
         }
       }
 
       if (haloGlowRef.current) {
         haloGlowRef.current.style.borderRadius = borderRadius;
-        haloGlowRef.current.style.transform = `scale(${escala * 1.15}) rotate(${-angle * 0.5}deg)`;
+        haloGlowRef.current.style.transform = `scale(${escala * (1.08 + sBass * 0.08)})`;
         if (isTransparentHalo || isEarLikeShape) {
-          // Resplandor vivo y expansivo sin opacar el contenido central
-          haloGlowRef.current.style.opacity = `${isAudioActive ? 0.20 + sBass * 0.38 : 0.08}`;
-          haloGlowRef.current.style.filter = `blur(${isAudioActive ? (16 + sBass * 22) * u : 14 * u}px)`;
+          haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.68, 0.22 + sBass * 0.34 + kickEnvRef.current * 0.14) : 0.14}`;
         } else {
-          haloGlowRef.current.style.opacity = `${isAudioActive ? 0.4 + nivel * 0.4 : 0.25}`;
-          haloGlowRef.current.style.filter = `blur(${isAudioActive ? (20 + nivel * 24) * u : 18 * u}px)`;
+          haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.78, 0.32 + nivel * 0.38) : 0.22}`;
         }
       }
 
       if (auroraRef.current) {
         if (isSunset) {
           auroraRef.current.style.opacity = '0';
-        } else if (isEarLikeShape && isTransparentHalo) {
-          auroraRef.current.style.transform = `rotate(${timeSec * 8}deg) scale(${1 + sBass * 0.12})`;
-          auroraRef.current.style.opacity = isAudioActive ? `${0.15 + sEnergy * 0.35}` : '0.05';
         } else {
-          auroraRef.current.style.transform = `rotate(${timeSec * 8}deg) scale(${1 + sBass * 0.1})`;
-          auroraRef.current.style.opacity = `${isAudioActive ? 0.3 + sBass * 0.35 : 0.2}`;
+          auroraRef.current.style.transform = `rotate(${timeSec * 6}deg)`;
+          auroraRef.current.style.opacity = isAudioActive
+            ? `${Math.min(0.32, 0.10 + sEnergy * 0.18)}`
+            : '0.07';
         }
       }
 
@@ -447,10 +447,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
           // Monitoreo de FPS por frame
           recordFrameRef.current(now);
 
-          // Sacred Palette Global para Efectos Pro y Formas
+          // Sacred Palette Global para Efectos Pro y Formas (sincronizada con la portada real por defecto)
           const palette = bs.sacredPalette ?? 'neon';
-          let primaryColor = '#00F0FF';
-          let secondaryColor = '#DDB7FF';
+          const curAlbumPal = albumPaletteRef.current;
+          let primaryColor = curAlbumPal.primary || '#e2e8f0';
+          let secondaryColor = curAlbumPal.secondary || '#94a3b8';
           const activeStudioMood = useAestheticStore.getState().studioMood;
           if (activeStudioMood !== 'cover' && palette !== 'custom') {
             const m = getStudioMood(activeStudioMood);
@@ -463,7 +464,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
             primaryColor = '#FFFFFF';
             secondaryColor = '#B0C4DE';
           } else if (palette === 'lucid') {
-            primaryColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary) : (dynamicColor || '#38bdf8');
+            primaryColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary) : (dynamicColor || curAlbumPal.primary || '#38bdf8');
             secondaryColor = isLucid ? (lucidTheme.secondary || '#fb7185') : '#f4f6fb';
           } else if (palette === 'cyberpunk') {
             primaryColor = '#ff3d7f';
@@ -472,8 +473,8 @@ export const RainbowBlobVisualizer: React.FC = () => {
             primaryColor = '#34c759';
             secondaryColor = '#38bdf8';
           } else if (palette === 'custom') {
-            primaryColor = bs.haloColor1 || '#38bdf8';
-            secondaryColor = bs.haloColor2 || '#ffd166';
+            primaryColor = bs.haloColor1 || curAlbumPal.primary || '#38bdf8';
+            secondaryColor = bs.haloColor2 || curAlbumPal.secondary || '#ffd166';
           }
 
           const hwMult = hardwareMultiplier.current;
@@ -712,6 +713,75 @@ export const RainbowBlobVisualizer: React.FC = () => {
           }
 
           // ─────────────────────────────────────────────────────────────────
+          // STUDIO OPTICAL RETICLE — Anillo telemétrico de precisión (anti-genérico)
+          // ─────────────────────────────────────────────────────────────────
+          if (!isSunset) {
+            ctx.save();
+            const reticleR = baseCircleRadius * 1.075;
+            const outerTrackR = baseCircleRadius * 1.155;
+            const kickPush = kickEnvRef.current * 4.5 * u;
+
+            // Pista orbital hairline
+            ctx.beginPath();
+            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
+            ctx.lineWidth = Math.max(0.75, 0.85 * u);
+            ctx.stroke();
+
+            // Marcas cardinales + subdivisiones de relojería acústica (12 ticks)
+            const tickCount = 12;
+            const tickRot = (angle * Math.PI) / 180 * 0.18;
+            for (let ti = 0; ti < tickCount; ti++) {
+              const a = tickRot + (ti / tickCount) * Math.PI * 2;
+              const isCardinal = ti % 3 === 0;
+              const tIn = outerTrackR - (isCardinal ? 4.5 : 2.2) * u + kickPush * 0.35;
+              const tOut = outerTrackR + (isCardinal ? 5.5 : 2.2) * u + kickPush * 0.65;
+              ctx.beginPath();
+              ctx.moveTo(cx + Math.cos(a) * tIn, cy + Math.sin(a) * tIn);
+              ctx.lineTo(cx + Math.cos(a) * tOut, cy + Math.sin(a) * tOut);
+              ctx.strokeStyle = isCardinal
+                ? `rgba(255, 255, 255, ${0.24 + sBass * 0.34})`
+                : `rgba(255, 255, 255, ${0.09 + sTreble * 0.14})`;
+              ctx.lineWidth = (isCardinal ? 1.2 : 0.75) * u;
+              ctx.stroke();
+            }
+
+            // Arcos armónicos contrarrotantes (graves + medios)
+            const bassArcSpan = 0.36 + sBass * 0.85 + kickEnvRef.current * 0.25;
+            const bassStart = timeSec * 0.42;
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.lineCap = 'round';
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, reticleR + kickPush * 0.3, bassStart, bassStart + bassArcSpan);
+            ctx.strokeStyle = primaryColor;
+            ctx.globalAlpha = 0.28 + sBass * 0.48;
+            ctx.lineWidth = (1.35 + sBass * 1.1) * u;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, reticleR + kickPush * 0.3, bassStart + Math.PI, bassStart + Math.PI + bassArcSpan);
+            ctx.stroke();
+
+            const midArcSpan = 0.24 + sMids * 0.65;
+            const midStart = -timeSec * 0.28 + 0.9;
+            ctx.beginPath();
+            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, midStart, midStart + midArcSpan);
+            ctx.strokeStyle = secondaryColor;
+            ctx.globalAlpha = 0.20 + sMids * 0.40;
+            ctx.lineWidth = (1.0 + sMids * 0.85) * u;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, outerTrackR + kickPush * 0.45, midStart + Math.PI, midStart + Math.PI + midArcSpan);
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.restore();
+          }
+
+          // ─────────────────────────────────────────────────────────────────
           // EFECTO ACTIVO — catálogo minimalista (voidEffects.ts)
           // ─────────────────────────────────────────────────────────────────
           {
@@ -908,25 +978,29 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const activeVoidPrimary = isLucid ? lucidPrimaryColor || lucidTheme.primary : albumPalette.primary;
   const activeVoidSecondary = isLucid ? lucidTheme.secondary : albumPalette.secondary;
 
+  // Borde Fresnel direccional en lugar de dona conic-gradient plana
   const haloBackground = isLucid
-    ? `conic-gradient(from 0deg, ${lucidTheme.primary}, ${lucidTheme.secondary}, ${lucidTheme.primary})`
+    ? `conic-gradient(from 35deg, transparent 0deg, ${lucidTheme.primary}cc 55deg, rgba(255,255,255,0.85) 90deg, ${lucidTheme.secondary}99 140deg, transparent 210deg, ${lucidTheme.primary}66 285deg, transparent 360deg)`
     : autoMode
-    ? `conic-gradient(from 0deg, ${dynamicColor}, ${activeVoidSecondary}, ${dynamicColor}ee, ${dynamicColor})`
+    ? `conic-gradient(from 35deg, transparent 0deg, ${dynamicColor}cc 55deg, rgba(255,255,255,0.82) 95deg, ${activeVoidSecondary}88 150deg, transparent 225deg, ${dynamicColor}55 300deg, transparent 360deg)`
     : blobSettings.sacredPalette === 'custom' || (!blobSettings.isRainbowMode && (blobSettings.haloColor1 || blobSettings.haloColor2))
-    ? `conic-gradient(from 0deg, ${blobSettings.haloColor1 || activeVoidPrimary}, ${blobSettings.haloColor2 || activeVoidSecondary}, ${blobSettings.haloColor1 || activeVoidPrimary})`
-    : blobSettings.isRainbowMode
-    ? `conic-gradient(from 0deg, ${activeVoidPrimary}, ${activeVoidSecondary}, #ffffff, ${activeVoidPrimary})`
-    : `conic-gradient(${blobSettings.haloColor1 || activeVoidPrimary}, ${blobSettings.haloColor2 || activeVoidSecondary}, ${blobSettings.haloColor1 || activeVoidPrimary})`;
+    ? `conic-gradient(from 35deg, transparent 0deg, ${blobSettings.haloColor1 || activeVoidPrimary}cc 60deg, rgba(255,255,255,0.78) 105deg, ${blobSettings.haloColor2 || activeVoidSecondary}88 165deg, transparent 240deg, ${blobSettings.haloColor1 || activeVoidPrimary}55 310deg, transparent 360deg)`
+    : `conic-gradient(from 35deg, transparent 0deg, ${activeVoidPrimary}cc 55deg, rgba(255,255,255,0.86) 92deg, ${activeVoidSecondary}88 148deg, transparent 220deg, ${activeVoidPrimary}55 295deg, transparent 360deg)`;
 
-  const haloDimension = (blobSettings.haloSize || 382) * scaleU;
+  const haloGlowBackground = isLucid
+    ? `radial-gradient(circle at 50% 50%, ${lucidTheme.primary}44 0%, ${lucidTheme.secondary}26 42%, transparent 72%)`
+    : `radial-gradient(circle at 50% 50%, ${activeVoidPrimary}42 0%, ${activeVoidSecondary}22 44%, transparent 74%)`;
+
   const circleDimension = (blobSettings.circleSize || 340) * scaleU;
+  // Fresnel rim ajustado al borde de la lente (sin dona gruesa sobresaliendo)
+  const haloDimension = circleDimension + Math.round(12 * scaleU);
 
   // Render active center logo (custom image, Spotify/local track cover, or SVG vector logo)
   const renderCenterLogo = () => {
     if (isSunset) return null; // In DHONKIO mode, the void renders city + text + equalizer
 
     const activeImage = activeLogo.src;
-    const discSize = Math.round(circleDimension * 0.86);
+    const discSize = Math.round(circleDimension * (liquifyVinylMode ? 0.90 : 0.94));
 
     if (activeImage) {
       return (
@@ -934,63 +1008,56 @@ export const RainbowBlobVisualizer: React.FC = () => {
           className="relative flex items-center justify-center group cursor-pointer z-10 select-none"
           style={{ width: `${discSize}px`, height: `${discSize}px` }}
         >
-          {/* Subtle ambient bloom behind logo */}
-          <div
-            className="absolute inset-0 rounded-full pointer-events-none opacity-45 group-hover:opacity-80 transition-opacity"
-            style={{
-              backgroundImage: `url(${activeImage})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              filter: 'blur(14px)',
-              transform: 'scale(1.08)',
-            }}
-          />
-
-          {/* Crisp center circular disc with Liquify Vinyl Hub & Pause-on-Idle rotation */}
+          {/* Crisp circular optical artwork — upright by default, spins only in Vinyl mode */}
           <div
             style={{
               width: `${discSize}px`,
               height: `${discSize}px`,
               boxShadow: isLucid
-                ? `0 12px 32px rgba(0,0,0,0.82), 0 0 18px ${lucidTheme.glow}, var(--liquify-shadow)`
-                : `0 16px 40px rgba(0,0,0,0.86), 0 0 24px ${activeVoidPrimary}34, var(--liquify-shadow)`,
-              animationPlayState: isPlaying ? 'running' : 'paused',
+                ? `0 12px 34px rgba(0,0,0,0.84), 0 0 18px ${lucidTheme.glow}`
+                : `0 16px 44px rgba(0,0,0,0.88), inset 0 0 0 1px rgba(255,255,255,0.16)`,
+              animationPlayState: liquifyVinylMode && isPlaying ? 'running' : 'paused',
             }}
-            className="relative rounded-full overflow-hidden shadow-2xl animate-[spin_48s_linear_infinite] group-hover:scale-[1.02] transition-transform"
+            className={`relative rounded-full overflow-hidden transition-transform duration-300 group-hover:scale-[1.015] ${
+              liquifyVinylMode ? 'animate-[spin_42s_linear_infinite]' : ''
+            }`}
           >
             <LogoDisc src={activeImage} size={discSize} appearance={activeLogo.appearance} />
 
-            {/* Surcos sutiles de vinilo + brillo especular diagonal */}
+            {/* Reflejo óptico superior sutil (lente de cámara / cristal de zafiro) */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 rounded-full"
               style={{
-                background:
-                  'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.22) 0%, transparent 46%), repeating-radial-gradient(circle at center, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 2px, transparent 5px)',
-                boxShadow: 'var(--liquify-shadow)',
+                background: liquifyVinylMode
+                  ? 'radial-gradient(circle at 30% 22%, rgba(255,255,255,0.18) 0%, transparent 44%), repeating-radial-gradient(circle at center, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 2px, transparent 5px)'
+                  : 'linear-gradient(155deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 26%, transparent 52%, rgba(0,0,0,0.28) 100%)',
+                boxShadow: 'inset 0 1px 1.5px rgba(255,255,255,0.28), inset 0 -10px 24px rgba(0,0,0,0.42)',
               }}
             />
 
-            {/* Centro de vinilo Liquify teñido con el color dominante del álbum */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center transition-colors duration-500"
-              style={{
-                width: `${Math.max(38, Math.round(discSize * 0.24))}px`,
-                height: `${Math.max(38, Math.round(discSize * 0.24))}px`,
-                backgroundColor: activeVoidPrimary,
-                boxShadow: '0 4px 16px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.45)',
-              }}
-            >
-              <span
-                className="rounded-full bg-[#05080f] block"
+            {/* Eje central minimalista SOLO cuando el modo Vinilo está activo */}
+            {liquifyVinylMode && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center backdrop-blur-md transition-colors duration-500"
                 style={{
-                  width: `${Math.max(14, Math.round(discSize * 0.088))}px`,
-                  height: `${Math.max(14, Math.round(discSize * 0.088))}px`,
-                  boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.9), 0 0 0 1px rgba(255,255,255,0.2)',
+                  width: `${Math.max(26, Math.round(discSize * 0.14))}px`,
+                  height: `${Math.max(26, Math.round(discSize * 0.14))}px`,
+                  background: `radial-gradient(circle at 35% 30%, rgba(255,255,255,0.25), ${activeVoidPrimary}88 65%, rgba(8,10,16,0.92) 100%)`,
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(255,255,255,0.35)',
                 }}
-              />
-            </div>
+              >
+                <span
+                  className="rounded-full bg-[#05070d] block"
+                  style={{
+                    width: `${Math.max(9, Math.round(discSize * 0.05))}px`,
+                    height: `${Math.max(9, Math.round(discSize * 0.05))}px`,
+                    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.28)',
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
       );
@@ -998,27 +1065,35 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
     const activePreset = LOGO_PRESETS.find((p) => p.id === blobSettings.logoStyle) || LOGO_PRESETS[0];
     const IconComponent = activePreset.icon;
-    const iconBoxSize = Math.round(circleDimension * 0.84);
-    const iconSize = Math.max(26, Math.round(iconBoxSize * 0.46));
+    const iconBoxSize = Math.round(circleDimension * 0.86);
+    const iconSize = Math.max(26, Math.round(iconBoxSize * 0.40));
 
     return (
       <div
         style={{
           width: `${iconBoxSize}px`,
           height: `${iconBoxSize}px`,
-          borderColor: isLucid ? `${lucidTheme.primary}50` : 'rgba(255, 255, 255, 0.15)',
+          borderColor: isLucid ? `${lucidTheme.primary}45` : 'rgba(255, 255, 255, 0.10)',
+          background:
+            'radial-gradient(circle at 35% 25%, rgba(255,255,255,0.09) 0%, rgba(12,15,24,0.85) 55%, rgba(5,7,12,0.96) 100%)',
           boxShadow: isLucid
-            ? `0 0 22px rgba(0,0,0,0.8), inset 0 0 16px ${lucidTheme.glow}`
-            : '0 0 22px rgba(0,0,0,0.85), inset 0 0 16px rgba(255, 255, 255, 0.04)',
+            ? `0 12px 32px rgba(0,0,0,0.85), inset 0 0 18px ${lucidTheme.glow}`
+            : '0 14px 36px rgba(0,0,0,0.88), inset 0 1px 0 rgba(255,255,255,0.18)',
         }}
-        className="rounded-full bg-gradient-to-br from-white/[0.08] to-white/[0.02] border flex items-center justify-center transform hover:scale-105 transition-transform z-10 backdrop-blur-md"
+        className="relative rounded-full border flex items-center justify-center transform hover:scale-[1.02] transition-transform z-10"
       >
+        <div
+          aria-hidden="true"
+          className="absolute inset-[14%] rounded-full border border-white/[0.06] pointer-events-none"
+        />
         <IconComponent
           style={{
             width: `${iconSize}px`,
             height: `${iconSize}px`,
-            color: isLucid ? lucidTheme.primary : '#ffffff',
-            filter: isLucid ? `drop-shadow(0 0 10px ${lucidTheme.glow})` : 'drop-shadow(0 0 6px rgba(255,255,255,0.4))',
+            color: isLucid ? lucidTheme.primary : '#f8fafc',
+            filter: isLucid
+              ? `drop-shadow(0 0 10px ${lucidTheme.glow})`
+              : `drop-shadow(0 0 12px ${activeVoidPrimary}66)`,
           }}
           className="transition-all"
         />
@@ -1034,7 +1109,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
       className="absolute inset-0 w-full h-full overflow-hidden select-none"
       style={{
         background:
-          'radial-gradient(ellipse 68% 60% at 50% 48%, rgba(var(--album-primary-rgb), 0.10) 0%, rgba(var(--album-surface-rgb), 0.24) 54%, rgba(4, 6, 12, 0.42) 100%)',
+          'radial-gradient(circle at 50% 48%, rgba(var(--album-primary-rgb), 0.12) 0%, rgba(var(--album-surface-rgb), 0.16) 34%, rgba(5, 7, 13, 0.72) 68%, rgba(2, 4, 8, 0.92) 100%)',
       }}
     >
       {/* Contenedor Principal Circular (Z-Index: 10) */}
@@ -1065,18 +1140,19 @@ export const RainbowBlobVisualizer: React.FC = () => {
           style={{ width: `${Math.round(700 * scaleU)}px`, height: `${Math.round(700 * scaleU)}px` }}
         />
 
-        {/* Halo Glow Diffusion */}
+        {/* Atmospheric Depth Bloom (radial suave sincronizado al álbum, sin blur dinámico por frame) */}
         <div
           ref={haloGlowRef}
           className="absolute rounded-full pointer-events-none mix-blend-screen transform-gpu will-change-transform"
           style={{
-            width: `${haloDimension * 1.15}px`,
-            height: `${haloDimension * 1.15}px`,
-            background: haloBackground,
+            width: `${circleDimension * 1.48}px`,
+            height: `${circleDimension * 1.48}px`,
+            background: haloGlowBackground,
+            filter: 'blur(34px)',
           }}
         />
 
-        {/* El Halo / Blob Principal (sin backdropFilter duplicado para 60fps estables) */}
+        {/* Aro Fresnel Óptico (anillo delgado mecanizado con barrido de luz especular) */}
         <div
           ref={haloRef}
           className="absolute rounded-full pointer-events-none transform-gpu will-change-transform"
@@ -1084,69 +1160,47 @@ export const RainbowBlobVisualizer: React.FC = () => {
             width: `${haloDimension}px`,
             height: `${haloDimension}px`,
             background: haloBackground,
-            boxShadow: isLucid
-              ? `0 0 ${Math.round(35 * (blobSettings.bloomIntensity ?? 1.0))}px ${lucidTheme.glow}`
-              : `0 0 ${Math.round(36 * (blobSettings.bloomIntensity ?? 1.0))}px rgba(255, 255, 255, 0.14), 0 0 ${Math.round(64 * (blobSettings.bloomIntensity ?? 1.0))}px ${activeVoidPrimary}38`,
+            WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px))',
+            mask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px))',
+            filter: 'blur(0.4px)',
           }}
         />
 
-        {/* El Círculo Interior (The Void — lente óptica iOS 26 Liquid Glass) */}
+        {/* El Círculo Interior (The Void — Apertura Acústica de Obsidiana & Cristal de Zafiro) */}
         <div
           ref={circleRef}
           data-void-disc="true"
-          className={`relative z-10 rounded-full flex items-center justify-center transform-gpu will-change-transform overflow-hidden ${
-            isLucid
-              ? 'border'
-              : 'border border-white/[0.26] shadow-[0_28px_72px_rgba(0,0,0,0.86),inset_0_1.5px_1px_rgba(255,255,255,0.36),inset_0_-1px_1px_rgba(0,0,0,0.45)]'
-          }`}
+          className="relative z-10 rounded-full flex items-center justify-center transform-gpu will-change-transform overflow-hidden"
           style={{
             width: `${circleDimension}px`,
             height: `${circleDimension}px`,
-            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#070a16') : 'rgba(8, 10, 18, 0.72)',
+            backgroundColor: isSunset ? '#000000' : isLucid ? (lucidTheme.glassColor || '#060811') : '#06080f',
             backgroundImage: !isSunset
-              ? `radial-gradient(ellipse 68% 30% at 50% 6%, rgba(255, 255, 255, 0.24) 0%, transparent 72%), linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(8, 10, 18, 0.72) 48%, rgba(4, 6, 12, 0.90) 100%)`
+              ? 'radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06) 0%, rgba(7,9,16,0.92) 64%, rgba(3,4,8,0.99) 100%)'
               : undefined,
-            borderColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.26)',
-            backdropFilter: isSunset ? 'none' : 'blur(26px) saturate(185%)',
-            WebkitBackdropFilter: isSunset ? 'none' : 'blur(26px) saturate(185%)',
+            border: isLucid
+              ? `1px solid ${lucidTheme.borderColor}`
+              : '1px solid rgba(255, 255, 255, 0.16)',
+            boxShadow: isSunset
+              ? '0 24px 64px rgba(0, 0, 0, 0.92)'
+              : `0 28px 80px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(0,0,0,0.75), inset 0 1px 1px rgba(255, 255, 255, 0.24), inset 0 -12px 28px rgba(0, 0, 0, 0.65)`,
           }}
         >
-          {/* Hardware Ring / Bezel de precisión óptica iOS Liquid Glass */}
-          {!isSunset && (
-            <>
-              <div
-                className="absolute inset-[2.5%] rounded-full border pointer-events-none transition-colors duration-300"
-                style={{
-                  borderColor: isLucid ? `${lucidTheme.primary}45` : `${activeVoidPrimary}38`,
-                  boxShadow: isLucid
-                    ? `inset 0 0 12px ${lucidTheme.glow}`
-                    : 'inset 0 1.5px 0 rgba(255, 255, 255, 0.30)',
-                }}
-              />
-              <div
-                className="absolute inset-[5%] rounded-full border pointer-events-none"
-                style={{
-                  borderColor: isLucid ? `${lucidTheme.secondary}28` : `${activeVoidSecondary}24`,
-                }}
-              />
-            </>
-          )}
-
           {/* Reflejo cromático sutil dentro de la lente */}
           {!isSunset && (
             <div
               ref={auroraRef}
-              className="absolute inset-0 rounded-full pointer-events-none mix-blend-screen transform-gpu will-change-transform"
+              className="absolute inset-0 rounded-full pointer-events-none mix-blend-screen transform-gpu will-change-transform z-20"
               style={{
                 background: isLucid
-                  ? `radial-gradient(circle at 40% 35%, ${lucidTheme.primary}35 0%, ${lucidTheme.secondary}18 50%, transparent 80%)`
-                  : `radial-gradient(circle at 38% 28%, rgba(255, 255, 255, 0.20) 0%, ${activeVoidPrimary}24 44%, ${activeVoidSecondary}12 68%, transparent 86%)`,
-                opacity: 0.42,
+                  ? `radial-gradient(ellipse 70% 35% at 50% 8%, ${lucidTheme.primary}38 0%, transparent 72%)`
+                  : `radial-gradient(ellipse 68% 32% at 50% 6%, rgba(255, 255, 255, 0.22) 0%, ${activeVoidPrimary}18 46%, transparent 74%)`,
+                opacity: 0.16,
               }}
             />
           )}
 
-          {/* Logo Central Vectorial o Imagen Personalizada */}
+          {/* Logo Central Vectorial o Portada Óptica */}
           {renderCenterLogo()}
         </div>
       </div>
