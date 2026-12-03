@@ -163,7 +163,7 @@ export const Controls: React.FC = React.memo(() => {
             type="button"
             onClick={handleToggleMiniPlayer}
             className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
-            title={isMiniPlayerOpen ? 'Cerrar Aura Player' : 'Aura Player — Buscar en YouTube, Video y Tono'}
+            title={isMiniPlayerOpen ? 'Cerrar buscador de YouTube' : 'Buscar canciones en YouTube'}
             aria-label="Consola MiniPlayer"
             aria-pressed={isMiniPlayerOpen}
           >
@@ -252,7 +252,7 @@ export const Controls: React.FC = React.memo(() => {
           type="button"
           onClick={handleToggleMiniPlayer}
           className={`dock-btn w-8 h-8 ${isMiniPlayerOpen ? 'is-active' : 'text-white/60 hover:text-white'}`}
-          title={isMiniPlayerOpen ? 'Cerrar Aura Player' : 'Aura Player — Buscar en YouTube, Video y Tono'}
+          title={isMiniPlayerOpen ? 'Cerrar buscador de YouTube' : 'Buscar canciones en YouTube'}
           aria-label="Consola MiniPlayer"
           aria-pressed={isMiniPlayerOpen}
         >
