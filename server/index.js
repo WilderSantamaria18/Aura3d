@@ -699,7 +699,7 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
     const artist = (req.query.artist || '').toString().trim();
     const title = (req.query.title || '').toString().trim();
 
-    const cacheKey = `mix_v2_${videoId || artist + '_' + title}`.toLowerCase();
+    const cacheKey = `mix_v3_${videoId || artist + '_' + title}`.toLowerCase();
     if (ytSearchCache.has(cacheKey)) {
       return res.json(ytSearchCache.get(cacheKey));
     }
@@ -720,12 +720,12 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
       }
     }
 
-    // 2. Respaldo ligero por búsqueda solo si el Mix devolvió menos de 15 canciones
-    if (results.length < 15) {
+    // 2. Respaldo diversificado por género/artistas similares (evita llenar la cola con un solo artista)
+    if (results.length < 18) {
       if (artist && artist !== 'YouTube Stream' && artist !== 'Artista de YouTube') {
         const queries = [
           `${artist} mix radio`,
-          `${artist} canciones oficiales`,
+          `artistas similares a ${artist} mix`,
         ];
         for (const q of queries) {
           try {
@@ -736,31 +736,73 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
           } catch {}
         }
       } else if (title) {
-        const cleanT = title.replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
+        const cleanT = title.replace(/[([{].*?[)\]}]/g, '').trim();
         try {
-          const searchRes = await searchYouTubeDirect(`${cleanT} mix`);
+          const searchRes = await searchYouTubeDirect(`${cleanT} radio mix`);
           if (searchRes && searchRes.length > 0) results.push(...searchRes);
         } catch {}
       }
     }
 
-    // 3. Deduplicar preservando exactamente el orden curado del Mix de YouTube
-    const cleanTitle = title.toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
+    // 3. Deduplicar + limitar repeticiones del mismo artista (máx 2 por artista) + variedad aleatoria
+    const normArtistKey = (raw) =>
+      String(raw || '')
+        .toLowerCase()
+        .replace(/\s*-\s*topic$/i, '')
+        .replace(/\b(vevo|official|oficial|music)\b/gi, '')
+        .replace(/[^a-z0-9áéíóúñ\s]/gi, '')
+        .trim();
+
+    const cleanTitle = title.toLowerCase().replace(/[([{].*?[)\]}]/g, '').trim();
+    const seedArtistKey = normArtistKey(artist);
     const seenIds = new Set([videoId]);
     const seenTitles = new Set();
     if (cleanTitle.length > 3) seenTitles.add(cleanTitle);
-    const finalResults = [];
+
+    const artistCounts = new Map();
+    const diversified = [];
+    const overflow = [];
 
     for (const r of results) {
       if (!r || !r.id || seenIds.has(r.id)) continue;
-      const rTitleClean = (r.title || '').toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').trim();
-      if (!rTitleClean) continue;
-      if (seenTitles.has(rTitleClean)) continue;
+      const rTitleClean = (r.title || '').toLowerCase().replace(/[([{].*?[)\]}]/g, '').trim();
+      if (!rTitleClean || seenTitles.has(rTitleClean)) continue;
       seenIds.add(r.id);
       seenTitles.add(rTitleClean);
-      finalResults.push(r);
-      if (finalResults.length >= 50) break;
+
+      const aKey = normArtistKey(r.artist);
+      const count = aKey ? artistCounts.get(aKey) || 0 : 0;
+      const maxForArtist = aKey && aKey === seedArtistKey ? 2 : 2;
+      if (!aKey || count < maxForArtist) {
+        if (aKey) artistCounts.set(aKey, count + 1);
+        diversified.push(r);
+      } else {
+        overflow.push(r);
+      }
     }
+
+    // Mezcla estilo radio: mantiene las primeras 2 recomendaciones del Mix y baraja el resto evitando
+    // que dos canciones del mismo artista suenen seguidas
+    const head = diversified.slice(0, 2);
+    const tail = diversified.slice(2);
+    for (let i = tail.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [tail[i], tail[j]] = [tail[j], tail[i]];
+    }
+
+    const ordered = [...head];
+    const pool = [...tail, ...overflow.slice(0, 6)];
+    while (pool.length > 0 && ordered.length < 35) {
+      const lastArtist = normArtistKey(ordered[ordered.length - 1]?.artist);
+      const nextIdx = pool.findIndex((item) => {
+        const k = normArtistKey(item.artist);
+        return !k || k !== lastArtist;
+      });
+      const pickIdx = nextIdx >= 0 ? nextIdx : 0;
+      ordered.push(pool.splice(pickIdx, 1)[0]);
+    }
+
+    const finalResults = ordered;
 
     const payload = {
       results: finalResults,

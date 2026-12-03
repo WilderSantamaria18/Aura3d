@@ -150,33 +150,24 @@ export const MiniPlayer: React.FC = () => {
         thumbnail: item.thumbnail,
       });
 
-      // Anclar la pista elegida en la cola preservando historial inmediato (máx 10 previas)
-      const liveState = usePlayerStore.getState();
-      const prevHistory = liveState.queue
-        .slice(Math.max(0, liveState.queueIndex - 10), liveState.queueIndex + 1)
-        .filter((t) => t.id !== track.id && t.youtubeId !== item.id);
-      const baseQueue = [...prevHistory, track];
-      setQueue(baseQueue, baseQueue.length - 1);
+      // Limpiar canciones anteriores de la cola y empezar una sesión fresca con la pista elegida
+      setQueue([track], 0);
 
-      // Cargar el Mix oficial de YouTube (RD<videoId>) verificando que siga siendo la canción activa
+      // Cargar el Mix oficial de YouTube (RD<videoId>) diversificado por género/artistas similares
       fetchRelatedTracks(item.id, item.title, item.artist, item.duration).then((mixTracks) => {
         if (!mixTracks || mixTracks.length === 0) return;
         const latest = usePlayerStore.getState();
         const active = latest.currentTrack;
         if (!active || (active.id !== track.id && active.youtubeId !== item.id)) return;
 
-        const currentIdx = latest.queue.findIndex(
-          (t) => t.id === active.id || (Boolean(active.youtubeId) && t.youtubeId === active.youtubeId)
-        );
-        const prefix = currentIdx >= 0 ? latest.queue.slice(0, currentIdx + 1) : [active];
-        const existingIds = new Set(prefix.flatMap((t) => [t.id, t.youtubeId].filter(Boolean)));
+        const existingIds = new Set([active.id, active.youtubeId, item.id].filter(Boolean));
         const freshMix = mixTracks.filter(
           (r) => !existingIds.has(r.id) && !(r.youtubeId && existingIds.has(r.youtubeId))
         );
         if (freshMix.length > 0) {
           usePlayerStore.setState({
-            queue: [...prefix, ...freshMix],
-            queueIndex: prefix.length - 1,
+            queue: [active, ...freshMix],
+            queueIndex: 0,
           });
         }
       });
