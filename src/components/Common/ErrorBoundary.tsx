@@ -38,8 +38,20 @@ export class ErrorBoundary extends Component<Props, State> {
     telemetryService.captureError(error, errorInfo.componentStack || undefined);
   }
 
-  private handleReset = () => {
+  private handleReset = async () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+    } catch {
+      /* ignorar restricciones de entorno */
+    }
     window.location.reload();
   };
 

@@ -19,17 +19,20 @@ export default defineConfig({
       injectRegister: 'auto',
       manifest: false, // Uses public/manifest.json
       workbox: {
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
         runtimeCaching: [
           {
-            urlPattern: ({ request }) => request.destination === 'style' || request.destination === 'script' || request.destination === 'worker',
+            urlPattern: ({ request }) => request.destination === 'style' || request.destination === 'worker',
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'aura3d-static-resources',
+              cacheName: 'aura3d-static-resources-v2',
               expiration: {
                 maxEntries: 60,
-                maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+                maxAgeSeconds: 7 * 24 * 60 * 60,
               },
             },
           },
