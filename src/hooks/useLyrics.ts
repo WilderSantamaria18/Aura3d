@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { EnhancedLyricsData, EnhancedLyricLine } from '../types/lyrics';
 import { lyricsPipeline, type LyricsStatus } from '../services/lyrics/lyricsPipeline';
 import { fetchYouTubeCaptions } from '../services/lyrics/youtubeCaptions';
+import { CUSTOM_SYNC_EVENT, getCustomSyncForTrack } from '../services/lyrics/customSync';
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
 import { parseEnhancedLRC } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
@@ -23,6 +24,10 @@ export interface UseLyricsResult {
   activeLine: EnhancedLyricLine | null;
   /** Metadatos ya normalizados (título limpio y artista fiable). */
   metadata: NormalizedMusicMetadata | null;
+  /** `true` si la pista está usando una letra creada/sincronizada manualmente. */
+  hasCustomLyrics: boolean;
+  /** Crédito opcional («Sincronizado por…») si la letra es personalizada. */
+  customCredit: string | null;
   loadLrcFile: (file: File) => void;
   setLyricsData: (data: EnhancedLyricsData) => void;
   /** Vuelve a consultar ignorando la caché (y el estado negativo). */
@@ -34,8 +39,18 @@ export const useLyrics = (): UseLyricsResult => {
   const [lyricsData, setLyricsData] = useState<EnhancedLyricsData>(EMPTY_LYRICS);
   const [status, setStatus] = useState<LyricsStatus>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [hasCustomLyrics, setHasCustomLyrics] = useState(false);
+  const [customCredit, setCustomCredit] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [customSyncVersion, setCustomSyncVersion] = useState(0);
   const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onCustomSyncChanged = () => setCustomSyncVersion((v) => v + 1);
+    window.addEventListener(CUSTOM_SYNC_EVENT, onCustomSyncChanged);
+    return () => window.removeEventListener(CUSTOM_SYNC_EVENT, onCustomSyncChanged);
+  }, []);
 
   // Metadatos normalizados: título sin decoradores de YouTube y artista fiable.
   // La clave se calcula sobre los datos normalizados, de modo que el parche de
@@ -70,8 +85,24 @@ export const useLyrics = (): UseLyricsResult => {
       setLyricsData(EMPTY_LYRICS);
       setStatus('idle');
       setStatusMessage(null);
+      setHasCustomLyrics(false);
+      setCustomCredit(null);
       return;
     }
+
+    // 0. Letra personalizada creada/sincronizada por el usuario en Aura3D (prioridad máxima)
+    const customSync = getCustomSyncForTrack(currentTrack, metadata);
+    if (customSync && customSync.lyrics.lines.length > 0) {
+      setLyricsData(customSync.lyrics);
+      setStatus('loaded');
+      setStatusMessage(null);
+      setHasCustomLyrics(true);
+      setCustomCredit(customSync.credit ?? null);
+      return;
+    }
+
+    setHasCustomLyrics(false);
+    setCustomCredit(null);
 
     // 1. Letra propia de la pista (LRC incrustado): no hay red ni estados de carga.
     if (lrcContent) {
@@ -156,7 +187,7 @@ export const useLyrics = (): UseLyricsResult => {
     return () => {
       controller.abort();
     };
-  }, [lookupKey, reloadToken]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
+  }, [lookupKey, reloadToken, customSyncVersion]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
 
   const retry = useCallback(() => {
     // `reloadToken > 0` fuerza la consulta en el efecto (ignora caché positiva y negativa).
@@ -212,6 +243,8 @@ export const useLyrics = (): UseLyricsResult => {
     activeLineIndex,
     activeLine,
     metadata,
+    hasCustomLyrics,
+    customCredit,
     loadLrcFile,
     setLyricsData,
     retry,

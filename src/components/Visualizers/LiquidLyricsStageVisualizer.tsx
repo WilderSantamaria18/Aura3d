@@ -8,6 +8,7 @@ import {
   EyeOff,
   Mic,
   MicOff,
+  PenLine,
   Play,
   RefreshCw,
   Rows2,
@@ -30,6 +31,7 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
+import { LyricsSyncEditorModal } from '../Lyrics/LyricsSyncEditorModal';
 import { IOS_EASE } from '../../motion/iosSprings';
 import type { EnhancedLyricLine } from '../../types/lyrics';
 
@@ -136,6 +138,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     isLoading,
     status: lyricsStatus,
     statusMessage: lyricsStatusMessage,
+    hasCustomLyrics,
+    customCredit,
     retry: retryLyrics,
   } = useLyrics();
 
@@ -156,6 +160,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const [videoLayout, setVideoLayout] = useState<VideoLayoutId>('split');
   const [controlsHidden, setControlsHidden] = useState(false);
   const [videoControlsAwake, setVideoControlsAwake] = useState(true);
+  const [isSyncEditorOpen, setIsSyncEditorOpen] = useState(false);
   const controlsHoverRef = useRef(false);
   const videoControlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -208,7 +213,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const isCinemaVideo = isInlineVideoActive && effectiveVideoLayout === 'cinema';
   const isStackedVideo = isInlineVideoActive && effectiveVideoLayout === 'stacked';
   const isCentered = stageAlign === 'center' || !showSleeve || isStackedVideo;
-  const videoObscuredByPanel = isSidebarOpen || isVisualizerSettingsOpen || isMiniPlayerOpen;
+  const videoObscuredByPanel =
+    isSidebarOpen || isVisualizerSettingsOpen || isMiniPlayerOpen || isSyncEditorOpen;
 
   // Auto-ocultar controles tras 3.2s de inactividad cuando el video está activo
   const scheduleVideoControlsHide = useCallback(() => {
@@ -642,6 +648,22 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         </button>
       )}
 
+      {currentTrack && (
+        <button
+          type="button"
+          onClick={() => setIsSyncEditorOpen(true)}
+          title={hasCustomLyrics ? 'Editar letra sincronizada' : 'Crear o sincronizar letra'}
+          aria-label={hasCustomLyrics ? 'Editar letra sincronizada' : 'Crear o sincronizar letra'}
+          className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+            hasCustomLyrics
+              ? 'ios-pill-active'
+              : 'bg-white/[0.07] hover:bg-white/[0.15] text-white/80 hover:text-white'
+          }`}
+        >
+          <PenLine className="w-3.5 h-3.5" />
+        </button>
+      )}
+
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
@@ -737,15 +759,25 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 <p className="font-editorial-serif italic text-lg text-white/62 mt-1.5">
                   {lyricsStatus === 'temporarily_unavailable'
                     ? 'El proveedor de letras está ocupado; puedes reintentar en unos segundos.'
-                    : 'Reproduce otra canción o importa un archivo .LRC.'}
+                    : 'Crea y sincroniza la letra al instante o importa un archivo .LRC.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+                {currentTrack && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSyncEditorOpen(true)}
+                    className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
+                  >
+                    <PenLine className="w-3.5 h-3.5" />
+                    <span>Crear letra</span>
+                  </button>
+                )}
                 {lyricsStatus === 'temporarily_unavailable' && retryLyrics && (
                   <button
                     type="button"
                     onClick={retryLyrics}
-                    className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
+                    className="px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Reintentar</span>
@@ -755,7 +787,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleToggleInlineVideo(true)}
-                    className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold flex items-center gap-2 cursor-pointer ios-press"
+                    className="px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
                   >
                     <Video className="w-3.5 h-3.5" />
                     <span>Ver video</span>
@@ -893,6 +925,15 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 </React.Fragment>
               );
             })}
+            {customCredit && (
+              <p
+                className={`pt-4 text-xs font-editorial-serif italic text-white/40 ${
+                  isCentered ? 'text-center' : 'text-center md:text-left px-6'
+                }`}
+              >
+                Sincronizado por {customCredit}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -1044,6 +1085,13 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           {renderLyricsScroller(false)}
         </div>
       )}
+
+      {/* Estudio de creación y sincronización manual de letras (Liquid-Lyrics CustomSync) */}
+      <LyricsSyncEditorModal
+        isOpen={isSyncEditorOpen}
+        onClose={() => setIsSyncEditorOpen(false)}
+        existingLyrics={lyricsData}
+      />
     </div>
   );
 };
