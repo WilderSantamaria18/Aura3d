@@ -38,6 +38,8 @@ import type { EnhancedLyricLine } from '../../types/lyrics';
 type StageFontId = 'editorial' | 'serif' | 'mono';
 type VideoLayoutId = 'split' | 'stacked' | 'cinema';
 
+const EMPTY_ENHANCED_LINES: EnhancedLyricLine[] = [];
+
 const STAGE_FONTS: { id: StageFontId; label: string; className: string }[] = [
   { id: 'editorial', label: 'Editorial', className: 'll-font-editorial' },
   { id: 'serif', label: 'Poema', className: 'll-font-serif' },
@@ -134,6 +136,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const {
     lyricsData,
+    setLyricsData,
     loadLrcFile,
     isLoading,
     status: lyricsStatus,
@@ -182,17 +185,19 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const fontClass = STAGE_FONTS.find((f) => f.id === stageFont)?.className || 'll-font-editorial';
 
   const lyrics = lyricsData.lines;
+  const isSyncedLyrics = Boolean(lyricsData.synced && lyrics.length > 0);
   const enhancedLines = lyrics as unknown as EnhancedLyricLine[];
+  const syncedEnhancedLines = isSyncedLyrics ? enhancedLines : EMPTY_ENHANCED_LINES;
   const syncRoots = useMemo(() => [scrollerRef], []);
-  const { activeLineIndex } = useLyricSync(enhancedLines, syncRoots);
+  const { activeLineIndex } = useLyricSync(syncedEnhancedLines, syncRoots);
   const liquidModel = useLiquidLyricsEngine(
-    enhancedLines,
+    syncedEnhancedLines,
     activeLineIndex,
-    isPlaying,
+    isPlaying && isSyncedLyrics,
     syncRoots,
     'fullscreen'
   );
-  const activeIndex = activeLineIndex >= 0 ? activeLineIndex : 0;
+  const activeIndex = isSyncedLyrics && activeLineIndex >= 0 ? activeLineIndex : 0;
 
   const title = currentTrack?.title || 'Sin pista en reproducción';
   const artist = currentTrack?.artist || '';
@@ -266,14 +271,19 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     ? videoControlsAwake && !controlsHidden
     : !controlsHidden;
 
-  // Resincronizar el portal de YouTube cada vez que cambia el layout del video o visibilidad
+  // Resincronizar el portal de YouTube en varios puntos de la transición al cambiar layout o cerrar el editor
   useEffect(() => {
     if (!isInlineVideoActive) return;
-    const t = window.setTimeout(() => {
-      window.dispatchEvent(new Event('aura:sync-yt-slot'));
-    }, 120);
-    return () => window.clearTimeout(t);
-  }, [isInlineVideoActive, effectiveVideoLayout, showSleeve]);
+    const syncNow = () => window.dispatchEvent(new Event('aura:sync-yt-slot'));
+    const t1 = window.setTimeout(syncNow, 60);
+    const t2 = window.setTimeout(syncNow, 240);
+    const t3 = window.setTimeout(syncNow, 480);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [isInlineVideoActive, effectiveVideoLayout, showSleeve, isSyncEditorOpen, lyrics.length]);
 
   // Romanización / Furigana bajo demanda para la ventana visible alrededor del verso activo
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
@@ -302,16 +312,16 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     };
   }, [activeIndex, romanizationMode, lyrics]);
 
-  // Auto-scroll suave exponencial hacia el verso activo
+  // Auto-scroll suave exponencial hacia el verso activo (solo cuando las letras están sincronizadas)
   useEffect(() => {
-    if (!lyricsAutoScroll || isSeekingRef.current || isUserScrolling || isCinemaVideo) return;
+    if (!isSyncedLyrics || !lyricsAutoScroll || isSeekingRef.current || isUserScrolling || isCinemaVideo) return;
     const scroller = scrollerRef.current;
     if (!scroller || lyrics.length === 0) return;
     const targetEl = scroller.querySelector<HTMLElement>(`[data-stage-line="${activeIndex}"]`);
     if (targetEl) {
       smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 760);
     }
-  }, [activeIndex, lyricsAutoScroll, isUserScrolling, lyrics.length, isCinemaVideo, isStackedVideo]);
+  }, [isSyncedLyrics, activeIndex, lyricsAutoScroll, isUserScrolling, lyrics.length, isCinemaVideo, isStackedVideo]);
 
   useEffect(() => {
     return () => {
@@ -723,7 +733,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   /** Bloque de letras Liquid-Lyrics */
   const renderLyricsScroller = (compactStacked = false) => (
-    <div className="relative flex-1 w-full h-full min-h-0 flex flex-col">
+    <div className="relative flex-1 min-w-0 w-full h-full min-h-0 flex flex-col overflow-hidden">
       <div
         ref={scrollerRef}
         onWheel={handleManualScroll}
@@ -809,50 +819,62 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             {liquidModel.interludes.has(-1) && renderLiquidInterlude('interlude-intro', isCentered)}
 
             {lyrics.map((line, index) => {
-              const isActive = index === activeIndex && activeLineIndex >= 0;
-              const isPast = activeLineIndex >= 0 && index < activeIndex;
+              const isActive = isSyncedLyrics && index === activeIndex && activeLineIndex >= 0;
+              const isPast = isSyncedLyrics && activeLineIndex >= 0 && index < activeIndex;
               const isHovered = hoveredLineIndex === index;
-              const distance = activeLineIndex >= 0 ? Math.abs(index - activeIndex) : Math.abs(index);
-              const lineModel = liquidModel.lineModels[index];
-              const hasLiquidWords = Boolean(lineModel && lineModel.words.length > 0);
-              const afterInterlude = liquidModel.interludes.get(index);
+              const distance = isSyncedLyrics
+                ? activeLineIndex >= 0
+                  ? Math.abs(index - activeIndex)
+                  : Math.abs(index)
+                : 0;
+              const lineModel = isSyncedLyrics ? liquidModel.lineModels[index] : undefined;
+              const hasLiquidWords = Boolean(isSyncedLyrics && lineModel && lineModel.words.length > 0);
+              const afterInterlude = isSyncedLyrics ? liquidModel.interludes.get(index) : undefined;
               const computedBlur =
-                isActive || isHovered ? 0 : Math.min(3.6, distance * 1.05 * stageBlur);
+                !isSyncedLyrics || isActive || isHovered
+                  ? 0
+                  : Math.min(3.6, distance * 1.05 * stageBlur);
 
               return (
-                <React.Fragment key={index}>
+                <React.Fragment key={`${index}-${line.time}`}>
                   <div
                     data-stage-line={index}
                     data-ll-line={index}
                     role="listitem"
                     tabIndex={0}
                     aria-current={isActive ? 'true' : undefined}
-                    onClick={() => handleSeek(line.time)}
+                    onClick={() => {
+                      if (isSyncedLyrics) handleSeek(line.time);
+                    }}
                     onMouseEnter={() => setHoveredLineIndex(index)}
                     onMouseLeave={() => setHoveredLineIndex(null)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
+                      if (isSyncedLyrics && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
                         handleSeek(line.time);
                       }
                     }}
-                    className={`ll-line group relative cursor-pointer py-2.5 sm:py-3 px-4 sm:px-6 rounded-3xl ${
+                    className={`ll-line group relative ${isSyncedLyrics ? 'cursor-pointer' : ''} py-2.5 sm:py-3 px-4 sm:px-6 rounded-3xl ${
                       isCentered ? 'll-line--centered' : ''
                     } ${
-                      isActive
-                        ? 'll-line--active'
-                        : isPast
-                          ? 'll-line--past'
-                          : 'll-line--future'
+                      !isSyncedLyrics
+                        ? 'll-line--static'
+                        : isActive
+                          ? 'll-line--active'
+                          : isPast
+                            ? 'll-line--past'
+                            : 'll-line--future'
                     } ${isHovered && !isActive ? 'bg-white/[0.045]' : ''}`}
                     style={{
-                      '--ll-line-opacity': isActive
-                        ? 1
-                        : isHovered
-                          ? 0.92
-                          : Math.max(0.18, 0.72 - distance * 0.15),
+                      '--ll-line-opacity': !isSyncedLyrics
+                        ? 0.9
+                        : isActive
+                          ? 1
+                          : isHovered
+                            ? 0.92
+                            : Math.max(0.18, 0.72 - distance * 0.15),
                       '--ll-line-blur': `${computedBlur.toFixed(2)}px`,
-                      willChange: distance <= 2 || isHovered ? 'filter, opacity, transform' : 'auto',
+                      willChange: isSyncedLyrics && (distance <= 2 || isHovered) ? 'filter, opacity, transform' : 'auto',
                     } as React.CSSProperties}
                   >
                     {isHovered && (
@@ -896,7 +918,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                           ))}
                         </ruby>
                       </h2>
-                    ) : hasLiquidWords ? (
+                    ) : hasLiquidWords && lineModel ? (
                       <h2 className="ll-verse--stage">
                         {renderLiquidWords(lineModel.words, isActive, isPast)}
                       </h2>
@@ -1091,6 +1113,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         isOpen={isSyncEditorOpen}
         onClose={() => setIsSyncEditorOpen(false)}
         existingLyrics={lyricsData}
+        onSaved={(savedLyrics) => {
+          setLyricsData(savedLyrics);
+          setIsUserScrolling(false);
+        }}
       />
     </div>
   );

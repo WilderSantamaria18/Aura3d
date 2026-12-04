@@ -379,14 +379,19 @@ export function draftToEnhancedLyrics(draft: EditorDraft): EnhancedLyricsData {
     ) {
       const explicitEndMs =
         line.end != null ? Math.max(line.end, startMs + MIN_LINE_MS) : endMs;
+      let prevStartMs = startMs;
+      const monotonicStarts = line.tokens.map((token) => {
+        const s = clamp(Math.max(token.start ?? prevStartMs, prevStartMs), startMs, explicitEndMs);
+        prevStartMs = s;
+        return s;
+      });
       words = line.tokens.map((token, ti) => {
-        const rawStart = token.start ?? startMs;
-        const wStart = clamp(rawStart, startMs, explicitEndMs);
-        const rawNext = line.tokens[ti + 1]?.start ?? explicitEndMs;
+        const wStart = monotonicStarts[ti];
+        const rawNext = monotonicStarts[ti + 1] ?? explicitEndMs;
         const wEnd =
           ti === line.tokens.length - 1
-            ? explicitEndMs
-            : clamp(Math.max(rawNext, wStart + 40), startMs, explicitEndMs);
+            ? Math.max(explicitEndMs, wStart + 60)
+            : clamp(Math.max(rawNext, wStart + 40), startMs, Math.max(explicitEndMs, wStart + 60));
         return {
           text: token.text,
           startTime: wStart / 1000,

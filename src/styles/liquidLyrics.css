@@ -96,7 +96,8 @@
   letter-spacing: var(--ll-track-display, -0.032em);
   font-weight: var(--ll-weight-idle, 600);
   text-wrap: balance;
-  max-width: 22ch;
+  overflow-wrap: break-word;
+  max-width: min(22ch, 100%);
   transition:
     font-weight 260ms ease,
     letter-spacing 320ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -105,7 +106,7 @@
 .ll-line--centered .ll-verse--stage {
   margin-left: auto;
   margin-right: auto;
-  max-width: 24ch;
+  max-width: min(24ch, 100%);
 }
 
 .ll-line--active .ll-verse--stage {
@@ -166,6 +167,13 @@
 
 .ll-line--past {
   opacity: var(--ll-line-opacity, 0.26);
+}
+
+.ll-line--static {
+  opacity: 0.9 !important;
+  filter: none !important;
+  transform: none !important;
+  cursor: default;
 }
 
 /* ── Sílaba / Palabra con llenado líquido progresivo (clip-text) ── */
@@ -283,7 +291,13 @@
   -webkit-text-fill-color: var(--ll-fill-bright);
 }
 
-.ll-word.ll-future .ll-letter,
+.ll-line--active .ll-word.ll-future .ll-letter {
+  --ll-letter-progress: -20;
+  background: none;
+  -webkit-text-fill-color: var(--ll-fill-dim);
+  filter: none;
+}
+
 .ll-line--future .ll-letter {
   --ll-letter-progress: -20;
   background: none;

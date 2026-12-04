@@ -173,6 +173,39 @@ export function useLiquidLyricsEngine(
     const liftPeak = variant === 'fullscreen' ? 6.5 : 4.2;
     const dotLiftPeak = variant === 'fullscreen' ? 9 : 5.5;
 
+    const resetLineNode = (lineEl: HTMLElement) => {
+      lineEl.classList.remove('ll-line--glow');
+      const wordEls = lineEl.querySelectorAll<HTMLElement>('[data-ll-word]');
+      for (let wi = 0; wi < wordEls.length; wi++) {
+        const wEl = wordEls[wi];
+        wEl.classList.remove('ll-singing');
+        wEl.style.removeProperty('--ll-syl-progress');
+        wEl.style.removeProperty('--ll-glow');
+        if (wEl.style.transform) wEl.style.transform = '';
+      }
+      const letterEls = lineEl.querySelectorAll<HTMLElement>('[data-ll-letter]');
+      for (let li = 0; li < letterEls.length; li++) {
+        const lEl = letterEls[li];
+        lEl.style.removeProperty('--ll-letter-progress');
+        lEl.style.removeProperty('--ll-glow');
+        if (lEl.style.transform) lEl.style.transform = '';
+      }
+    };
+
+    // Limpiar cualquier estilo imperativo residual de líneas anteriores al cambiar de verso o modelo
+    for (const rootRef of roots) {
+      const root = rootRef.current;
+      if (!root) continue;
+      const staleNodes = root.querySelectorAll<HTMLElement>('[data-ll-line]');
+      for (let i = 0; i < staleNodes.length; i++) {
+        const el = staleNodes[i];
+        const idx = Number(el.getAttribute('data-ll-line'));
+        if (idx !== activeLineIndex) {
+          resetLineNode(el);
+        }
+      }
+    }
+
     let rafId = 0;
 
     const paint = () => {

@@ -22,7 +22,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
-import { getPlaybackTime } from '../../services/playbackClock';
+import { getLyricTime } from '../../hooks/useLyricSync';
 import {
   buildCustomSyncTrackMeta,
   buildTapTargets,
@@ -60,6 +60,7 @@ interface LyricsSyncEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
   existingLyrics?: EnhancedLyricsData;
+  onSaved?: (lyrics: EnhancedLyricsData) => void;
 }
 
 function formatClockMs(ms: number): string {
@@ -206,6 +207,7 @@ export const LyricsSyncEditorModal: React.FC<LyricsSyncEditorModalProps> = ({
   isOpen,
   onClose,
   existingLyrics,
+  onSaved,
 }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
 
@@ -217,6 +219,7 @@ export const LyricsSyncEditorModal: React.FC<LyricsSyncEditorModalProps> = ({
           track={currentTrack}
           onClose={onClose}
           existingLyrics={existingLyrics}
+          onSaved={onSaved}
         />
       )}
     </AnimatePresence>
@@ -227,12 +230,14 @@ interface LyricsSyncEditorDialogProps {
   track: NonNullable<ReturnType<typeof usePlayerStore.getState>['currentTrack']>;
   onClose: () => void;
   existingLyrics?: EnhancedLyricsData;
+  onSaved?: (lyrics: EnhancedLyricsData) => void;
 }
 
 const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
   track: currentTrack,
   onClose,
   existingLyrics,
+  onSaved,
 }) => {
   const { isPlaying, duration, isSpotifyConnected } = usePlayerStore(
     useShallow((s) => ({
@@ -259,7 +264,7 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
   const [cursor, setCursor] = useState(initial.cursor);
   const [hasSavedCustom, setHasSavedCustom] = useState(initial.hasSavedCustom);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
-  const [liveMs, setLiveMs] = useState(() => Math.max(0, Math.round(getPlaybackTime() * 1000)));
+  const [liveMs, setLiveMs] = useState(() => Math.max(0, Math.round(getLyricTime() * 1000)));
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const syncListRef = useRef<HTMLDivElement>(null);
@@ -272,10 +277,10 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
     feedbackTimerRef.current = setTimeout(() => setFeedback(null), 3200);
   }, []);
 
-  // Reloj fluido (~20 Hz) para la barra de transporte y la vista previa
+  // Reloj fluido (~20 Hz) usando exactamente el mismo reloj (`getLyricTime`) que el visualizador
   useEffect(() => {
     const id = window.setInterval(() => {
-      setLiveMs(Math.max(0, Math.round(getPlaybackTime() * 1000)));
+      setLiveMs(Math.max(0, Math.round(getLyricTime() * 1000)));
     }, 50);
     return () => window.clearInterval(id);
   }, []);
@@ -394,7 +399,8 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
     if (!draft) return;
     const target = targets[cursor];
     if (!target) return;
-    const nowMs = Math.max(0, Math.round(getPlaybackTime() * 1000));
+    // Usar exactamente `getLyricTime()` para que las marcas coincidan al milisegundo con el visualizador
+    const nowMs = Math.max(0, Math.round(getLyricTime() * 1000));
     setDraft((prev) => (prev ? applyTargetTime(prev, target, nowMs) : prev));
     setCursor((prev) => Math.min(targets.length - 1, prev + 1));
   }, [draft, targets, cursor]);
@@ -487,13 +493,14 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
       return;
     }
     try {
-      saveCustomSync(working);
+      const stored = saveCustomSync(working);
       setHasSavedCustom(true);
+      onSaved?.(stored.lyrics);
       onClose();
     } catch {
       showFeedback('No se pudo guardar (almacenamiento lleno).', 'error');
     }
-  }, [draft, stage, rawText, commitTextIntoDraft, showFeedback, onClose]);
+  }, [draft, stage, rawText, commitTextIntoDraft, showFeedback, onSaved, onClose]);
 
   const handleDeleteSaved = useCallback(() => {
     if (!draft) return;
