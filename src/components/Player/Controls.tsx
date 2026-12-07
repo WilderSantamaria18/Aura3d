@@ -259,9 +259,21 @@ export const Controls: React.FC = React.memo(() => {
           <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight">
             {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
           </h4>
-          <p className="font-editorial-serif italic text-white/70 text-[14px] truncate mt-0.5 leading-tight">
-            {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
-          </p>
+          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+            <p className="font-editorial-serif italic text-white/70 text-[13.5px] truncate leading-tight">
+              {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
+            </p>
+            {qualityBadge && (
+              <button
+                type="button"
+                onClick={() => usePlayerStore.getState().setEqualizerOpen(true)}
+                className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75 hover:text-white hover:bg-white/[0.14] transition-colors cursor-pointer"
+                title="Calidad de audio activa — abrir Ecualizador y Perfiles"
+              >
+                {qualityBadge}
+              </button>
+            )}
+          </div>
         </div>
 
         {currentTrack && (
@@ -364,64 +376,57 @@ export const Controls: React.FC = React.memo(() => {
         </div>
       </div>
 
-      {/* Volumen, Radio, Calidad, Video Musical (Spotify Premium) y buscador iOS Liquid Glass */}
-      <div className="hidden sm:flex justify-end items-center gap-2">
-        <VolumeControl compact />
-        {qualityBadge && (
+      {/* Acciones derecha — cápsula simétrica iOS Liquid Glass */}
+      <div className="hidden sm:flex justify-end items-center min-w-0">
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.055] border border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-10px_rgba(0,0,0,0.65)]">
+          <VolumeControl compact />
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={() => void handleStartTrackRadio()}
+              disabled={isStartingRadio}
+              className="dock-btn w-8 h-8 rounded-full text-white/70 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
+              title="Iniciar Radio similar a esta canción"
+              aria-label="Radio desde esta canción"
+            >
+              {isStartingRadio ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Radio className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+          {spotifyActive && isSpotifyPremium && currentTrack && (
+            <button
+              type="button"
+              onClick={() => void handleOpenSpotifyVideo()}
+              disabled={isOpeningVideo}
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
+              title="Ver video musical de esta canción (Spotify Premium)"
+              aria-label="Ver video musical"
+            >
+              {isOpeningVideo ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Tv className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => usePlayerStore.getState().setEqualizerOpen(true)}
-            className="hidden lg:inline-flex items-center px-2 h-7 rounded-full border border-white/[0.12] bg-white/[0.05] text-[9px] font-mono font-bold tracking-wider text-white/75 hover:text-white hover:bg-white/[0.12] transition-all"
-            title="Calidad de audio activa — abrir Ecualizador y Perfiles"
+            onClick={handleToggleMiniPlayer}
+            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all ${
+              isMiniPlayerOpen
+                ? 'is-active bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
+                : 'text-white/75 hover:text-white hover:bg-white/[0.1]'
+            }`}
+            title={isMiniPlayerOpen ? 'Cerrar buscador' : 'Buscar en YouTube y Spotify'}
+            aria-label="Buscador de música"
+            aria-pressed={isMiniPlayerOpen}
           >
-            {qualityBadge}
+            <Search className="w-3.5 h-3.5" />
           </button>
-        )}
-        {currentTrack && (
-          <button
-            type="button"
-            onClick={() => void handleStartTrackRadio()}
-            disabled={isStartingRadio}
-            className="dock-btn w-9 h-9 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-white/75 hover:text-white hover:bg-white/[0.12] active:scale-92 transition-all"
-            title="Iniciar Radio similar a esta canción"
-            aria-label="Radio desde esta canción"
-          >
-            {isStartingRadio ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Radio className="w-3.5 h-3.5" />
-            )}
-          </button>
-        )}
-        {spotifyActive && isSpotifyPremium && currentTrack && (
-          <button
-            type="button"
-            onClick={() => void handleOpenSpotifyVideo()}
-            disabled={isOpeningVideo}
-            className="dock-btn h-9 px-3 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-white/80 hover:text-white hover:bg-white/[0.12] active:scale-92 transition-all flex items-center gap-1.5 text-[11px] font-semibold"
-            title="Ver video musical de esta canción (Spotify Premium)"
-            aria-label="Ver video musical"
-          >
-            {isOpeningVideo ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Tv className="w-3.5 h-3.5" />
-            )}
-            <span>Video</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleToggleMiniPlayer}
-          className={`dock-btn w-9 h-9 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] active:scale-92 transition-all ${
-            isMiniPlayerOpen ? 'is-active' : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
-          }`}
-          title={isMiniPlayerOpen ? 'Cerrar buscador' : 'Buscar en YouTube y Spotify'}
-          aria-label="Buscador de música"
-          aria-pressed={isMiniPlayerOpen}
-        >
-          <Search className="w-3.5 h-3.5" />
-        </button>
+        </div>
       </div>
     </div>
   );
