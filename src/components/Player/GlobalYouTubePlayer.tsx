@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
+import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
+import { episodeProgressService } from "../../services/episodeProgressService";
 import { useAestheticStore } from "../../stores/aestheticStore";
 import { audioEngine } from "../../services/audioEngine";
 import { feedPlaybackClock } from "../../services/playbackClock";
@@ -91,6 +93,9 @@ let pendingStartSeek: { videoId: string; seconds: number } | null = null;
 
 let lastFadeInVideoId: string | null = null;
 let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
+const sponsorSegmentsMap = new Map<string, SkipSegment[]>();
+let lastSponsorSkipAt = 0;
+let resumedLongTrackId: string | null = null;
 
 function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
   if (!player || lastFadeInVideoId === videoId) return;
@@ -1045,6 +1050,44 @@ export const GlobalYouTubeController: React.FC = () => {
           if (now - lastStoreUpdate >= 250) {
             lastStoreUpdate = now;
             setCurrentTime(t);
+            const activeTrack = usePlayerStore.getState().currentTrack;
+            const activeVid = activeTrack?.youtubeId;
+            if (activeVid && typeof d === "number" && d > 0) {
+              // Retomar posición guardada para sets largos / álbumes completos (>12 min)
+              if (t < 4 && resumedLongTrackId !== activeTrack.id && episodeProgressService.isLongTrack(d)) {
+                resumedLongTrackId = activeTrack.id;
+                const savedSec = episodeProgressService.getSavedTime(activeTrack.id);
+                if (savedSec && savedSec < d - 20) {
+                  try {
+                    ytPlayer.seekTo?.(savedSec, true);
+                  } catch {
+                    /* ignorar */
+                  }
+                }
+              } else {
+                episodeProgressService.save(activeTrack.id, t, d);
+              }
+              // SponsorBlock: saltar intros sin música / secciones no musicales
+              if (sponsorBlockService.isEnabled()) {
+                const segs = sponsorSegmentsMap.get(activeVid);
+                if (segs === undefined) {
+                  sponsorSegmentsMap.set(activeVid, []);
+                  void sponsorBlockService.getSegments(activeVid).then((found) => {
+                    sponsorSegmentsMap.set(activeVid, found);
+                  });
+                } else if (segs.length > 0) {
+                  const hit = sponsorBlockService.findSkipTarget(segs, t);
+                  if (hit && now - lastSponsorSkipAt > 1500) {
+                    lastSponsorSkipAt = now;
+                    try {
+                      ytPlayer.seekTo?.(hit.end, true);
+                    } catch {
+                      /* ignorar */
+                    }
+                  }
+                }
+              }
+            }
           }
         }
         if (typeof d === "number" && d > 0 && !isNaN(d)) setDuration(d);

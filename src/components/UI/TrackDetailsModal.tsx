@@ -24,6 +24,7 @@ interface CreditsData {
   album?: string;
   releaseDate?: string;
   country?: string;
+  label?: string;
   genres?: string[];
   isrc?: string;
 }
@@ -283,6 +284,14 @@ const TrackDetailsContent: React.FC<{
                       {credits?.isrc || credits?.country || 'Global'}
                     </dd>
                   </div>
+                  {credits?.label && (
+                    <div className="py-3 flex items-center justify-between gap-4">
+                      <dt className="text-white/55 shrink-0">Discográfica</dt>
+                      <dd className="text-white/80 text-right truncate max-w-[65%]">
+                        {credits.label}
+                      </dd>
+                    </div>
+                  )}
                   {(track.bpm || track.camelotKey) && (
                     <div className="py-3 flex items-center justify-between gap-4">
                       <dt className="text-white/55 shrink-0">Tempo / Tonalidad</dt>

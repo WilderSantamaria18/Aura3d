@@ -95,14 +95,15 @@ export const sleepTimerService = {
         return;
       }
       const rem = endsAtMs - performance.now();
-      // Fade-out suave en los últimos 6 segundos (como Lelonio/Square)
-      if (rem <= 6000 && rem > 0) {
+      // Fade-out suave en los últimos 10 segundos para audio local y YouTube (como Lelonio/Square)
+      if (rem <= 10000 && rem > 0) {
         const st = usePlayerStore.getState();
         if (savedVolumeBeforeFade === null) {
           savedVolumeBeforeFade = st.volume;
         }
-        const factor = Math.max(0.04, rem / 6000);
+        const factor = Math.max(0.02, rem / 10000);
         const fadedVol = savedVolumeBeforeFade * factor;
+        st.setVolume(fadedVol);
         try {
           AudioEngine.getInstance().setVolume(fadedVol);
         } catch {

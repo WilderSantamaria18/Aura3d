@@ -458,6 +458,19 @@ const SpotifyHubContent: React.FC = () => {
     if (mode === 'charts' || mode === 'moods') {
       const liveItems = mode === 'charts' ? liveCharts : liveMoods;
       const fallbackDefs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
+      // Radar de lanzamientos: artistas presentes en tus favoritos o álbumes guardados
+      const knownArtists = new Set<string>();
+      if (mode === 'charts') {
+        for (const f of favorites) {
+          const a = (f.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
+          if (a && a.length >= 2) knownArtists.add(a);
+        }
+        for (const alb of spotifyAlbums) {
+          const a = (alb.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
+          if (a && a.length >= 2) knownArtists.add(a);
+        }
+      }
+
       const list: HubCard[] =
         liveItems.length > 0
           ? liveItems
@@ -473,6 +486,11 @@ const SpotifyHubContent: React.FC = () => {
                 const tint = d.colorHex
                   ? `radial-gradient(circle at 24% 20%, ${d.colorHex}38 0%, rgba(16,20,30,0.78) 62%, rgba(8,10,16,0.94) 100%)`
                   : fallbackTint;
+                const subLower = (d.subtitle || '').toLowerCase();
+                const isFollowedArtistRelease =
+                  mode === 'charts' &&
+                  d.id !== 'top-charts' &&
+                  Array.from(knownArtists).some((a) => subLower.includes(a));
                 return {
                   id: `${mode}:${d.id}`,
                   kind: mode,
@@ -481,7 +499,9 @@ const SpotifyHubContent: React.FC = () => {
                   coverUrl: d.coverUrl || '',
                   uri: `discover:${mode}:${d.id}`,
                   editorialCode: `${mode === 'charts' ? 'NEW' : 'MOOD'} · ${String(idx + 1).padStart(2, '0')}`,
-                  editorialTag: d.tag || (mode === 'charts' ? 'ESTRENO' : 'MOOD'),
+                  editorialTag: isFollowedArtistRelease
+                    ? 'TU ARTISTA'
+                    : d.tag || (mode === 'charts' ? 'ESTRENO' : 'MOOD'),
                   editorialTint: tint,
                   browseId: d.browseId,
                   playlistId: d.playlistId,
@@ -507,7 +527,13 @@ const SpotifyHubContent: React.FC = () => {
                 editorialTag: d.tag,
                 editorialTint: d.tint,
               }));
-      return [...list].sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
+      return [...list].sort((a, b) => {
+        const pinDiff = Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id));
+        if (pinDiff !== 0) return pinDiff;
+        return (
+          Number(b.editorialTag === 'TU ARTISTA') - Number(a.editorialTag === 'TU ARTISTA')
+        );
+      });
     }
 
     if (mode === 'playlists') {
@@ -557,7 +583,7 @@ const SpotifyHubContent: React.FC = () => {
       });
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;

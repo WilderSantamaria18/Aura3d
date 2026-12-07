@@ -550,6 +550,57 @@ app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) =
 const losslessLyricsCache = new Map();
 const translateLyricsCache = new Map();
 
+function parseTtmlTimestampToSec(raw) {
+  if (!raw || typeof raw !== 'string') return 0;
+  const s = raw.trim();
+  if (s.endsWith('s')) return parseFloat(s.slice(0, -1)) || 0;
+  const parts = s.split(':').map((p) => parseFloat(p));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+
+function formatLrcTag(sec) {
+  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const m = Math.floor(safe / 60).toString().padStart(2, '0');
+  const s = (safe % 60).toFixed(2).padStart(5, '0');
+  return `${m}:${s}`;
+}
+
+function convertTtmlToEnhancedLrc(ttml) {
+  if (typeof ttml !== 'string' || !ttml.includes('<p')) return null;
+  const decodeXml = (str) =>
+    str
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;|&#39;/g, "'");
+  const lines = [];
+  const pRegex = /<p\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/p>/gi;
+  let match;
+  while ((match = pRegex.exec(ttml)) !== null) {
+    const lineStart = parseTtmlTimestampToSec(match[1]);
+    const inner = match[2];
+    const spanRegex = /<span\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/span>/gi;
+    const words = [];
+    let sm;
+    while ((sm = spanRegex.exec(inner)) !== null) {
+      const wStart = parseTtmlTimestampToSec(sm[1]);
+      const wText = decodeXml(sm[2].replace(/<[^>]+>/g, '')).trim();
+      if (wText) words.push(`<${formatLrcTag(wStart)}>${wText}`);
+    }
+    if (words.length > 0) {
+      lines.push(`[${formatLrcTag(lineStart)}] ${words.join(' ')}`);
+    } else {
+      const plain = decodeXml(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+      if (plain) lines.push(`[${formatLrcTag(lineStart)}] ${plain}`);
+    }
+  }
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
 app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const artist = (req.query.artist || '').toString().trim();
   const title = (req.query.title || '').toString().trim();
@@ -563,22 +614,66 @@ app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
-      const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
-      const r = await fetch(url, {
-        headers: { 'User-Agent': 'Aura3D/2.0' },
-        signal: ctrl.signal,
-      });
-      if (!r.ok) {
-        return res.json({ syncedLyrics: null, plainLyrics: null, source: 'none' });
+      let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
+
+      // 1. Intentar lossless.wtf
+      try {
+        const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
+        const r = await fetch(url, {
+          headers: { 'User-Agent': 'Aura3D/2.0' },
+          signal: ctrl.signal,
+        });
+        if (r.ok) {
+          const data = await r.json();
+          const synced =
+            typeof data?.syncedLyrics === 'string'
+              ? data.syncedLyrics
+              : typeof data?.lrc === 'string'
+                ? data.lrc
+                : null;
+          const plain =
+            typeof data?.plainLyrics === 'string'
+              ? data.plainLyrics
+              : typeof data?.lyrics === 'string'
+                ? data.lyrics
+                : null;
+          if (synced || plain) {
+            payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
+          }
+        }
+      } catch {
+        /* fallback a BetterLyrics TTML */
       }
-      const data = await r.json();
-      const payload = {
-        syncedLyrics: typeof data?.syncedLyrics === 'string' ? data.syncedLyrics : typeof data?.lrc === 'string' ? data.lrc : null,
-        plainLyrics: typeof data?.plainLyrics === 'string' ? data.plainLyrics : typeof data?.lyrics === 'string' ? data.lyrics : null,
-        source: 'lossless.wtf',
-      };
+
+      // 2. Respaldo BetterLyrics TTML (palabra-por-palabra estilo Lelonio/Square)
+      if (!payload.syncedLyrics) {
+        try {
+          const cleanArtist = artist.split(/[,&]/)[0]?.trim() || artist;
+          const blUrl = `https://lyrics-api.boidu.dev/getLyrics?s=${encodeURIComponent(title)}&a=${encodeURIComponent(cleanArtist)}`;
+          const blRes = await fetch(blUrl, {
+            headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+            signal: ctrl.signal,
+          });
+          if (blRes.ok) {
+            const blData = await blRes.json();
+            if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
+              const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
+              if (enhancedLrc) {
+                payload = {
+                  syncedLyrics: enhancedLrc,
+                  plainLyrics: payload.plainLyrics,
+                  source: 'betterlyrics-ttml',
+                };
+              }
+            }
+          }
+        } catch {
+          /* ignorar */
+        }
+      }
+
       if (losslessLyricsCache.size >= 200) {
         const oldest = losslessLyricsCache.keys().next().value;
         if (oldest) losslessLyricsCache.delete(oldest);
@@ -2826,41 +2921,59 @@ app.get(['/api/music/credits', '/music/credits'], async (req, res) => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
-      const mbRes = await fetch(
-        `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(q)}&fmt=json&limit=3`,
-        {
-          headers: { 'User-Agent': 'Aura3D/2.0 (https://aura3d-sand.vercel.app)' },
-          signal: ctrl.signal,
-        }
-      );
-      if (!mbRes.ok) {
+      const [mbData, appleItem] = await Promise.all([
+        fetch(
+          `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(q)}&fmt=json&limit=3`,
+          {
+            headers: { 'User-Agent': 'Aura3D/2.0 (https://aura3d-sand.vercel.app)' },
+            signal: ctrl.signal,
+          }
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}&entity=song&limit=1`,
+          { signal: ctrl.signal }
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => (Array.isArray(d?.results) ? d.results[0] : null))
+          .catch(() => null),
+      ]);
+
+      const rec = Array.isArray(mbData?.recordings) ? mbData.recordings[0] : null;
+      if (!rec && !appleItem) {
         return res.json({ found: false, title, artist });
       }
-      const data = await mbRes.json();
-      const rec = Array.isArray(data?.recordings) ? data.recordings[0] : null;
-      if (!rec) {
-        return res.json({ found: false, title, artist });
-      }
-      const firstRelease = Array.isArray(rec.releases) ? rec.releases[0] : null;
-      const performers = Array.isArray(rec['artist-credit'])
+
+      const firstRelease = Array.isArray(rec?.releases) ? rec.releases[0] : null;
+      const performers = Array.isArray(rec?.['artist-credit'])
         ? rec['artist-credit'].map((c) => c?.name || c?.artist?.name).filter(Boolean)
-        : [artist].filter(Boolean);
-      const genres = Array.isArray(rec.tags)
+        : [appleItem?.artistName || artist].filter(Boolean);
+      const mbGenres = Array.isArray(rec?.tags)
         ? rec.tags
             .sort((a, b) => (b.count || 0) - (a.count || 0))
             .slice(0, 4)
             .map((t) => t.name)
         : [];
+      const genres =
+        mbGenres.length > 0
+          ? mbGenres
+          : appleItem?.primaryGenreName
+            ? [appleItem.primaryGenreName]
+            : [];
+      const appleReleaseDate =
+        typeof appleItem?.releaseDate === 'string' ? appleItem.releaseDate.slice(0, 10) : '';
       const payload = {
         found: true,
-        title: rec.title || title,
+        title: rec?.title || appleItem?.trackName || title,
         artist: performers.join(', ') || artist,
         performers,
-        album: firstRelease?.title || '',
-        releaseDate: rec['first-release-date'] || firstRelease?.date || '',
-        country: firstRelease?.country || '',
+        album: firstRelease?.title || appleItem?.collectionName || '',
+        releaseDate: rec?.['first-release-date'] || firstRelease?.date || appleReleaseDate || '',
+        country: firstRelease?.country || appleItem?.country || '',
+        label: appleItem?.copyright || '',
         genres,
-        isrc: Array.isArray(rec.isrcs) ? rec.isrcs[0] || '' : '',
+        isrc: Array.isArray(rec?.isrcs) ? rec.isrcs[0] || '' : '',
       };
       if (musicCreditsCache.size >= 200) {
         const oldest = musicCreditsCache.keys().next().value;

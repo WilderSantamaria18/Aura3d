@@ -32,6 +32,7 @@ import {
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
+import { sponsorBlockService } from '../../services/sponsorBlockService';
 import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
@@ -119,6 +120,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
   const [standbyEnabled, setStandbyEnabled] = useState(() => standbyClockService.isEnabled());
   const [lightsCfg, setLightsCfg] = useState(() => ambientLightsService.get());
+  const [sponsorBlockOn, setSponsorBlockOn] = useState(() => sponsorBlockService.isEnabled());
 
   useEffect(() => {
     const u1 = glassAppearanceService.subscribe(() => setGlassSettings(glassAppearanceService.get()));
@@ -126,12 +128,14 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
     const u3 = streamingPrefsService.subscribe(() => setStreamingPrefs(streamingPrefsService.get()));
     const u4 = standbyClockService.subscribe(() => setStandbyEnabled(standbyClockService.isEnabled()));
     const u5 = ambientLightsService.subscribe(() => setLightsCfg(ambientLightsService.get()));
+    const u6 = sponsorBlockService.subscribe(() => setSponsorBlockOn(sponsorBlockService.isEnabled()));
     return () => {
       u1();
       u2();
       u3();
       u4();
       u5();
+      u6();
     };
   }, []);
 
@@ -640,7 +644,14 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                   ))}
                 </div>
 
-                <div className="pt-1 border-t border-white/[0.06]">
+                <div className="pt-1 border-t border-white/[0.06] divide-y divide-white/[0.06]">
+                  <AppleSwitchRow
+                    icon={<Zap className="w-4 h-4" />}
+                    title="SponsorBlock en YouTube"
+                    description="Salta intros mudas, anuncios y secciones sin música en videoclips"
+                    checked={sponsorBlockOn}
+                    onToggle={() => sponsorBlockService.setEnabled(!sponsorBlockOn)}
+                  />
                   <AppleSwitchRow
                     icon={<Wifi className="w-4 h-4" />}
                     title="Modo Solo Offline"
