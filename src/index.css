@@ -2979,28 +2979,43 @@ input.studio-range::-moz-range-thumb {
 :root[data-glass-custom="1"] .glass-card,
 :root[data-glass-custom="1"] .ios-glass-card,
 :root[data-glass-custom="1"] .ios-glass-chrome,
+:root[data-glass-custom="1"] .ios-glass-sheet,
 :root[data-glass-custom="1"] .ios-glass-modal,
-:root[data-glass-custom="1"] .liquify-card {
+:root[data-glass-custom="1"] .liquify-card,
+:root[data-glass-custom="1"] .liquify-lyrics-card {
   backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
   -webkit-backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
-  background-color: rgba(12, 16, 28, calc(0.45 + var(--aura-glass-tint, 0.1))) !important;
+  background: rgba(10, 14, 24, calc(0.25 + var(--aura-glass-tint, 0.1) * 1.9)) !important;
 }
 
 :root[data-glass-lite="1"] .glass-card,
 :root[data-glass-lite="1"] .ios-glass-card,
 :root[data-glass-lite="1"] .ios-glass-chrome,
+:root[data-glass-lite="1"] .ios-glass-sheet,
 :root[data-glass-lite="1"] .ios-glass-modal,
 :root[data-glass-lite="1"] .liquify-card,
+:root[data-glass-lite="1"] .liquify-lyrics-card,
 :root[data-glass-lite="1"] .glass-panel {
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  background: rgba(10, 12, 20, 0.88) !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5) !important;
 }
 
 :root[data-oled-black="1"],
 :root[data-oled-black="1"] body,
-:root[data-oled-black="1"] #root {
+:root[data-oled-black="1"] #root,
+:root[data-oled-black="1"] #root > div {
+  background: #000000 !important;
   background-color: #000000 !important;
   --surface-base: #000000;
   --color-bg: #000000;
+}
+
+:root[data-oled-black="1"] .ios-glass-sheet,
+:root[data-oled-black="1"] .ios-glass-chrome,
+:root[data-oled-black="1"] .liquify-card,
+:root[data-oled-black="1"] .liquify-lyrics-card {
+  background: rgba(0, 0, 0, 0.86) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
 }

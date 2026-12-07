@@ -4,19 +4,21 @@ import {
   AlignCenter,
   BarChart2,
   EyeOff,
+  Film,
   Gauge,
-  Globe,
   Image,
   Keyboard,
   Maximize,
   Minimize,
   Moon,
+  RotateCcw,
   ScanLine,
   SlidersHorizontal,
   Speaker,
+  Wifi,
+  Zap,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import i18n, { SUPPORTED_LANGUAGES, changeLanguage, type SupportedLocale } from '../../i18n';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
@@ -39,14 +41,48 @@ interface IOSControlCenterProps {
 
 type ControlCenterTab = 'glass' | 'output' | 'system';
 
-/**
- * IOSControlCenter — Centro de Estilo y Ajustes iOS Liquid Glass.
- *
- * Tres pestañas coherentes y sin duplicados:
- *  - Cristal: Blur, Tinte, Escarcha, Modo Ligero, OLED, Fondo Canvas, Fondo Vivo, Letras Flotantes, Edge Light.
- *  - Salida y Sueño: Perfil por salida (+ sync de letras), Temporizador de Sueño, Calidad de Streaming y Modo Solo Offline.
- *  - Sistema: 8 Idiomas, Perfil de rendimiento, Estadísticas/Wrapped, Atajos y Pantalla completa.
- */
+const AppleSwitchRow: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}> = ({ icon, title, description, checked, disabled, onToggle }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    onClick={onToggle}
+    className={`w-full py-2.5 px-2 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors ${
+      disabled ? 'opacity-45 cursor-not-allowed' : 'hover:bg-white/[0.05] cursor-pointer'
+    }`}
+  >
+    <div className="flex items-center gap-3 min-w-0">
+      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <div className="text-[13px] font-semibold text-white leading-tight">{title}</div>
+        <div className="text-[11px] text-white/50 leading-snug mt-0.5 truncate">{description}</div>
+      </div>
+    </div>
+    <span
+      aria-hidden="true"
+      className={`relative h-[24px] w-[42px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+        checked ? 'bg-[#34c759]' : 'bg-white/[0.16]'
+      }`}
+    >
+      <span
+        className={`block h-[20px] w-[20px] rounded-full bg-white shadow transition-transform duration-200 ${
+          checked ? 'translate-x-[18px]' : 'translate-x-0'
+        }`}
+      />
+    </span>
+  </button>
+);
+
 export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   isOpen,
   onClose,
@@ -60,9 +96,6 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   );
   const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
   const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
-  const [currentLang, setCurrentLang] = useState<SupportedLocale>(
-    () => (i18n.language?.slice(0, 2) as SupportedLocale) || 'es'
-  );
 
   useEffect(() => {
     const u1 = glassAppearanceService.subscribe(() => setGlassSettings(glassAppearanceService.get()));
@@ -96,6 +129,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   );
 
   const {
+    currentTrack,
     visualizerMode,
     eqBands,
     setEqBandGain,
@@ -109,6 +143,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
     setSessionStatsOpen,
   } = usePlayerStore(
     useShallow((s) => ({
+      currentTrack: s.currentTrack,
       visualizerMode: s.visualizerMode,
       eqBands: s.eqBands,
       setEqBandGain: s.setEqBandGain,
@@ -125,6 +160,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
 
   const showLivingBackdropSwitch = !isCoverFlowOpen && visualizerMode === 'blob';
   const showFloatingLyricsSwitch = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
+  const hasYouTubeVideo = Boolean(currentTrack?.youtubeId);
 
   const handleSelectOutputProfile = (nextId: AudioOutputProfileId) => {
     if (nextId === activeOutput) return;
@@ -167,14 +203,14 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           initial="initial"
           animate="animate"
           exit="exit"
-          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[392px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
+          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[420px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
         >
           {/* Cabecera */}
           <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
             <div>
               <h3 className="font-aesthetic text-[17px] text-white leading-tight">Estilo y Ajustes</h3>
-              <p className="font-editorial-serif italic text-[13px] text-white/55 leading-snug">
-                Cristal, salida de audio y sistema
+              <p className="text-[11.5px] text-white/55 mt-0.5">
+                Cada ajuste aplica cambios visibles al instante
               </p>
             </div>
             <button
@@ -193,7 +229,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           {/* 3 Pestañas claras */}
           <IOSSegmentedControl
             options={[
-              { id: 'glass', label: 'Cristal' },
+              { id: 'glass', label: 'Apariencia' },
               { id: 'output', label: 'Salida y Sueño' },
               { id: 'system', label: 'Sistema' },
             ]}
@@ -204,29 +240,30 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
             className="w-full"
           />
 
-          {/* ── TAB 1: CRISTAL Y ESCENA ── */}
+          {/* ── TAB 1: APARIENCIA (Cristal Liquid Glass + Escena) ── */}
           {tab === 'glass' && (
             <div className="space-y-3">
-              {/* Sliders reales de Liquid Glass */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-3">
+              {/* Controles de Cristal con efecto inmediato */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65">
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    Liquid Glass
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-white/75" />
+                    Cristal Liquid Glass
                   </span>
                   <button
                     type="button"
                     onClick={() => glassAppearanceService.reset()}
-                    className="text-[11px] text-white/55 hover:text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] text-white/55 hover:text-white cursor-pointer"
                   >
+                    <RotateCcw className="w-3 h-3" />
                     Restablecer
                   </button>
                 </div>
 
                 <div className="space-y-2.5">
                   <label className="block space-y-1">
-                    <span className="flex justify-between text-[11.5px] text-white/75">
-                      <span>Desenfoque (Blur)</span>
+                    <span className="flex justify-between text-xs text-white/75">
+                      <span>Desenfoque del cristal (Blur)</span>
                       <span className="font-mono text-white">{glassSettings.blurPx}px</span>
                     </span>
                     <input
@@ -241,8 +278,8 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="flex justify-between text-[11.5px] text-white/75">
-                      <span>Tinte oscuro</span>
+                    <span className="flex justify-between text-xs text-white/75">
+                      <span>Oscuridad de paneles (Tinte)</span>
                       <span className="font-mono text-white">{Math.round(glassSettings.tintOpacity * 100)}%</span>
                     </span>
                     <input
@@ -257,8 +294,8 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="flex justify-between text-[11.5px] text-white/75">
-                      <span>Saturación / Escarcha</span>
+                    <span className="flex justify-between text-xs text-white/75">
+                      <span>Intensidad de color (Escarcha)</span>
                       <span className="font-mono text-white">{glassSettings.frostLevel.toFixed(1)}x</span>
                     </span>
                     <input
@@ -272,141 +309,90 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                     />
                   </label>
                 </div>
-
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
-                    className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                      glassSettings.liteMode
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                  >
-                    Modo Ligero
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
-                    className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                      glassSettings.oledBlack
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                  >
-                    Negro OLED
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })}
-                    className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                      glassSettings.canvasBackdrop
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                  >
-                    Fondo Canvas
-                  </button>
-                </div>
               </div>
 
-              {/* Escenario Visual */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65 block">
-                  Escenario Visual
-                </span>
+              {/* Interruptores claros estilo iOS */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-2 divide-y divide-white/[0.06]">
+                <AppleSwitchRow
+                  icon={<Moon className="w-4 h-4" />}
+                  title="Negro Puro OLED"
+                  description="Fondo #000000 real para pantallas AMOLED"
+                  checked={glassSettings.oledBlack}
+                  onToggle={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
+                />
+
+                <AppleSwitchRow
+                  icon={<Zap className="w-4 h-4" />}
+                  title="Modo Ligero (GPU)"
+                  description="Reduce el desenfoque para mayor fluidez"
+                  checked={glassSettings.liteMode}
+                  onToggle={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
+                />
+
+                <AppleSwitchRow
+                  icon={<Film className="w-4 h-4" />}
+                  title="Fondo Canvas (Video)"
+                  description={
+                    hasYouTubeVideo
+                      ? 'Video ambiental en bucle detrás de la escena'
+                      : 'Disponible al reproducir una pista de YouTube'
+                  }
+                  checked={glassSettings.canvasBackdrop}
+                  disabled={!hasYouTubeVideo && !glassSettings.canvasBackdrop}
+                  onToggle={() =>
+                    glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })
+                  }
+                />
 
                 {showLivingBackdropSwitch && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={livingAlbumBackdrop}
-                    onClick={toggleLivingAlbumBackdrop}
-                    className="w-full min-h-[40px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Image className="w-4 h-4 text-white/75 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-semibold text-white">Fondo vivo de portada</div>
-                        <div className="text-[10.5px] text-white/50 truncate">Kawarp detrás de Rainbow Void</div>
-                      </div>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className={`relative h-[24px] w-[42px] shrink-0 rounded-full p-[2px] transition-colors ${
-                        livingAlbumBackdrop ? 'bg-[#34c759]' : 'bg-white/[0.16]'
-                      }`}
-                    >
-                      <span
-                        className={`block h-[20px] w-[20px] rounded-full bg-white shadow transition-transform ${
-                          livingAlbumBackdrop ? 'translate-x-[18px]' : 'translate-x-0'
-                        }`}
-                      />
-                    </span>
-                  </button>
+                  <AppleSwitchRow
+                    icon={<Image className="w-4 h-4" />}
+                    title="Fondo vivo de portada"
+                    description="Muestra la carátula difuminada detrás del Void"
+                    checked={livingAlbumBackdrop}
+                    onToggle={toggleLivingAlbumBackdrop}
+                  />
                 )}
 
                 {showFloatingLyricsSwitch && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={floatingLyricsStrip}
-                    onClick={toggleFloatingLyricsStrip}
-                    className="w-full min-h-[40px] px-2 py-1 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/[0.05] cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <AlignCenter className="w-4 h-4 text-white/75 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-semibold text-white">Letras flotantes</div>
-                        <div className="text-[10.5px] text-white/50 truncate">Verso actual sobre la escena</div>
-                      </div>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className={`relative h-[24px] w-[42px] shrink-0 rounded-full p-[2px] transition-colors ${
-                        floatingLyricsStrip ? 'bg-[#34c759]' : 'bg-white/[0.16]'
+                  <AppleSwitchRow
+                    icon={<AlignCenter className="w-4 h-4" />}
+                    title="Letras flotantes"
+                    description="Muestra el verso actual sobre el visualizador"
+                    checked={floatingLyricsStrip}
+                    onToggle={toggleFloatingLyricsStrip}
+                  />
+                )}
+              </div>
+
+              {/* Borde luminoso */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <ScanLine className="w-3.5 h-3.5 text-white/75" />
+                  Borde luminoso (Edge Light)
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      ['off', 'Apagado'],
+                      ['subtle', 'Sutil'],
+                      ['reactive', 'Reactivo'],
+                      ['studio', 'Studio'],
+                    ] as ReadonlyArray<[EdgeLightMode, string]>
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setEdgeLightMode(id)}
+                      className={`h-8 rounded-full text-[11px] font-medium transition-all cursor-pointer border ${
+                        edgeLightMode === id
+                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                          : 'bg-white/[0.05] text-white/70 border-white/[0.09] hover:bg-white/[0.11]'
                       }`}
                     >
-                      <span
-                        className={`block h-[20px] w-[20px] rounded-full bg-white shadow transition-transform ${
-                          floatingLyricsStrip ? 'translate-x-[18px]' : 'translate-x-0'
-                        }`}
-                      />
-                    </span>
-                  </button>
-                )}
-
-                {/* Edge Light */}
-                <div className="pt-1 space-y-1.5">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="flex items-center gap-1.5 text-[11.5px] text-white/75">
-                      <ScanLine className="w-3.5 h-3.5" />
-                      Borde luminoso (Edge Light)
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(
-                      [
-                        ['off', 'Off'],
-                        ['subtle', 'Sutil'],
-                        ['reactive', 'Reactivo'],
-                        ['studio', 'Studio'],
-                      ] as ReadonlyArray<[EdgeLightMode, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setEdgeLightMode(id)}
-                        className={`h-8 rounded-full text-[11px] font-medium transition-all cursor-pointer border ${
-                          edgeLightMode === id
-                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                            : 'bg-white/[0.05] text-white/70 border-white/[0.09] hover:bg-white/[0.11]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -415,14 +401,14 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           {/* ── TAB 2: SALIDA, SUEÑO Y STREAMING ── */}
           {tab === 'output' && (
             <div className="space-y-3">
-              {/* Perfil por Salida + Compensación de letras */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-3">
+              {/* Perfil por salida */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65">
-                    <Speaker className="w-3.5 h-3.5" />
-                    Perfil por Salida
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Speaker className="w-3.5 h-3.5 text-white/75" />
+                    Dispositivo de salida
                   </span>
-                  <span className="text-[10px] text-white/45">Guarda EQ + Letras</span>
+                  <span className="text-[10.5px] text-white/50">Guarda EQ y sync</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -431,7 +417,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       key={profile.id}
                       type="button"
                       onClick={() => handleSelectOutputProfile(profile.id)}
-                      className={`h-8 rounded-full text-[11.5px] font-medium border transition-all cursor-pointer ${
+                      className={`h-9 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                         activeOutput === profile.id
                           ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
                           : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
@@ -443,26 +429,29 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                  <span className="text-[11.5px] text-white/70">Sync de letras</span>
+                  <div>
+                    <div className="text-xs font-medium text-white">Compensación de letras</div>
+                    <div className="text-[10.5px] text-white/45">Útil para latencia Bluetooth</div>
+                  </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleAdjustLyricsOffset(lyricsOffset - 0.1)}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-mono text-white cursor-pointer"
+                      className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-mono text-white cursor-pointer"
                     >
                       −0.1s
                     </button>
                     <button
                       type="button"
                       onClick={() => handleAdjustLyricsOffset(0)}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.11] text-[11px] font-mono tabular-nums text-white min-w-[54px] text-center cursor-pointer"
+                      className="h-8 px-2.5 rounded-full bg-white/[0.12] text-[11px] font-mono tabular-nums text-white min-w-[54px] text-center cursor-pointer"
                     >
                       {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleAdjustLyricsOffset(lyricsOffset + 0.1)}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-mono text-white cursor-pointer"
+                      className="h-8 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-mono text-white cursor-pointer"
                     >
                       +0.1s
                     </button>
@@ -470,19 +459,21 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 </div>
               </div>
 
-              {/* Temporizador de Sueño */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-2.5">
+              {/* Temporizador de sueño */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65">
-                    <Moon className="w-3.5 h-3.5" />
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Moon className="w-3.5 h-3.5 text-white/75" />
                     Temporizador de Sueño
                   </span>
-                  {sleepSnap.active && (
-                    <span className="text-[11px] font-mono font-semibold text-emerald-300 tabular-nums">
+                  {sleepSnap.active ? (
+                    <span className="text-xs font-mono font-semibold text-emerald-300 tabular-nums">
                       {sleepSnap.mode === 'end_of_track'
-                        ? 'Fin de pista'
-                        : formatSleepRemaining(sleepSnap.remainingMs)}
+                        ? 'Al terminar pista'
+                        : `Apaga en ${formatSleepRemaining(sleepSnap.remainingMs)}`}
                     </span>
+                  ) : (
+                    <span className="text-[10.5px] text-white/45">Fade-out suave 6s</span>
                   )}
                 </div>
 
@@ -498,7 +489,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                           : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
                       }`}
                     >
-                      {mins}m
+                      {mins} min
                     </button>
                   ))}
                   <button
@@ -524,15 +515,16 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 </div>
               </div>
 
-              {/* Calidad de Streaming y Modo Solo Offline */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65 block">
-                  Streaming y Offline
+              {/* Calidad de streaming + Modo solo offline */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <Wifi className="w-3.5 h-3.5 text-white/75" />
+                  Calidad de Streaming
                 </span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['auto', 'Auto'],
+                      ['auto', 'Automática'],
                       ['high', 'Alta (HD)'],
                       ['saver', 'Ahorro'],
                     ] as ReadonlyArray<[StreamingQualityMode, string]>
@@ -541,7 +533,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       key={id}
                       type="button"
                       onClick={() => streamingPrefsService.setQualityMode(id)}
-                      className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                      className={`h-8 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
                         streamingPrefs.qualityMode === id
                           ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
                           : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
@@ -550,17 +542,16 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       {label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => streamingPrefsService.setOfflineOnly(!streamingPrefs.offlineOnly)}
-                    className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                      streamingPrefs.offlineOnly
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                  >
-                    Solo Offline
-                  </button>
+                </div>
+
+                <div className="pt-1 border-t border-white/[0.06]">
+                  <AppleSwitchRow
+                    icon={<Wifi className="w-4 h-4" />}
+                    title="Modo Solo Offline"
+                    description="Muestra el aviso de modo sin conexión en la cola"
+                    checked={streamingPrefs.offlineOnly}
+                    onToggle={() => streamingPrefsService.setOfflineOnly(!streamingPrefs.offlineOnly)}
+                  />
                 </div>
               </div>
             </div>
@@ -569,45 +560,17 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           {/* ── TAB 3: SISTEMA ── */}
           {tab === 'system' && (
             <div className="space-y-3">
-              {/* 8 Idiomas */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65">
-                    <Globe className="w-3.5 h-3.5" />
-                    Idioma
+              {/* Rendimiento GPU */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Gauge className="w-3.5 h-3.5 text-white/75" />
+                    Rendimiento de Visualizadores
                   </span>
-                  <span className="text-[11px] text-white/55">
-                    {SUPPORTED_LANGUAGES.find((l) => l.id === currentLang)?.native}
-                  </span>
+                  <p className="text-[11px] text-white/45 mt-0.5">
+                    Ajusta la resolución y efectos 3D según tu equipo
+                  </p>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {SUPPORTED_LANGUAGES.map((lang) => (
-                    <button
-                      key={lang.id}
-                      type="button"
-                      onClick={() => {
-                        changeLanguage(lang.id);
-                        setCurrentLang(lang.id);
-                      }}
-                      title={lang.native}
-                      className={`h-8 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                        currentLang === lang.id
-                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                      }`}
-                    >
-                      {lang.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Rendimiento gráfico */}
-              <div className="rounded-[22px] liquify-card p-3.5 space-y-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/65">
-                  <Gauge className="w-3.5 h-3.5" />
-                  Rendimiento GPU
-                </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
@@ -620,7 +583,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setPerformanceTier(id)}
-                      className={`h-8 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                      className={`h-9 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                         performanceTier === id
                           ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
                           : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
@@ -632,51 +595,76 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                 </div>
               </div>
 
-              {/* Acciones rápidas del sistema */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Acciones directas con descripción clara */}
+              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-2 divide-y divide-white/[0.06]">
                 <button
                   type="button"
                   onClick={() => {
                     setSessionStatsOpen(true);
                     onClose();
                   }}
-                  className="h-10 px-3 rounded-2xl ios-glass-tile text-white/85 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 px-2 rounded-2xl flex items-center gap-3 hover:bg-white/[0.05] text-left cursor-pointer"
                 >
-                  <BarChart2 className="w-3.5 h-3.5" />
-                  <span>Wrapped</span>
+                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-cyan-300 shrink-0">
+                    <BarChart2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-white">Estadísticas y Tarjeta Wrapped</div>
+                    <div className="text-[11px] text-white/50">Ver tiempo de escucha y exportar póster PNG</div>
+                  </div>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     toggleShortcutsModal();
                     onClose();
                   }}
-                  className="h-10 px-3 rounded-2xl ios-glass-tile text-white/85 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 px-2 rounded-2xl flex items-center gap-3 hover:bg-white/[0.05] text-left cursor-pointer"
                 >
-                  <Keyboard className="w-3.5 h-3.5" />
-                  <span>Atajos</span>
+                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
+                    <Keyboard className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-white">Atajos de Teclado</div>
+                    <div className="text-[11px] text-white/50">Controles rápidos con teclado</div>
+                  </div>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     onToggleFullscreen();
                     onClose();
                   }}
-                  className="h-10 px-3 rounded-2xl ios-glass-tile text-white/85 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 px-2 rounded-2xl flex items-center gap-3 hover:bg-white/[0.05] text-left cursor-pointer"
                 >
-                  {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
-                  <span>{isFullscreen ? 'Salir' : 'Pantalla'}</span>
+                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
+                    {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-white">
+                      {isFullscreen ? 'Salir de Pantalla Completa' : 'Pantalla Completa'}
+                    </div>
+                    <div className="text-[11px] text-white/50">Expande el visualizador a toda la pantalla</div>
+                  </div>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     updateBlobSettings({ isUiHidden: true });
                     onClose();
                   }}
-                  className="h-10 px-3 rounded-2xl ios-glass-tile text-white/85 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 px-2 rounded-2xl flex items-center gap-3 hover:bg-white/[0.05] text-left cursor-pointer"
                 >
-                  <EyeOff className="w-3.5 h-3.5" />
-                  <span>Ocultar UI</span>
+                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
+                    <EyeOff className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-white">Modo Galería (Ocultar UI)</div>
+                    <div className="text-[11px] text-white/50">Deja solo el visualizador visible en pantalla</div>
+                  </div>
                 </button>
               </div>
             </div>
