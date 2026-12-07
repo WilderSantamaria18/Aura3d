@@ -307,7 +307,29 @@ function syncSpotifyTracksIntoStoreQueue(tracks: Track[]) {
   if (!tracks.length) return;
   const st = usePlayerStore.getState();
   const hasNonSpotifyTracks = st.queue.some((t) => t.sourceType && t.sourceType !== 'spotify');
-  if (hasNonSpotifyTracks) return;
+  const hasNonSpotifyCurrent = Boolean(
+    st.currentTrack?.sourceType && st.currentTrack.sourceType !== 'spotify'
+  );
+  if (hasNonSpotifyTracks || hasNonSpotifyCurrent) return;
+
+  // Preservar siempre la canción que está sonando en el cover y alinear queueIndex
+  if (st.currentTrack && st.currentTrack.sourceType === 'spotify') {
+    const activeId = st.currentTrack.id;
+    const activeUri = st.currentTrack.spotifyUri;
+    const existingIndex = tracks.findIndex(
+      (t) => t.id === activeId || (Boolean(activeUri) && t.spotifyUri === activeUri)
+    );
+    if (existingIndex >= 0) {
+      usePlayerStore.setState({ queue: tracks, queueIndex: existingIndex });
+    } else {
+      usePlayerStore.setState({
+        queue: [st.currentTrack, ...tracks],
+        queueIndex: 0,
+      });
+    }
+    return;
+  }
+
   st.setQueue(tracks);
 }
 
@@ -389,7 +411,7 @@ async function fetchSpotifyQueueShared(force = false) {
       needsReauth: Boolean(data?.requiresReauth),
       isSyncingQueue: false,
     });
-    if (!catalogSnapshot.activePlaylistId && nextQueueTracks.length > 0) {
+    if (nextQueueTracks.length > 0) {
       syncSpotifyTracksIntoStoreQueue(nextQueueTracks);
     }
   } catch {
@@ -835,9 +857,6 @@ export const useSpotifyPlayer = () => {
         needsReauth: catalogSnapshot.needsReauth || Boolean(data?.requiresReauth),
         isLoadingPlaylistTracks: false,
       });
-      if (tracks.length > 0) {
-        syncSpotifyTracksIntoStoreQueue(tracks);
-      }
     } catch (err) {
       console.warn('[Spotify Playlist Tracks]', err);
       emitCatalogUpdate({ isLoadingPlaylistTracks: false });
@@ -1100,9 +1119,6 @@ export const useSpotifyPlayer = () => {
         albumTracks: tracks,
         isLoadingAlbumTracks: false,
       });
-      if (tracks.length > 0) {
-        syncSpotifyTracksIntoStoreQueue(tracks);
-      }
     } catch {
       emitCatalogUpdate({ isLoadingAlbumTracks: false });
     }
