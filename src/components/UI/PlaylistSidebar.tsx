@@ -451,7 +451,36 @@ export const PlaylistSidebar: React.FC = () => {
   }, [showSpotifyQueue, liveSpotifyTracks, queue, filterQuery, energyFilter, currentTrack]);
 
   const [autoplayEnabled, setAutoplayEnabled] = useState(() => infiniteRadioService.isEnabled());
+  const [isLoadingRadioMix, setIsLoadingRadioMix] = useState(false);
   useEffect(() => infiniteRadioService.subscribe(() => setAutoplayEnabled(infiniteRadioService.isEnabled())), []);
+
+  const handleToggleRadioMix = async () => {
+    const nextEnabled = !autoplayEnabled;
+    infiniteRadioService.setEnabled(nextEnabled);
+    if (isInfiniteRadioActive !== nextEnabled) {
+      toggleInfiniteRadio();
+    }
+    if (!nextEnabled) return;
+    const st = usePlayerStore.getState();
+    const seed = st.currentTrack;
+    if (!seed) return;
+    setIsLoadingRadioMix(true);
+    try {
+      const mixTracks = await infiniteRadioService.fetchNextTracks(seed, st.queue, 12);
+      if (mixTracks.length > 0) {
+        const latest = usePlayerStore.getState();
+        const existingIds = new Set(
+          latest.queue.flatMap((t) => [t.id, t.youtubeId].filter(Boolean))
+        );
+        const fresh = mixTracks.filter((t) => !existingIds.has(t.id) && !existingIds.has(t.youtubeId));
+        if (fresh.length > 0) {
+          usePlayerStore.setState({ queue: [...latest.queue, ...fresh] });
+        }
+      }
+    } finally {
+      setIsLoadingRadioMix(false);
+    }
+  };
 
   const currentTabTracks = filteredQueue;
 
@@ -574,13 +603,13 @@ export const PlaylistSidebar: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={toggleInfiniteRadio}
-                    aria-pressed={isInfiniteRadioActive}
+                    onClick={() => void handleToggleRadioMix()}
+                    aria-pressed={autoplayEnabled || isInfiniteRadioActive}
                     className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                      isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                      autoplayEnabled || isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
                     }`}
-                    title={isInfiniteRadioActive ? 'Radio Infinita activa' : 'Activar Radio Infinita'}
-                    aria-label="Radio Infinita"
+                    title={autoplayEnabled || isInfiniteRadioActive ? 'Mix de YouTube / Radio Infinita activa' : 'Generar Mix de YouTube basado en esta canción'}
+                    aria-label="Mix de YouTube / Radio Infinita"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                   </button>
@@ -866,16 +895,20 @@ export const PlaylistSidebar: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => infiniteRadioService.toggle()}
+                onClick={() => void handleToggleRadioMix()}
                 aria-pressed={autoplayEnabled}
-                title="Radio Infinita: encadena música relacionada automáticamente al terminar la cola"
+                title="Mix de YouTube: agrega recomendaciones basadas en la canción actual y encadena reproducción infinita"
                 className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold tracking-normal transition-colors cursor-pointer shrink-0 ${
                   autoplayEnabled
                     ? 'ios-pill-active'
                     : 'ios-glass-tile text-white/65 hover:text-white'
                 }`}
               >
-                {autoplayEnabled ? 'Autoplay ON' : 'Autoplay OFF'}
+                {isLoadingRadioMix
+                  ? 'Generando Mix…'
+                  : autoplayEnabled
+                    ? 'Mix YT ON'
+                    : 'Mix YT OFF'}
               </button>
             </div>
           </motion.aside>

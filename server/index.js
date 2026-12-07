@@ -4208,6 +4208,163 @@ app.get('/api/youtube/playlists/:id/items', authMiddleware, async (req, res) => 
   }
 });
 
+const ytRadioCache = new Map();
+
+function parseDurationTextToSec(txt) {
+  const parts = String(txt || '')
+    .trim()
+    .split(':')
+    .map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+/**
+ * GET /api/youtube/radio?v=<videoId>&title=...&artist=...
+ * Obtiene el Mix / Radio oficial de YouTube Music (InnerTube WEB_REMIX `RDAMVM<videoId>`),
+ * devolviendo recomendaciones reales basadas en la canción actual (100 % gratuito).
+ */
+app.get('/api/youtube/radio', async (req, res) => {
+  let videoId = String(req.query.v || req.query.videoId || '').trim().replace(/^yt_/, '');
+  const title = String(req.query.title || '').trim();
+  const artist = String(req.query.artist || '').trim();
+  const limit = Math.min(25, Math.max(5, Number(req.query.limit) || 15));
+
+  const cacheKey = `${videoId || `${artist}::${title}`.toLowerCase()}::${limit}`;
+  const cached = ytRadioCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    // Si la pista semilla no tiene videoId (Spotify/Local), buscar su videoId en YouTube primero
+    if (!videoId && (title || artist)) {
+      const q = `${artist} ${title} audio`.trim();
+      const searchRes = await fetch(
+        `https://music.youtube.com/youtubei/v1/search?prettyPrint=false`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0',
+            Origin: 'https://music.youtube.com',
+          },
+          body: JSON.stringify({
+            query: q,
+            context: {
+              client: {
+                clientName: 'WEB_REMIX',
+                clientVersion: '1.20250401.01.00',
+                hl: 'es',
+                gl: 'US',
+              },
+            },
+          }),
+        }
+      );
+      if (searchRes.ok) {
+        const sd = await searchRes.json();
+        const findFirstVid = (node) => {
+          if (!node || typeof node !== 'object') return '';
+          if (typeof node.videoId === 'string' && node.videoId.length === 11) return node.videoId;
+          for (const k of Object.keys(node)) {
+            const found = findFirstVid(node[k]);
+            if (found) return found;
+          }
+          return '';
+        };
+        videoId = findFirstVid(sd);
+      }
+    }
+
+    if (!videoId) {
+      return res.json({ tracks: [], source: 'none' });
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const nextRes = await fetch('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0',
+        Origin: 'https://music.youtube.com',
+      },
+      body: JSON.stringify({
+        videoId,
+        playlistId: `RDAMVM${videoId}`,
+        isAudioOnly: true,
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250401.01.00',
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+      }),
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!nextRes.ok) {
+      return res.json({ tracks: [], source: 'error' });
+    }
+
+    const data = await nextRes.json();
+    const seen = new Set([videoId]);
+    const tracks = [];
+
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || tracks.length >= limit) return;
+      if (node.playlistPanelVideoRenderer) {
+        const v = node.playlistPanelVideoRenderer;
+        const vid = v.videoId;
+        const t = (v.title?.runs || []).map((r) => r.text).join('').trim();
+        const byline = (v.longBylineText?.runs || v.shortBylineText?.runs || [])
+          .map((r) => r.text)
+          .join('');
+        const ar = byline.split('•')[0]?.trim() || artist || 'YouTube Music';
+        const durText = (v.lengthText?.runs || []).map((r) => r.text).join('');
+        const thumbs = v.thumbnail?.thumbnails || [];
+        const cover =
+          thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        if (vid && t && !seen.has(vid)) {
+          seen.add(vid);
+          tracks.push({
+            id: `yt_${vid}`,
+            youtubeId: vid,
+            title: t,
+            artist: ar,
+            album: 'Mix de YouTube',
+            duration: parseDurationTextToSec(durText),
+            coverUrl: cover,
+            sourceType: 'youtube',
+          });
+        }
+      }
+      for (const k of Object.keys(node)) {
+        walk(node[k]);
+        if (tracks.length >= limit) return;
+      }
+    };
+    walk(data);
+
+    const payload = { tracks, seedVideoId: videoId, source: 'ytmusic-mix' };
+    if (tracks.length > 0) {
+      if (ytRadioCache.size >= 80) {
+        const oldest = ytRadioCache.keys().next().value;
+        if (oldest) ytRadioCache.delete(oldest);
+      }
+      ytRadioCache.set(cacheKey, { ts: Date.now(), payload });
+    }
+    res.json(payload);
+  } catch (err) {
+    res.json({ tracks: [], source: 'error', detail: String(err?.message || '') });
+  }
+});
+
 // Start Server
 server.listen(PORT, () => {
   console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);

@@ -54,14 +54,68 @@ export const infiniteRadioService = {
   },
 
   /**
-   * Obtiene pistas relacionadas desde YouTube para encadenar reproducción infinita
-   * evitando duplicar pistas ya presentes en la cola.
+   * Obtiene recomendaciones reales del Mix / Radio oficial de YouTube Music (`RDAMVM`)
+   * para la canción actual, evitando duplicar pistas ya presentes en la cola.
    */
-  async fetchNextTracks(seedTrack: Track, existingQueue: Track[]): Promise<Track[]> {
-    const query = `${seedTrack.artist || ''} ${seedTrack.title || ''} mix`.trim();
-    if (query.length < 3) return [];
+  async fetchNextTracks(seedTrack: Track, existingQueue: Track[], limit = 12): Promise<Track[]> {
+    const seedVid =
+      seedTrack.youtubeId ||
+      (seedTrack.id?.startsWith('yt_') ? seedTrack.id.replace(/^yt_/, '') : '');
+    const existingIds = new Set(
+      existingQueue.flatMap((t) => [t.id, t.youtubeId, t.youtubeId ? `yt_${t.youtubeId}` : ''].filter(Boolean))
+    );
+    if (seedVid) {
+      existingIds.add(seedVid);
+      existingIds.add(`yt_${seedVid}`);
+    }
 
-    const existingIds = new Set(existingQueue.map((t) => t.youtubeId || t.id));
+    // 1. Mix oficial de YouTube Music (RDAMVM<videoId>)
+    try {
+      const qs = new URLSearchParams({ limit: String(limit) });
+      if (seedVid) qs.set('v', seedVid);
+      if (seedTrack.title) qs.set('title', seedTrack.title);
+      if (seedTrack.artist) qs.set('artist', seedTrack.artist);
+
+      const radioRes = await fetch(`${getBackendUrl()}/api/youtube/radio?${qs.toString()}`);
+      if (radioRes.ok) {
+        const data = (await radioRes.json()) as {
+          tracks?: Array<{
+            id?: string;
+            youtubeId?: string;
+            title?: string;
+            artist?: string;
+            album?: string;
+            duration?: number;
+            coverUrl?: string;
+          }>;
+        };
+        const mixTracks: Track[] = [];
+        for (const item of data.tracks || []) {
+          const vid = item.youtubeId || (item.id ? item.id.replace(/^yt_/, '') : '');
+          if (!vid || existingIds.has(vid) || existingIds.has(`yt_${vid}`)) continue;
+          existingIds.add(vid);
+          mixTracks.push({
+            id: `yt_${vid}`,
+            youtubeId: vid,
+            title: item.title || 'Pista recomendada',
+            artist: item.artist || seedTrack.artist || 'YouTube Music',
+            album: item.album || 'Mix de YouTube',
+            duration: Number(item.duration) || 0,
+            coverUrl: item.coverUrl || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            sourceType: 'youtube',
+            addedAt: Date.now(),
+          });
+          if (mixTracks.length >= limit) break;
+        }
+        if (mixTracks.length > 0) return mixTracks;
+      }
+    } catch {
+      /* fallback a búsqueda */
+    }
+
+    // 2. Respaldo por búsqueda si el Mix oficial no respondió
+    const query = `${seedTrack.artist || ''} ${seedTrack.title || ''}`.trim();
+    if (query.length < 3) return [];
     try {
       const res = await fetch(
         `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(query)}&limit=8`
@@ -86,13 +140,13 @@ export const infiniteRadioService = {
           youtubeId: vid,
           title: item.title || 'Pista sugerida',
           artist: item.artist || item.author || seedTrack.artist || '',
-          album: 'Radio Infinita',
+          album: 'Mix de YouTube',
           duration: Number(item.duration) || 0,
           coverUrl: item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
           sourceType: 'youtube',
           addedAt: Date.now(),
         });
-        if (nextTracks.length >= 5) break;
+        if (nextTracks.length >= 6) break;
       }
       return nextTracks;
     } catch {

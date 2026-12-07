@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
 import { episodeProgressService } from "../../services/episodeProgressService";
+import { infiniteRadioService } from "../../services/infiniteRadioService";
 import { useAestheticStore } from "../../stores/aestheticStore";
 import { audioEngine } from "../../services/audioEngine";
 import { feedPlaybackClock } from "../../services/playbackClock";
@@ -663,19 +664,26 @@ export const GlobalYouTubeController: React.FC = () => {
     const store = usePlayerStore.getState();
     let next = store.nextTrack();
 
-    if (!next && store.isInfiniteRadioActive && store.currentTrack) {
+    if (!next && (store.isInfiniteRadioActive || infiniteRadioService.isEnabled()) && store.currentTrack) {
       const vid =
         store.currentTrack.youtubeId ||
         (store.currentTrack.id?.startsWith("yt_")
           ? store.currentTrack.id.replace(/^yt_/, "")
           : "");
       try {
-        const related = await fetchRelatedTracks(
-          vid,
-          store.currentTrack.title,
-          store.currentTrack.artist,
-          store.currentTrack.duration
+        let related = await infiniteRadioService.fetchNextTracks(
+          store.currentTrack,
+          store.queue,
+          12
         );
+        if (!related || related.length === 0) {
+          related = await fetchRelatedTracks(
+            vid,
+            store.currentTrack.title,
+            store.currentTrack.artist,
+            store.currentTrack.duration
+          );
+        }
         if (related && related.length > 0) {
           const currentQ = usePlayerStore.getState().queue;
           const existingIds = new Set(currentQ.map((t) => t.id || t.youtubeId));
