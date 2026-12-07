@@ -33,10 +33,19 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_EASE, IOS_SPRING } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
+import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
 import type { Track } from '../../types/audio';
 
 type HubMode = 'albums' | 'playlists' | 'artists' | 'charts' | 'moods';
+
+const HUB_MODE_OPTIONS: ReadonlyArray<IOSSegmentOption<HubMode>> = [
+  { id: 'albums', label: 'Álbumes', icon: Disc3 },
+  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+  { id: 'artists', label: 'Artistas', icon: User },
+  { id: 'charts', label: 'Novedades', icon: Flame },
+  { id: 'moods', label: 'Moods', icon: Radio },
+];
 
 const PINNED_HUB_KEY = 'aura3d_pinned_hub_cards_v1';
 function loadPinnedIds(): string[] {
@@ -55,22 +64,105 @@ interface DiscoverCategory {
   title: string;
   subtitle: string;
   query: string;
+  code: string;
+  tag: string;
+  tint: string;
 }
 
 const DEFAULT_CHARTS: DiscoverCategory[] = [
-  { id: 'global-top', title: 'Top Global 2026', subtitle: 'Éxitos mundiales del momento', query: '' },
-  { id: 'latin-top', title: 'Top Latino & Urbano', subtitle: 'Lo más escuchado en español', query: '' },
-  { id: 'new-releases', title: 'Novedades de la Semana', subtitle: 'Estrenos recién salidos', query: '' },
-  { id: 'viral-pop', title: 'Viral Pop & Indie', subtitle: 'Tendencias en streaming', query: '' },
+  {
+    id: 'global-top',
+    title: 'Top Global 2026',
+    subtitle: 'Éxitos mundiales del momento',
+    query: '',
+    code: 'CHART · 01',
+    tag: 'GLOBAL',
+    tint: 'radial-gradient(circle at 22% 18%, rgba(255,244,224,0.22) 0%, rgba(18,22,34,0.72) 62%, rgba(8,10,16,0.92) 100%)',
+  },
+  {
+    id: 'latin-top',
+    title: 'Top Latino & Urbano',
+    subtitle: 'Lo más escuchado en español',
+    query: '',
+    code: 'CHART · 02',
+    tag: 'LATAM',
+    tint: 'radial-gradient(circle at 78% 20%, rgba(244,185,132,0.22) 0%, rgba(24,18,20,0.74) 62%, rgba(10,8,12,0.92) 100%)',
+  },
+  {
+    id: 'new-releases',
+    title: 'Novedades de la Semana',
+    subtitle: 'Estrenos recién salidos',
+    query: '',
+    code: 'CHART · 03',
+    tag: 'FRESH',
+    tint: 'radial-gradient(circle at 30% 80%, rgba(196,220,242,0.20) 0%, rgba(15,20,30,0.76) 60%, rgba(8,10,16,0.92) 100%)',
+  },
+  {
+    id: 'viral-pop',
+    title: 'Viral Pop & Indie',
+    subtitle: 'Tendencias en streaming',
+    query: '',
+    code: 'CHART · 04',
+    tag: 'VIRAL',
+    tint: 'radial-gradient(circle at 74% 76%, rgba(226,204,218,0.20) 0%, rgba(20,18,28,0.76) 62%, rgba(9,9,15,0.92) 100%)',
+  },
 ];
 
 const DEFAULT_MOODS: DiscoverCategory[] = [
-  { id: 'chill', title: 'Chill & Lo-Fi', subtitle: 'Beats suaves para relajarte', query: '' },
-  { id: 'focus', title: 'Deep Focus & Ambient', subtitle: 'Concentración sin distracciones', query: '' },
-  { id: 'workout', title: 'Workout & Energía', subtitle: 'Ritmo alto para entrenar', query: '' },
-  { id: 'party', title: 'Party & Club Mix', subtitle: 'Electrónica y dancefloor', query: '' },
-  { id: 'synthwave', title: 'Night Drive Synthwave', subtitle: 'Retrowave y neón nocturno', query: '' },
-  { id: 'acoustic', title: 'Acústico & Café', subtitle: 'Guitarras y voces íntimas', query: '' },
+  {
+    id: 'chill',
+    title: 'Chill & Lo-Fi',
+    subtitle: 'Beats suaves para relajarte',
+    query: '',
+    code: 'MOOD · 01',
+    tag: 'LO-FI',
+    tint: 'radial-gradient(circle at 24% 22%, rgba(214,228,220,0.20) 0%, rgba(16,22,24,0.76) 62%, rgba(8,11,14,0.92) 100%)',
+  },
+  {
+    id: 'focus',
+    title: 'Deep Focus & Ambient',
+    subtitle: 'Concentración sin distracciones',
+    query: '',
+    code: 'MOOD · 02',
+    tag: 'AMBIENT',
+    tint: 'radial-gradient(circle at 72% 24%, rgba(192,212,232,0.19) 0%, rgba(14,19,28,0.78) 62%, rgba(7,9,15,0.92) 100%)',
+  },
+  {
+    id: 'workout',
+    title: 'Workout & Energía',
+    subtitle: 'Ritmo alto para entrenar',
+    query: '',
+    code: 'MOOD · 03',
+    tag: 'HI-NRG',
+    tint: 'radial-gradient(circle at 26% 76%, rgba(236,196,170,0.22) 0%, rgba(24,17,18,0.76) 62%, rgba(10,8,10,0.92) 100%)',
+  },
+  {
+    id: 'party',
+    title: 'Party & Club Mix',
+    subtitle: 'Electrónica y dancefloor',
+    query: '',
+    code: 'MOOD · 04',
+    tag: 'CLUB',
+    tint: 'radial-gradient(circle at 76% 74%, rgba(218,208,236,0.20) 0%, rgba(19,17,28,0.78) 62%, rgba(9,8,14,0.92) 100%)',
+  },
+  {
+    id: 'synthwave',
+    title: 'Night Drive Synthwave',
+    subtitle: 'Retrowave y pulso nocturno',
+    query: '',
+    code: 'MOOD · 05',
+    tag: 'NIGHT',
+    tint: 'radial-gradient(circle at 50% 18%, rgba(202,196,224,0.20) 0%, rgba(15,16,26,0.78) 62%, rgba(7,8,14,0.92) 100%)',
+  },
+  {
+    id: 'acoustic',
+    title: 'Acústico & Café',
+    subtitle: 'Guitarras y voces íntimas',
+    query: '',
+    code: 'MOOD · 06',
+    tag: 'UNPLUGGED',
+    tint: 'radial-gradient(circle at 22% 26%, rgba(232,216,196,0.21) 0%, rgba(22,19,16,0.76) 62%, rgba(10,9,8,0.92) 100%)',
+  },
 ];
 
 interface HubCard {
@@ -82,6 +174,9 @@ interface HubCard {
   uri: string;
   total?: number;
   hasMixTransitions?: boolean;
+  editorialCode?: string;
+  editorialTag?: string;
+  editorialTint?: string;
 }
 
 /**
@@ -314,14 +409,23 @@ export const SpotifyHubModal: React.FC = () => {
     if (mode === 'charts' || mode === 'moods') {
       const defs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
       const list: HubCard[] = defs
-        .filter((d) => !q || d.title.toLowerCase().includes(q) || d.subtitle.toLowerCase().includes(q))
+        .filter(
+          (d) =>
+            !q ||
+            d.title.toLowerCase().includes(q) ||
+            d.subtitle.toLowerCase().includes(q) ||
+            d.tag.toLowerCase().includes(q)
+        )
         .map((d) => ({
           id: `${mode}:${d.id}`,
           kind: mode,
           title: d.title,
           subtitle: d.subtitle,
-          coverUrl: discoverTracks[0]?.coverUrl || currentTrack?.coverUrl || '',
+          coverUrl: '',
           uri: `discover:${mode}:${d.id}`,
+          editorialCode: d.code,
+          editorialTag: d.tag,
+          editorialTint: d.tint,
         }));
       return [...list].sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     }
@@ -566,7 +670,13 @@ export const SpotifyHubModal: React.FC = () => {
         >
           {/* Fondo Kawarp Líquido derivado de la portada centrada (como Cover Flow) */}
           <CoverFlowKawarpBackdrop
-            coverUrl={centeredCard?.coverUrl || currentTrack?.coverUrl}
+            coverUrl={
+              centeredCard?.coverUrl ||
+              ((centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods')
+                ? discoverTracks[0]?.coverUrl
+                : undefined) ||
+              currentTrack?.coverUrl
+            }
             coverKey={centeredCard?.id || 'hub-idle'}
             primaryColor={palette.primary || '#1DB954'}
             secondaryColor={palette.secondary || '#111827'}
@@ -577,77 +687,56 @@ export const SpotifyHubModal: React.FC = () => {
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
             {/* Selector Segmentado: Álbumes · Playlists · Artistas · Novedades · Moods */}
-            <div className="ios-glass-chrome rounded-full p-1 flex items-center gap-1 overflow-x-auto max-w-full">
-              {(
-                [
-                  ['albums', 'Álbumes', Disc3],
-                  ['playlists', 'Playlists', ListMusic],
-                  ['artists', 'Artistas', User],
-                  ['charts', 'Novedades', Flame],
-                  ['moods', 'Moods', Radio],
-                ] as const
-              ).map(([id, label, Icon]) => {
-                const active = mode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setMode(id);
-                      setCenterIdx(0);
-                    }}
-                    className={`relative h-8 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      active ? 'text-[#05080f] font-bold' : 'text-white/75 hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="hub-mode-pill"
-                        transition={IOS_SPRING.snappy}
-                        className="absolute inset-0 rounded-full ios-pill-active"
-                      />
-                    )}
-                    <Icon className="w-3.5 h-3.5 relative z-10" />
-                    <span className="relative z-10">{label}</span>
-                  </button>
-                );
-              })}
+            <div className="w-full sm:w-auto max-w-full">
+              <IOSSegmentedControl
+                options={HUB_MODE_OPTIONS}
+                value={mode}
+                onChange={(nextMode) => {
+                  setMode(nextMode);
+                  setCenterIdx(0);
+                }}
+                layoutId="hub-mode-pill"
+                ariaLabel="Secciones del catálogo"
+                className="ios-glass-chrome"
+              />
             </div>
 
-            {/* Buscador de Playlists, Artistas y Álbumes */}
-            {isSpotifyConnected && (
-              <div className="relative flex-1 min-w-[200px] max-w-[360px]">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/50 pointer-events-none" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setCenterIdx(0);
-                  }}
-                  placeholder={
-                    mode === 'albums'
-                      ? 'Filtrar álbumes...'
-                      : mode === 'playlists'
-                        ? 'Buscar playlists en Spotify...'
-                        : 'Buscar artistas en Spotify...'
-                  }
-                  className="w-full h-9 pl-9 pr-8 rounded-full ios-glass-chrome text-xs text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/35"
-                />
-                {isSearching ? (
-                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#1DB954] animate-spin" />
-                ) : query ? (
-                  <button
-                    type="button"
-                    onClick={() => setQuery('')}
-                    aria-label="Limpiar búsqueda"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                ) : null}
-              </div>
-            )}
+            {/* Buscador unificado para todas las secciones */}
+            <div className="relative flex-1 min-w-[190px] max-w-[340px]">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/50 pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCenterIdx(0);
+                }}
+                placeholder={
+                  mode === 'albums'
+                    ? 'Filtrar álbumes...'
+                    : mode === 'playlists'
+                      ? 'Buscar playlists en Spotify...'
+                      : mode === 'artists'
+                        ? 'Buscar artistas en Spotify...'
+                        : mode === 'charts'
+                          ? 'Filtrar novedades...'
+                          : 'Filtrar moods...'
+                }
+                className="w-full h-9 pl-9 pr-8 rounded-full ios-glass-chrome text-xs text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/30"
+              />
+              {isSearching ? (
+                <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/75 animate-spin" />
+              ) : query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
+            </div>
 
             {/* Acciones derecha */}
             <div className="flex items-center gap-2">
@@ -738,6 +827,9 @@ export const SpotifyHubModal: React.FC = () => {
                         const scale = isCenter ? 1 : Math.max(0.68, 0.82 - Math.abs(offset) * 0.06);
                         const opacity = isCenter ? 1 : Math.max(0.28, 0.72 - Math.abs(offset) * 0.18);
 
+                        const isEditorialSleeve = card.kind === 'charts' || card.kind === 'moods';
+                        const activeDiscoverThumb = isCenter && isEditorialSleeve ? discoverTracks[0]?.coverUrl : '';
+
                         return (
                           <motion.button
                             key={card.id}
@@ -758,15 +850,49 @@ export const SpotifyHubModal: React.FC = () => {
                               zIndex: 30 - Math.abs(offset),
                               transformStyle: 'preserve-3d',
                             }}
-                            className={`absolute w-[196px] h-[196px] sm:w-[238px] sm:h-[238px] lg:w-[266px] lg:h-[266px] rounded-[26px] overflow-hidden cursor-pointer border ${
+                            className={`absolute w-[196px] h-[196px] sm:w-[238px] sm:h-[238px] lg:w-[266px] lg:h-[266px] rounded-[26px] overflow-hidden cursor-pointer border text-left ${
                               isCenter
-                                ? 'border-white/30 shadow-[0_28px_70px_rgba(0,0,0,0.82)]'
-                                : 'border-white/12 shadow-[0_18px_40px_rgba(0,0,0,0.65)]'
+                                ? 'border-white/25 shadow-[0_28px_70px_rgba(0,0,0,0.78)]'
+                                : 'border-white/12 shadow-[0_18px_40px_rgba(0,0,0,0.62)]'
                             } ${
-                              card.hasMixTransitions && mixMonographEnabled ? 'spotify-mix-monograph' : 'bg-[#0b0f1c]'
+                              card.hasMixTransitions && mixMonographEnabled
+                                ? 'spotify-mix-monograph'
+                                : 'ios-glass-chrome'
                             }`}
                           >
-                            {card.coverUrl ? (
+                            {isEditorialSleeve ? (
+                              /* Funda Editorial Liquid Glass única por categoría (Novedades / Moods) */
+                              <div
+                                className="relative w-full h-full flex flex-col justify-between p-5 sm:p-6"
+                                style={{ background: card.editorialTint }}
+                              >
+                                {activeDiscoverThumb && (
+                                  <img
+                                    src={activeDiscoverThumb}
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="absolute inset-0 w-full h-full object-cover opacity-[0.22] mix-blend-luminosity scale-105 pointer-events-none"
+                                  />
+                                )}
+                                <div className="relative z-10 flex items-center justify-between gap-2">
+                                  <span className="font-mono tabular-nums text-[10px] tracking-[0.2em] text-white/60">
+                                    {card.editorialCode}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full ios-glass-tile text-[9.5px] font-mono tracking-[0.14em] text-white/80">
+                                    {card.editorialTag}
+                                  </span>
+                                </div>
+
+                                <div className="relative z-10 pt-3 border-t border-white/[0.14] space-y-1.5">
+                                  <p className="font-aesthetic text-[20px] sm:text-[24px] leading-[1.06] tracking-[-0.02em] text-white line-clamp-2">
+                                    {card.title}
+                                  </p>
+                                  <p className="font-editorial-serif italic text-[12.5px] sm:text-[13.5px] text-white/65 line-clamp-2 leading-snug">
+                                    {card.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : card.coverUrl ? (
                               <img
                                 src={card.coverUrl}
                                 alt={card.title}
@@ -776,7 +902,7 @@ export const SpotifyHubModal: React.FC = () => {
                                 loading="lazy"
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-white/[0.05]">
+                              <div className="w-full h-full flex items-center justify-center bg-white/[0.04]">
                                 {card.kind === 'artists' ? (
                                   <User className="w-14 h-14 text-white/30" />
                                 ) : (
@@ -791,12 +917,12 @@ export const SpotifyHubModal: React.FC = () => {
                               className="pointer-events-none absolute inset-0"
                               style={{
                                 background:
-                                  'linear-gradient(150deg, rgba(255,255,255,0.22) 0%, transparent 42%, rgba(0,0,0,0.34) 100%)',
+                                  'linear-gradient(150deg, rgba(255,255,255,0.2) 0%, transparent 44%, rgba(0,0,0,0.3) 100%)',
                               }}
                             />
 
                             {card.hasMixTransitions && (
-                              <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-black/80 text-white text-[10px] font-mono font-bold border border-white/25">
+                              <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full ios-glass-chrome text-white text-[10px] font-mono tabular-nums font-semibold">
                                 MIX
                               </span>
                             )}
@@ -820,12 +946,13 @@ export const SpotifyHubModal: React.FC = () => {
                           </p>
                         </div>
 
+                        {/* Fila principal limpia: Anterior · Reproducir · Fijar · Siguiente */}
                         <div className="flex items-center gap-2.5">
                           <button
                             type="button"
                             onClick={() => goTo(safeIdx - 1)}
                             disabled={safeIdx <= 0}
-                            className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/85 hover:text-white disabled:opacity-30 cursor-pointer"
+                            className="w-9 h-9 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/85 hover:text-white disabled:opacity-30 cursor-pointer"
                             aria-label="Anterior"
                           >
                             <ChevronLeft className="w-4 h-4" />
@@ -834,7 +961,7 @@ export const SpotifyHubModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={handlePlayCentered}
-                            className="h-10 px-5 rounded-full bg-white text-[#05080f] text-xs font-bold flex items-center gap-2 cursor-pointer hover:bg-white/90 active:scale-95 transition-all shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
+                            className="h-9 px-5 rounded-full ios-pill-active text-xs font-bold flex items-center gap-2 cursor-pointer ios-press"
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
                             <span>Reproducir</span>
@@ -843,100 +970,108 @@ export const SpotifyHubModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => togglePinCard(centeredCard.id)}
-                            className={`w-10 h-10 rounded-full ios-press flex items-center justify-center border transition-all cursor-pointer ${
+                            className={`w-9 h-9 rounded-full ios-press flex items-center justify-center transition-all cursor-pointer ${
                               pinnedIds.includes(centeredCard.id)
-                                ? 'ios-pill-active border-transparent'
-                                : 'ios-glass-tile text-white/75 hover:text-white border-white/15'
+                                ? 'ios-pill-active'
+                                : 'ios-glass-tile text-white/75 hover:text-white'
                             }`}
                             title={pinnedIds.includes(centeredCard.id) ? 'Quitar fijado' : 'Fijar favorito al inicio'}
                             aria-label="Fijar favorito"
                           >
-                            <Pin className="w-4 h-4" />
+                            <Pin className="w-3.5 h-3.5" />
                           </button>
-
-                          {centeredCard.kind === 'playlists' && isSpotifyConnected && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isMutatingPlaylist}
-                                onClick={() => openInlineDialog({ kind: 'create' })}
-                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
-                                title="Crear nueva playlist en Spotify"
-                                aria-label="Crear playlist en Spotify"
-                              >
-                                <Plus className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isMutatingPlaylist}
-                                onClick={() =>
-                                  openInlineDialog({
-                                    kind: 'rename',
-                                    id: centeredCard.id,
-                                    currentName: centeredCard.title,
-                                  })
-                                }
-                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
-                                title="Renombrar esta playlist en Spotify"
-                                aria-label="Renombrar playlist"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isMutatingPlaylist}
-                                onClick={() =>
-                                  openInlineDialog({
-                                    kind: 'delete',
-                                    id: centeredCard.id,
-                                    currentName: centeredCard.title,
-                                  })
-                                }
-                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-rose-300 border border-white/15 cursor-pointer disabled:opacity-40"
-                                title="Eliminar playlist de tu biblioteca de Spotify"
-                                aria-label="Eliminar playlist"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-
-                          {(centeredCard.kind === 'charts' || centeredCard.kind === 'moods') && (
-                            <button
-                              type="button"
-                              onClick={() => openInlineDialog({ kind: 'import_yt' })}
-                              className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer"
-                              title="Importar playlist de YouTube Music por enlace"
-                              aria-label="Importar playlist de YouTube Music"
-                            >
-                              <Link2 className="w-4 h-4" />
-                            </button>
-                          )}
-
-                          {centeredCard.hasMixTransitions && (
-                            <button
-                              type="button"
-                              onClick={() => setMixMonographEnabled(!mixMonographEnabled)}
-                              className={`h-10 px-3 rounded-full text-[10.5px] font-mono font-bold cursor-pointer border transition-all ${
-                                mixMonographEnabled
-                                  ? 'bg-white text-[#05080f] border-white'
-                                  : 'ios-glass-tile text-white/80 hover:text-white border-white/15'
-                              }`}
-                            >
-                              {mixMonographEnabled ? 'MONO ON' : 'MONO OFF'}
-                            </button>
-                          )}
 
                           <button
                             type="button"
                             onClick={() => goTo(safeIdx + 1)}
                             disabled={safeIdx >= cards.length - 1}
-                            className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/85 hover:text-white disabled:opacity-30 cursor-pointer"
+                            className="w-9 h-9 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/85 hover:text-white disabled:opacity-30 cursor-pointer"
                             aria-label="Siguiente"
                           >
                             <ChevronRight className="w-4 h-4" />
                           </button>
                         </div>
+
+                        {/* Acciones contextuales secundarias (discretas) */}
+                        {(centeredCard.kind === 'playlists' && isSpotifyConnected) ||
+                        centeredCard.kind === 'charts' ||
+                        centeredCard.kind === 'moods' ||
+                        centeredCard.hasMixTransitions ? (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {centeredCard.kind === 'playlists' && isSpotifyConnected && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isMutatingPlaylist}
+                                  onClick={() => openInlineDialog({ kind: 'create' })}
+                                  className="h-7 px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] text-white/75 hover:text-white cursor-pointer disabled:opacity-40"
+                                  title="Crear nueva playlist en Spotify"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>Nueva</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isMutatingPlaylist}
+                                  onClick={() =>
+                                    openInlineDialog({
+                                      kind: 'rename',
+                                      id: centeredCard.id,
+                                      currentName: centeredCard.title,
+                                    })
+                                  }
+                                  className="h-7 px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] text-white/75 hover:text-white cursor-pointer disabled:opacity-40"
+                                  title="Renombrar esta playlist en Spotify"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Renombrar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isMutatingPlaylist}
+                                  onClick={() =>
+                                    openInlineDialog({
+                                      kind: 'delete',
+                                      id: centeredCard.id,
+                                      currentName: centeredCard.title,
+                                    })
+                                  }
+                                  className="h-7 px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] text-white/70 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                                  title="Eliminar playlist de tu biblioteca de Spotify"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Eliminar</span>
+                                </button>
+                              </>
+                            )}
+
+                            {(centeredCard.kind === 'charts' || centeredCard.kind === 'moods') && (
+                              <button
+                                type="button"
+                                onClick={() => openInlineDialog({ kind: 'import_yt' })}
+                                className="h-7 px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] text-white/75 hover:text-white cursor-pointer"
+                                title="Importar playlist de YouTube Music por enlace"
+                              >
+                                <Link2 className="w-3 h-3" />
+                                <span>Importar playlist YT</span>
+                              </button>
+                            )}
+
+                            {centeredCard.hasMixTransitions && (
+                              <button
+                                type="button"
+                                onClick={() => setMixMonographEnabled(!mixMonographEnabled)}
+                                className={`h-7 px-3 rounded-full text-[10.5px] font-mono tabular-nums font-semibold cursor-pointer transition-all ${
+                                  mixMonographEnabled
+                                    ? 'ios-pill-active'
+                                    : 'ios-glass-tile text-white/75 hover:text-white'
+                                }`}
+                              >
+                                {mixMonographEnabled ? 'MONO ON' : 'MONO OFF'}
+                              </button>
+                            )}
+                          </div>
+                        ) : null}
                       </div>
                     )}
 
@@ -1013,24 +1148,31 @@ export const SpotifyHubModal: React.FC = () => {
                 )}
               </div>
 
-              {/* ── COLUMNA DERECHA: Lista de canciones del elemento centrado (sin letras) ── */}
-              <div className="liquify-lyrics-card rounded-[28px] h-[300px] lg:h-[min(74vh,580px)] flex flex-col overflow-hidden border border-white/[0.12]">
-                <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Music className="w-4 h-4 text-[#1DB954] shrink-0" />
-                    <span className="font-aesthetic text-sm text-white truncate">
-                      {centeredCard ? `Canciones · ${centeredCard.title}` : 'Canciones'}
-                    </span>
+              {/* ── COLUMNA DERECHA: Lista de canciones del elemento centrado ── */}
+              <div className="ios-glass-sheet rounded-[28px] h-[300px] lg:h-[min(74vh,580px)] flex flex-col overflow-hidden border border-white/[0.12]">
+                <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Music className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                      <span className="font-aesthetic text-sm text-white truncate">
+                        {centeredCard ? centeredCard.title : 'Canciones'}
+                      </span>
+                    </div>
+                    {centeredCard?.subtitle && (
+                      <p className="font-editorial-serif italic text-[12px] text-white/55 truncate mt-0.5">
+                        {centeredCard.subtitle}
+                      </p>
+                    )}
                   </div>
-                  <span className="text-[11px] font-mono text-white/55 shrink-0">
+                  <span className="text-[11px] font-mono tabular-nums text-white/55 shrink-0">
                     {isLoadingTracks ? 'Cargando...' : `${displayedTracks.length} pistas`}
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto liquid-glass-scrollbar px-3.5 py-2.5 space-y-1.5">
+                <div className="flex-1 overflow-y-auto liquid-glass-scrollbar px-3.5 py-2.5 divide-y divide-white/[0.06]">
                   {isLoadingTracks ? (
                     <div className="h-full flex items-center justify-center gap-2.5 text-xs text-white/70">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#1DB954]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-white/75" />
                       <span>Cargando canciones...</span>
                     </div>
                   ) : displayedTracks.length === 0 ? (
@@ -1042,77 +1184,62 @@ export const SpotifyHubModal: React.FC = () => {
                     displayedTracks.map((track, idx) => {
                       const isActive = currentTrack?.id === track.id;
                       return (
-                        <TrackItem
-                          key={`cf_hub_${track.id}_${idx}`}
-                          track={track}
-                          isActive={isActive}
-                          isPlaying={isPlaying && isActive}
-                          isFavorite={isFav(track.id)}
-                          onPlay={() => {
-                            if (track.sourceType === 'youtube' && track.youtubeId) {
-                              setQueue(displayedTracks, idx);
-                              void loadYouTubeTrack(track.youtubeId, {
-                                title: track.title,
-                                artist: track.artist,
-                                thumbnail: track.coverUrl,
-                              });
-                              return;
-                            }
-                            const orderedUris = displayedTracks
-                              .slice(idx)
-                              .map((t) => t.spotifyUri || t.id)
-                              .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-                            void playUri(
-                              track.spotifyUri || track.id,
-                              centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
-                              orderedUris
-                            );
-                          }}
-                          onToggleFavorite={toggleFavorite}
-                        />
+                        <div key={`cf_hub_${track.id}_${idx}`} className="py-1 first:pt-0 last:pb-0">
+                          <TrackItem
+                            track={track}
+                            isActive={isActive}
+                            isPlaying={isPlaying && isActive}
+                            isFavorite={isFav(track.id)}
+                            onPlay={() => {
+                              if (track.sourceType === 'youtube' && track.youtubeId) {
+                                setQueue(displayedTracks, idx);
+                                void loadYouTubeTrack(track.youtubeId, {
+                                  title: track.title,
+                                  artist: track.artist,
+                                  thumbnail: track.coverUrl,
+                                });
+                                return;
+                              }
+                              const orderedUris = displayedTracks
+                                .slice(idx)
+                                .map((t) => t.spotifyUri || t.id)
+                                .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                              void playUri(
+                                track.spotifyUri || track.id,
+                                centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
+                                orderedUris
+                              );
+                            }}
+                            onToggleFavorite={toggleFavorite}
+                          />
+                        </div>
                       );
                     })
                   )}
-
-                  {/* Playlists / Mixes similares al final de la lista (estilo Square) */}
-                  {cards.length > 1 && !isLoadingTracks && (
-                    <div className="pt-4 mt-3 border-t border-white/[0.08] space-y-2 pb-2">
-                      <span className="text-[10.5px] font-mono uppercase tracking-wider text-white/45 px-1 block">
-                        Similares para seguir escuchando
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {cards
-                          .map((c, cIdx) => ({ card: c, idx: cIdx }))
-                          .filter(({ idx }) => idx !== safeIdx)
-                          .slice(0, 4)
-                          .map(({ card, idx }) => (
-                            <button
-                              key={`sim_${card.id}`}
-                              type="button"
-                              onClick={() => goTo(idx)}
-                              className="flex items-center gap-2.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.10] border border-white/[0.08] text-left transition-colors cursor-pointer"
-                            >
-                              {card.coverUrl ? (
-                                <img
-                                  src={card.coverUrl}
-                                  alt={card.title}
-                                  className="w-9 h-9 rounded-xl object-cover shrink-0"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
-                                  <Disc3 className="w-4 h-4 text-white/60" />
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-white truncate">{card.title}</p>
-                                <p className="text-[10px] text-white/50 truncate">{card.subtitle}</p>
-                              </div>
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
+
+                {/* Navegación rápida discreta al pie del panel */}
+                {cards.length > 1 && (
+                  <div className="px-4 py-2.5 border-t border-white/[0.08] flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
+                    {cards.slice(0, 8).map((card, idx) => {
+                      const active = idx === safeIdx;
+                      return (
+                        <button
+                          key={`chip_${card.id}`}
+                          type="button"
+                          onClick={() => goTo(idx)}
+                          className={`h-7 px-3 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? 'ios-pill-active font-semibold'
+                              : 'ios-glass-tile text-white/65 hover:text-white'
+                          }`}
+                        >
+                          {card.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
