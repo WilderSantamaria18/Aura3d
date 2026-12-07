@@ -2,6 +2,7 @@ import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { adGuardService } from '../services/adGuardService';
 import { catalogCacheService } from '../services/catalogCacheService';
+import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
 import type { Track } from '../types/audio';
@@ -619,6 +620,7 @@ export const useSpotifyPlayer = () => {
         isLoadingPlaylistTracks: false,
       });
       catalogCacheService.clear();
+      spotifyWebPlaybackService.disconnect();
       lastPolledUri = '';
       lastPolledContextUri = '';
       setIsLoading(false);
@@ -897,10 +899,50 @@ export const useSpotifyPlayer = () => {
     console.error(`[Spotify ${context} Error]`, err);
   }, []);
 
+  const fetchSdkAccessToken = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await spotifyFetch('/sdk-token');
+      if (!res.ok) return null;
+      const data = await res.json();
+      return typeof data?.accessToken === 'string' ? data.accessToken : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Registrar Auralis Studio como dispositivo Spotify Connect nativo (Web Playback SDK)
+  useEffect(() => {
+    if (!isSpotifyConnected) return;
+    void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken);
+  }, [isSpotifyConnected, fetchSdkAccessToken]);
+
   const play = useCallback(async () => {
     try {
-      const res = await spotifyFetch('/play', { method: 'POST' }, { bypassBackoff: true });
+      spotifyWebPlaybackService.activateAudioElement();
+      const deviceId =
+        spotifyWebPlaybackService.getDeviceId() ||
+        (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+      const res = await spotifyFetch(
+        '/play',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(deviceId ? { device_id: deviceId } : {}),
+        },
+        { bypassBackoff: true }
+      );
       if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data?.restricted) {
+          usePlayerStore
+            .getState()
+            .setAudioError(
+              data.premiumRequired
+                ? 'Spotify requiere Premium para reproducción remota; usa YouTube o reconecta tu cuenta.'
+                : 'Reconecta Spotify para habilitar reproducción directa en Auralis.'
+            );
+          return;
+        }
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
         setTimeout(() => void pollCurrentTrack(true), 300);
@@ -908,7 +950,7 @@ export const useSpotifyPlayer = () => {
     } catch (err) {
       reportTransportError('Play', err);
     }
-  }, [pollCurrentTrack, reportTransportError]);
+  }, [pollCurrentTrack, reportTransportError, fetchSdkAccessToken]);
 
   const playUri = useCallback(
     async (trackUri: string, contextUri?: string | null, fallbackUris?: string[]): Promise<boolean> => {
@@ -958,11 +1000,16 @@ export const useSpotifyPlayer = () => {
             ? candidateContext
             : null;
 
+        spotifyWebPlaybackService.activateAudioElement();
+        const activeDeviceId =
+          spotifyWebPlaybackService.getDeviceId() ||
+          (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+
         const sendPlay = (body: Record<string, unknown>) =>
           spotifyFetch('/play', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
+            body: JSON.stringify(activeDeviceId ? { ...body, device_id: activeDeviceId } : body),
           });
 
         let res = await sendPlay(
@@ -1169,12 +1216,20 @@ export const useSpotifyPlayer = () => {
   const playSpotifyAlbum = useCallback(
     async (albumUri: string): Promise<boolean> => {
       try {
+        spotifyWebPlaybackService.activateAudioElement();
+        let deviceId = spotifyWebPlaybackService.getDeviceId();
+        if (!deviceId) {
+          deviceId = await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken);
+        }
         const res = await spotifyFetch(
           '/play',
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ context_uri: albumUri }),
+            body: JSON.stringify({
+              context_uri: albumUri,
+              ...(deviceId ? { device_id: deviceId } : {}),
+            }),
           },
           { bypassBackoff: true }
         );
@@ -1182,8 +1237,18 @@ export const useSpotifyPlayer = () => {
           if (res.status === 404) {
             usePlayerStore
               .getState()
-              .setAudioError('Abre Spotify en algún dispositivo para reproducir este álbum.');
+              .setAudioError('No se encontró un dispositivo activo. Reconecta Spotify para activar Auralis Studio.');
           }
+          return false;
+        }
+        const data = (await res.json().catch(() => ({}))) as { restricted?: boolean; reason?: string };
+        if (data?.restricted) {
+          usePlayerStore
+            .getState()
+            .setAudioError(
+              data.reason ||
+                'Spotify restringió la reproducción directa (requiere Spotify Premium o reconectar la cuenta).'
+            );
           return false;
         }
         remotePlaying = true;
@@ -1198,7 +1263,7 @@ export const useSpotifyPlayer = () => {
         return false;
       }
     },
-    [pollCurrentTrack, reportTransportError]
+    [fetchSdkAccessToken, pollCurrentTrack, reportTransportError]
   );
 
   const playSpotifyDJ = useCallback(async (): Promise<boolean> => {

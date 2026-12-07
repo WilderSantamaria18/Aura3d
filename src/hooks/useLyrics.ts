@@ -165,16 +165,33 @@ export const useLyrics = (): UseLyricsResult => {
               (typeof window !== 'undefined'
                 ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
                 : 'http://localhost:4000');
+            const llParams = new URLSearchParams({
+              artist: metadata.artist || '',
+              title: metadata.title,
+            });
+            if (metadata.durationTrusted && metadata.duration && metadata.duration > 10) {
+              llParams.set('duration', String(Math.round(metadata.duration)));
+            }
+            if (metadata.album) {
+              llParams.set('album', metadata.album);
+            }
             const llRes = await fetch(
-              `${backendUrl}/api/lyrics/lossless?artist=${encodeURIComponent(metadata.artist || '')}&title=${encodeURIComponent(metadata.title)}`,
+              `${backendUrl}/api/lyrics/lossless?${llParams.toString()}`,
               { signal: controller.signal }
             );
             if (llRes.ok && !isStale()) {
               const llData = (await llRes.json()) as { syncedLyrics?: string | null };
               if (llData?.syncedLyrics) {
                 const parsed = parseEnhancedLRC(llData.syncedLyrics);
+                const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
+                const durationCompatible =
+                  !metadata.durationTrusted ||
+                  !metadata.duration ||
+                  metadata.duration <= 30 ||
+                  lastLineTime <= metadata.duration + 45;
                 if (
                   parsed.lines.length > 0 &&
+                  durationCompatible &&
                   (parsed.isWordSynced || !result.data.synced || result.status !== 'loaded')
                 ) {
                   setLyricsData(parsed);

@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Speaker,
+  Trash2,
   Wifi,
   Zap,
 } from 'lucide-react';
@@ -33,6 +34,12 @@ import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
+import {
+  clearAppCache,
+  formatBytes,
+  getAppCacheStats,
+  type AppCacheStats,
+} from '../../services/appCleanupService';
 import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
@@ -121,6 +128,42 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [standbyEnabled, setStandbyEnabled] = useState(() => standbyClockService.isEnabled());
   const [lightsCfg, setLightsCfg] = useState(() => ambientLightsService.get());
   const [sponsorBlockOn, setSponsorBlockOn] = useState(() => sponsorBlockService.isEnabled());
+  const [cacheStats, setCacheStats] = useState<AppCacheStats | null>(null);
+  const [isCleaningCache, setIsCleaningCache] = useState(false);
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'system') return;
+    let active = true;
+    void getAppCacheStats().then((stats) => {
+      if (active) setCacheStats(stats);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
+
+  const handleClearCache = async (includeOfflineAudio: boolean) => {
+    if (isCleaningCache) return;
+    setIsCleaningCache(true);
+    setCleanupNotice(null);
+    try {
+      const res = await clearAppCache({ includeOfflineAudio });
+      const nextStats = await getAppCacheStats();
+      setCacheStats(nextStats);
+      const freedParts: string[] = [];
+      if (res.clearedEntries > 0) freedParts.push(`${res.clearedEntries} entradas`);
+      if (res.freedOfflineBytes > 0) freedParts.push(formatBytes(res.freedOfflineBytes));
+      if (res.clearedSwCaches > 0) freedParts.push(`${res.clearedSwCaches} cachés web`);
+      setCleanupNotice(
+        freedParts.length > 0
+          ? `Caché liberada (${freedParts.join(' · ')})`
+          : 'Memoria y caché ya estaban limpias'
+      );
+    } finally {
+      setIsCleaningCache(false);
+    }
+  };
 
   useEffect(() => {
     const u1 = glassAppearanceService.subscribe(() => setGlassSettings(glassAppearanceService.get()));
@@ -830,6 +873,76 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Limpieza de Caché y Memoria RAM (ideal para PC) */}
+              <div className="liquify-card rounded-[20px] p-3.5 border border-white/[0.09] space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Trash2 className="w-3.5 h-3.5 text-white/75" />
+                      Limpieza y Memoria RAM
+                    </span>
+                    <p className="text-[11px] text-white/50 mt-0.5">
+                      Libera caché de catálogo, letras y assets sin cerrar tu sesión
+                    </p>
+                  </div>
+                  {cacheStats?.jsHeapMB !== null && cacheStats?.jsHeapMB !== undefined && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.10] text-[10px] font-mono tabular-nums text-white/75 shrink-0">
+                      {cacheStats.jsHeapMB} MB RAM
+                    </span>
+                  )}
+                </div>
+
+                {cacheStats && (
+                  <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] py-1.5 px-2">
+                      <div className="text-xs font-mono tabular-nums font-semibold text-white">
+                        {cacheStats.catalogEntries + cacheStats.lyricsEntries}
+                      </div>
+                      <div className="text-[9.5px] text-white/45 uppercase tracking-wider">En caché</div>
+                    </div>
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] py-1.5 px-2">
+                      <div className="text-xs font-mono tabular-nums font-semibold text-white">
+                        {cacheStats.swCaches}
+                      </div>
+                      <div className="text-[9.5px] text-white/45 uppercase tracking-wider">Web Cache</div>
+                    </div>
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] py-1.5 px-2">
+                      <div className="text-xs font-mono tabular-nums font-semibold text-white">
+                        {formatBytes(cacheStats.offlineBytes)}
+                      </div>
+                      <div className="text-[9.5px] text-white/45 uppercase tracking-wider">Offline</div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isCleaningCache}
+                    onClick={() => void handleClearCache(false)}
+                    className="flex-1 h-9 rounded-full ios-glass-tile text-xs font-semibold text-white/90 hover:text-white disabled:opacity-50 transition-all cursor-pointer"
+                  >
+                    {isCleaningCache ? 'Limpiando…' : 'Limpiar caché'}
+                  </button>
+                  {cacheStats && cacheStats.offlineTracks > 0 && (
+                    <button
+                      type="button"
+                      disabled={isCleaningCache}
+                      onClick={() => void handleClearCache(true)}
+                      className="h-9 px-3 rounded-full bg-white/[0.06] border border-white/[0.10] text-[11px] font-medium text-white/70 hover:text-white hover:bg-white/[0.11] disabled:opacity-50 transition-all cursor-pointer shrink-0"
+                    >
+                      + Offline
+                    </button>
+                  )}
+                </div>
+
+                {cleanupNotice && (
+                  <p className="text-[11px] font-medium text-white/75 text-center pt-0.5">
+                    {cleanupNotice}
+                  </p>
+                )}
               </div>
             </div>
           )}

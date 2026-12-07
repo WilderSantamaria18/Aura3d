@@ -19,6 +19,7 @@ export interface LyricsStepOutcome {
 }
 
 export interface LyricsMatchHints {
+  title?: string;
   artist?: string;
   duration?: number;
   durationTrusted?: boolean;
@@ -69,6 +70,15 @@ function hasLyrics(record: LrclibRecord | undefined | null): boolean {
   return Boolean(record && (record.syncedLyrics || record.plainLyrics));
 }
 
+function normalizeCompare(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 /** Elige el registro más plausible de `/api/search` sin inventar coincidencias. */
 export function pickBestLrclibRecord(
   records: LrclibRecord[],
@@ -77,28 +87,42 @@ export function pickBestLrclibRecord(
   const usable = (records || []).filter((record) => hasLyrics(record));
   if (usable.length === 0) return undefined;
 
-  const artistKey = (hints.artist || '').toLowerCase().trim();
+  const titleKey = normalizeCompare(hints.title || '');
+  const artistKey = normalizeCompare(hints.artist || '');
   const duration = hints.durationTrusted ? hints.duration : undefined;
 
   const scored = usable.map((record) => {
     let score = 0;
-    if (record.syncedLyrics) score += 30;
+    if (record.syncedLyrics) score += 35;
     if (duration && typeof record.duration === 'number') {
       const diff = Math.abs(record.duration - duration);
-      if (diff <= 4) score += 40;
-      else if (diff <= 12) score += 15;
-      else score -= 10;
+      if (diff <= 3) score += 45;
+      else if (diff <= 8) score += 28;
+      else if (diff <= 15) score += 10;
+      else if (diff <= 25) score -= 12;
+      else score -= 40;
+    }
+    if (titleKey && record.trackName) {
+      const recordTitle = normalizeCompare(record.trackName);
+      if (recordTitle === titleKey) score += 35;
+      else if (recordTitle.includes(titleKey) || titleKey.includes(recordTitle)) score += 18;
+      else score -= 35;
     }
     if (artistKey && record.artistName) {
-      const recordArtist = record.artistName.toLowerCase();
+      const recordArtist = normalizeCompare(record.artistName);
       if (recordArtist === artistKey) score += 35;
       else if (recordArtist.includes(artistKey) || artistKey.includes(recordArtist)) score += 20;
+      else score -= 15;
     }
     return { record, score };
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.record;
+  const best = scored[0];
+  if (!best) return undefined;
+  // Evita devolver letras de otra canción completamente distinta cuando hay pistas de título/duración
+  if (best.score < -15) return undefined;
+  return best.record;
 }
 
 function toEnhanced(record: LrclibRecord): EnhancedLyricsData | undefined {

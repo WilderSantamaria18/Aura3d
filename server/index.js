@@ -601,12 +601,29 @@ function convertTtmlToEnhancedLrc(ttml) {
   return lines.length > 0 ? lines.join('\n') : null;
 }
 
+function cleanTrackTitleForLyrics(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  // Portado de Lelonio/Square TrackTitle.kt: limpia ruido de vídeo, remasters, feat y ediciones
+  s = s.replace(/\s*\((?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|explicit|clean)[^)]*\)/gi, '');
+  s = s.replace(/\s*\[(?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|remaster[^\]]*|explicit|clean)[^\]]*\]/gi, '');
+  s = s.replace(/\s*\((?:feat\.?|ft\.?|featuring|with)\s+[^)]+\)/gi, '');
+  s = s.replace(/\s*[-–—]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live(?:\s+at\s+.*)?|radio\s+edit|deluxe(?:\s+edition)?|single\s+version|album\s+version|explicit|clean).*$/i, '');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
-  const artist = (req.query.artist || '').toString().trim();
-  const title = (req.query.title || '').toString().trim();
+  const rawArtist = (req.query.artist || '').toString().trim();
+  const rawTitle = (req.query.title || '').toString().trim();
+  const rawAlbum = (req.query.album || '').toString().trim();
+  const durationNum = Number(req.query.duration);
+  const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
+
+  const title = cleanTrackTitleForLyrics(rawTitle) || rawTitle;
+  const artist = rawArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || rawArtist;
   if (!title) return res.status(400).json({ error: 'title requerido' });
 
-  const key = `${artist.toLowerCase()}::${title.toLowerCase()}`;
+  const key = `${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
   const cached = losslessLyricsCache.get(key);
   if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
     return res.json(cached.payload);
@@ -618,55 +635,57 @@ app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
     try {
       let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
 
-      // 1. Intentar lossless.wtf
+      // 1. BetterLyrics TTML primero cuando tenemos duración fiable (palabra-por-palabra estilo Lelonio/Square)
       try {
-        const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
-        const r = await fetch(url, {
-          headers: { 'User-Agent': 'Aura3D/2.0' },
+        const blParams = new URLSearchParams({ s: title, a: artist });
+        if (durationSec > 0) blParams.set('d', String(durationSec));
+        if (rawAlbum) blParams.set('al', rawAlbum);
+        const blUrl = `https://lyrics-api.boidu.dev/getLyrics?${blParams.toString()}`;
+        const blRes = await fetch(blUrl, {
+          headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
           signal: ctrl.signal,
         });
-        if (r.ok) {
-          const data = await r.json();
-          const synced =
-            typeof data?.syncedLyrics === 'string'
-              ? data.syncedLyrics
-              : typeof data?.lrc === 'string'
-                ? data.lrc
-                : null;
-          const plain =
-            typeof data?.plainLyrics === 'string'
-              ? data.plainLyrics
-              : typeof data?.lyrics === 'string'
-                ? data.lyrics
-                : null;
-          if (synced || plain) {
-            payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
+        if (blRes.ok) {
+          const blData = await blRes.json();
+          if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
+            const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
+            if (enhancedLrc) {
+              payload = {
+                syncedLyrics: enhancedLrc,
+                plainLyrics: null,
+                source: 'betterlyrics-ttml',
+              };
+            }
           }
         }
       } catch {
-        /* fallback a BetterLyrics TTML */
+        /* fallback a lossless.wtf */
       }
 
-      // 2. Respaldo BetterLyrics TTML (palabra-por-palabra estilo Lelonio/Square)
+      // 2. Respaldo lossless.wtf si BetterLyrics no devolvió TTML sincronizado
       if (!payload.syncedLyrics) {
         try {
-          const cleanArtist = artist.split(/[,&]/)[0]?.trim() || artist;
-          const blUrl = `https://lyrics-api.boidu.dev/getLyrics?s=${encodeURIComponent(title)}&a=${encodeURIComponent(cleanArtist)}`;
-          const blRes = await fetch(blUrl, {
-            headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+          const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
+          const r = await fetch(url, {
+            headers: { 'User-Agent': 'Aura3D/2.0' },
             signal: ctrl.signal,
           });
-          if (blRes.ok) {
-            const blData = await blRes.json();
-            if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
-              const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
-              if (enhancedLrc) {
-                payload = {
-                  syncedLyrics: enhancedLrc,
-                  plainLyrics: payload.plainLyrics,
-                  source: 'betterlyrics-ttml',
-                };
-              }
+          if (r.ok) {
+            const data = await r.json();
+            const synced =
+              typeof data?.syncedLyrics === 'string'
+                ? data.syncedLyrics
+                : typeof data?.lrc === 'string'
+                  ? data.lrc
+                  : null;
+            const plain =
+              typeof data?.plainLyrics === 'string'
+                ? data.plainLyrics
+                : typeof data?.lyrics === 'string'
+                  ? data.lyrics
+                  : null;
+            if (synced || plain) {
+              payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
             }
           }
         } catch {
@@ -2191,11 +2210,15 @@ const SPOTIFY_CLIENT_SECRET = process.env.SPOTIFY_CLIENT_SECRET || '';
 const SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:4000/api/spotify/callback';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 const SPOTIFY_SCOPES = [
+  'streaming',
+  'user-read-email',
   'user-read-playback-state',
   'user-modify-playback-state',
   'user-read-currently-playing',
   'playlist-read-private',
   'playlist-read-collaborative',
+  'playlist-modify-public',
+  'playlist-modify-private',
   'user-read-recently-played',
   'user-library-read',
   'user-library-modify',
@@ -2418,9 +2441,24 @@ app.post('/api/spotify/auth', authMiddleware, (req, res) => {
       state: state,
       code_challenge_method: 'S256',
       code_challenge: challenge,
+      show_dialog: 'true',
     }).toString();
 
   res.json({ authUrl, state });
+});
+
+/**
+ * GET /api/spotify/sdk-token
+ * Entrega un access_token vigente al Spotify Web Playback SDK del cliente autenticado
+ * para que Auralis actúe como dispositivo Spotify Connect propio sin abrir la app de Spotify.
+ */
+app.get('/api/spotify/sdk-token', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const token = await getValidSpotifyToken(userId);
+  if (!token) {
+    return res.status(401).json({ error: 'Spotify no conectado' });
+  }
+  return res.json({ accessToken: token });
 });
 
 /**
@@ -3340,7 +3378,8 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
  */
 app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const { uris, context_uri, offset, fallback_uris } = req.body || {};
+  const { uris, context_uri, offset, fallback_uris, device_id } = req.body || {};
+  const preferredDeviceId = typeof device_id === 'string' && device_id.trim() ? device_id.trim() : null;
   const payload = {};
   if (Array.isArray(uris) && uris.length > 0) payload.uris = uris.slice(0, 50);
   if (typeof context_uri === 'string' && context_uri) payload.context_uri = context_uri;
@@ -3362,19 +3401,23 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     return spotifyApiRequest(userId, endpoint, 'PUT', hasBody ? body : null);
   };
 
-  let result = await tryPlay(payload);
+  let result = await tryPlay(payload, preferredDeviceId);
 
   // Si falló con context_uri + offset.uri (p.ej. track fuera del contexto actual -> 400/403),
   // reintentar preservando la lista completa a partir de la canción elegida (nunca 1 sola pista si hay lista).
   if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
-    result = await tryPlay({ uris: fallbackList });
+    result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
   }
 
-  // Si Spotify responde 404 (sin dispositivo activo seleccionado), intentar despertar el primer dispositivo disponible
+  // Si Spotify responde 404 (sin dispositivo activo seleccionado), despertar Auralis Web SDK o el primer dispositivo disponible
   if (result.status === 404) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
-    const targetDevice = devices.find((d) => d && !d.is_restricted && d.is_active) || devices.find((d) => d && !d.is_restricted);
+    const targetDevice =
+      (preferredDeviceId && devices.find((d) => d && d.id === preferredDeviceId)) ||
+      devices.find((d) => d && !d.is_restricted && d.name === 'Auralis Studio') ||
+      devices.find((d) => d && !d.is_restricted && d.is_active) ||
+      devices.find((d) => d && !d.is_restricted);
     if (targetDevice?.id) {
       result = await tryPlay(payload, targetDevice.id);
       if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
@@ -3387,6 +3430,17 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
     return res.json({ success: true });
+  }
+  // 403 (PREMIUM_REQUIRED / Restriction violated / falta scope streaming):
+  // responder 200 con bandera `restricted` para que el cliente haga fallback sin errores rojos 403 en consola.
+  if (result.status === 403) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'PREMIUM_REQUIRED';
+    return res.json({
+      success: false,
+      restricted: true,
+      premiumRequired: /premium/i.test(String(reason)),
+      reason,
+    });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al reanudar reproducción' });
 });

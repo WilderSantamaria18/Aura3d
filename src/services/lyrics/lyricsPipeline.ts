@@ -343,6 +343,7 @@ export class LyricsPipeline {
     }
 
     const hints: LyricsMatchHints = {
+      title: meta.title,
       artist: meta.artist,
       duration: meta.duration,
       durationTrusted: meta.durationTrusted,

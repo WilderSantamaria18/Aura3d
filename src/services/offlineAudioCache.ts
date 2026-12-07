@@ -135,4 +135,22 @@ export const offlineAudioCache = {
       /* ignorar */
     }
   },
+
+  async clearAll(): Promise<number> {
+    try {
+      const existing = await this.listTracks();
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      notify();
+      return existing.length;
+    } catch {
+      return 0;
+    }
+  },
 };
