@@ -35,6 +35,11 @@ import { IOS_EASE } from '../../motion/iosSprings';
 import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
 import { catalogCacheService } from '../../services/catalogCacheService';
+import {
+  youtubeAuthService,
+  type YouTubeAuthStatus,
+  type YouTubePlaylistSummary,
+} from '../../services/youtubeAuthService';
 import type { Track } from '../../types/audio';
 
 type HubMode = 'albums' | 'playlists' | 'artists' | 'charts' | 'moods';
@@ -260,6 +265,17 @@ const SpotifyHubContent: React.FC = () => {
   );
   const [discoverTracks, setDiscoverTracks] = useState<Track[]>([]);
   const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
+  const [ytAuth, setYtAuth] = useState<YouTubeAuthStatus>({
+    configured: false,
+    connected: false,
+    user: null,
+  });
+  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(
+    () => catalogCacheService.get<YouTubePlaylistSummary[]>('yt:user:playlists') ?? []
+  );
+  const [ytPlaylistTracks, setYtPlaylistTracks] = useState<Track[]>([]);
+  const [isLoadingYtTracks, setIsLoadingYtTracks] = useState(false);
+  const [ytNotice, setYtNotice] = useState<string | null>(null);
   const [isMutatingPlaylist, setIsMutatingPlaylist] = useState(false);
   const [inlineDialog, setInlineDialog] = useState<
     | null
@@ -541,7 +557,7 @@ const SpotifyHubContent: React.FC = () => {
         q && searchedPlaylists.length === 0
           ? source.filter((p) => p.name.toLowerCase().includes(q))
           : source;
-      const mapped: HubCard[] = filtered.map((p) => ({
+      const spotifyMapped: HubCard[] = filtered.map((p) => ({
         id: p.id,
         kind: 'playlists',
         title: p.name,
@@ -551,6 +567,20 @@ const SpotifyHubContent: React.FC = () => {
         total: p.total,
         hasMixTransitions: p.hasMixTransitions,
       }));
+      const ytFiltered = q
+        ? ytPlaylists.filter((p) => p.title.toLowerCase().includes(q))
+        : ytPlaylists;
+      const ytMapped: HubCard[] = ytFiltered.map((p) => ({
+        id: `ytpl:${p.id}`,
+        kind: 'playlists',
+        title: p.title,
+        subtitle: p.owner || 'YouTube Music',
+        coverUrl: p.coverUrl,
+        uri: `youtube:playlist:${p.id}`,
+        total: p.total,
+        editorialTag: 'YOUTUBE',
+      }));
+      const mapped: HubCard[] = [...spotifyMapped, ...ytMapped];
       return mapped.sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     }
 
@@ -582,7 +612,7 @@ const SpotifyHubContent: React.FC = () => {
       });
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -595,9 +625,104 @@ const SpotifyHubContent: React.FC = () => {
     [cards.length]
   );
 
+  // Cargar estado gratuito de cuenta YouTube / Google OAuth y sus playlists
+  useEffect(() => {
+    if (!isSpotifyHubOpen) return;
+    let cancelled = false;
+    void youtubeAuthService.getStatus().then((status) => {
+      if (cancelled) return;
+      setYtAuth(status);
+      if (status.connected) {
+        void youtubeAuthService.getPlaylists().then((list) => {
+          if (cancelled) return;
+          if (list.length > 0) {
+            catalogCacheService.set('yt:user:playlists', list, 5 * 60 * 1000);
+            setYtPlaylists(list);
+          }
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSpotifyHubOpen]);
+
+  const handleConnectYouTube = useCallback(async () => {
+    setYtNotice(null);
+    const res = await youtubeAuthService.connect();
+    if (!res.ok && res.error) {
+      setYtNotice(res.error);
+    }
+  }, []);
+
+  const handleDisconnectYouTube = useCallback(async () => {
+    await youtubeAuthService.logout();
+    setYtAuth((prev) => ({ ...prev, connected: false, user: null }));
+    setYtPlaylists([]);
+    setYtPlaylistTracks([]);
+    catalogCacheService.invalidate('yt:user:playlists');
+  }, []);
+
+  const playTrackWithFreeFallback = useCallback(
+    async (
+      track: Track,
+      idx: number,
+      tracksList: Track[],
+      contextUri: string | null,
+      orderedUris: string[]
+    ) => {
+      if (track.sourceType === 'youtube' && track.youtubeId) {
+        setQueue(tracksList, idx);
+        void loadYouTubeTrack(track.youtubeId, {
+          title: track.title,
+          artist: track.artist,
+          thumbnail: track.coverUrl,
+        });
+        return;
+      }
+      const ok = await playUri(track.spotifyUri || track.id, contextUri, orderedUris);
+      if (!ok) {
+        // Fallback gratuito automático para cuentas Spotify Free: reproduce la misma canción vía YouTube
+        const resolved = await youtubeAuthService.resolveTrackToYouTube(track);
+        if (resolved) {
+          usePlayerStore.getState().setAudioError(null);
+          void loadYouTubeTrack(resolved.videoId, {
+            title: track.title,
+            artist: track.artist,
+            thumbnail: track.coverUrl || resolved.thumbnail,
+          });
+        }
+      }
+    },
+    [playUri, loadYouTubeTrack, setQueue]
+  );
+
   // Cargar automáticamente las canciones del elemento centrado en el Cover Flow 3D
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
+
+    // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito)
+    if (centeredCard.id.startsWith('ytpl:')) {
+      const ytPlId = centeredCard.id.slice(5);
+      const cacheKey = `yt:pl:${ytPlId}`;
+      const cached = catalogCacheService.get<Track[]>(cacheKey);
+      if (cached) {
+        setYtPlaylistTracks(cached);
+        setIsLoadingYtTracks(false);
+        return;
+      }
+      let cancelled = false;
+      setIsLoadingYtTracks(true);
+      void youtubeAuthService.getPlaylistTracks(ytPlId).then((tracks) => {
+        if (cancelled) return;
+        catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+        setYtPlaylistTracks(tracks);
+        setIsLoadingYtTracks(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     // Descubrimiento YouTube Music InnerTube (Novedades / Moods): con caché TTL de 10 min
     if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
@@ -724,26 +849,29 @@ const SpotifyHubContent: React.FC = () => {
 
   const displayedTracks: Track[] = useMemo(() => {
     if (!centeredCard) return [];
+    if (centeredCard.id.startsWith('ytpl:')) return ytPlaylistTracks;
     if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') return discoverTracks;
     if (centeredCard.kind === 'albums') return spotifyAlbumTracks;
     if (centeredCard.kind === 'playlists') return spotifyPlaylistTracks;
     return artistTracks;
-  }, [centeredCard, discoverTracks, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
+  }, [centeredCard, ytPlaylistTracks, discoverTracks, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
 
   const isLoadingTracks =
-    centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods'
-      ? isLoadingDiscover
-      : centeredCard?.kind === 'albums'
-        ? isLoadingSpotifyAlbumTracks
-        : centeredCard?.kind === 'playlists'
-          ? isLoadingSpotifyPlaylistTracks
-          : isLoadingArtistTracks;
+    centeredCard?.id.startsWith('ytpl:')
+      ? isLoadingYtTracks
+      : centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods'
+        ? isLoadingDiscover
+        : centeredCard?.kind === 'albums'
+          ? isLoadingSpotifyAlbumTracks
+          : centeredCard?.kind === 'playlists'
+            ? isLoadingSpotifyPlaylistTracks
+            : isLoadingArtistTracks;
 
   const isFav = (id: string) => favorites.some((f) => f.id === id);
 
   const handlePlayCentered = () => {
     if (!centeredCard) return;
-    if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
+    if (centeredCard.id.startsWith('ytpl:') || centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
       const first = displayedTracks[0];
       if (first?.youtubeId) {
         setQueue(displayedTracks, 0);
@@ -756,7 +884,11 @@ const SpotifyHubContent: React.FC = () => {
       return;
     }
     if (centeredCard.kind === 'albums') {
-      void playSpotifyAlbum(centeredCard.uri);
+      void playSpotifyAlbum(centeredCard.uri).then((ok) => {
+        if (!ok && displayedTracks[0]) {
+          void playTrackWithFreeFallback(displayedTracks[0], 0, displayedTracks, null, []);
+        }
+      });
       return;
     }
     const first = displayedTracks[0];
@@ -764,8 +896,10 @@ const SpotifyHubContent: React.FC = () => {
       const uris = displayedTracks
         .map((t) => t.spotifyUri || t.id)
         .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-      void playUri(
-        first.spotifyUri || first.id,
+      void playTrackWithFreeFallback(
+        first,
+        0,
+        displayedTracks,
         centeredCard.kind === 'playlists' ? centeredCard.uri : null,
         uris
       );
@@ -848,6 +982,27 @@ const SpotifyHubContent: React.FC = () => {
 
             {/* Acciones derecha */}
             <div className="flex items-center gap-2">
+              {ytAuth.connected ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectYouTube()}
+                  title="Desconectar cuenta de YouTube"
+                  className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
+                >
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  <span className="max-w-[96px] truncate">{ytAuth.user?.name || 'YouTube'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleConnectYouTube()}
+                  title="Iniciar sesión con YouTube / Google (gratis) para listar tus playlists"
+                  className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                >
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  <span>YouTube</span>
+                </button>
+              )}
               {isSpotifyConnected && spotifyNeedsReauth && (
                 <button
                   type="button"
@@ -886,22 +1041,48 @@ const SpotifyHubContent: React.FC = () => {
             </div>
           </header>
 
+          {ytNotice && (
+            <div className="relative z-20 mx-4 sm:mx-8 mb-1 px-4 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-[11.5px] text-amber-100 flex items-center justify-between gap-3">
+              <span>{ytNotice}</span>
+              <button
+                type="button"
+                onClick={() => setYtNotice(null)}
+                className="text-amber-200 hover:text-white cursor-pointer shrink-0"
+                aria-label="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Cuerpo principal */}
-          {!isSpotifyConnected && mode !== 'charts' && mode !== 'moods' ? (
+          {!isSpotifyConnected &&
+          !(ytAuth.connected && mode === 'playlists') &&
+          mode !== 'charts' &&
+          mode !== 'moods' ? (
             <div className="relative z-20 flex-1 flex items-center justify-center px-6">
               <div className="ios-glass-sheet rounded-[28px] p-8 max-w-md text-center space-y-4">
                 <Disc3 className="w-11 h-11 text-[#1DB954] mx-auto" />
-                <h2 className="font-aesthetic text-xl text-white">Conecta Spotify</h2>
+                <h2 className="font-aesthetic text-xl text-white">Conecta Spotify o YouTube</h2>
                 <p className="font-editorial-serif italic text-sm text-white/65 leading-relaxed">
-                  Vincula tu cuenta para acceder a tus álbumes y playlists.
+                  Vincula tu cuenta gratis para listar tus playlists y álbumes. Incluso con Spotify Free, Auralis reproduce las canciones automáticamente.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void connectSpotify()}
-                  className="px-5 py-2.5 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
-                >
-                  Conectar Spotify
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void connectSpotify()}
+                    className="px-5 py-2.5 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
+                  >
+                    Conectar Spotify
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectYouTube()}
+                    className="px-5 py-2.5 rounded-full ios-glass-tile text-white text-xs font-semibold cursor-pointer hover:bg-white/15 transition-all"
+                  >
+                    Conectar YouTube
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -1349,21 +1530,14 @@ const SpotifyHubContent: React.FC = () => {
                             isPlaying={isPlaying && isActive}
                             isFavorite={isFav(track.id)}
                             onPlay={() => {
-                              if (track.sourceType === 'youtube' && track.youtubeId) {
-                                setQueue(displayedTracks, idx);
-                                void loadYouTubeTrack(track.youtubeId, {
-                                  title: track.title,
-                                  artist: track.artist,
-                                  thumbnail: track.coverUrl,
-                                });
-                                return;
-                              }
                               const orderedUris = displayedTracks
                                 .slice(idx)
                                 .map((t) => t.spotifyUri || t.id)
                                 .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-                              void playUri(
-                                track.spotifyUri || track.id,
+                              void playTrackWithFreeFallback(
+                                track,
+                                idx,
+                                displayedTracks,
                                 centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
                                 orderedUris
                               );

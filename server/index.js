@@ -3888,6 +3888,277 @@ io.on('connection', (socket) => {
   });
 });
 
+// ═════════════════════════════════════════════════════════════════════════════
+// YOUTUBE / GOOGLE OAUTH 2.0 GRATUITO (Playlists personales de YouTube & YT Music)
+// ═════════════════════════════════════════════════════════════════════════════
+
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const GOOGLE_REDIRECT_URI =
+  process.env.GOOGLE_REDIRECT_URI || 'http://127.0.0.1:4000/api/youtube/callback';
+const YOUTUBE_TOKENS_FILE = path.join(__dirname, 'youtube_tokens.json');
+const youtubeAuthSessions = new Map(); // state -> { userId, frontendUrl, createdAt }
+let youtubeTokenStore = {};
+
+try {
+  if (fs.existsSync(YOUTUBE_TOKENS_FILE)) {
+    youtubeTokenStore = JSON.parse(fs.readFileSync(YOUTUBE_TOKENS_FILE, 'utf8')) || {};
+  }
+} catch {
+  youtubeTokenStore = {};
+}
+
+function persistYoutubeTokens() {
+  try {
+    fs.writeFileSync(YOUTUBE_TOKENS_FILE, JSON.stringify(youtubeTokenStore, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('[YouTube OAuth] No se pudo guardar youtube_tokens.json:', err.message);
+  }
+}
+
+async function getValidYoutubeAccessToken(userId) {
+  const rec = youtubeTokenStore[userId];
+  if (!rec || !rec.accessToken) return null;
+  if (Date.now() < (rec.expiresAt || 0) - 60_000) {
+    return rec.accessToken;
+  }
+  if (!rec.refreshToken || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+    return rec.accessToken;
+  }
+  try {
+    const body = new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID,
+      client_secret: GOOGLE_CLIENT_SECRET,
+      refresh_token: rec.refreshToken,
+      grant_type: 'refresh_token',
+    });
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    rec.accessToken = data.access_token;
+    rec.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
+    youtubeTokenStore[userId] = rec;
+    persistYoutubeTokens();
+    return rec.accessToken;
+  } catch {
+    return null;
+  }
+}
+
+app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rec = youtubeTokenStore[userId];
+  res.json({
+    configured: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+    connected: Boolean(rec && rec.accessToken),
+    user: rec?.user || null,
+  });
+});
+
+app.post('/api/youtube/auth', authMiddleware, (req, res) => {
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+    return res.status(503).json({
+      needsSetup: true,
+      error:
+        'Falta configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET gratis en .env (Google Cloud Console → YouTube Data API v3).',
+    });
+  }
+
+  const userId = req.user.userId || req.user.id;
+  const state = crypto.randomBytes(16).toString('hex');
+  const originHeader = req.headers.origin || req.headers.referer;
+  let clientFrontendUrl = FRONTEND_URL;
+  if (originHeader) {
+    try {
+      const parsed = new URL(originHeader);
+      clientFrontendUrl = `${parsed.protocol}//${parsed.host}`;
+    } catch {
+      /* usar FRONTEND_URL */
+    }
+  }
+
+  youtubeAuthSessions.set(state, { userId, frontendUrl: clientFrontendUrl, createdAt: Date.now() });
+  // Limpiar estados expirados (> 15 min)
+  const cutoff = Date.now() - 15 * 60 * 1000;
+  for (const [k, v] of youtubeAuthSessions.entries()) {
+    if (v.createdAt < cutoff) youtubeAuthSessions.delete(k);
+  }
+
+  const authUrl =
+    'https://accounts.google.com/o/oauth2/v2/auth?' +
+    new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID,
+      redirect_uri: GOOGLE_REDIRECT_URI,
+      response_type: 'code',
+      scope: 'https://www.googleapis.com/auth/youtube.readonly openid profile',
+      access_type: 'offline',
+      include_granted_scopes: 'true',
+      prompt: 'consent select_account',
+      state,
+    }).toString();
+
+  res.json({ authUrl, state });
+});
+
+app.get('/api/youtube/callback', async (req, res) => {
+  const { code, state, error } = req.query;
+  const session = state ? youtubeAuthSessions.get(String(state)) : null;
+  const targetFrontendUrl = session?.frontendUrl || FRONTEND_URL;
+
+  if (error || !code || !session) {
+    return res.redirect(
+      `${targetFrontendUrl}/?youtube_error=${encodeURIComponent(String(error || 'invalid_state'))}`
+    );
+  }
+  youtubeAuthSessions.delete(String(state));
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        redirect_uri: GOOGLE_REDIRECT_URI,
+        grant_type: 'authorization_code',
+      }).toString(),
+    });
+    if (!tokenRes.ok) {
+      return res.redirect(`${targetFrontendUrl}/?youtube_error=token_exchange_failed`);
+    }
+    const tokenData = await tokenRes.json();
+
+    let userInfo = null;
+    try {
+      const profileRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (profileRes.ok) {
+        const p = await profileRes.json();
+        userInfo = { name: p.name || p.email || 'YouTube', picture: p.picture || '' };
+      }
+    } catch {
+      /* perfil opcional */
+    }
+
+    youtubeTokenStore[session.userId] = {
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token || youtubeTokenStore[session.userId]?.refreshToken || '',
+      expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
+      user: userInfo,
+    };
+    persistYoutubeTokens();
+    return res.redirect(`${targetFrontendUrl}/?youtube=connected`);
+  } catch {
+    return res.redirect(`${targetFrontendUrl}/?youtube_error=callback_exception`);
+  }
+});
+
+app.post('/api/youtube/logout', authMiddleware, (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  delete youtubeTokenStore[userId];
+  persistYoutubeTokens();
+  res.json({ success: true });
+});
+
+app.get('/api/youtube/playlists', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const accessToken = await getValidYoutubeAccessToken(userId);
+  if (!accessToken) {
+    return res.status(401).json({ error: 'Cuenta de YouTube no conectada.' });
+  }
+  try {
+    const r = await fetch(
+      'https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=50',
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      return res.status(r.status).json({ error: 'No se pudieron cargar tus playlists de YouTube.', detail: errText.slice(0, 200) });
+    }
+    const data = await r.json();
+    const items = (data.items || []).map((pl) => ({
+      id: pl.id,
+      title: pl.snippet?.title || 'Playlist de YouTube',
+      description: pl.snippet?.description || '',
+      coverUrl:
+        pl.snippet?.thumbnails?.high?.url ||
+        pl.snippet?.thumbnails?.medium?.url ||
+        pl.snippet?.thumbnails?.default?.url ||
+        '',
+      total: Number(pl.contentDetails?.itemCount || 0),
+      owner: pl.snippet?.channelTitle || 'YouTube',
+    }));
+    // Añadir acceso directo a «Videos que me gustan» (LL)
+    items.unshift({
+      id: 'LL',
+      title: 'Me gusta en YouTube',
+      description: 'Tu lista personal de canciones y videos marcados con Me gusta',
+      coverUrl: items[0]?.coverUrl || '',
+      total: 0,
+      owner: 'YouTube Music',
+    });
+    res.json({ items });
+  } catch (err) {
+    res.status(500).json({ error: 'Error consultando YouTube Data API.', detail: String(err?.message || '') });
+  }
+});
+
+app.get('/api/youtube/playlists/:id/items', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const accessToken = await getValidYoutubeAccessToken(userId);
+  if (!accessToken) {
+    return res.status(401).json({ error: 'Cuenta de YouTube no conectada.' });
+  }
+  const playlistId = String(req.params.id || '').trim();
+  if (!playlistId) return res.status(400).json({ error: 'playlistId requerido' });
+  try {
+    const url =
+      'https://www.googleapis.com/youtube/v3/playlistItems?' +
+      new URLSearchParams({
+        part: 'snippet,contentDetails',
+        playlistId,
+        maxResults: '50',
+      }).toString();
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!r.ok) {
+      return res.status(r.status).json({ error: 'No se pudieron cargar las pistas de la playlist.' });
+    }
+    const data = await r.json();
+    const tracks = (data.items || [])
+      .map((item) => {
+        const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '';
+        const title = item.snippet?.title || '';
+        if (!videoId || title === 'Deleted video' || title === 'Private video') return null;
+        const artist = (item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || 'YouTube')
+          .replace(/\s*-\s*Topic$/i, '')
+          .trim();
+        const coverUrl =
+          item.snippet?.thumbnails?.high?.url ||
+          item.snippet?.thumbnails?.medium?.url ||
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+        return {
+          id: `yt_${videoId}`,
+          youtubeId: videoId,
+          sourceType: 'youtube',
+          title,
+          artist,
+          coverUrl,
+          duration: 0,
+        };
+      })
+      .filter(Boolean);
+    res.json({ tracks });
+  } catch (err) {
+    res.status(500).json({ error: 'Error leyendo pistas de YouTube.', detail: String(err?.message || '') });
+  }
+});
+
 // Start Server
 server.listen(PORT, () => {
   console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);

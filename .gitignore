@@ -34,3 +34,6 @@ server/data/
 # Playwright Test Artifacts
 test-results/
 playwright-report/
+
+# Local OAuth tokens
+server/youtube_tokens.json
