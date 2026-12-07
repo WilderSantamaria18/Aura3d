@@ -92,7 +92,9 @@ const DECORATOR_TOKENS: ReadonlySet<string> = new Set([
   // formatos y soportes
   'official', 'oficial', 'video', 'videos', 'videoclip', 'clip', 'clips', 'mv', 'music',
   'audio', 'audios', 'lyric', 'lyrics', 'letra', 'letras', 'visualizer', 'visualiser',
-  'subtitulado', 'subtitulada', 'subtitles', 'traduccion', 'traducido', 'translation',
+  'subtitulado', 'subtitulada', 'subtitles', 'sub', 'subtitulos', 'subt\u00edtulos',
+  'espanol', 'espa\u00f1ol', 'ingles', 'ingl\u00e9s', 'english',
+  'traduccion', 'traducido', 'translation',
   'version', 'versi\u00f3n', 'original', 'tema', 'full', 'completo', 'complete',
   // calidad
   'hd', 'hq', 'uhd', '4k', '8k', '1080p', '720p', 'remaster', 'remastered', 'remasterizado',

@@ -733,6 +733,18 @@ export const GlobalYouTubeController: React.FC = () => {
         failedVideoIdsRef.current.ids.push(clean);
       }
 
+      // Evitar bucle infinito si varios candidatos devuelven NOT_EMBEDDABLE (ej. servidor apagado o restricciones de sello)
+      if (failedVideoIdsRef.current.ids.length >= 3) {
+        usePlayerStore
+          .getState()
+          .setPlaybackStatus('error', 'Este video de YouTube no permite reproducción incrustada. Probando siguiente…');
+        const st = usePlayerStore.getState();
+        if (st.queue.length > 1 && st.queueIndex < st.queue.length - 1) {
+          setTimeout(() => liveHandlers.onEnded(clean), 600);
+        }
+        return;
+      }
+
       activeSession?.cancel();
       console.info(
         '[GlobalYouTubePlayer] Vídeo no reproducible, buscando alternativa:',

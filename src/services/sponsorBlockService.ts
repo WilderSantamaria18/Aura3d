@@ -12,12 +12,11 @@ export interface SkipSegment {
 }
 
 let enabled = (() => {
-  if (typeof window === 'undefined') return true;
+  if (typeof window === 'undefined') return false;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw === null ? true : raw === '1';
+    return localStorage.getItem(STORAGE_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 })();
 
