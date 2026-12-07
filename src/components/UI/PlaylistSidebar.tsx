@@ -19,7 +19,11 @@ import {
   ChevronLeft,
   Disc3,
   RefreshCw,
+  HardDrive,
+  Trash2,
+  BookmarkPlus,
 } from 'lucide-react';
+import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -178,6 +182,45 @@ export const PlaylistSidebar: React.FC = () => {
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [offlineTracks, setOfflineTracks] = useState<OfflineTrackMeta[]>([]);
+  const [queueSavedFlash, setQueueSavedFlash] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void offlineAudioCache.listTracks().then((list) => {
+        if (alive) setOfflineTracks(list);
+      });
+    };
+    refresh();
+    const unsub = offlineAudioCache.subscribe(refresh);
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, []);
+
+  const handleSaveQueueAsPlaylist = () => {
+    if (queue.length === 0) return;
+    const name = `Mix ${new Date().toLocaleDateString('es', { day: '2-digit', month: 'short' })} (${queue.length})`;
+    createPlaylist(name);
+    setTimeout(() => {
+      const latest = usePlayerStore.getState().playlists;
+      const created = latest.find((p) => p.name === name);
+      if (created) {
+        queue.forEach((t) => addToPlaylist(created.id, t));
+      }
+      setQueueSavedFlash(true);
+      setTimeout(() => setQueueSavedFlash(false), 1800);
+    }, 60);
+  };
+
+  const handlePlayOfflineTrack = async (id: string) => {
+    const cached = await offlineAudioCache.getTrackFile(id);
+    if (cached?.file) {
+      loadFile(cached.file);
+    }
+  };
 
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   const [resolvingTrackId, setResolvingTrackId] = useState<string | null>(null);
@@ -293,6 +336,18 @@ export const PlaylistSidebar: React.FC = () => {
     if (files) {
       Array.from(files).forEach((file) => {
         loadFile(file);
+        const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+        void offlineAudioCache.saveTrackFile(
+          {
+            id: `offline_${file.name}_${file.size}`,
+            title: cleanTitle,
+            artist: 'Archivo Local (Offline)',
+            duration: 0,
+            sourceType: 'local',
+            addedAt: Date.now(),
+          },
+          file
+        );
       });
     }
   };
@@ -552,6 +607,22 @@ export const PlaylistSidebar: React.FC = () => {
                 >
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Radio Infinita</span>
+                </button>
+              )}
+
+              {activeTab === 'queue' && queue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSaveQueueAsPlaylist}
+                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
+                    queueSavedFlash
+                      ? 'ios-pill-active'
+                      : 'ios-glass-tile text-white/85 hover:text-white'
+                  }`}
+                  title="Guardar la cola actual (YouTube, Spotify y locales) como una playlist"
+                >
+                  {queueSavedFlash ? <Check className="w-3.5 h-3.5 shrink-0" /> : <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="truncate">{queueSavedFlash ? 'Guardada' : 'Guardar cola'}</span>
                 </button>
               )}
 
@@ -987,7 +1058,7 @@ export const PlaylistSidebar: React.FC = () => {
                       )}
 
                       {playlists.length === 0 ? (
-                        <div className="text-center py-10 space-y-2">
+                        <div className="text-center py-8 space-y-2">
                           <FolderPlus className="w-8 h-8 text-white/20 mx-auto" />
                           <p className="text-white/40 text-xs font-mono">Crea tu primera lista de reproducción</p>
                         </div>
@@ -1014,6 +1085,50 @@ export const PlaylistSidebar: React.FC = () => {
                             </span>
                           </div>
                         ))
+                      )}
+
+                      {/* Audio Local guardado en IndexedDB para reproducción Offline */}
+                      {offlineTracks.length > 0 && (
+                        <div className="pt-3 mt-2 border-t border-white/[0.08] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] text-white/60 font-mono uppercase tracking-wider flex items-center gap-1.5">
+                              <HardDrive className="w-3.5 h-3.5 text-emerald-300" />
+                              Caché Offline ({offlineTracks.length})
+                            </span>
+                            <span className="text-[10px] text-white/40 font-mono">Disponible sin internet</span>
+                          </div>
+                          {offlineTracks.map((item) => (
+                            <div
+                              key={item.id}
+                              className="track-item-glass p-2.5 flex items-center justify-between gap-2 group"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => void handlePlayOfflineTrack(item.id)}
+                                className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer"
+                              >
+                                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+                                  <Play className="w-3.5 h-3.5 fill-current" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                                  <p className="text-[10px] font-mono text-white/50 truncate">
+                                    {(item.sizeBytes / (1024 * 1024)).toFixed(1)} MB · Offline
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void offlineAudioCache.removeTrack(item.id)}
+                                className="p-1.5 rounded-lg text-white/40 hover:text-rose-300 hover:bg-white/[0.08] transition-colors cursor-pointer"
+                                title="Eliminar de caché offline"
+                                aria-label={`Eliminar ${item.title} de caché offline`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </>
                   ) : (

@@ -17,7 +17,10 @@ import {
   Tv,
   SlidersHorizontal,
   Palette,
+  Users,
 } from 'lucide-react';
+import { JamRoomModal } from './JamRoomModal';
+import { jamRoomService } from '../../services/jamRoomService';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, getStudioMood } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -33,6 +36,10 @@ const VISUALIZERS = [
 ] as const;
 
 export const HeaderBar: React.FC = () => {
+  const [isJamOpen, setIsJamOpen] = useState(false);
+  const [jamSnap, setJamSnap] = useState(() => jamRoomService.getSnapshot());
+  useEffect(() => jamRoomService.subscribe(() => setJamSnap(jamRoomService.getSnapshot())), []);
+
   const { isCoverFlowOpen, setCoverFlowOpen, isSpotifyHubOpen, setSpotifyHubOpen, studioMood } = useAestheticStore(
     useShallow((s) => ({
       isCoverFlowOpen: s.isCoverFlowOpen,
@@ -227,6 +234,25 @@ export const HeaderBar: React.FC = () => {
             >
               <Disc3 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">Catálogo</span>
+            </button>
+
+            {/* Sala Jam en tiempo real (Watch / Listen Together) */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsJamOpen(true);
+                setActiveMenu(null);
+              }}
+              aria-pressed={Boolean(jamSnap.code)}
+              aria-label="Abrir sala de escucha compartida Jam"
+              title={jamSnap.code ? `En Sala Jam ${jamSnap.code} (${jamSnap.membersCount})` : 'Crear o unirse a una Sala Jam'}
+              className={`${navPillClass(Boolean(jamSnap.code), 'md')} relative`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">{jamSnap.code ? `Jam · ${jamSnap.membersCount}` : 'Jam'}</span>
+              {jamSnap.code && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              )}
             </button>
 
             {/* Botón independiente AI DJ (exclusivo cuentas Spotify Premium, fuera de la Biblioteca) */}
@@ -644,6 +670,7 @@ export const HeaderBar: React.FC = () => {
           </button>
         </div>
       </div>
+      <JamRoomModal isOpen={isJamOpen} onClose={() => setIsJamOpen(false)} />
     </header>
   );
 };

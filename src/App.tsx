@@ -43,6 +43,7 @@ const AudioAnnouncer = lazy(loadAudioAnnouncer);
 const MiniPlayer = lazy(loadMiniPlayer);
 const LiquidPlaybackDock = lazy(loadLiquidPlaybackDock);
 const AtmosphereBackground = lazy(loadAtmosphereBackground);
+const CanvasBackdropLayer = lazy(() => import('./components/Player/CanvasBackdropLayer'));
 
 const RainbowBlobVisualizer = lazy(() => import('./components/Visualizers/RainbowBlobVisualizer'));
 const LiquidLyricsStageVisualizer = lazy(() => import('./components/Visualizers/LiquidLyricsStageVisualizer'));
@@ -288,6 +289,7 @@ export const App: React.FC = () => {
       {hasStarted && (
         <Suspense fallback={null}>
           <AtmosphereBackground />
+          <CanvasBackdropLayer />
         </Suspense>
       )}
 

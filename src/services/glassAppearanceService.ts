@@ -2,8 +2,9 @@ export interface GlassAppearanceSettings {
   blurPx: number;      // 12..40 (default 24)
   tintOpacity: number; // 0.04..0.28 (default 0.10)
   frostLevel: number;  // 0.8..2.0 saturate (default 1.4)
-  liteMode: boolean;   // lighter glass for low-end devices
-  oledBlack: boolean;  // pure #000000 background for AMOLED
+  liteMode: boolean;       // lighter glass for low-end devices
+  oledBlack: boolean;      // pure #000000 background for AMOLED
+  canvasBackdrop: boolean; // Spotify Canvas-style ambient muted video loop
 }
 
 const STORAGE_KEY = 'aura3d_glass_appearance_v1';
@@ -14,6 +15,7 @@ export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
   frostLevel: 1.4,
   liteMode: false,
   oledBlack: false,
+  canvasBackdrop: false,
 };
 
 function loadSettings(): GlassAppearanceSettings {
@@ -34,6 +36,7 @@ function loadSettings(): GlassAppearanceSettings {
           : DEFAULT_GLASS_APPEARANCE.frostLevel,
       liteMode: Boolean(parsed.liteMode),
       oledBlack: Boolean(parsed.oledBlack),
+      canvasBackdrop: Boolean(parsed.canvasBackdrop),
     };
   } catch {
     return { ...DEFAULT_GLASS_APPEARANCE };

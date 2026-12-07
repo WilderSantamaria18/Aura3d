@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { RotateCcw, BarChart2 } from 'lucide-react';
+import { RotateCcw, BarChart2, Download, Sparkles } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { sessionStatsService } from '../../services/sessionStatsService';
@@ -17,13 +17,17 @@ function formatHoursMinutes(totalSec: number): string {
 }
 
 export const SessionStatsModal: React.FC = () => {
-  const { isSessionStatsOpen, setSessionStatsOpen } = usePlayerStore(
+  const { isSessionStatsOpen, setSessionStatsOpen, favorites, queue, currentTrack } = usePlayerStore(
     useShallow((s) => ({
       isSessionStatsOpen: s.isSessionStatsOpen,
       setSessionStatsOpen: s.setSessionStatsOpen,
+      favorites: s.favorites,
+      queue: s.queue,
+      currentTrack: s.currentTrack,
     }))
   );
   const [stats, setStats] = useState<SessionStatsData>(sessionStatsService.getStats());
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     return sessionStatsService.subscribe((s) => setStats(s));
@@ -37,6 +41,122 @@ export const SessionStatsModal: React.FC = () => {
   const sortedKeys = Object.entries(stats.keysDistribution).sort((a, b) => b[1] - a[1]);
   const dominantKey = sortedKeys.length > 0 ? sortedKeys[0][0] : '—';
   const maxKeyCount = sortedKeys.length > 0 ? sortedKeys[0][1] : 1;
+
+  // Derivar Top Artistas de la sesión (favoritos + cola + pista activa) para la tarjeta Wrapped
+  const artistCounts = new Map<string, number>();
+  [...favorites, ...queue, ...(currentTrack ? [currentTrack] : [])].forEach((t) => {
+    const name = (t.artist || '').split(',')[0]?.trim();
+    if (!name || name === 'Aura3D Engine') return;
+    artistCounts.set(name, (artistCounts.get(name) || 0) + 1);
+  });
+  const topArtists = Array.from(artistCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([name]) => name);
+
+  const listeningVibe =
+    focusPercent >= 60
+      ? 'Deep Focus & Flow'
+      : stats.tracksPlayed >= 15
+        ? 'Explorador Musical'
+        : 'Sesión Nocturna Liquid';
+
+  const handleDownloadWrappedPng = () => {
+    setIsExporting(true);
+    try {
+      const W = 1080;
+      const H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Fondo Liquid Glass profundo con auroras
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#040712');
+      bg.addColorStop(0.5, '#0b1024');
+      bg.addColorStop(1, '#050814');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const orb1 = ctx.createRadialGradient(220, 260, 20, 220, 260, 460);
+      orb1.addColorStop(0, 'rgba(0, 229, 255, 0.32)');
+      orb1.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = orb1;
+      ctx.fillRect(0, 0, W, H);
+
+      const orb2 = ctx.createRadialGradient(860, 980, 20, 860, 980, 500);
+      orb2.addColorStop(0, 'rgba(168, 85, 247, 0.34)');
+      orb2.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = orb2;
+      ctx.fillRect(0, 0, W, H);
+
+      // Tarjeta central de cristal
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(72, 86, W - 144, H - 172, 48);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+      ctx.fillText('AURA3D WRAPPED · PERFIL DE ESCUCHA', 130, 180);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 96px system-ui, -apple-system, sans-serif';
+      ctx.fillText(formatHoursMinutes(stats.totalSeconds), 130, 315);
+
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.9)';
+      ctx.font = '600 32px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${listeningVibe}  ·  ${stats.tracksPlayed} pistas`, 130, 375);
+
+      // Métricas
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '600 24px monospace';
+      ctx.fillText(`ENFOQUE: ${focusPercent}%   |   CLAVE CAMELOT: ${dominantKey}`, 130, 465);
+
+      // Top Artistas
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+      ctx.fillText('TOP ARTISTAS DE TU SESIÓN', 130, 580);
+
+      const list = topArtists.length > 0 ? topArtists : ['Tu música en Aura3D'];
+      list.forEach((artist, idx) => {
+        const y = 665 + idx * 96;
+        ctx.fillStyle = idx === 0 ? '#00e5ff' : 'rgba(255,255,255,0.45)';
+        ctx.font = '700 38px monospace';
+        ctx.fillText(`0${idx + 1}`, 130, y);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 44px system-ui, -apple-system, sans-serif';
+        ctx.fillText(artist.slice(0, 28), 210, y);
+      });
+
+      // Footer
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.font = '500 24px monospace';
+      ctx.fillText(
+        `AURA3D STUDIO · ${new Date().toLocaleDateString('es', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase()}`,
+        130,
+        H - 140
+      );
+
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Aura3D_Wrapped_${new Date().toISOString().slice(0, 10)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   return (
     <StudioModal
@@ -117,6 +237,37 @@ export const SessionStatsModal: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* Tarjeta Aura3D Wrapped (resumen visual exportable) */}
+        <div className="rounded-[20px] bg-gradient-to-br from-cyan-500/10 via-white/[0.04] to-purple-500/15 border border-white/[0.12] p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              Aura3D Wrapped · {listeningVibe}
+            </span>
+            <button
+              type="button"
+              onClick={handleDownloadWrappedPng}
+              disabled={isExporting}
+              className="h-7 px-3 rounded-full ios-pill-active text-[#05080f] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3 h-3" />
+              <span>Exportar PNG</span>
+            </button>
+          </div>
+          {topArtists.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {topArtists.map((artist, i) => (
+                <span
+                  key={artist}
+                  className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.10] text-[10.5px] text-white/90"
+                >
+                  #{i + 1} {artist}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Pie de acciones */}
         <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">

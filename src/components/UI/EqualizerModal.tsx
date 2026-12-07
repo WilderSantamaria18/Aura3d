@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Sliders,
@@ -1403,6 +1403,18 @@ export const EqualizerModal: React.FC = () => {
                   }`}
                 >
                   Negro Puro OLED
+                </button>
+                <button
+                  type="button"
+                  onClick={() => glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })}
+                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                    glassSettings.canvasBackdrop
+                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                  }`}
+                  title="Muestra un bucle ambiental sutil del video musical detrás de los controles (estilo Spotify Canvas)"
+                >
+                  Fondo Canvas (Video)
                 </button>
               </div>
             </div>

@@ -2962,7 +2962,106 @@ app.get('/api/admin/export/csv', adminMiddleware, (req, res) => {
 });
 
 // ── 8. Socket.io Real-Time Channel ─────────────────────────────────────────
+const jamRooms = new Map();
+
+function generateJamCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
 io.on('connection', (socket) => {
+  // 0. Jam Rooms (Salas de Escucha Compartida en tiempo real)
+  const leaveCurrentJamRoom = () => {
+    const code = socket.data?.jamCode;
+    if (!code) return;
+    socket.leave(`jam:${code}`);
+    socket.data.jamCode = null;
+    const room = jamRooms.get(code);
+    if (!room) return;
+    room.members.delete(socket.id);
+    if (room.members.size === 0) {
+      jamRooms.delete(code);
+      return;
+    }
+    if (room.hostId === socket.id) {
+      room.hostId = Array.from(room.members)[0];
+    }
+    io.to(`jam:${code}`).emit('jam:members', {
+      code,
+      membersCount: room.members.size,
+      hostId: room.hostId,
+    });
+  };
+
+  socket.on('jam:create', (initialState, callback) => {
+    leaveCurrentJamRoom();
+    let code = generateJamCode();
+    while (jamRooms.has(code)) code = generateJamCode();
+    const room = {
+      code,
+      hostId: socket.id,
+      members: new Set([socket.id]),
+      state: initialState ? { ...initialState, updatedAt: Date.now() } : null,
+    };
+    jamRooms.set(code, room);
+    socket.join(`jam:${code}`);
+    socket.data.jamCode = code;
+    if (typeof callback === 'function') {
+      callback({ ok: true, code, isHost: true, membersCount: 1, state: room.state });
+    }
+  });
+
+  socket.on('jam:join', (rawCode, callback) => {
+    const code = (rawCode || '').toString().trim().toUpperCase().slice(0, 8);
+    const room = jamRooms.get(code);
+    if (!room) {
+      if (typeof callback === 'function') callback({ ok: false, error: 'Sala no encontrada' });
+      return;
+    }
+    leaveCurrentJamRoom();
+    room.members.add(socket.id);
+    socket.join(`jam:${code}`);
+    socket.data.jamCode = code;
+    io.to(`jam:${code}`).emit('jam:members', {
+      code,
+      membersCount: room.members.size,
+      hostId: room.hostId,
+    });
+    if (typeof callback === 'function') {
+      callback({
+        ok: true,
+        code,
+        isHost: room.hostId === socket.id,
+        membersCount: room.members.size,
+        state: room.state,
+      });
+    }
+  });
+
+  socket.on('jam:sync', (payload) => {
+    const code = socket.data?.jamCode;
+    if (!code) return;
+    const room = jamRooms.get(code);
+    if (!room) return;
+    room.state = {
+      ...payload,
+      updatedAt: Date.now(),
+    };
+    socket.to(`jam:${code}`).emit('jam:state', room.state);
+  });
+
+  socket.on('jam:leave', () => {
+    leaveCurrentJamRoom();
+  });
+
+  socket.on('disconnect', () => {
+    leaveCurrentJamRoom();
+  });
+
   // 1. Session Data stream from Auralis App
   socket.on('session-data', (data) => {
     const { userId, song, genre, score, duration } = data || {};
