@@ -76,7 +76,7 @@ const YT_READY_TIMEOUT_MS = 8000;
 const YT_WATCHDOG_GRACE_MS = 2500;
 
 /** Sin datos nuevos del buffer durante este tiempo se considera que hay un atasco real. */
-const YT_STALL_MS = 8000;
+const YT_STALL_MS = 12000;
 
 /** Atasco sostenido antes de recargar el vídeo (último recurso, una sola vez). */
 const YT_RELOAD_AFTER_MS = 18000;
@@ -274,13 +274,13 @@ function hidePortal() {
   const portal = document.getElementById(PORTAL_ID);
   if (portal) {
     if (keepAlive) {
-      // Micro-portal dentro del viewport (>= 200x120px, opacity 0.001): evita que Chromium/Edge
-      // apliquen Occlusion Throttling y pausen automáticamente el vídeo en segundo plano.
+      // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium
+      // y permite que el ABR de YouTube baje el vídeo oculto a 144p/240p conservando audio HD.
       portal.style.transform = "translate3d(0px, 0px, 0)";
-      portal.style.width = "240px";
-      portal.style.height = "135px";
-      portal.style.opacity = "0.001";
-      portal.style.zIndex = "-1";
+      portal.style.width = "200px";
+      portal.style.height = "112px";
+      portal.style.opacity = "0.01";
+      portal.style.zIndex = "0";
       portal.style.pointerEvents = "none";
     } else {
       portal.style.transform = OFFSCREEN;
@@ -521,8 +521,8 @@ function createOrUpdatePlayer(_handlers: {
               // reanudar de forma escalonada (hasta 4 intentos) si el usuario no pausó.
               if (!latest.isPlaying) {
                 usePlayerStore.getState().setIsPlaying(false);
-              } else if (pauseRecoveryAttempts < 4) {
-                const delays = [200, 600, 1400, 2600];
+              } else if (pauseRecoveryAttempts < 2) {
+                const delays = [900, 2200];
                 const delay = delays[pauseRecoveryAttempts] ?? 2000;
                 pauseRecoveryAttempts += 1;
                 setTimeout(playSafe, delay);
@@ -982,6 +982,7 @@ export const GlobalYouTubeController: React.FC = () => {
 
     let lastStoreUpdate = 0;
     let lastTime = -1;
+    let lastReportedDuration = -1;
     let lastAdvance = performance.now();
     let lastFraction = -1;
     let fractionChangedAt = performance.now();
@@ -1110,7 +1111,10 @@ export const GlobalYouTubeController: React.FC = () => {
             }
           }
         }
-        if (typeof d === "number" && d > 0 && !isNaN(d)) setDuration(d);
+        if (typeof d === "number" && d > 0 && !isNaN(d) && Math.abs(d - lastReportedDuration) > 0.5) {
+          lastReportedDuration = d;
+          setDuration(d);
+        }
 
         const isLive = typeof d === 'number' && d === 0;
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;

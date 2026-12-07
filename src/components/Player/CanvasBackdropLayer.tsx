@@ -44,45 +44,23 @@ const CanvasBackdropInner: React.FC = React.memo(() => {
 
   if (isVideoTheaterOpen || isOverlayOpen || (!youtubeId && !coverUrl)) return null;
 
-  if (youtubeId) {
-    const src = `https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=${
-      isPlaying ? 1 : 0
-    }&mute=1&controls=0&loop=1&playlist=${encodeURIComponent(
-      youtubeId
-    )}&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3`;
+  // IMPORTANTE: Nunca montar un segundo iframe de YouTube simultáneo con GlobalYouTubePlayer
+  // (YouTube/Chromium pausan y estrangulan el reproductor principal cada ~3 s por concurrencia).
+  // Usamos siempre un Canvas cinematográfico ligero (Ken Burns GPU) derivado de la portada o
+  // miniatura HD del video: cero doble decodificación, cero lag y audio 100 % continuo.
+  const canvasImage =
+    coverUrl || (youtubeId ? `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg` : '');
 
-    return (
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-[12] pointer-events-none overflow-hidden select-none"
-      >
-        <iframe
-          key={`${youtubeId}_${isPlaying ? 'play' : 'pause'}`}
-          src={src}
-          title="Canvas ambiental"
-          allow="autoplay; encrypted-media"
-          className="absolute top-1/2 left-1/2 w-[140vw] h-[140vh] -translate-x-1/2 -translate-y-1/2 opacity-[0.38] mix-blend-screen saturate-125 pointer-events-none border-0"
-        />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 45%, rgba(4,6,14,0.12) 0%, rgba(4,6,14,0.58) 68%, rgba(2,4,10,0.84) 100%)',
-          }}
-        />
-      </div>
-    );
-  }
+  if (!canvasImage) return null;
 
-  // Spotify / Local: Canvas cinematográfico vivo derivado de la portada
   return (
     <div
       aria-hidden="true"
       className="fixed inset-0 z-[12] pointer-events-none overflow-hidden select-none"
     >
       <img
-        key={coverUrl}
-        src={coverUrl || ''}
+        key={canvasImage}
+        src={canvasImage}
         alt=""
         decoding="async"
         className="aura-canvas-drift absolute inset-0 w-full h-full object-cover opacity-[0.26] mix-blend-screen blur-[18px] saturate-150"

@@ -37,6 +37,7 @@ import { TrackItem } from './TrackItem';
 import { catalogCacheService } from '../../services/catalogCacheService';
 import {
   youtubeAuthService,
+  type YouTubeAlbumSummary,
   type YouTubeArtistSummary,
   type YouTubeAuthStatus,
   type YouTubePlaylistSummary,
@@ -253,6 +254,12 @@ const SpotifyHubContent: React.FC = () => {
   const [searchedPlaylists, setSearchedPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
   const [searchedArtists, setSearchedArtists] = useState<SpotifyArtistSummary[]>([]);
   const [searchedYtArtists, setSearchedYtArtists] = useState<YouTubeArtistSummary[]>([]);
+  const [ytAlbums, setYtAlbums] = useState<YouTubeAlbumSummary[]>(
+    () => catalogCacheService.get<YouTubeAlbumSummary[]>('yt:albums:featured') ?? []
+  );
+  const [searchedYtAlbums, setSearchedYtAlbums] = useState<YouTubeAlbumSummary[]>([]);
+  const [ytAlbumTracks, setYtAlbumTracks] = useState<Track[]>([]);
+  const [isLoadingYtAlbumTracks, setIsLoadingYtAlbumTracks] = useState(false);
   const [artistTracks, setArtistTracks] = useState<Track[]>([]);
   const [isLoadingArtistTracks, setIsLoadingArtistTracks] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -437,6 +444,7 @@ const SpotifyHubContent: React.FC = () => {
       setSearchedPlaylists([]);
       setSearchedArtists([]);
       setSearchedYtArtists([]);
+      setSearchedYtAlbums([]);
       setIsSearching(false);
       return;
     }
@@ -452,6 +460,16 @@ const SpotifyHubContent: React.FC = () => {
       );
     } else {
       setSearchedYtArtists([]);
+    }
+
+    if (mode === 'albums') {
+      tasks.push(
+        youtubeAuthService.searchAlbums(q).then((items) => {
+          if (!cancelled) setSearchedYtAlbums(items);
+        })
+      );
+    } else {
+      setSearchedYtAlbums([]);
     }
 
     if (isSpotifyConnected) {
@@ -479,12 +497,12 @@ const SpotifyHubContent: React.FC = () => {
   const cards: HubCard[] = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
     if (mode === 'albums') {
-      const list = q
+      const spList = q
         ? spotifyAlbums.filter(
             (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
           )
         : spotifyAlbums;
-      return list.map((a) => ({
+      const spCards: HubCard[] = spList.map((a) => ({
         id: a.id,
         kind: 'albums',
         title: a.name,
@@ -493,6 +511,23 @@ const SpotifyHubContent: React.FC = () => {
         uri: a.uri,
         total: a.total,
       }));
+      const ytSource = q.length >= 2 && searchedYtAlbums.length > 0 ? searchedYtAlbums : ytAlbums;
+      const ytFiltered =
+        q && searchedYtAlbums.length === 0
+          ? ytSource.filter(
+              (a) => a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+            )
+          : ytSource;
+      const ytCards: HubCard[] = ytFiltered.map((a) => ({
+        id: `ytal:${a.id}`,
+        kind: 'albums',
+        title: a.title,
+        subtitle: a.artist,
+        coverUrl: a.coverUrl,
+        uri: `youtube:album:${a.id}`,
+        editorialTag: 'YOUTUBE',
+      }));
+      return [...spCards, ...ytCards];
     }
 
     if (mode === 'charts' || mode === 'moods') {
@@ -662,7 +697,7 @@ const SpotifyHubContent: React.FC = () => {
       return [...derived, ...ytArCards];
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytAlbums, searchedYtAlbums, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -674,6 +709,20 @@ const SpotifyHubContent: React.FC = () => {
     },
     [cards.length]
   );
+
+  // Cargar álbumes destacados de YouTube Music (100 % gratis, sin requerir Spotify)
+  useEffect(() => {
+    if (!isSpotifyHubOpen || ytAlbums.length > 0) return;
+    let cancelled = false;
+    void youtubeAuthService.searchAlbums('').then((list) => {
+      if (cancelled || list.length === 0) return;
+      catalogCacheService.set('yt:albums:featured', list, 15 * 60 * 1000);
+      setYtAlbums(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSpotifyHubOpen, ytAlbums.length]);
 
   // Cargar estado gratuito de cuenta YouTube / Google OAuth, playlists y artistas suscritos
   useEffect(() => {
@@ -752,6 +801,29 @@ const SpotifyHubContent: React.FC = () => {
   // Cargar automáticamente las canciones del elemento centrado en el Cover Flow 3D
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
+
+    // Álbum de YouTube Music (FILTER_ALBUM / New Releases estilo Square)
+    if (centeredCard.id.startsWith('ytal:')) {
+      const ytAlbumId = centeredCard.id.slice(5);
+      const cacheKey = `yt:al:${ytAlbumId}`;
+      const cached = catalogCacheService.get<Track[]>(cacheKey);
+      if (cached) {
+        setYtAlbumTracks(cached);
+        setIsLoadingYtAlbumTracks(false);
+        return;
+      }
+      let cancelled = false;
+      setIsLoadingYtAlbumTracks(true);
+      void youtubeAuthService.getAlbumTracks(ytAlbumId, centeredCard.title).then((tracks) => {
+        if (cancelled) return;
+        catalogCacheService.set(cacheKey, tracks, 15 * 60 * 1000);
+        setYtAlbumTracks(tracks);
+        setIsLoadingYtAlbumTracks(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito)
     if (centeredCard.id.startsWith('ytpl:')) {
@@ -924,29 +996,37 @@ const SpotifyHubContent: React.FC = () => {
 
   const displayedTracks: Track[] = useMemo(() => {
     if (!centeredCard) return [];
+    if (centeredCard.id.startsWith('ytal:')) return ytAlbumTracks;
     if (centeredCard.id.startsWith('ytpl:')) return ytPlaylistTracks;
     if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') return discoverTracks;
     if (centeredCard.kind === 'albums') return spotifyAlbumTracks;
     if (centeredCard.kind === 'playlists') return spotifyPlaylistTracks;
     return artistTracks;
-  }, [centeredCard, ytPlaylistTracks, discoverTracks, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
+  }, [centeredCard, ytAlbumTracks, ytPlaylistTracks, discoverTracks, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
 
   const isLoadingTracks =
-    centeredCard?.id.startsWith('ytpl:')
-      ? isLoadingYtTracks
-      : centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods'
-        ? isLoadingDiscover
-        : centeredCard?.kind === 'albums'
-          ? isLoadingSpotifyAlbumTracks
-          : centeredCard?.kind === 'playlists'
-            ? isLoadingSpotifyPlaylistTracks
-            : isLoadingArtistTracks;
+    centeredCard?.id.startsWith('ytal:')
+      ? isLoadingYtAlbumTracks
+      : centeredCard?.id.startsWith('ytpl:')
+        ? isLoadingYtTracks
+        : centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods'
+          ? isLoadingDiscover
+          : centeredCard?.kind === 'albums'
+            ? isLoadingSpotifyAlbumTracks
+            : centeredCard?.kind === 'playlists'
+              ? isLoadingSpotifyPlaylistTracks
+              : isLoadingArtistTracks;
 
   const isFav = (id: string) => favorites.some((f) => f.id === id);
 
   const handlePlayCentered = () => {
     if (!centeredCard) return;
-    if (centeredCard.id.startsWith('ytpl:') || centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
+    if (
+      centeredCard.id.startsWith('ytal:') ||
+      centeredCard.id.startsWith('ytpl:') ||
+      centeredCard.kind === 'charts' ||
+      centeredCard.kind === 'moods'
+    ) {
       const first = displayedTracks[0];
       if (first?.youtubeId) {
         setQueue(displayedTracks, 0);
@@ -1030,7 +1110,7 @@ const SpotifyHubContent: React.FC = () => {
                 }}
                 placeholder={
                   mode === 'albums'
-                    ? 'Filtrar álbumes...'
+                    ? 'Buscar álbumes en YouTube Music...'
                     : mode === 'playlists'
                       ? 'Buscar playlists en Spotify...'
                       : mode === 'artists'
@@ -1112,6 +1192,7 @@ const SpotifyHubContent: React.FC = () => {
           {/* Cuerpo principal */}
           {!isSpotifyConnected &&
           !(ytAuth.connected && mode === 'playlists') &&
+          mode !== 'albums' &&
           mode !== 'artists' &&
           mode !== 'charts' &&
           mode !== 'moods' ? (

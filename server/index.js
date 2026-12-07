@@ -848,7 +848,7 @@ function extractTracksFromInnerTubeBrowse(data, fallbackArtist = '') {
   };
 
   const walk = (node, depth = 0) => {
-    if (!node || typeof node !== 'object' || depth > 14 || tracks.length >= 25) return;
+    if (!node || typeof node !== 'object' || depth > 30 || tracks.length >= 25) return;
     if (node.musicResponsiveListItemRenderer) {
       const r = node.musicResponsiveListItemRenderer;
       const vid =
@@ -889,7 +889,7 @@ function extractTracksFromInnerTubeBrowse(data, fallbackArtist = '') {
 function findFirstPlaylistBrowseId(data) {
   let found = null;
   const walk = (node, depth = 0) => {
-    if (found || !node || typeof node !== 'object' || depth > 12) return;
+    if (found || !node || typeof node !== 'object' || depth > 30) return;
     if (node.musicTwoRowItemRenderer) {
       const r = node.musicTwoRowItemRenderer;
       const pid =
@@ -4561,6 +4561,123 @@ app.get('/api/youtube/artist/:browseId', async (req, res) => {
     res.json(payload);
   } catch {
     res.json({ tracks: [] });
+  }
+});
+
+const ytAlbumSearchCache = new Map();
+
+/**
+ * GET /api/youtube/albums/search?q=<query>
+ * Busca álbumes reales en YouTube Music usando `FILTER_ALBUM` de Lelonio/Square
+ * (`EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D`), o devuelve estrenos reales si `q` está vacío.
+ */
+app.get('/api/youtube/albums/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const key = q ? `q:${q.toLowerCase()}` : 'featured';
+  const cached = ytAlbumSearchCache.get(key);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const items = [];
+    const seen = new Set();
+
+    if (!q) {
+      const nrData = await ytMusicBrowse('FEmusic_new_releases_albums');
+      const walkNr = (node, depth = 0) => {
+        if (!node || typeof node !== 'object' || depth > 25 || items.length >= 20) return;
+        if (node.musicTwoRowItemRenderer) {
+          const r = node.musicTwoRowItemRenderer;
+          const bid = r.navigationEndpoint?.browseEndpoint?.browseId || '';
+          const title = (r.title?.runs || []).map((x) => x.text).join('').trim();
+          const sub = (r.subtitle?.runs || []).map((x) => x.text).join('').trim();
+          const thumbs = r.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+          const rawImg = thumbs[thumbs.length - 1]?.url || '';
+          const coverUrl = rawImg.replace(/=w\d+-h\d+/i, '=w544-h544');
+          if (bid && title && !seen.has(bid)) {
+            seen.add(bid);
+            items.push({ id: bid, title, artist: sub || 'YouTube Music', coverUrl });
+          }
+        }
+        for (const k of Object.keys(node)) {
+          walkNr(node[k], depth + 1);
+          if (items.length >= 20) return;
+        }
+      };
+      walkNr(nrData);
+    } else {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 7000);
+      const r = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0',
+          Origin: 'https://music.youtube.com',
+        },
+        body: JSON.stringify({
+          query: q,
+          params: 'EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D',
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20250401.01.00',
+              hl: 'es',
+              gl: 'US',
+            },
+          },
+        }),
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(timer));
+
+      if (r.ok) {
+        const data = await r.json();
+        const walk = (node, depth = 0) => {
+          if (!node || typeof node !== 'object' || depth > 25 || items.length >= 16) return;
+          if (node.musicResponsiveListItemRenderer) {
+            const item = node.musicResponsiveListItemRenderer;
+            const bid = item.navigationEndpoint?.browseEndpoint?.browseId || '';
+            const title = (
+              item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+            )
+              .map((x) => x.text)
+              .join('')
+              .trim();
+            const artist = (
+              item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+            )
+              .map((x) => x.text)
+              .join('')
+              .trim();
+            const thumbs = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+            const rawImg = thumbs[thumbs.length - 1]?.url || '';
+            const coverUrl = rawImg.replace(/=w\d+-h\d+/i, '=w544-h544');
+            if (bid && title && !seen.has(bid)) {
+              seen.add(bid);
+              items.push({ id: bid, title, artist: artist || 'Álbum', coverUrl });
+            }
+          }
+          for (const k of Object.keys(node)) {
+            walk(node[k], depth + 1);
+            if (items.length >= 16) return;
+          }
+        };
+        walk(data);
+      }
+    }
+
+    const payload = { items };
+    if (items.length > 0) {
+      if (ytAlbumSearchCache.size >= 80) {
+        const oldest = ytAlbumSearchCache.keys().next().value;
+        if (oldest) ytAlbumSearchCache.delete(oldest);
+      }
+      ytAlbumSearchCache.set(key, { ts: Date.now(), payload });
+    }
+    res.json(payload);
+  } catch {
+    res.json({ items: [] });
   }
 });
 

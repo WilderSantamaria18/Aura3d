@@ -86,6 +86,13 @@ export interface YouTubeArtistSummary {
   imageUrl: string;
 }
 
+export interface YouTubeAlbumSummary {
+  id: string;
+  title: string;
+  artist: string;
+  coverUrl: string;
+}
+
 export const youtubeAuthService = {
   async getStatus(): Promise<YouTubeAuthStatus> {
     try {
@@ -160,6 +167,55 @@ export const youtubeAuthService = {
       if (!res.ok) return [];
       const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
       return Array.isArray(data.items) ? data.items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async searchAlbums(query = ''): Promise<YouTubeAlbumSummary[]> {
+    const base = getBackendUrl();
+    try {
+      const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+      const res = await fetch(`${base}/api/youtube/albums/search${qs}`);
+      if (!res.ok) return [];
+      const data = (await res.json()) as { items?: YouTubeAlbumSummary[] };
+      return Array.isArray(data.items) ? data.items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async getAlbumTracks(browseId: string, title: string): Promise<Track[]> {
+    const base = getBackendUrl();
+    try {
+      const qs = new URLSearchParams({
+        section: 'charts',
+        id: `album_${browseId}`,
+        browseId,
+        title,
+      });
+      const res = await fetch(`${base}/api/youtube/discover?${qs.toString()}`);
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        tracks?: Array<{
+          id: string;
+          title: string;
+          artist: string;
+          duration: number;
+          thumbnail: string;
+        }>;
+      };
+      return (data.tracks || []).map((v) => ({
+        id: `yt_${v.id}`,
+        youtubeId: v.id,
+        sourceType: 'youtube',
+        title: v.title,
+        artist: v.artist || title,
+        album: title,
+        duration: Number(v.duration) || 0,
+        coverUrl: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+        addedAt: Date.now(),
+      }));
     } catch {
       return [];
     }
