@@ -95,19 +95,19 @@ const StandbyClockContent: React.FC<{ onExit: () => void }> = ({ onExit }) => {
       onClick={onExit}
       className="fixed inset-0 z-[62] flex flex-col items-center justify-center px-6 py-12 pointer-events-auto cursor-pointer select-none overflow-hidden"
       style={{
-        background: 'rgba(3, 5, 11, 0.78)',
-        backdropFilter: 'blur(48px) saturate(145%) brightness(0.55)',
-        WebkitBackdropFilter: 'blur(48px) saturate(145%) brightness(0.55)',
+        background: 'rgba(5, 8, 16, 0.42)',
+        backdropFilter: 'blur(36px) saturate(145%)',
+        WebkitBackdropFilter: 'blur(36px) saturate(145%)',
       }}
     >
-      {/* Lavado difuminado de portada para ocultar totalmente el fondo anterior */}
+      {/* Lavado sutil y semi-transparente para dejar respirar el fondo difuminado */}
       {currentTrack?.coverUrl && (
         <img
           src={currentTrack.coverUrl}
           alt=""
           aria-hidden="true"
           decoding="async"
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 blur-3xl scale-125"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-[0.16] blur-3xl scale-125"
         />
       )}
       <div
@@ -115,7 +115,7 @@ const StandbyClockContent: React.FC<{ onExit: () => void }> = ({ onExit }) => {
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 45%, rgba(4,6,13,0.35) 0%, rgba(2,4,10,0.82) 78%, rgba(0,0,0,0.94) 100%)',
+            'radial-gradient(circle at 50% 45%, rgba(4,6,13,0.14) 0%, rgba(3,5,12,0.44) 74%, rgba(2,4,10,0.62) 100%)',
         }}
       />
 
