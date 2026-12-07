@@ -22,9 +22,11 @@ import {
   HardDrive,
   Trash2,
   BookmarkPlus,
+  Clock,
 } from 'lucide-react';
 import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
 import { streamingPrefsService } from '../../services/streamingPrefsService';
+import { playbackHistoryService, type PlaybackHistoryEntry } from '../../services/playbackHistoryService';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -44,7 +46,18 @@ import { camelotWheelService, type EnergyFilterType } from '../../services/camel
 import type { Track } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 
-type SidebarTab = 'queue' | 'favorites' | 'playlists' | 'radio';
+type SidebarTab = 'queue' | 'history' | 'favorites' | 'playlists' | 'radio';
+
+function formatRelativeTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Ahora';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `Hace ${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Hace ${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  return days === 1 ? 'Ayer' : `Hace ${days}d`;
+}
 
 function formatTotalDuration(tracks: Track[]): string {
   const totalSecs = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -100,7 +113,7 @@ export const PlaylistSidebar: React.FC = () => {
     }))
   );
 
-  const { loadFile, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
+  const { loadFile, loadYouTubeTrack, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
   const {
     isSpotifyConnected,
     spotifyQueue,
@@ -186,11 +199,19 @@ export const PlaylistSidebar: React.FC = () => {
   const [offlineTracks, setOfflineTracks] = useState<OfflineTrackMeta[]>([]);
   const [queueSavedFlash, setQueueSavedFlash] = useState(false);
   const [offlineOnly, setOfflineOnly] = useState<boolean>(() => streamingPrefsService.get().offlineOnly);
+  const [historyEntries, setHistoryEntries] = useState<PlaybackHistoryEntry[]>(() => playbackHistoryService.getAll());
 
   useEffect(() => {
-    return streamingPrefsService.subscribe(() => {
+    const unsubStream = streamingPrefsService.subscribe(() => {
       setOfflineOnly(streamingPrefsService.get().offlineOnly);
     });
+    const unsubHist = playbackHistoryService.subscribe(() => {
+      setHistoryEntries([...playbackHistoryService.getAll()]);
+    });
+    return () => {
+      unsubStream();
+      unsubHist();
+    };
   }, []);
 
   useEffect(() => {
@@ -404,6 +425,7 @@ export const PlaylistSidebar: React.FC = () => {
   const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : queue.length;
   const tabs: TabItem<SidebarTab>[] = [
     { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
+    { id: 'history', label: 'Recientes', count: historyEntries.length, icon: <Clock className="w-3 h-3" /> },
     { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
     { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
     { id: 'radio', label: 'Radio', icon: <Radio className="w-3 h-3" /> },
@@ -1209,6 +1231,76 @@ export const PlaylistSidebar: React.FC = () => {
                         })
                       )}
                     </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 5: HISTORIAL DE REPRODUCCIÓN (50 RECIENTES) */}
+              {activeTab === 'history' && (
+                <div className="space-y-2.5 animate-in fade-in duration-200">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-white/55">
+                      Escuchado recientemente ({historyEntries.length}/50)
+                    </span>
+                    {historyEntries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => playbackHistoryService.clear()}
+                        className="text-[11px] text-white/55 hover:text-rose-300 transition-colors cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                  </div>
+
+                  {historyEntries.length === 0 ? (
+                    <EmptyState
+                      icon={Clock}
+                      title="Sin historial todavía"
+                      description="Tus últimas 50 canciones de YouTube, Spotify y locales aparecerán aquí."
+                    />
+                  ) : (
+                    historyEntries
+                      .filter((e) => {
+                        if (!filterQuery) return true;
+                        return (
+                          e.track.title.toLowerCase().includes(filterQuery) ||
+                          e.track.artist.toLowerCase().includes(filterQuery)
+                        );
+                      })
+                      .map((entry) => {
+                        const t = entry.track;
+                        const isTrackActive = currentTrack?.id === t.id;
+                        return (
+                          <div key={`hist_${t.id}_${entry.playedAt}`} className="relative">
+                            <TrackItem
+                              track={t}
+                              isActive={isTrackActive}
+                              isPlaying={isPlaying && isTrackActive}
+                              isFavorite={isFavTrack(t.id)}
+                              onPlay={() => {
+                                if (t.spotifyUri && isSpotifyConnected) {
+                                  void playUri(t.spotifyUri);
+                                } else if (t.youtubeId) {
+                                  void loadYouTubeTrack(t.youtubeId, {
+                                    title: t.title,
+                                    artist: t.artist,
+                                    thumbnail: t.coverUrl,
+                                  });
+                                } else if (t.sourceType === 'local') {
+                                  void handlePlayOfflineTrack(t.id);
+                                } else {
+                                  playTrack(t);
+                                }
+                              }}
+                              onToggleFavorite={toggleFavorite}
+                            />
+                            <span className="absolute top-2 right-11 text-[9.5px] font-mono text-white/40 pointer-events-none">
+                              {formatRelativeTime(entry.playedAt)}
+                            </span>
+                          </div>
+                        );
+                      })
                   )}
                 </div>
               )}

@@ -902,6 +902,9 @@ export class AudioEngine {
     this.audioElement.load();
 
     if (playImmediately) {
+      if (usePlayerStore.getState().isCrossfadeActive) {
+        this.fadeInFromSilence(2.6);
+      }
       try {
         await this.audioElement.play();
       } catch (err) {
@@ -1507,6 +1510,38 @@ export class AudioEngine {
     // exponentialRamp no admite destino 0 (silenciado): se usa lineal en ese caso
     if (exponential && target > 0) gain.exponentialRampToValueAtTime(target, afterNow + fadeInTime);
     else gain.linearRampToValueAtTime(target, afterNow + fadeInTime);
+  }
+
+  /**
+   * Entrada progresiva (fade-in) al iniciar cada canción cuando Crossfade está activo.
+   * Sube suavemente el volumen desde silencio hasta el volumen configurado por el usuario.
+   */
+  public fadeInFromSilence(durationSec = 2.6): void {
+    if (!this.masterGain || !this.audioContext) return;
+    ++this.fadeToken;
+    const target = this.restingGain();
+    const now = this.audioContext.currentTime;
+    const gain = this.masterGain.gain;
+    gain.cancelScheduledValues(now);
+    if (target <= 0.001) {
+      gain.setValueAtTime(0, now);
+      return;
+    }
+    gain.setValueAtTime(0.001, now);
+    gain.exponentialRampToValueAtTime(target, now + Math.max(0.4, durationSec));
+  }
+
+  /**
+   * Atenuación en tiempo real para el Crossfader Manual de DJ (Deck A ↔ Deck B).
+   * factor ∈ [0..1] se multiplica por el volumen actual del usuario.
+   */
+  public setCrossfadePreviewGain(factor: number): void {
+    if (!this.masterGain || !this.audioContext) return;
+    const safe = Math.max(0, Math.min(1, factor));
+    const target = this.restingGain() * safe;
+    const now = this.audioContext.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setTargetAtTime(target, now, 0.04);
   }
 
   public async crossfade(durationSec = 2.0): Promise<void> {

@@ -89,6 +89,46 @@ let pauseRecoveryAttempts = 0;
 let prefetchedNextId = "";
 let pendingStartSeek: { videoId: string; seconds: number } | null = null;
 
+let lastFadeInVideoId: string | null = null;
+let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
+
+function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
+  if (!player || lastFadeInVideoId === videoId) return;
+  const st = usePlayerStore.getState();
+  if (!st.isCrossfadeActive || st.isMuted) return;
+  lastFadeInVideoId = videoId;
+  if (ytFadeInTimer) {
+    clearInterval(ytFadeInTimer);
+    ytFadeInTimer = null;
+  }
+  const targetVol = Math.round(Math.max(0, Math.min(1, st.volume)) * 100);
+  if (targetVol <= 2) return;
+  let step = 0;
+  const totalSteps = 16; // ~2.4s suave
+  try {
+    player.setVolume?.(0);
+  } catch {
+    /* ignorar */
+  }
+  ytFadeInTimer = setInterval(() => {
+    step += 1;
+    const progress = Math.min(1, step / totalSteps);
+    const eased = progress * progress;
+    const latestVol = Math.round(
+      Math.max(0, Math.min(1, usePlayerStore.getState().volume)) * 100
+    );
+    try {
+      player.setVolume?.(Math.round(latestVol * eased));
+    } catch {
+      /* ignorar */
+    }
+    if (step >= totalSteps && ytFadeInTimer) {
+      clearInterval(ytFadeInTimer);
+      ytFadeInTimer = null;
+    }
+  }, 150);
+}
+
 /** Solicita arrancar un videoId concreto exactamente en `seconds` (cambio Canción ↔ Video estilo Square) */
 export function setPendingYouTubeStartSeek(videoId: string, seconds: number) {
   if (!videoId || !Number.isFinite(seconds) || seconds <= 1) {
@@ -451,6 +491,7 @@ function createOrUpdatePlayer(_handlers: {
               }
               const state = usePlayerStore.getState();
               state.setIsPlaying(true);
+              runYouTubeFadeIn(e.target, eventVideoId);
               state.setPlaybackStatus(
                 'playing',
                 state.currentTrack ? `Reproduciendo: ${state.currentTrack.title}` : null
@@ -880,10 +921,23 @@ export const GlobalYouTubeController: React.FC = () => {
         /* ignorar */
       }
     };
+    const handleDjCrossfaderGain = (e: Event) => {
+      const factor = (e as CustomEvent<{ factor?: number }>).detail?.factor;
+      if (typeof factor !== "number" || !ytPlayer) return;
+      const base = Math.max(0, Math.min(1, usePlayerStore.getState().volume));
+      const vol = Math.round(base * Math.max(0, Math.min(1, factor)) * 100);
+      try {
+        ytPlayer.setVolume?.(vol);
+      } catch {
+        /* ignorar */
+      }
+    };
     window.addEventListener("aura:youtube-pause", handlePauseEvent);
+    window.addEventListener("aura:dj-crossfader-gain", handleDjCrossfaderGain);
     return () => {
       window.removeEventListener("aura:youtube-reload", handleReload);
       window.removeEventListener("aura:youtube-pause", handlePauseEvent);
+      window.removeEventListener("aura:dj-crossfader-gain", handleDjCrossfaderGain);
     };
   }, []);
 

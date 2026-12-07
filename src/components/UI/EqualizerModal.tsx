@@ -181,6 +181,10 @@ export const EqualizerModal: React.FC = () => {
     setLyricsOffset,
     vocalMode,
     setVocalMode,
+    currentTrack,
+    queue,
+    queueIndex,
+    nextTrack,
   } = usePlayerStore(
     useShallow((s) => ({
       isEqualizerOpen: s.isEqualizerOpen,
@@ -206,8 +210,36 @@ export const EqualizerModal: React.FC = () => {
       setLyricsOffset: s.setLyricsOffset,
       vocalMode: s.vocalMode,
       setVocalMode: s.setVocalMode,
+      currentTrack: s.currentTrack,
+      queue: s.queue,
+      queueIndex: s.queueIndex,
+      nextTrack: s.nextTrack,
     }))
   );
+
+  const [djCrossfader, setDjCrossfader] = useState<number>(0);
+  const deckBTrack =
+    queue.length > 0 && queueIndex >= 0 && queueIndex + 1 < queue.length
+      ? queue[queueIndex + 1]
+      : null;
+
+  const handleDjCrossfadeSlide = (val: number) => {
+    setDjCrossfader(val);
+    const factor = Math.cos((val / 100) * (Math.PI / 2));
+    AudioEngine.getInstance().setCrossfadePreviewGain(factor);
+    window.dispatchEvent(new CustomEvent('aura:dj-crossfader-gain', { detail: { factor } }));
+  };
+
+  const commitDjTransitionToDeckB = () => {
+    if (!deckBTrack) {
+      handleDjCrossfadeSlide(0);
+      return;
+    }
+    if (!isCrossfadeActive) toggleCrossfade();
+    nextTrack();
+    setDjCrossfader(0);
+    AudioEngine.getInstance().fadeInFromSilence(2.6);
+  };
 
   const [activePresetId, setActivePresetId] = useState<string>(() => StorageService.getActiveEqPresetId());
   const [isBypassed, setIsBypassed] = useState<boolean>(false);
@@ -1154,6 +1186,60 @@ export const EqualizerModal: React.FC = () => {
                     />
                   </div>
                 )}
+              </div>
+
+              {/* Crossfader Manual de DJ (Deck A ↔ Deck B) */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">Crossfader Manual de DJ (Deck A ↔ Deck B)</span>
+                  <button
+                    type="button"
+                    disabled={!deckBTrack}
+                    onClick={commitDjTransitionToDeckB}
+                    className="h-7 px-3 rounded-full ios-pill-active text-[#05080f] text-[10.5px] font-bold disabled:opacity-35 cursor-pointer"
+                  >
+                    Mezclar → B
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 min-w-0">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-cyan-300">Deck A · Sonando</span>
+                    <p className="text-white font-semibold truncate mt-0.5">
+                      {currentTrack?.title || 'Sin pista'}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 min-w-0 text-right">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-purple-300">Deck B · Siguiente</span>
+                    <p className="text-white font-semibold truncate mt-0.5">
+                      {deckBTrack?.title || 'Fin de cola'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={djCrossfader}
+                    disabled={!deckBTrack}
+                    onChange={(e) => handleDjCrossfadeSlide(Number(e.target.value))}
+                    onPointerUp={() => {
+                      if (djCrossfader >= 85) {
+                        commitDjTransitionToDeckB();
+                      }
+                    }}
+                    aria-label="Crossfader manual Deck A a Deck B"
+                    className="w-full h-1.5 cursor-pointer disabled:opacity-35"
+                  />
+                  <div className="flex justify-between text-[9.5px] font-mono text-white/45">
+                    <span>DECK A ({100 - djCrossfader}%)</span>
+                    <span>Desliza hasta el final para mezclar con fade-in</span>
+                    <span>DECK B ({djCrossfader}%)</span>
+                  </div>
+                </div>
               </div>
 
               {/* Espacio Reverb + Mastering en pills limpias */}

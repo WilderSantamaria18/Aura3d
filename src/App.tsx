@@ -9,6 +9,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { iosSceneVariants } from './motion/iosSprings';
 import { useAutoPalette } from './hooks/useAutoPalette';
 import { useSpotifyPlayer } from './hooks/useSpotifyPlayer';
+import './services/playbackHistoryService';
 import { usePlayerStore } from './stores/playerStore';
 import { getStudioMood, useAestheticStore } from './stores/aestheticStore';
 import { hexToRgba } from './types/audio';
