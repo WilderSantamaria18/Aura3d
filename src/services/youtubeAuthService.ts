@@ -1,8 +1,13 @@
 /**
  * youtubeAuthService — Cliente gratuito para Google/YouTube OAuth 2.0 y
  * carga de playlists personales de YouTube / YouTube Music.
+ *
+ * Usa el mismo token JWT (`aura3d_auth_token`) que `useSpotifyPlayer` para
+ * autenticarse contra `authMiddleware` del backend local.
  */
 import type { Track } from '../types/audio';
+
+const AUTH_TOKEN_KEY = 'aura3d_auth_token';
 
 function getBackendUrl(): string {
   return (
@@ -11,6 +16,52 @@ function getBackendUrl(): string {
       ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
       : 'http://localhost:4000')
   );
+}
+
+async function ensureAuthToken(forceRefresh = false): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  if (!forceRefresh) {
+    const existing = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (existing) return existing;
+  }
+  try {
+    const res = await fetch(`${getBackendUrl()}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { token?: string };
+    if (data?.token) {
+      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+      return data.token;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const base = getBackendUrl();
+  let token = await ensureAuthToken(false);
+  const doFetch = (t: string | null) =>
+    fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init.headers || {}),
+        ...(t ? { Authorization: `Bearer ${t}` } : {}),
+      },
+    });
+
+  let res = await doFetch(token);
+  if (res.status === 401 || res.status === 403) {
+    token = await ensureAuthToken(true);
+    if (token) {
+      res = await doFetch(token);
+    }
+  }
+  return res;
 }
 
 export interface YouTubeAuthStatus {
@@ -28,27 +79,10 @@ export interface YouTubePlaylistSummary {
   owner: string;
 }
 
-async function ensureBackendSessionCookie(): Promise<void> {
-  const base = getBackendUrl();
-  try {
-    await fetch(`${base}/api/auth/session`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-  } catch {
-    /* ignorar si ya existe */
-  }
-}
-
 export const youtubeAuthService = {
   async getStatus(): Promise<YouTubeAuthStatus> {
-    const base = getBackendUrl();
     try {
-      let res = await fetch(`${base}/api/youtube/auth/status`, { credentials: 'include' });
-      if (res.status === 401) {
-        await ensureBackendSessionCookie();
-        res = await fetch(`${base}/api/youtube/auth/status`, { credentials: 'include' });
-      }
+      const res = await authedFetch('/api/youtube/auth/status');
       if (!res.ok) return { configured: false, connected: false, user: null };
       return (await res.json()) as YouTubeAuthStatus;
     } catch {
@@ -57,13 +91,8 @@ export const youtubeAuthService = {
   },
 
   async connect(): Promise<{ ok: boolean; error?: string; needsSetup?: boolean }> {
-    const base = getBackendUrl();
     try {
-      await ensureBackendSessionCookie();
-      const res = await fetch(`${base}/api/youtube/auth`, {
-        method: 'POST',
-        credentials: 'include',
-      });
+      const res = await authedFetch('/api/youtube/auth', { method: 'POST' });
       const data = (await res.json().catch(() => ({}))) as {
         authUrl?: string;
         error?: string;
@@ -87,21 +116,16 @@ export const youtubeAuthService = {
   },
 
   async logout(): Promise<void> {
-    const base = getBackendUrl();
     try {
-      await fetch(`${base}/api/youtube/logout`, {
-        method: 'POST',
-        credentials: 'include',
-      });
+      await authedFetch('/api/youtube/logout', { method: 'POST' });
     } catch {
       /* ignorar */
     }
   },
 
   async getPlaylists(): Promise<YouTubePlaylistSummary[]> {
-    const base = getBackendUrl();
     try {
-      const res = await fetch(`${base}/api/youtube/playlists`, { credentials: 'include' });
+      const res = await authedFetch('/api/youtube/playlists');
       if (!res.ok) return [];
       const data = (await res.json()) as { items?: YouTubePlaylistSummary[] };
       return Array.isArray(data.items) ? data.items : [];
@@ -111,11 +135,9 @@ export const youtubeAuthService = {
   },
 
   async getPlaylistTracks(playlistId: string): Promise<Track[]> {
-    const base = getBackendUrl();
     try {
-      const res = await fetch(
-        `${base}/api/youtube/playlists/${encodeURIComponent(playlistId)}/items`,
-        { credentials: 'include' }
+      const res = await authedFetch(
+        `/api/youtube/playlists/${encodeURIComponent(playlistId)}/items`
       );
       if (!res.ok) return [];
       const data = (await res.json()) as { tracks?: Track[] };

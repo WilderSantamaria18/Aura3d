@@ -27,6 +27,7 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, getStudioMood } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { youtubeAuthService, type YouTubeAuthStatus } from '../../services/youtubeAuthService';
 import { RADIO_STATIONS } from '../../config/radioStations';
 import { pictureInPictureService } from '../../services/pictureInPictureService';
 import { useShallow } from 'zustand/react/shallow';
@@ -110,6 +111,38 @@ export const HeaderBar: React.FC = React.memo(() => {
 
   type HeaderMenuType = 'visualizers' | 'sources' | 'control_center' | 'dj' | null;
   const [activeMenu, setActiveMenu] = useState<HeaderMenuType>(null);
+  const [ytAuth, setYtAuth] = useState<YouTubeAuthStatus>({
+    configured: false,
+    connected: false,
+    user: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void youtubeAuthService.getStatus().then((status) => {
+      if (active) setYtAuth(status);
+    });
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const ytErr = params.get('youtube_error');
+      const ytOk = params.get('youtube');
+      if (ytErr) {
+        usePlayerStore
+          .getState()
+          .setAudioError(`No se pudo conectar YouTube (${ytErr}). Verifica Google Cloud Console.`);
+        params.delete('youtube_error');
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+        window.history.replaceState({}, '', nextUrl);
+      } else if (ytOk === 'connected') {
+        params.delete('youtube');
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
   const menuRef = useRef<HTMLElement>(null);
 
   const handleToggleMenu = (menu: Exclude<HeaderMenuType, null>) => {
@@ -609,6 +642,48 @@ export const HeaderBar: React.FC = React.memo(() => {
                       </div>
                     </div>
                     {isSpotifyConnected && <span className="w-2 h-2 rounded-full bg-[#1DB954]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (ytAuth.connected) {
+                        void youtubeAuthService.logout().then(() => {
+                          setYtAuth((prev) => ({ ...prev, connected: false, user: null }));
+                        });
+                      } else {
+                        void youtubeAuthService.connect().then((res) => {
+                          if (!res.ok && res.error) {
+                            usePlayerStore.getState().setAudioError(res.error);
+                          }
+                        });
+                      }
+                      setActiveMenu(null);
+                    }}
+                    className={`flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left ${
+                      ytAuth.connected
+                        ? 'bg-white text-[#05080f] border-white'
+                        : 'ios-glass-tile text-white/85 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+                        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-semibold truncate">
+                          {ytAuth.connected
+                            ? `YouTube · ${ytAuth.user?.name || 'Conectado'}`
+                            : 'Conectar YouTube'}
+                        </div>
+                        <div className={`text-[11px] ${ytAuth.connected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                          Sincroniza tus playlists y Me gusta gratis
+                        </div>
+                      </div>
+                    </div>
+                    {ytAuth.connected && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
                   </button>
 
                   <button

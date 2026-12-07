@@ -655,14 +655,6 @@ const SpotifyHubContent: React.FC = () => {
     }
   }, []);
 
-  const handleDisconnectYouTube = useCallback(async () => {
-    await youtubeAuthService.logout();
-    setYtAuth((prev) => ({ ...prev, connected: false, user: null }));
-    setYtPlaylists([]);
-    setYtPlaylistTracks([]);
-    catalogCacheService.invalidate('yt:user:playlists');
-  }, []);
-
   const playTrackWithFreeFallback = useCallback(
     async (
       track: Track,
@@ -982,27 +974,6 @@ const SpotifyHubContent: React.FC = () => {
 
             {/* Acciones derecha */}
             <div className="flex items-center gap-2">
-              {ytAuth.connected ? (
-                <button
-                  type="button"
-                  onClick={() => void handleDisconnectYouTube()}
-                  title="Desconectar cuenta de YouTube"
-                  className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
-                >
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  <span className="max-w-[96px] truncate">{ytAuth.user?.name || 'YouTube'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleConnectYouTube()}
-                  title="Iniciar sesión con YouTube / Google (gratis) para listar tus playlists"
-                  className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
-                >
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  <span>YouTube</span>
-                </button>
-              )}
               {isSpotifyConnected && spotifyNeedsReauth && (
                 <button
                   type="button"
