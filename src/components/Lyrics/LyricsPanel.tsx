@@ -754,9 +754,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           >
             {isInlineVideoActive ? (
               <div
-                className="w-full glassify-surface rounded-[24px] p-1.5"
+                className="w-full bg-black/85 border border-white/15 rounded-[24px] p-1.5"
                 style={{
-                  boxShadow: `0 24px 64px -16px rgba(0,0,0,0.82), 0 0 34px ${activeColor}28, var(--liquify-bevel)`,
+                  boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
                 }}
               >
                 <div className="relative w-full aspect-video rounded-[18px] overflow-hidden bg-black">

@@ -778,21 +778,14 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     );
   };
 
-  /** Marco 16:9 Liquid Glass reutilizable para todas las disposiciones del video */
+  /** Marco 16:9 estable para el video (sin remount por canción ni backdrop-filter detrás del iframe) */
   const renderVideoBezel = (maxWidthCss: string) => (
-    <motion.div
-      key={`inline-video-${coverKey}-${effectiveVideoLayout}`}
-      initial={{ opacity: 0, scale: 0.97, y: 6 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97, y: -6 }}
-      transition={{ duration: 0.3, ease: IOS_EASE.out }}
-      onAnimationComplete={() => {
-        window.dispatchEvent(new Event('aura:sync-yt-slot'));
-      }}
-      className="w-full glassify-surface rounded-[22px] sm:rounded-[26px] p-1.5 transition-[max-width] duration-300 ease-out"
+    <div
+      key={`inline-video-${effectiveVideoLayout}`}
+      className="w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5"
       style={{
         maxWidth: maxWidthCss,
-        boxShadow: `0 26px 68px -18px rgba(0,0,0,0.84), 0 0 36px ${activeColor}28, var(--liquify-bevel)`,
+        boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
       }}
     >
       <div className="relative w-full aspect-video rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black">
@@ -804,7 +797,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           zIndex={videoObscuredByPanel ? 8 : 25}
         />
       </div>
-    </motion.div>
+    </div>
   );
 
   /** Bloque de letras Liquid-Lyrics */
@@ -1078,7 +1071,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           coverKey={coverKey}
           primaryColor={activeColor}
           secondaryColor={secondaryColor}
-          isPlaying={isPlaying}
+          isPlaying={isPlaying && !isInlineVideoActive}
         />
         <div
           className="absolute inset-0"
