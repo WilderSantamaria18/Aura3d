@@ -150,6 +150,14 @@ export const SpotifyHubModal: React.FC = () => {
   const [discoverTracks, setDiscoverTracks] = useState<Track[]>([]);
   const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
   const [isMutatingPlaylist, setIsMutatingPlaylist] = useState(false);
+  const [inlineDialog, setInlineDialog] = useState<
+    | null
+    | { kind: 'create' }
+    | { kind: 'rename'; id: string; currentName: string }
+    | { kind: 'delete'; id: string; currentName: string }
+    | { kind: 'import_yt' }
+  >(null);
+  const [dialogInput, setDialogInput] = useState('');
 
   const getBackendUrl = () =>
     (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
@@ -165,71 +173,69 @@ export const SpotifyHubModal: React.FC = () => {
     };
   };
 
-  const handleCreateSpotifyPlaylist = async () => {
-    const name = window.prompt('Nombre de la nueva playlist en Spotify:');
-    if (!name || !name.trim()) return;
+  const openInlineDialog = (
+    next:
+      | { kind: 'create' }
+      | { kind: 'rename'; id: string; currentName: string }
+      | { kind: 'delete'; id: string; currentName: string }
+      | { kind: 'import_yt' }
+  ) => {
+    setInlineDialog(next);
+    setDialogInput(next.kind === 'rename' ? next.currentName : '');
+  };
+
+  const handleConfirmInlineDialog = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!inlineDialog) return;
+    const dialog = inlineDialog;
+    const value = dialogInput.trim();
+
+    if (dialog.kind === 'import_yt') {
+      const match = value.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+      const listId = match?.[1] || (value.length > 10 ? value : '');
+      setInlineDialog(null);
+      if (!listId) return;
+      void loadYouTubePlaylist(listId, 'Playlist de YouTube Music', 'YouTube Music').then(() => {
+        setSpotifyHubOpen(false);
+      });
+      return;
+    }
+
+    if ((dialog.kind === 'create' || dialog.kind === 'rename') && !value) return;
+
     setIsMutatingPlaylist(true);
     try {
-      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ name: name.trim() }),
-      });
-      if (res.ok) {
-        await refreshSpotifyPlaylists();
+      if (dialog.kind === 'create') {
+        const res = await fetch(`${getBackendUrl()}/api/spotify/playlists`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ name: value }),
+        });
+        if (res.ok) await refreshSpotifyPlaylists();
+      } else if (dialog.kind === 'rename') {
+        const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(dialog.id)}`, {
+          method: 'PUT',
+          credentials: 'include',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ name: value }),
+        });
+        if (res.ok) await refreshSpotifyPlaylists();
+      } else if (dialog.kind === 'delete') {
+        const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(dialog.id)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: getAuthHeaders(),
+        });
+        if (res.ok) {
+          setCenterIdx(0);
+          await refreshSpotifyPlaylists();
+        }
       }
     } finally {
       setIsMutatingPlaylist(false);
+      setInlineDialog(null);
     }
-  };
-
-  const handleRenameSpotifyPlaylist = async (playlistId: string, currentName: string) => {
-    const nextName = window.prompt('Nuevo nombre para la playlist:', currentName);
-    if (!nextName || !nextName.trim() || nextName.trim() === currentName) return;
-    setIsMutatingPlaylist(true);
-    try {
-      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(playlistId)}`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ name: nextName.trim() }),
-      });
-      if (res.ok) {
-        await refreshSpotifyPlaylists();
-      }
-    } finally {
-      setIsMutatingPlaylist(false);
-    }
-  };
-
-  const handleDeleteSpotifyPlaylist = async (playlistId: string, currentName: string) => {
-    if (!window.confirm(`¿Eliminar / dejar de seguir "${currentName}" de tu biblioteca de Spotify?`)) return;
-    setIsMutatingPlaylist(true);
-    try {
-      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(playlistId)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        setCenterIdx(0);
-        await refreshSpotifyPlaylists();
-      }
-    } finally {
-      setIsMutatingPlaylist(false);
-    }
-  };
-
-  const handleImportYouTubePlaylistUrl = () => {
-    const raw = window.prompt('Pega un enlace de playlist de YouTube o YouTube Music:');
-    if (!raw) return;
-    const match = raw.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-    const listId = match?.[1] || (raw.trim().length > 10 ? raw.trim() : '');
-    if (!listId) return;
-    void loadYouTubePlaylist(listId, 'Playlist de YouTube Music', 'YouTube Music').then(() => {
-      setSpotifyHubOpen(false);
-    });
   };
 
   const togglePinCard = useCallback((id: string) => {
@@ -839,7 +845,7 @@ export const SpotifyHubModal: React.FC = () => {
                             onClick={() => togglePinCard(centeredCard.id)}
                             className={`w-10 h-10 rounded-full ios-press flex items-center justify-center border transition-all cursor-pointer ${
                               pinnedIds.includes(centeredCard.id)
-                                ? 'bg-amber-400/20 text-amber-200 border-amber-300/40'
+                                ? 'ios-pill-active border-transparent'
                                 : 'ios-glass-tile text-white/75 hover:text-white border-white/15'
                             }`}
                             title={pinnedIds.includes(centeredCard.id) ? 'Quitar fijado' : 'Fijar favorito al inicio'}
@@ -853,7 +859,7 @@ export const SpotifyHubModal: React.FC = () => {
                               <button
                                 type="button"
                                 disabled={isMutatingPlaylist}
-                                onClick={() => void handleCreateSpotifyPlaylist()}
+                                onClick={() => openInlineDialog({ kind: 'create' })}
                                 className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
                                 title="Crear nueva playlist en Spotify"
                                 aria-label="Crear playlist en Spotify"
@@ -863,7 +869,13 @@ export const SpotifyHubModal: React.FC = () => {
                               <button
                                 type="button"
                                 disabled={isMutatingPlaylist}
-                                onClick={() => void handleRenameSpotifyPlaylist(centeredCard.id, centeredCard.title)}
+                                onClick={() =>
+                                  openInlineDialog({
+                                    kind: 'rename',
+                                    id: centeredCard.id,
+                                    currentName: centeredCard.title,
+                                  })
+                                }
                                 className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
                                 title="Renombrar esta playlist en Spotify"
                                 aria-label="Renombrar playlist"
@@ -873,7 +885,13 @@ export const SpotifyHubModal: React.FC = () => {
                               <button
                                 type="button"
                                 disabled={isMutatingPlaylist}
-                                onClick={() => void handleDeleteSpotifyPlaylist(centeredCard.id, centeredCard.title)}
+                                onClick={() =>
+                                  openInlineDialog({
+                                    kind: 'delete',
+                                    id: centeredCard.id,
+                                    currentName: centeredCard.title,
+                                  })
+                                }
                                 className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-rose-300 border border-white/15 cursor-pointer disabled:opacity-40"
                                 title="Eliminar playlist de tu biblioteca de Spotify"
                                 aria-label="Eliminar playlist"
@@ -886,7 +904,7 @@ export const SpotifyHubModal: React.FC = () => {
                           {(centeredCard.kind === 'charts' || centeredCard.kind === 'moods') && (
                             <button
                               type="button"
-                              onClick={handleImportYouTubePlaylistUrl}
+                              onClick={() => openInlineDialog({ kind: 'import_yt' })}
                               className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer"
                               title="Importar playlist de YouTube Music por enlace"
                               aria-label="Importar playlist de YouTube Music"
@@ -920,6 +938,76 @@ export const SpotifyHubModal: React.FC = () => {
                           </button>
                         </div>
                       </div>
+                    )}
+
+                    {/* Mini-diálogo Liquid Glass inline (reemplaza prompt/confirm nativos) */}
+                    {inlineDialog && (
+                      <form
+                        onSubmit={(e) => void handleConfirmInlineDialog(e)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            setInlineDialog(null);
+                          }
+                        }}
+                        className="mt-3 w-full max-w-[380px] ios-glass-chrome rounded-[22px] p-4 space-y-3 border border-white/[0.14]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-aesthetic text-sm text-white">
+                            {inlineDialog.kind === 'create'
+                              ? 'Nueva playlist en Spotify'
+                              : inlineDialog.kind === 'rename'
+                                ? 'Renombrar playlist'
+                                : inlineDialog.kind === 'delete'
+                                  ? 'Eliminar playlist'
+                                  : 'Importar playlist de YouTube'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setInlineDialog(null)}
+                            className="w-7 h-7 rounded-full ios-glass-tile flex items-center justify-center text-white/70 hover:text-white cursor-pointer"
+                            aria-label="Cancelar"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {inlineDialog.kind === 'delete' ? (
+                          <p className="font-editorial-serif italic text-[13.5px] text-white/70 leading-snug">
+                            ¿Quitar «{inlineDialog.currentName}» de tu biblioteca de Spotify?
+                          </p>
+                        ) : (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={dialogInput}
+                            onChange={(e) => setDialogInput(e.target.value)}
+                            placeholder={
+                              inlineDialog.kind === 'import_yt'
+                                ? 'https://music.youtube.com/playlist?list=...'
+                                : 'Nombre de la playlist...'
+                            }
+                            className="w-full h-9 px-3.5 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/35"
+                          />
+                        )}
+
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setInlineDialog(null)}
+                            className="h-8 px-3.5 rounded-full ios-glass-tile text-xs font-medium text-white/75 hover:text-white cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isMutatingPlaylist}
+                            className="h-8 px-4 rounded-full ios-pill-active text-xs font-bold cursor-pointer disabled:opacity-45"
+                          >
+                            {inlineDialog.kind === 'delete' ? 'Eliminar' : 'Confirmar'}
+                          </button>
+                        </div>
+                      </form>
                     )}
                   </>
                 )}

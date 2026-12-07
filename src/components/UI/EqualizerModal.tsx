@@ -708,7 +708,7 @@ export const EqualizerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 backdrop-blur-sm pointer-events-auto select-none font-display animate-aura-backdrop"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 pointer-events-auto select-none font-display animate-aura-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) setEqualizerOpen(false);
       }}
@@ -747,7 +747,7 @@ export const EqualizerModal: React.FC = () => {
                 <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[17px] leading-tight truncate">
                   Ecualizador y Efectos
                 </h2>
-                <p className="text-[11px] text-white/55 truncate">
+                <p className="font-editorial-serif italic text-[13.5px] text-white/60 truncate">
                   {isBypassed ? 'Modo Bypass (0 dB)' : '10 bandas DSP · Efectos y Crossfader DJ'}
                 </p>
               </div>
@@ -979,7 +979,7 @@ export const EqualizerModal: React.FC = () => {
                     onClick={handleTogglePreservePitch}
                     className={`h-7 px-3 rounded-full text-[10.5px] font-medium border transition-all cursor-pointer ${
                       preservePitch
-                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35'
+                        ? 'ios-pill-active border-transparent font-bold'
                         : 'bg-white/[0.06] text-white/70 border-white/[0.12]'
                     }`}
                   >
@@ -1135,14 +1135,14 @@ export const EqualizerModal: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 min-w-0">
-                    <span className="text-[9px] font-mono uppercase tracking-wider text-cyan-300">Deck A · Sonando</span>
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 min-w-0">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-white/55">Deck A · Sonando</span>
                     <p className="text-white font-semibold truncate mt-0.5">
                       {currentTrack?.title || 'Sin pista'}
                     </p>
                   </div>
-                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] px-3 py-2 min-w-0 text-right">
-                    <span className="text-[9px] font-mono uppercase tracking-wider text-purple-300">Deck B · Siguiente</span>
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] px-3 py-2 min-w-0 text-right">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-white/55">Deck B · Siguiente</span>
                     <p className="text-white font-semibold truncate mt-0.5">
                       {deckBTrack?.title || 'Fin de cola'}
                     </p>

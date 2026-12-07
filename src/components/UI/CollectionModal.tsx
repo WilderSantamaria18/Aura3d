@@ -232,7 +232,7 @@ export const CollectionModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 backdrop-blur-sm pointer-events-auto select-none font-display animate-aura-backdrop"
+      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 pointer-events-auto select-none font-display animate-aura-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) setCollectionOpen(false);
       }}
@@ -250,7 +250,7 @@ export const CollectionModal: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <h2 className="font-aesthetic text-white text-[17px] leading-tight truncate">Mi Colección</h2>
-                <p className="text-[11px] text-white/55 truncate">
+                <p className="font-editorial-serif italic text-[13.5px] text-white/60 truncate">
                   Recientes, Favoritos, Listas Offline y Radio 24/7
                 </p>
               </div>

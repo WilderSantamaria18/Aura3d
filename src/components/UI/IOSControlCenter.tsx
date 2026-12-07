@@ -209,7 +209,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
           <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
             <div>
               <h3 className="font-aesthetic text-[17px] text-white leading-tight">Estilo y Ajustes</h3>
-              <p className="text-[11.5px] text-white/55 mt-0.5">
+              <p className="font-editorial-serif italic text-[13.5px] text-white/60 mt-0.5">
                 Cada ajuste aplica cambios visibles al instante
               </p>
             </div>
@@ -605,7 +605,7 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
                   }}
                   className="w-full py-2.5 px-2 rounded-2xl flex items-center gap-3 hover:bg-white/[0.05] text-left cursor-pointer"
                 >
-                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-cyan-300 shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
                     <BarChart2 className="w-4 h-4" />
                   </div>
                   <div>
