@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import {
   Check,
   ChevronLeft,
@@ -211,18 +212,17 @@ export const LyricsSyncEditorModal: React.FC<LyricsSyncEditorModalProps> = ({
 }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
 
-  return (
-    <AnimatePresence>
-      {isOpen && currentTrack && (
-        <LyricsSyncEditorDialog
-          key={currentTrack.id}
-          track={currentTrack}
-          onClose={onClose}
-          existingLyrics={existingLyrics}
-          onSaved={onSaved}
-        />
-      )}
-    </AnimatePresence>
+  if (!isOpen || !currentTrack || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <LyricsSyncEditorDialog
+      key={currentTrack.id}
+      track={currentTrack}
+      onClose={onClose}
+      existingLyrics={existingLyrics}
+      onSaved={onSaved}
+    />,
+    document.body
   );
 };
 
@@ -356,11 +356,23 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
 
   const commitTextIntoDraft = useCallback(
     (base: EditorDraft, text: string): EditorDraft => {
+      // Si el usuario pegó texto con marcas .LRC ([mm:ss.xx]), extraer los tiempos automáticamente
+      if (/^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/m.test(text)) {
+        const meta = buildCustomSyncTrackMeta(currentTrack, duration);
+        const fromLrc = lrcToDraft(text, meta);
+        if (fromLrc && fromLrc.lines.length > 0) {
+          return {
+            ...fromLrc,
+            credit: base.credit,
+            updatedAt: Date.now(),
+          };
+        }
+      }
       const parsed = parsePlainText(text);
       const nextLines = carryTimings(base.lines, parsed);
       return { ...base, lines: nextLines, updatedAt: Date.now() };
     },
-    []
+    [currentTrack, duration]
   );
 
   const handleStageChange = useCallback(
@@ -632,6 +644,11 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
     handleNudgeCurrent,
   ]);
 
+  const hasPastedLrcTimestamps = useMemo(
+    () => /^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/m.test(rawText),
+    [rawText]
+  );
+
   const textStats = useMemo(() => {
     const parsed = parsePlainText(rawText);
     const lyricsCount = parsed.filter((l) => l.kind === 'lyric').length;
@@ -666,9 +683,8 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
           aria-label="Editor de letras sincronizadas"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: IOS_EASE.out }}
-          className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-2xl select-none"
+          transition={{ duration: 0.18, ease: IOS_EASE.out }}
+          className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-xl select-none pointer-events-auto"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -682,40 +698,22 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 14 }}
+            initial={{ opacity: 0, scale: 0.97, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.26, ease: IOS_EASE.out }}
-            className="w-full max-w-[920px] h-[min(88dvh,780px)] rounded-[28px] ios-glass-sheet flex flex-col overflow-hidden text-white font-sans"
+            transition={{ duration: 0.22, ease: IOS_EASE.out }}
+            className="w-full max-w-[880px] h-[min(86dvh,740px)] max-h-[90dvh] rounded-[28px] ios-glass-sheet border border-white/[0.14] flex flex-col overflow-hidden text-white font-sans shadow-[0_32px_90px_rgba(0,0,0,0.82)]"
+            onClick={(e) => e.stopPropagation()}
           >
-            {/* ── Cabecera ── */}
-            <header className="px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
+            {/* ── Cabecera limpia en una sola fila ── */}
+            <header className="px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0 flex-1">
-                <h2 className="font-aesthetic text-[17px] sm:text-[19px] text-white tracking-[-0.025em] leading-tight">
+                <h2 className="font-aesthetic text-[17px] sm:text-[19px] text-white tracking-[-0.025em] leading-tight truncate">
                   Creador de Letras
                 </h2>
-                <p className="font-editorial-serif italic text-[13.5px] text-white/65 truncate mt-0.5">
+                <p className="font-editorial-serif italic text-[13px] text-white/65 truncate mt-0.5">
                   {draft.title}
                   {draft.artist ? ` — ${draft.artist}` : ''}
                 </p>
-              </div>
-
-              {/* Modo: Bloque (línea) vs Karaoke (palabra) */}
-              <div className="flex items-center p-0.5 rounded-full liquify-segment-track shrink-0">
-                {(['line', 'word'] as SyncMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => handleModeChange(m)}
-                    className={`px-3 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
-                      draft.mode === m
-                        ? 'ios-pill-active font-bold'
-                        : 'text-white/65 hover:text-white font-medium'
-                    }`}
-                  >
-                    {m === 'line' ? 'Bloque' : 'Karaoke'}
-                  </button>
-                ))}
               </div>
 
               {/* Acciones */}
@@ -769,8 +767,8 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
               </div>
             </header>
 
-            {/* ── Navegación por pasos (1 · Texto | 2 · Sincronizar | 3 · Vista previa) ── */}
-            <nav className="px-4 sm:px-6 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
+            {/* ── Navegación por pasos (1 · Texto | 2 · Sincronizar | 3 · Vista previa) + Modo ── */}
+            <nav className="px-4 sm:px-6 py-2.5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
               <div className="flex items-center p-0.5 rounded-full liquify-segment-track">
                 {(
                   [
@@ -783,7 +781,7 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
                     key={step.id}
                     type="button"
                     onClick={() => handleStageChange(step.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-[11.5px] transition-colors cursor-pointer ${
+                    className={`px-3 sm:px-3.5 py-1.5 rounded-full text-[11.5px] transition-colors cursor-pointer ${
                       stage === step.id
                         ? 'ios-pill-active font-bold'
                         : 'text-white/65 hover:text-white font-medium'
@@ -794,42 +792,69 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
                 ))}
               </div>
 
-              {feedback && (
-                <span
-                  className={`text-[11.5px] px-3 py-1 rounded-full border truncate max-w-[320px] ${
-                    feedback.kind === 'error'
-                      ? 'bg-rose-500/15 border-rose-400/30 text-rose-200'
-                      : 'bg-white/[0.08] border-white/15 text-white/90'
-                  }`}
-                >
-                  {feedback.text}
-                </span>
-              )}
+              <div className="flex items-center gap-2 ml-auto">
+                {feedback && (
+                  <span
+                    className={`text-[11px] px-2.5 py-1 rounded-full border truncate max-w-[260px] ${
+                      feedback.kind === 'error'
+                        ? 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+                        : 'bg-white/[0.08] border-white/15 text-white/90'
+                    }`}
+                  >
+                    {feedback.text}
+                  </span>
+                )}
+
+                {/* Modo: Bloque (línea) vs Karaoke (palabra) */}
+                <div className="flex items-center p-0.5 rounded-full liquify-segment-track shrink-0">
+                  {(['line', 'word'] as SyncMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => handleModeChange(m)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
+                        draft.mode === m
+                          ? 'ios-pill-active font-bold'
+                          : 'text-white/65 hover:text-white font-medium'
+                      }`}
+                    >
+                      {m === 'line' ? 'Bloque' : 'Karaoke'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </nav>
 
             {/* ── Cuerpo del paso activo ── */}
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-4 sm:px-6 py-4">
               {stage === 'text' && (
                 <div className="flex-1 min-h-0 flex flex-col gap-3">
-                  <p className="text-[12px] text-white/65 leading-relaxed">
-                    Escribe o pega la letra (un verso por línea). Usa{' '}
-                    <code className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-white/90 font-mono text-[11px]">
-                      #interlude
-                    </code>{' '}
-                    en una línea aparte para pausas instrumentales. Si editas el texto después de sincronizar,
-                    los versos sin cambios conservan sus marcas de tiempo.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[12px] text-white/65 leading-relaxed">
+                      Escribe o pega la letra (texto plano o formato <code className="px-1 py-0.5 rounded bg-white/[0.08] font-mono text-[11px]">.LRC</code> con tiempos). Usa{' '}
+                      <code className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-white/90 font-mono text-[11px]">
+                        #interlude
+                      </code>{' '}
+                      para pausas instrumentales.
+                    </p>
+                    {hasPastedLrcTimestamps && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-medium text-emerald-200 shrink-0">
+                        Formato .LRC detectado · se guardará sincronizado
+                      </span>
+                    )}
+                  </div>
 
                   <textarea
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
+                    onKeyDown={(e) => e.stopPropagation()}
                     spellCheck={false}
-                    placeholder="Pega o escribe aquí la letra de la canción o video…"
-                    className="flex-1 min-h-0 w-full rounded-2xl liquify-card p-4 text-[14px] leading-relaxed text-white placeholder-white/35 focus:outline-none focus:ring-1 focus:ring-white/35 resize-none custom-scrollbar select-text"
+                    placeholder="Pega o escribe aquí la letra de la canción (también admite [00:12.40] marcas LRC)…"
+                    className="flex-1 min-h-[180px] w-full rounded-2xl bg-white/[0.04] border border-white/[0.11] p-4 text-[14px] leading-relaxed text-white placeholder-white/35 focus:outline-none focus:border-white/35 focus:bg-white/[0.06] resize-none custom-scrollbar select-text"
                   />
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <label className="flex items-center gap-2 text-[12px] text-white/65 flex-1 min-w-[220px] max-w-[380px]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1 shrink-0">
+                    <label className="flex items-center gap-2 text-[12px] text-white/65 flex-1 min-w-[200px] max-w-[340px]">
                       <span className="shrink-0">Crédito</span>
                       <input
                         type="text"
@@ -838,23 +863,32 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
                         onChange={(e) =>
                           setDraft((prev) => (prev ? { ...prev, credit: e.target.value } : prev))
                         }
+                        onKeyDown={(e) => e.stopPropagation()}
                         placeholder="Opcional (ej. tu nombre)"
-                        className="flex-1 px-3 py-1.5 rounded-full liquify-card text-[12px] text-white placeholder-white/35 focus:outline-none focus:ring-1 focus:ring-white/35 select-text"
+                        className="flex-1 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.11] text-[12px] text-white placeholder-white/35 focus:outline-none focus:border-white/35 select-text"
                       />
                     </label>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
                       <span className="text-[11.5px] font-mono tabular-nums text-white/55">
                         {textStats.lyricsCount} versos
                         {textStats.interludesCount > 0 ? ` · ${textStats.interludesCount} interludios` : ''}
                       </span>
                       <button
                         type="button"
+                        onClick={handleSave}
+                        disabled={textStats.lyricsCount === 0}
+                        className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Guardar letra
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleStageChange('sync')}
                         disabled={textStats.lyricsCount === 0}
                         className="h-9 px-4 rounded-full ios-pill-active ios-press text-[12px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
-                        Continuar a sincronizar →
+                        Sincronizar →
                       </button>
                     </div>
                   </div>

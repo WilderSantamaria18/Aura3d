@@ -157,12 +157,15 @@ export const App: React.FC = () => {
 
   const studioMood = useAestheticStore((s) => s.studioMood);
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
   const edgeLightMode = useAestheticStore((s) => s.edgeLightMode);
+  const isFullscreenOverlayOpen = isVideoTheaterOpen || isCoverFlowOpen || isSpotifyHubOpen;
   const hasActiveBackdropEffect =
-    livingAlbumBackdrop ||
-    edgeLightMode !== 'off' ||
-    (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings?.backgroundAtmosphere !== 'none');
+    !isFullscreenOverlayOpen &&
+    (livingAlbumBackdrop ||
+      edgeLightMode !== 'off' ||
+      (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings?.backgroundAtmosphere !== 'none'));
   const isSplitLyricsActive =
     hasStarted &&
     isLyricsOpen &&
@@ -319,8 +322,8 @@ export const App: React.FC = () => {
     >
       {/* 0. Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
       <LiquifyGlassFilterHost />
-      <LivingAlbumBackdrop />
-      {hasStarted && (
+      {!isFullscreenOverlayOpen && <LivingAlbumBackdrop />}
+      {hasStarted && !isFullscreenOverlayOpen && (
         <Suspense fallback={null}>
           <AtmosphereBackground />
           <CanvasBackdropLayer />
@@ -366,7 +369,7 @@ export const App: React.FC = () => {
           hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
-        {hasStarted && !isVideoTheaterOpen && !isCoverFlowOpen && (
+        {hasStarted && !isFullscreenOverlayOpen && (
           <Suspense fallback={<div className="w-full h-full" />}>
             <AnimatePresence mode="wait">
               <motion.div
@@ -398,7 +401,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Post-procesado óptico y Ambilight 25 nodos */}
-      {hasStarted && (
+      {hasStarted && !isFullscreenOverlayOpen && (
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />

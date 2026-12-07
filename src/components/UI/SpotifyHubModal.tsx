@@ -31,8 +31,7 @@ import {
 } from '../../hooks/useSpotifyPlayer';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
-import { IOS_EASE, IOS_SPRING } from '../../motion/iosSprings';
-import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
+import { IOS_EASE } from '../../motion/iosSprings';
 import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
 import { catalogCacheService } from '../../services/catalogCacheService';
@@ -784,21 +783,14 @@ const SpotifyHubContent: React.FC = () => {
       transition={{ duration: 0.18, ease: IOS_EASE.out }}
       className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#05070e] text-white select-none pointer-events-auto"
     >
-          {/* Fondo Kawarp Líquido derivado de la portada centrada (como Cover Flow) */}
-          <CoverFlowKawarpBackdrop
-            coverUrl={
-              centeredCard?.coverUrl ||
-              ((centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods')
-                ? discoverTracks[0]?.coverUrl
-                : undefined) ||
-              currentTrack?.coverUrl
-            }
-            coverKey={centeredCard?.id || 'hub-idle'}
-            primaryColor={palette.primary || '#1DB954'}
-            secondaryColor={palette.secondary || '#111827'}
-            isPlaying={isPlaying}
+          {/* Fondo ambiental ligero GPU-friendly derivado de la paleta del álbum centrado (cero rAF/blur pesado) */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none transition-[background] duration-500 ease-out"
+            style={{
+              background: `radial-gradient(circle at 28% 42%, ${palette.primary || '#1DB954'}38 0%, transparent 56%), radial-gradient(circle at 76% 62%, ${palette.secondary || '#1e293b'}42 0%, transparent 58%), linear-gradient(180deg, rgba(6,9,18,0.84) 0%, rgba(5,7,14,0.96) 100%)`,
+            }}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/25 to-black/70 pointer-events-none" />
 
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
@@ -930,7 +922,7 @@ const SpotifyHubContent: React.FC = () => {
                     {/* Escenario 3D con perspectiva */}
                     <div
                       className="relative w-full h-[250px] sm:h-[310px] lg:h-[350px] flex items-center justify-center overflow-visible"
-                      style={{ perspective: '1200px' }}
+                      style={{ perspective: '1200px', contain: 'layout style' }}
                     >
                       {cards.map((card, idx) => {
                         const offset = idx - safeIdx;
@@ -938,10 +930,9 @@ const SpotifyHubContent: React.FC = () => {
                         const isCenter = offset === 0;
                         const sign = offset > 0 ? 1 : -1;
                         const translateX = isCenter ? 0 : sign * (135 + (Math.abs(offset) - 1) * 74);
-                        const translateZ = isCenter ? 40 : -110 - Math.abs(offset) * 35;
-                        const rotateY = isCenter ? 0 : -sign * 42;
+                        const rotateY = isCenter ? 0 : -sign * 40;
                         const scale = isCenter ? 1 : Math.max(0.68, 0.82 - Math.abs(offset) * 0.06);
-                        const opacity = isCenter ? 1 : Math.max(0.28, 0.72 - Math.abs(offset) * 0.18);
+                        const opacity = isCenter ? 1 : Math.max(0.3, 0.72 - Math.abs(offset) * 0.16);
 
                         const isEditorialSleeve =
                           (card.kind === 'charts' || card.kind === 'moods') && !card.coverUrl;
@@ -959,7 +950,6 @@ const SpotifyHubContent: React.FC = () => {
                             animate={{
                               x: translateX,
                               y: 0,
-                              z: translateZ,
                               rotateY,
                               scale,
                               opacity,
@@ -967,10 +957,10 @@ const SpotifyHubContent: React.FC = () => {
                             whileHover={
                               isCenter
                                 ? { y: -5, scale: 1.02 }
-                                : { opacity: Math.min(1, opacity + 0.16) }
+                                : { opacity: Math.min(1, opacity + 0.18) }
                             }
                             whileTap={{ scale: scale * 0.97 }}
-                            transition={IOS_SPRING.snappy}
+                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                             style={{
                               zIndex: 30 - Math.abs(offset),
                               backfaceVisibility: 'hidden',
@@ -979,8 +969,8 @@ const SpotifyHubContent: React.FC = () => {
                             }}
                             className={`absolute w-[196px] h-[196px] sm:w-[238px] sm:h-[238px] lg:w-[266px] lg:h-[266px] rounded-[26px] overflow-hidden cursor-pointer border text-left bg-[#0c101b] ${
                               isCenter
-                                ? 'border-white/28 shadow-[0_28px_70px_rgba(0,0,0,0.78)]'
-                                : 'border-white/12 shadow-[0_18px_40px_rgba(0,0,0,0.62)]'
+                                ? 'border-white/28 shadow-[0_22px_48px_rgba(0,0,0,0.72)]'
+                                : 'border-white/12 shadow-[0_14px_30px_rgba(0,0,0,0.55)]'
                             } ${
                               card.hasMixTransitions && mixMonographEnabled
                                 ? 'spotify-mix-monograph'
@@ -1057,12 +1047,12 @@ const SpotifyHubContent: React.FC = () => {
                           </motion.button>
                         );
                       })}
-                      {/* Reflejo óptico de suelo bajo la portada centrada */}
+                      {/* Reflejo óptico de suelo bajo la portada centrada (gradiente puro, sin filter:blur) */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 w-[220px] sm:w-[270px] h-7 rounded-full blur-2xl opacity-45"
+                        className="pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 w-[260px] sm:w-[320px] h-10 rounded-full opacity-55"
                         style={{
-                          background: `radial-gradient(ellipse at center, ${palette.primary || 'rgba(255,255,255,0.3)'}55 0%, transparent 72%)`,
+                          background: `radial-gradient(ellipse at center, ${palette.primary || 'rgba(255,255,255,0.28)'}50 0%, transparent 70%)`,
                         }}
                       />
                     </div>
@@ -1288,7 +1278,10 @@ const SpotifyHubContent: React.FC = () => {
               </div>
 
               {/* ── COLUMNA DERECHA: Lista de canciones del elemento centrado ── */}
-              <div className="ios-glass-sheet rounded-[28px] h-[300px] lg:h-[min(74vh,580px)] flex flex-col overflow-hidden border border-white/[0.12]">
+              <div
+                className="rounded-[28px] h-[300px] lg:h-[min(74vh,580px)] flex flex-col overflow-hidden border border-white/[0.11] bg-[#0a0f1d]/82 shadow-[0_24px_60px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]"
+                style={{ contain: 'layout style paint' }}
+              >
                 <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
