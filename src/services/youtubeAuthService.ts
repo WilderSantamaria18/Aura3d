@@ -79,6 +79,12 @@ export interface YouTubePlaylistSummary {
   owner: string;
 }
 
+export interface YouTubeArtistSummary {
+  id: string;
+  name: string;
+  imageUrl: string;
+}
+
 export const youtubeAuthService = {
   async getStatus(): Promise<YouTubeAuthStatus> {
     try {
@@ -142,6 +148,56 @@ export const youtubeAuthService = {
       if (!res.ok) return [];
       const data = (await res.json()) as { tracks?: Track[] };
       return Array.isArray(data.tracks) ? data.tracks : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async getArtists(): Promise<YouTubeArtistSummary[]> {
+    try {
+      const res = await authedFetch('/api/youtube/artists');
+      if (!res.ok) return [];
+      const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
+      return Array.isArray(data.items) ? data.items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async getArtistTracks(artistName: string): Promise<Track[]> {
+    const base = getBackendUrl();
+    const q = `${artistName} official music`.trim();
+    if (!q) return [];
+    try {
+      const res = await fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return [];
+      type SearchHit = {
+        id?: string;
+        videoId?: string;
+        title?: string;
+        artist?: string;
+        channelTitle?: string;
+        duration?: number;
+        thumbnail?: string;
+      };
+      const data = (await res.json()) as { items?: SearchHit[]; results?: SearchHit[] };
+      const list = data.results || data.items || [];
+      return list
+        .map((v): Track | null => {
+          const videoId = v.videoId || v.id || '';
+          if (!videoId) return null;
+          return {
+            id: `yt_${videoId}`,
+            youtubeId: videoId,
+            sourceType: 'youtube',
+            title: v.title || artistName,
+            artist: v.artist || v.channelTitle || artistName,
+            coverUrl: v.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            duration: Number(v.duration || 0),
+            addedAt: Date.now(),
+          };
+        })
+        .filter((t): t is Track => Boolean(t));
     } catch {
       return [];
     }

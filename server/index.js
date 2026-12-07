@@ -3916,8 +3916,20 @@ function persistYoutubeTokens() {
   }
 }
 
+function resolveYoutubeUserKey(userId) {
+  if (youtubeTokenStore[userId]?.accessToken) return userId;
+  // En modo escritorio/local, si el JWT efímero rotó tras reiniciar el servidor,
+  // reutiliza la cuenta de YouTube ya conectada en youtube_tokens.json.
+  const keys = Object.keys(youtubeTokenStore);
+  for (let i = keys.length - 1; i >= 0; i--) {
+    if (youtubeTokenStore[keys[i]]?.accessToken) return keys[i];
+  }
+  return null;
+}
+
 async function getValidYoutubeAccessToken(userId) {
-  const rec = youtubeTokenStore[userId];
+  const key = resolveYoutubeUserKey(userId);
+  const rec = key ? youtubeTokenStore[key] : null;
   if (!rec || !rec.accessToken) return null;
   if (Date.now() < (rec.expiresAt || 0) - 60_000) {
     return rec.accessToken;
@@ -3941,7 +3953,7 @@ async function getValidYoutubeAccessToken(userId) {
     const data = await r.json();
     rec.accessToken = data.access_token;
     rec.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
-    youtubeTokenStore[userId] = rec;
+    youtubeTokenStore[key] = rec;
     persistYoutubeTokens();
     return rec.accessToken;
   } catch {
@@ -3951,7 +3963,8 @@ async function getValidYoutubeAccessToken(userId) {
 
 app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const rec = youtubeTokenStore[userId];
+  const key = resolveYoutubeUserKey(userId);
+  const rec = key ? youtubeTokenStore[key] : null;
   res.json({
     configured: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
     connected: Boolean(rec && rec.accessToken),
@@ -4061,9 +4074,45 @@ app.get('/api/youtube/callback', async (req, res) => {
 
 app.post('/api/youtube/logout', authMiddleware, (req, res) => {
   const userId = req.user.userId || req.user.id;
+  const key = resolveYoutubeUserKey(userId);
+  if (key) delete youtubeTokenStore[key];
   delete youtubeTokenStore[userId];
   persistYoutubeTokens();
   res.json({ success: true });
+});
+
+app.get('/api/youtube/artists', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const accessToken = await getValidYoutubeAccessToken(userId);
+  if (!accessToken) {
+    return res.status(401).json({ error: 'Cuenta de YouTube no conectada.' });
+  }
+  try {
+    const r = await fetch(
+      'https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50&order=relevance',
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!r.ok) {
+      return res.status(r.status).json({ error: 'No se pudieron cargar tus suscripciones de YouTube.' });
+    }
+    const data = await r.json();
+    const items = (data.items || [])
+      .map((sub) => {
+        const channelId = sub.snippet?.resourceId?.channelId || sub.id;
+        const name = (sub.snippet?.title || '').replace(/\s*-\s*Topic$/i, '').trim();
+        if (!name) return null;
+        const imageUrl =
+          sub.snippet?.thumbnails?.high?.url ||
+          sub.snippet?.thumbnails?.medium?.url ||
+          sub.snippet?.thumbnails?.default?.url ||
+          '';
+        return { id: channelId, name, imageUrl };
+      })
+      .filter(Boolean);
+    res.json({ items });
+  } catch (err) {
+    res.status(500).json({ error: 'Error consultando artistas de YouTube.', detail: String(err?.message || '') });
+  }
 });
 
 app.get('/api/youtube/playlists', authMiddleware, async (req, res) => {

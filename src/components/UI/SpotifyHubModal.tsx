@@ -37,6 +37,7 @@ import { TrackItem } from './TrackItem';
 import { catalogCacheService } from '../../services/catalogCacheService';
 import {
   youtubeAuthService,
+  type YouTubeArtistSummary,
   type YouTubeAuthStatus,
   type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
@@ -272,6 +273,9 @@ const SpotifyHubContent: React.FC = () => {
   });
   const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(
     () => catalogCacheService.get<YouTubePlaylistSummary[]>('yt:user:playlists') ?? []
+  );
+  const [ytArtists, setYtArtists] = useState<YouTubeArtistSummary[]>(
+    () => catalogCacheService.get<YouTubeArtistSummary[]>('yt:user:artists') ?? []
   );
   const [ytPlaylistTracks, setYtPlaylistTracks] = useState<Track[]>([]);
   const [isLoadingYtTracks, setIsLoadingYtTracks] = useState(false);
@@ -611,8 +615,23 @@ const SpotifyHubContent: React.FC = () => {
         uri: alb.uri,
       });
     }
+    if (ytArtists.length > 0) {
+      const ytArFiltered = q
+        ? ytArtists.filter((ar) => ar.name.toLowerCase().includes(q))
+        : ytArtists;
+      const ytArCards: HubCard[] = ytArFiltered.map((ar) => ({
+        id: `ytar:${ar.id}`,
+        kind: 'artists',
+        title: ar.name,
+        subtitle: 'YouTube',
+        coverUrl: ar.imageUrl,
+        uri: `youtube:artist:${ar.id}`,
+        editorialTag: 'YOUTUBE',
+      }));
+      return [...derived, ...ytArCards];
+    }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -625,7 +644,7 @@ const SpotifyHubContent: React.FC = () => {
     [cards.length]
   );
 
-  // Cargar estado gratuito de cuenta YouTube / Google OAuth y sus playlists
+  // Cargar estado gratuito de cuenta YouTube / Google OAuth, playlists y artistas suscritos
   useEffect(() => {
     if (!isSpotifyHubOpen) return;
     let cancelled = false;
@@ -633,6 +652,9 @@ const SpotifyHubContent: React.FC = () => {
       if (cancelled) return;
       setYtAuth(status);
       if (status.connected) {
+        if (!isSpotifyConnected) {
+          setMode((prev) => (prev === 'albums' || prev === 'charts' ? 'playlists' : prev));
+        }
         void youtubeAuthService.getPlaylists().then((list) => {
           if (cancelled) return;
           if (list.length > 0) {
@@ -640,12 +662,19 @@ const SpotifyHubContent: React.FC = () => {
             setYtPlaylists(list);
           }
         });
+        void youtubeAuthService.getArtists().then((artists) => {
+          if (cancelled) return;
+          if (artists.length > 0) {
+            catalogCacheService.set('yt:user:artists', artists, 10 * 60 * 1000);
+            setYtArtists(artists);
+          }
+        });
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [isSpotifyHubOpen]);
+  }, [isSpotifyHubOpen, isSpotifyConnected]);
 
   const handleConnectYouTube = useCallback(async () => {
     setYtNotice(null);
@@ -710,6 +739,28 @@ const SpotifyHubContent: React.FC = () => {
         catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
         setYtPlaylistTracks(tracks);
         setIsLoadingYtTracks(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Artista / canal suscrito de YouTube (OAuth 2.0 gratuito)
+    if (centeredCard.id.startsWith('ytar:')) {
+      const cacheKey = `yt:ar:${centeredCard.id}`;
+      const cached = catalogCacheService.get<Track[]>(cacheKey);
+      if (cached) {
+        setArtistTracks(cached);
+        setIsLoadingArtistTracks(false);
+        return;
+      }
+      let cancelled = false;
+      setIsLoadingArtistTracks(true);
+      void youtubeAuthService.getArtistTracks(centeredCard.title).then((tracks) => {
+        if (cancelled) return;
+        catalogCacheService.set(cacheKey, tracks, 10 * 60 * 1000);
+        setArtistTracks(tracks);
+        setIsLoadingArtistTracks(false);
       });
       return () => {
         cancelled = true;
@@ -1028,7 +1079,7 @@ const SpotifyHubContent: React.FC = () => {
 
           {/* Cuerpo principal */}
           {!isSpotifyConnected &&
-          !(ytAuth.connected && mode === 'playlists') &&
+          !(ytAuth.connected && (mode === 'playlists' || mode === 'artists')) &&
           mode !== 'charts' &&
           mode !== 'moods' ? (
             <div className="relative z-20 flex-1 flex items-center justify-center px-6">
