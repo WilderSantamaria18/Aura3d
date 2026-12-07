@@ -82,6 +82,7 @@ export interface YouTubePlaylistSummary {
 export interface YouTubeArtistSummary {
   id: string;
   name: string;
+  subtitle?: string;
   imageUrl: string;
 }
 
@@ -162,6 +163,38 @@ export const youtubeAuthService = {
     } catch {
       return [];
     }
+  },
+
+  async searchArtists(query: string): Promise<YouTubeArtistSummary[]> {
+    const q = query.trim();
+    if (q.length < 2) return [];
+    const base = getBackendUrl();
+    try {
+      const res = await fetch(`${base}/api/youtube/artists/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return [];
+      const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
+      return Array.isArray(data.items) ? data.items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async getArtistTopTracks(browseId: string, artistName: string): Promise<Track[]> {
+    const base = getBackendUrl();
+    try {
+      const res = await fetch(
+        `${base}/api/youtube/artist/${encodeURIComponent(browseId)}?name=${encodeURIComponent(artistName)}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { tracks?: Track[] };
+        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+          return data.tracks.map((t) => ({ ...t, addedAt: t.addedAt || Date.now() }));
+        }
+      }
+    } catch {
+      /* fallback a búsqueda */
+    }
+    return this.getArtistTracks(artistName);
   },
 
   async getArtistTracks(artistName: string): Promise<Track[]> {

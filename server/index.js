@@ -4365,6 +4365,205 @@ app.get('/api/youtube/radio', async (req, res) => {
   }
 });
 
+const ytArtistSearchCache = new Map();
+const ytArtistBrowseCache = new Map();
+
+/**
+ * GET /api/youtube/artists/search?q=<query>
+ * Búsqueda real de artistas en YouTube Music usando `FILTER_ARTIST` de Lelonio/Square
+ * (`EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D`), 100 % gratuito y sin requerir login.
+ */
+app.get('/api/youtube/artists/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json({ items: [] });
+
+  const key = q.toLowerCase();
+  const cached = ytArtistSearchCache.get(key);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const r = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0',
+        Origin: 'https://music.youtube.com',
+      },
+      body: JSON.stringify({
+        query: q,
+        params: 'EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D',
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250401.01.00',
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+      }),
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!r.ok) return res.json({ items: [] });
+    const data = await r.json();
+    const seen = new Set();
+    const items = [];
+
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || items.length >= 16) return;
+      if (node.musicResponsiveListItemRenderer) {
+        const item = node.musicResponsiveListItemRenderer;
+        const bid = item.navigationEndpoint?.browseEndpoint?.browseId || '';
+        const name = (
+          item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+        )
+          .map((x) => x.text)
+          .join('')
+          .trim();
+        const subtitle = (
+          item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+        )
+          .map((x) => x.text)
+          .join('')
+          .trim();
+        const thumbs = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+        const rawImg = thumbs[thumbs.length - 1]?.url || '';
+        const imageUrl = rawImg.replace(/=w\d+-h\d+/i, '=w544-h544');
+        if (bid && name && !seen.has(bid)) {
+          seen.add(bid);
+          items.push({ id: bid, name, subtitle: subtitle || 'Artista', imageUrl });
+        }
+      }
+      for (const k of Object.keys(node)) {
+        walk(node[k]);
+        if (items.length >= 16) return;
+      }
+    };
+    walk(data);
+
+    const payload = { items };
+    if (items.length > 0) {
+      if (ytArtistSearchCache.size >= 80) {
+        const oldest = ytArtistSearchCache.keys().next().value;
+        if (oldest) ytArtistSearchCache.delete(oldest);
+      }
+      ytArtistSearchCache.set(key, { ts: Date.now(), payload });
+    }
+    res.json(payload);
+  } catch {
+    res.json({ items: [] });
+  }
+});
+
+/**
+ * GET /api/youtube/artist/:browseId
+ * Página de artista de YouTube Music (`YouTube.artist(browseId)` de Lelonio/Square):
+ * devuelve las mejores canciones del artista listas para reproducir en Auralis.
+ */
+app.get('/api/youtube/artist/:browseId', async (req, res) => {
+  const browseId = String(req.params.browseId || '').trim();
+  const fallbackName = String(req.query.name || '').trim();
+  if (!browseId) return res.status(400).json({ error: 'browseId requerido' });
+
+  const cached = ytArtistBrowseCache.get(browseId);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const r = await fetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0',
+        Origin: 'https://music.youtube.com',
+      },
+      body: JSON.stringify({
+        browseId,
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250401.01.00',
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+      }),
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!r.ok) return res.json({ tracks: [] });
+    const data = await r.json();
+    const seen = new Set();
+    const tracks = [];
+
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || tracks.length >= 25) return;
+      if (node.musicResponsiveListItemRenderer) {
+        const item = node.musicResponsiveListItemRenderer;
+        const vid =
+          item.playlistItemData?.videoId ||
+          item.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+            ?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+          '';
+        const title = (
+          item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+        )
+          .map((x) => x.text)
+          .join('')
+          .trim();
+        const subText = (
+          item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+        )
+          .map((x) => x.text)
+          .join('');
+        const artist = subText.split('•')[0]?.trim() || fallbackName || 'YouTube Music';
+        const thumbs = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+        const rawCover = thumbs[thumbs.length - 1]?.url || '';
+        const coverUrl = rawCover
+          ? rawCover.replace(/=w\d+-h\d+/i, '=w544-h544')
+          : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        if (vid && title && !seen.has(vid)) {
+          seen.add(vid);
+          tracks.push({
+            id: `yt_${vid}`,
+            youtubeId: vid,
+            title,
+            artist: fallbackName || artist,
+            album: fallbackName || 'YouTube Music',
+            duration: 0,
+            coverUrl,
+            sourceType: 'youtube',
+          });
+        }
+      }
+      for (const k of Object.keys(node)) {
+        walk(node[k]);
+        if (tracks.length >= 25) return;
+      }
+    };
+    walk(data);
+
+    const payload = { tracks };
+    if (tracks.length > 0) {
+      if (ytArtistBrowseCache.size >= 80) {
+        const oldest = ytArtistBrowseCache.keys().next().value;
+        if (oldest) ytArtistBrowseCache.delete(oldest);
+      }
+      ytArtistBrowseCache.set(browseId, { ts: Date.now(), payload });
+    }
+    res.json(payload);
+  } catch {
+    res.json({ tracks: [] });
+  }
+});
+
 // Start Server
 server.listen(PORT, () => {
   console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);

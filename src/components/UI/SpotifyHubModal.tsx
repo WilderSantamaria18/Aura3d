@@ -252,6 +252,7 @@ const SpotifyHubContent: React.FC = () => {
 
   const [searchedPlaylists, setSearchedPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
   const [searchedArtists, setSearchedArtists] = useState<SpotifyArtistSummary[]>([]);
+  const [searchedYtArtists, setSearchedYtArtists] = useState<YouTubeArtistSummary[]>([]);
   const [artistTracks, setArtistTracks] = useState<Track[]>([]);
   const [isLoadingArtistTracks, setIsLoadingArtistTracks] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -429,30 +430,50 @@ const SpotifyHubContent: React.FC = () => {
     refreshSpotifyPlaylists,
   ]);
 
-  // Búsqueda en catálogo real de Spotify (artistas y playlists)
+  // Búsqueda en catálogo real: YouTube Music Artists (estilo Square, 100 % gratis) + Spotify si está conectado
   useEffect(() => {
     const q = debouncedQuery.trim();
-    if (!isSpotifyHubOpen || !isSpotifyConnected || q.length < 2) {
+    if (!isSpotifyHubOpen || q.length < 2) {
       setSearchedPlaylists([]);
       setSearchedArtists([]);
+      setSearchedYtArtists([]);
       setIsSearching(false);
       return;
     }
     let cancelled = false;
     setIsSearching(true);
-    searchSpotifyCatalog(q, 10)
-      .then((res) => {
-        if (cancelled) return;
-        setSearchedPlaylists(res.playlists);
-        setSearchedArtists(res.artists);
-      })
-      .finally(() => {
-        if (!cancelled) setIsSearching(false);
-      });
+    const tasks: Promise<void>[] = [];
+
+    if (mode === 'artists') {
+      tasks.push(
+        youtubeAuthService.searchArtists(q).then((items) => {
+          if (!cancelled) setSearchedYtArtists(items);
+        })
+      );
+    } else {
+      setSearchedYtArtists([]);
+    }
+
+    if (isSpotifyConnected) {
+      tasks.push(
+        searchSpotifyCatalog(q, 10).then((res) => {
+          if (cancelled) return;
+          setSearchedPlaylists(res.playlists);
+          setSearchedArtists(res.artists);
+        })
+      );
+    } else {
+      setSearchedPlaylists([]);
+      setSearchedArtists([]);
+    }
+
+    void Promise.all(tasks).finally(() => {
+      if (!cancelled) setIsSearching(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [debouncedQuery, isSpotifyHubOpen, isSpotifyConnected, searchSpotifyCatalog]);
+  }, [debouncedQuery, mode, isSpotifyHubOpen, isSpotifyConnected, searchSpotifyCatalog]);
 
   // Construir tarjetas del Cover Flow según modo activo + filtro
   const cards: HubCard[] = useMemo(() => {
@@ -588,9 +609,18 @@ const SpotifyHubContent: React.FC = () => {
       return mapped.sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     }
 
-    // Artistas: buscados en Spotify o derivados de los álbumes guardados
-    if (searchedArtists.length > 0) {
-      return searchedArtists.map((ar) => ({
+    // Artistas: búsqueda directa en YouTube Music (FILTER_ARTIST estilo Square) + Spotify
+    if (searchedYtArtists.length > 0 || searchedArtists.length > 0) {
+      const ytSearchedCards: HubCard[] = searchedYtArtists.map((ar) => ({
+        id: `ytar:${ar.id}`,
+        kind: 'artists',
+        title: ar.name,
+        subtitle: ar.subtitle || 'YouTube Music',
+        coverUrl: ar.imageUrl,
+        uri: `youtube:artist:${ar.id}`,
+        editorialTag: 'YOUTUBE',
+      }));
+      const spSearchedCards: HubCard[] = searchedArtists.map((ar) => ({
         id: ar.id,
         kind: 'artists',
         title: ar.name,
@@ -598,6 +628,7 @@ const SpotifyHubContent: React.FC = () => {
         coverUrl: ar.imageUrl,
         uri: ar.uri,
       }));
+      return [...ytSearchedCards, ...spSearchedCards];
     }
     const seen = new Set<string>();
     const derived: HubCard[] = [];
@@ -631,7 +662,7 @@ const SpotifyHubContent: React.FC = () => {
       return [...derived, ...ytArCards];
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -756,7 +787,8 @@ const SpotifyHubContent: React.FC = () => {
       }
       let cancelled = false;
       setIsLoadingArtistTracks(true);
-      void youtubeAuthService.getArtistTracks(centeredCard.title).then((tracks) => {
+      const ytBrowseId = centeredCard.id.slice(5);
+      void youtubeAuthService.getArtistTopTracks(ytBrowseId, centeredCard.title).then((tracks) => {
         if (cancelled) return;
         catalogCacheService.set(cacheKey, tracks, 10 * 60 * 1000);
         setArtistTracks(tracks);
@@ -1002,7 +1034,7 @@ const SpotifyHubContent: React.FC = () => {
                     : mode === 'playlists'
                       ? 'Buscar playlists en Spotify...'
                       : mode === 'artists'
-                        ? 'Buscar artistas en Spotify...'
+                        ? 'Buscar artistas en YouTube Music...'
                         : mode === 'charts'
                           ? 'Filtrar novedades...'
                           : 'Filtrar moods...'
@@ -1079,7 +1111,8 @@ const SpotifyHubContent: React.FC = () => {
 
           {/* Cuerpo principal */}
           {!isSpotifyConnected &&
-          !(ytAuth.connected && (mode === 'playlists' || mode === 'artists')) &&
+          !(ytAuth.connected && mode === 'playlists') &&
+          mode !== 'artists' &&
           mode !== 'charts' &&
           mode !== 'moods' ? (
             <div className="relative z-20 flex-1 flex items-center justify-center px-6">
