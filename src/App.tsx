@@ -20,6 +20,7 @@ import { useMediaSession } from './hooks/useMediaSession';
 import { useChameleonPalette } from './hooks/useChameleonPalette';
 import { installAdaptiveQuality } from './services/adaptiveQualityService';
 import { installAdGuard } from './services/adGuardService';
+import { ambientLightsService } from './services/ambientLightsService';
 import { WebGLContextHandler } from './components/3D/WebGLContextHandler';
 import { AmbientGlowLayer } from './components/Effects/AmbientGlowLayer';
 import { CausticsOverlay } from './components/Effects/CausticsOverlay';
@@ -94,6 +95,7 @@ const VideoTheaterModal = safeLazy(() => import('./components/Player/VideoTheate
 const StudioCoverFlowModal = safeLazy(() => import('./components/Player/StudioCoverFlowModal'), 'StudioCoverFlowModal');
 const FloatingLyricsStrip = safeLazy(() => import('./components/Lyrics/FloatingLyricsStrip'), 'FloatingLyricsStrip');
 const NextSongGlassCard = safeLazy(() => import('./components/Player/NextSongGlassCard'), 'NextSongGlassCard');
+const StandbyClockOverlay = safeLazy(() => import('./components/Player/StandbyClockOverlay'), 'StandbyClockOverlay');
 
 export const App: React.FC = () => {
   const { loadAudioFiles } = useAudioPlayerActions();
@@ -101,9 +103,15 @@ export const App: React.FC = () => {
   useSpotifyPlayer();
   useAnalytics();
   useAutoPalette();
-  useChameleonPalette();
+  const chameleonPalette = useChameleonPalette();
   useKeyboardShortcuts();
   useMediaSession();
+
+  useEffect(() => {
+    if (chameleonPalette.primary) {
+      void ambientLightsService.syncColor(chameleonPalette.primary);
+    }
+  }, [chameleonPalette.primary]);
 
   useEffect(() => installAdaptiveQuality(), []);
   useEffect(() => installAdGuard(), []);
@@ -484,6 +492,12 @@ export const App: React.FC = () => {
           </Suspense>
           <Suspense fallback={null}>
             <FloatingLyricsStrip />
+          </Suspense>
+          <Suspense fallback={null}>
+            <StandbyClockOverlay
+              isZenActive={shouldHideUI}
+              onExit={() => usePlayerStore.getState().setIsUiIdle(false)}
+            />
           </Suspense>
         </>
       )}

@@ -12,6 +12,7 @@ import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
 import { TrackCreditsModal } from '../UI/TrackCreditsModal';
+import { ArtistProfileModal } from '../UI/ArtistProfileModal';
 
 /**
  * Controles de la cápsula inferior.
@@ -80,6 +81,7 @@ export const Controls: React.FC = React.memo(() => {
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
   const [isCreditsOpen, setIsCreditsOpen] = useState(false);
+  const [artistModalName, setArtistModalName] = useState<string | null>(null);
 
   // Insignia de calidad en vivo estilo Square
   const qualityBadge = (() => {
@@ -271,9 +273,14 @@ export const Controls: React.FC = React.memo(() => {
           </button>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
             {currentTrack?.artist && (
-              <p className="font-editorial-serif italic text-white/70 text-[13.5px] truncate leading-tight">
+              <button
+                type="button"
+                onClick={() => setArtistModalName(currentTrack.artist)}
+                className="font-editorial-serif italic text-white/70 hover:text-white text-[13.5px] truncate leading-tight cursor-pointer hover:underline decoration-white/35 underline-offset-2 text-left"
+                title={`Ver página de ${currentTrack.artist}`}
+              >
                 {currentTrack.artist}
-              </p>
+              </button>
             )}
             {qualityBadge && (
               <button
@@ -441,6 +448,11 @@ export const Controls: React.FC = React.memo(() => {
         </div>
       </div>
       <TrackCreditsModal track={isCreditsOpen ? currentTrack : null} onClose={() => setIsCreditsOpen(false)} />
+      <ArtistProfileModal
+        isOpen={Boolean(artistModalName)}
+        artistName={artistModalName}
+        onClose={() => setArtistModalName(null)}
+      />
     </div>
   );
 });

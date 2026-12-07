@@ -11,6 +11,8 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { audioEngine } from '../services/audioEngine';
+import { autoMixService } from '../services/autoMixService';
+import { infiniteRadioService } from '../services/infiniteRadioService';
 import { usePlayerStore } from '../stores/playerStore';
 import type { Track } from '../types/audio';
 import { hasNativeStreamBackend, isVercelDeployment } from '../utils/backendCapabilities';
@@ -595,16 +597,29 @@ export const useAudioPlayerActions = () => {
 
   const playNext = useCallback(async () => {
     const state = usePlayerStore.getState();
-    if (state.isHarmonicSyncActive) {
+    const autoMix = autoMixService.getState();
+    if (autoMix.enabled) {
+      audioEngine.harmonicCrossfade(Math.min(4.5, Math.max(1.5, autoMix.crossfadeSec * 0.5)));
+    } else if (state.isHarmonicSyncActive) {
       audioEngine.harmonicCrossfade(2.5);
     } else if (state.isCrossfadeActive) {
       audioEngine.crossfade(state.crossfadeDuration || 2);
     }
 
-    let next = state.nextTrack();
+    if (autoMix.enabled && autoMix.harmonicOrder && state.queue.length > state.queueIndex + 2) {
+      const bestIdx = autoMixService.pickBestNextIndex(state.queue, state.queueIndex);
+      if (bestIdx > state.queueIndex && bestIdx < state.queue.length) {
+        const reordered = [...state.queue];
+        const [picked] = reordered.splice(bestIdx, 1);
+        reordered.splice(state.queueIndex + 1, 0, picked);
+        usePlayerStore.setState({ queue: reordered });
+      }
+    }
 
-    // Auto Infinite Radio / YouTube Mix: si quedan menos de 5 pistas en la cola, expandir con el Mix real
-    if (!next || state.queueIndex >= state.queue.length - 5) {
+    let next = usePlayerStore.getState().nextTrack();
+
+    // Radio Infinita / Autoplay inteligente (YouTube y Local): expande la cola automáticamente
+    if (infiniteRadioService.isEnabled() && (!next || state.queueIndex >= state.queue.length - 5)) {
       const current = next || state.currentTrack;
       if (current) {
         const seedId = current.youtubeId || current.id;
@@ -614,12 +629,16 @@ export const useAudioPlayerActions = () => {
           current.artist,
           current.duration
         )
-          .then((newTracks) => {
-            if (newTracks && newTracks.length > 0) {
+          .then(async (newTracks) => {
+            const resolved =
+              newTracks && newTracks.length > 0
+                ? newTracks
+                : await infiniteRadioService.fetchNextTracks(current, usePlayerStore.getState().queue);
+            if (resolved.length > 0) {
               const latest = usePlayerStore.getState();
               const currentQ = latest.queue;
               const existingIds = new Set(currentQ.flatMap((t) => [t.id, t.youtubeId].filter(Boolean)));
-              const fresh = newTracks.filter(
+              const fresh = resolved.filter(
                 (t) => !existingIds.has(t.id) && !(t.youtubeId && existingIds.has(t.youtubeId))
               );
               if (fresh.length > 0) {
@@ -629,7 +648,7 @@ export const useAudioPlayerActions = () => {
               }
             }
           })
-          .catch((err) => console.warn('[playNext] YouTube Mix fetch failed', err));
+          .catch((err) => console.warn('[playNext] Infinite Radio fetch failed', err));
       }
     }
 

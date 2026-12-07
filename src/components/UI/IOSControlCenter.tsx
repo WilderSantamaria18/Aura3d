@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   AlignCenter,
   BarChart2,
+  Clock,
   EyeOff,
   Film,
   Gauge,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   ScanLine,
   SlidersHorizontal,
+  Sparkles,
   Speaker,
   Wifi,
   Zap,
@@ -29,6 +31,8 @@ import {
 } from '../../services/audioOutputProfiles';
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
+import { ambientLightsService } from '../../services/ambientLightsService';
+import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
 
@@ -113,15 +117,21 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   );
   const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
   const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
+  const [standbyEnabled, setStandbyEnabled] = useState(() => standbyClockService.isEnabled());
+  const [lightsCfg, setLightsCfg] = useState(() => ambientLightsService.get());
 
   useEffect(() => {
     const u1 = glassAppearanceService.subscribe(() => setGlassSettings(glassAppearanceService.get()));
     const u2 = sleepTimerService.subscribe(() => setSleepSnap(sleepTimerService.getSnapshot()));
     const u3 = streamingPrefsService.subscribe(() => setStreamingPrefs(streamingPrefsService.get()));
+    const u4 = standbyClockService.subscribe(() => setStandbyEnabled(standbyClockService.isEnabled()));
+    const u5 = ambientLightsService.subscribe(() => setLightsCfg(ambientLightsService.get()));
     return () => {
       u1();
       u2();
       u3();
+      u4();
+      u5();
     };
   }, []);
 
@@ -752,6 +762,63 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <div className="text-[11px] text-white/50">Deja solo el visualizador visible en pantalla</div>
                   </div>
                 </button>
+              </div>
+
+              {/* Modo Reloj StandBy + Sincronización de luces WLED / Webhook */}
+              <div className="liquify-card rounded-[20px] px-3.5 py-2 border border-white/[0.09] divide-y divide-white/[0.08]">
+                <AppleSwitchRow
+                  icon={<Clock className="w-4 h-4" />}
+                  title="Modo Reloj StandBy (en Zen)"
+                  description="Muestra reloj editorial, portada y verso al entrar en reposo"
+                  checked={standbyEnabled}
+                  onToggle={() => standbyClockService.setEnabled(!standbyEnabled)}
+                />
+
+                <div className="py-1 space-y-2.5">
+                  <AppleSwitchRow
+                    icon={<Sparkles className="w-4 h-4" />}
+                    title="Luces Ambientales (WLED / Webhook)"
+                    description="Proyecta el color de la portada a tiras LED locales"
+                    checked={lightsCfg.enabled}
+                    onToggle={() => ambientLightsService.update({ enabled: !lightsCfg.enabled })}
+                  />
+                  {lightsCfg.enabled && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={lightsCfg.endpoint}
+                          onChange={(e) => ambientLightsService.update({ endpoint: e.target.value })}
+                          placeholder="192.168.1.50 o URL webhook..."
+                          className="flex-1 h-8 px-3 rounded-[14px] bg-white/[0.06] border border-white/[0.12] text-[11.5px] font-mono text-white placeholder:text-white/35 focus:outline-none focus:border-white/35"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void ambientLightsService.syncColor('#ffffff', true)}
+                          className="h-8 px-3 rounded-full ios-glass-tile text-[11px] font-medium text-white/80 hover:text-white cursor-pointer shrink-0"
+                        >
+                          Probar
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-white/55">
+                        <span>Brillo LED</span>
+                        <span>{Math.round((lightsCfg.brightness / 255) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={255}
+                        step={5}
+                        value={lightsCfg.brightness}
+                        onChange={(e) =>
+                          ambientLightsService.update({ brightness: Number(e.target.value) })
+                        }
+                        className="w-full h-1.5 rounded-full accent-white cursor-pointer"
+                        aria-label="Brillo de luces ambientales"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

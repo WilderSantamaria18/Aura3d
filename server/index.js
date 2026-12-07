@@ -956,6 +956,138 @@ app.get(['/api/youtube/discover', '/youtube/discover'], async (req, res) => {
   }
 });
 
+// ── Página de Artista Completa (Bio + Top Canciones + Lanzamientos) ─────────
+const artistProfileCache = new Map();
+
+app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
+  const name = (req.query.name || '').toString().trim();
+  if (!name || name.length < 2) {
+    return res.status(400).json({ error: 'Nombre de artista requerido' });
+  }
+  const cacheKey = name.toLowerCase();
+  const cached = artistProfileCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 20 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const [topRaw, albumsRaw, wikiBio] = await Promise.all([
+      searchYouTubeDirect(`${name} official audio`).catch(() => []),
+      searchYouTubeDirect(`${name} full album`).catch(() => []),
+      fetch(`https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, {
+        headers: { 'User-Agent': 'Aura3D/1.0' },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => ({
+          bio: typeof d?.extract === 'string' ? d.extract.slice(0, 420) : '',
+          avatar: d?.thumbnail?.source || '',
+        }))
+        .catch(() => ({ bio: '', avatar: '' })),
+    ]);
+
+    const topTracks = (Array.isArray(topRaw) ? topRaw : []).slice(0, 10).map((v) => ({
+      id: v.id,
+      title: v.title,
+      artist: v.artist || name,
+      duration: v.duration || 0,
+      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+    }));
+
+    const albums = (Array.isArray(albumsRaw) ? albumsRaw : []).slice(0, 6).map((v) => ({
+      id: v.id,
+      title: v.title,
+      artist: v.artist || name,
+      duration: v.duration || 0,
+      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+    }));
+
+    const payload = {
+      name,
+      bio: wikiBio.bio || '',
+      avatar: wikiBio.avatar || topTracks[0]?.thumbnail || '',
+      topTracks,
+      albums,
+    };
+
+    if (artistProfileCache.size >= 80) {
+      const oldest = artistProfileCache.keys().next().value;
+      if (oldest) artistProfileCache.delete(oldest);
+    }
+    artistProfileCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.json(payload);
+  } catch {
+    return res.status(500).json({ name, bio: '', avatar: '', topTracks: [], albums: [] });
+  }
+});
+
+// ── Búsqueda por Letra (Lyrics Search vía LRCLIB) ───────────────────────────
+const lyricsSearchCache = new Map();
+
+app.get(['/api/lyrics/search', '/lyrics/search'], async (req, res) => {
+  const q = (req.query.q || '').toString().trim();
+  if (!q || q.length < 3) {
+    return res.json({ results: [] });
+  }
+  const cacheKey = q.toLowerCase();
+  const cached = lyricsSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Aura3D/1.0' },
+    }).finally(() => clearTimeout(timer));
+
+    if (!r.ok) return res.json({ results: [] });
+    const list = await r.json();
+    const seen = new Set();
+    const results = (Array.isArray(list) ? list : [])
+      .filter((item) => {
+        const key = `${(item.trackName || '').toLowerCase()}::${(item.artistName || '').toLowerCase()}`;
+        if (!item.trackName || !item.artistName || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 10)
+      .map((item) => {
+        const plain = (item.plainLyrics || '').toString();
+        const lowerQ = q.toLowerCase();
+        const idx = plain.toLowerCase().indexOf(lowerQ);
+        let snippet = '';
+        if (idx >= 0) {
+          const start = Math.max(0, idx - 32);
+          const end = Math.min(plain.length, idx + q.length + 52);
+          snippet = plain.slice(start, end).replace(/\s+/g, ' ').trim();
+        } else if (plain) {
+          snippet = plain.split('\n').filter(Boolean).slice(0, 2).join(' · ').slice(0, 96);
+        }
+        return {
+          id: String(item.id || `${item.artistName}_${item.trackName}`),
+          title: item.trackName,
+          artist: item.artistName,
+          album: item.albumName || '',
+          duration: Number(item.duration) || 0,
+          synced: Boolean(item.syncedLyrics),
+          snippet,
+        };
+      });
+
+    const payload = { results };
+    if (lyricsSearchCache.size >= 100) {
+      const oldest = lyricsSearchCache.keys().next().value;
+      if (oldest) lyricsSearchCache.delete(oldest);
+    }
+    lyricsSearchCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.json(payload);
+  } catch {
+    return res.json({ results: [] });
+  }
+});
+
 // ── YouTube Search Endpoint ────────────────────────────────────────────────
 app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();

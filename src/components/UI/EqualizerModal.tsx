@@ -21,6 +21,7 @@ import {
 import { skipSilenceService } from '../../services/skipSilenceService';
 import { useShallow } from 'zustand/react/shallow';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
+import { LoudnessMeterCard } from './LoudnessMeterCard';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
 
 interface EQPreset {
@@ -1222,6 +1223,14 @@ const EqualizerModalContent: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Medidor ReplayGain / LUFS en tiempo real + AutoMix DJ */}
+              <LoudnessMeterCard
+                isNormalized={isLoudnessNormalizationActive}
+                onToggleNormalize={toggleLoudnessNormalization}
+                currentTrack={currentTrack}
+                nextTrack={queue[queueIndex + 1] ?? null}
+              />
             </div>
           )}
 

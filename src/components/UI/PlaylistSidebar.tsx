@@ -27,6 +27,7 @@ import {
 import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
 import { streamingPrefsService } from '../../services/streamingPrefsService';
 import { playbackHistoryService, type PlaybackHistoryEntry } from '../../services/playbackHistoryService';
+import { infiniteRadioService } from '../../services/infiniteRadioService';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -449,6 +450,9 @@ export const PlaylistSidebar: React.FC = () => {
     return list;
   }, [showSpotifyQueue, liveSpotifyTracks, queue, filterQuery, energyFilter, currentTrack]);
 
+  const [autoplayEnabled, setAutoplayEnabled] = useState(() => infiniteRadioService.isEnabled());
+  useEffect(() => infiniteRadioService.subscribe(() => setAutoplayEnabled(infiniteRadioService.isEnabled())), []);
+
   const currentTabTracks = filteredQueue;
 
   const isFavTrack = (trackId: string) => favorites.some((f) => f.id === trackId);
@@ -853,13 +857,26 @@ export const PlaylistSidebar: React.FC = () => {
               )}
             </div>
 
-            {/* Studio Telemetry Footer */}
-            <div className="px-5 py-3.5 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between font-mono text-[11px] text-white/55 tracking-wider">
-              <span>{currentTabTracks.length} PISTAS</span>
-              <span className="text-white/20">•</span>
-              <span>{formatTotalDuration(currentTabTracks)}</span>
-              <span className="text-white/20">•</span>
-              <span className="text-white/80 font-bold">32-BIT FLOAT</span>
+            {/* Studio Telemetry Footer + Radio Infinita toggle */}
+            <div className="px-4 py-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2 font-mono tabular-nums text-[11px] text-white/55">
+              <div className="flex items-center gap-2 min-w-0">
+                <span>{currentTabTracks.length} PISTAS</span>
+                <span className="text-white/20">·</span>
+                <span>{formatTotalDuration(currentTabTracks)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => infiniteRadioService.toggle()}
+                aria-pressed={autoplayEnabled}
+                title="Radio Infinita: encadena música relacionada automáticamente al terminar la cola"
+                className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold tracking-normal transition-colors cursor-pointer shrink-0 ${
+                  autoplayEnabled
+                    ? 'ios-pill-active'
+                    : 'ios-glass-tile text-white/65 hover:text-white'
+                }`}
+              >
+                {autoplayEnabled ? 'Autoplay ON' : 'Autoplay OFF'}
+              </button>
             </div>
           </motion.aside>
         </>
