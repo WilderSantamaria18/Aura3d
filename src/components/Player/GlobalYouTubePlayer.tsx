@@ -594,6 +594,8 @@ function createOrUpdatePlayer(_handlers: {
       ytCurrentVideoId = videoId;
       lastQuality = "";
       pauseRecoveryAttempts = 0;
+      feedPlaybackClock(0, latest.isPlaying, true);
+      usePlayerStore.getState().setCurrentTime(0);
       ytPlayer.loadVideoById(videoId);
       if (latest.isPlaying) setTimeout(playSafe, 200);
     } catch {
@@ -974,7 +976,7 @@ export const GlobalYouTubeController: React.FC = () => {
      si la red sigue trayendo datos no se toca nada; sólo si no llega nada nuevo y el
      tiempo no avanza se dan toques suaves, y la recarga completa es el último recurso. */
   useEffect(() => {
-    if (!isYT || !isPlaying) {
+    if (!isYT || !videoId) {
       if (intervalRef.current) clearInterval(intervalRef.current);
       intervalRef.current = null;
       return;
@@ -1041,6 +1043,17 @@ export const GlobalYouTubeController: React.FC = () => {
         const d = ytPlayer.getDuration?.();
         const state = ytPlayer.getPlayerState?.();
         const YTS = window.YT?.PlayerState;
+        const isActuallyPlaying = state === YTS?.PLAYING;
+
+        // Si el iframe ya está reproduciendo pero el store quedó desfasado en pausa tras un cambio
+        // de canción, sincronizar inmediatamente para que nunca se congelen la barra ni las letras.
+        if (isActuallyPlaying && !latest.isPlaying) {
+          usePlayerStore.getState().setIsPlaying(true);
+        }
+        if (!isActuallyPlaying && !latest.isPlaying) {
+          return;
+        }
+
         const fraction =
           typeof ytPlayer.getVideoLoadedFraction === 'function'
             ? (ytPlayer.getVideoLoadedFraction() as number)
@@ -1154,7 +1167,7 @@ export const GlobalYouTubeController: React.FC = () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
       intervalRef.current = null;
     };
-  }, [isYT, isPlaying, setCurrentTime, setDuration]);
+  }, [isYT, videoId, setCurrentTime, setDuration]);
 
   /* ── 7. Al volver a la pestaña o recuperar la red, reanudar ─── */
   useEffect(() => {
