@@ -648,57 +648,311 @@ app.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => {
   }
 });
 
-// ── Descubrimiento: Novedades / Charts y Moods / Géneros (estilo Square) ──
+// ── Descubrimiento real vía YouTube Music InnerTube WEB_REMIX (arquitectura Lelonio/Square) ──
 const ytDiscoverCache = new Map();
 const YT_DISCOVER_QUERIES = {
   charts: [
-    { id: 'global-top', title: 'Top Global 2026', subtitle: 'Éxitos mundiales del momento', query: 'top hits music 2026 official audio' },
-    { id: 'latin-top', title: 'Top Latino & Urbano', subtitle: 'Lo más escuchado en español', query: 'exitos latinos reggaeton 2026 official audio' },
-    { id: 'new-releases', title: 'Novedades de la Semana', subtitle: 'Estrenos recién salidos', query: 'new music releases this week official audio' },
-    { id: 'viral-pop', title: 'Viral Pop & Indie', subtitle: 'Tendencias en streaming', query: 'viral pop indie hits 2026 official audio' },
+    { id: 'top-charts', title: 'Tendencias Globales', subtitle: 'Lo más escuchado ahora en YouTube Music', query: 'top hits music official audio' },
+    { id: 'latin-top', title: 'Top Latino & Urbano', subtitle: 'Lo más escuchado en español', query: 'exitos latinos reggaeton official audio' },
+    { id: 'new-releases', title: 'Estrenos de la Semana', subtitle: 'Lanzamientos recién salidos', query: 'new music releases this week official audio' },
+    { id: 'viral-pop', title: 'Viral Pop & Indie', subtitle: 'Tendencias en streaming', query: 'viral pop indie hits official audio' },
   ],
   moods: [
     { id: 'chill', title: 'Chill & Lo-Fi', subtitle: 'Beats suaves para relajarte', query: 'chill lofi hip hop beats study relax' },
     { id: 'focus', title: 'Deep Focus & Ambient', subtitle: 'Concentración sin distracciones', query: 'deep focus ambient electronic music instrumental' },
     { id: 'workout', title: 'Workout & Energía', subtitle: 'Ritmo alto para entrenar', query: 'workout gym phonk edm hype music' },
-    { id: 'party', title: 'Party & Club Mix', subtitle: 'Electrónica y dancefloor', query: 'club dance edm party hits 2026' },
-    { id: 'synthwave', title: 'Night Drive Synthwave', subtitle: 'Retrowave y neón nocturno', query: 'synthwave retrowave night drive music' },
+    { id: 'party', title: 'Party & Club Mix', subtitle: 'Electrónica y dancefloor', query: 'club dance edm party hits' },
+    { id: 'synthwave', title: 'Night Drive Synthwave', subtitle: 'Retrowave y pulso nocturno', query: 'synthwave retrowave night drive music' },
     { id: 'acoustic', title: 'Acústico & Café', subtitle: 'Guitarras y voces íntimas', query: 'acoustic chill indie coffeehouse songs' },
   ],
 };
 
+async function ytMusicBrowse(browseId, params) {
+  const body = {
+    context: {
+      client: {
+        clientName: 'WEB_REMIX',
+        clientVersion: '1.20250317.01.00',
+        hl: 'es',
+        gl: 'US',
+      },
+    },
+    browseId,
+  };
+  if (params) body.params = params;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Origin: 'https://music.youtube.com',
+        Referer: 'https://music.youtube.com/',
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function argbIntToHex(argb) {
+  if (typeof argb !== 'number' || !Number.isFinite(argb)) return '';
+  const rgb = (argb >>> 0) & 0xffffff;
+  return `#${rgb.toString(16).padStart(6, '0')}`;
+}
+
+function extractTracksFromInnerTubeBrowse(data, fallbackArtist = '') {
+  const tracks = [];
+  const seen = new Set();
+  const pushTrack = (id, title, artist, duration, thumbnail) => {
+    if (!id || !title || seen.has(id)) return;
+    seen.add(id);
+    tracks.push({
+      id,
+      title,
+      artist: artist || fallbackArtist,
+      duration: Number.isFinite(duration) ? duration : 0,
+      thumbnail: thumbnail || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    });
+  };
+
+  const parseDurationText = (txt) => {
+    if (typeof txt !== 'string') return 0;
+    const parts = txt.trim().split(':').map((n) => parseInt(n, 10));
+    if (parts.some((n) => Number.isNaN(n))) return 0;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 0;
+  };
+
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 14 || tracks.length >= 25) return;
+    if (node.musicResponsiveListItemRenderer) {
+      const r = node.musicResponsiveListItemRenderer;
+      const vid =
+        r.playlistItemData?.videoId ||
+        r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+        r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId;
+      const title = r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.map((x) => x.text).join('').trim();
+      const artist = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text?.trim() || '';
+      const durTxt = r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text || '';
+      const thumb = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)?.[0]?.url || '';
+      if (vid && title) pushTrack(vid, title, artist, parseDurationText(durTxt), thumb);
+      return;
+    }
+    if (node.musicTwoRowItemRenderer) {
+      const r = node.musicTwoRowItemRenderer;
+      const vid =
+        r.navigationEndpoint?.watchEndpoint?.videoId ||
+        r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
+      const title = r.title?.runs?.map((x) => x.text).join('').trim();
+      const artist = r.subtitle?.runs?.map((x) => x.text).join('').replace(/•.*$/, '').trim() || '';
+      const thumb = r.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)?.[0]?.url || '';
+      if (vid && title) pushTrack(vid, title, artist, 0, thumb);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+    } else {
+      for (const val of Object.values(node)) {
+        if (val && typeof val === 'object') walk(val, depth + 1);
+      }
+    }
+  };
+
+  walk(data);
+  return tracks;
+}
+
+function findFirstPlaylistBrowseId(data) {
+  let found = null;
+  const walk = (node, depth = 0) => {
+    if (found || !node || typeof node !== 'object' || depth > 12) return;
+    if (node.musicTwoRowItemRenderer) {
+      const r = node.musicTwoRowItemRenderer;
+      const pid =
+        r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId;
+      const bid = r.navigationEndpoint?.browseEndpoint?.browseId;
+      if (pid) {
+        found = pid.startsWith('VL') ? pid : `VL${pid}`;
+        return;
+      }
+      if (bid && (bid.startsWith('VL') || bid.startsWith('MPREb_'))) {
+        found = bid;
+        return;
+      }
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+    } else {
+      for (const val of Object.values(node)) {
+        if (val && typeof val === 'object') walk(val, depth + 1);
+      }
+    }
+  };
+  walk(data);
+  return found;
+}
+
 app.get(['/api/youtube/discover', '/youtube/discover'], async (req, res) => {
   const section = req.query.section === 'moods' ? 'moods' : 'charts';
   const categoryId = (req.query.id || '').toString().trim();
+  const browseIdParam = (req.query.browseId || '').toString().trim();
+  const playlistIdParam = (req.query.playlistId || '').toString().trim();
+  const paramsParam = (req.query.params || '').toString().trim();
+  const titleParam = (req.query.title || '').toString().trim();
   const defs = YT_DISCOVER_QUERIES[section];
 
+  // 1. Listar categorías reales desde YouTube Music InnerTube (Novedades = Estrenos reales + Charts; Moods = Moods oficiales)
   if (!categoryId) {
-    return res.json({ section, items: defs });
+    const listCacheKey = `list:${section}`;
+    const cachedList = ytDiscoverCache.get(listCacheKey);
+    if (cachedList && Date.now() - cachedList.ts < 30 * 60 * 1000) {
+      return res.json(cachedList.payload);
+    }
+
+    try {
+      if (section === 'charts') {
+        const nrData = await ytMusicBrowse('FEmusic_new_releases_albums');
+        const gridItems =
+          nrData?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.gridRenderer?.items || [];
+
+        const realAlbums = gridItems
+          .map((it) => it?.musicTwoRowItemRenderer)
+          .filter(Boolean)
+          .slice(0, 14)
+          .map((r, idx) => {
+            const title = r.title?.runs?.map((x) => x.text).join('').trim() || '';
+            const subtitle = r.subtitle?.runs?.map((x) => x.text).join('').trim() || '';
+            const coverUrl = r.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.slice(-1)?.[0]?.url || '';
+            const browseId = r.navigationEndpoint?.browseEndpoint?.browseId || '';
+            const playlistId =
+              r.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId || '';
+            return {
+              id: browseId || playlistId || `nr_${idx}`,
+              title,
+              subtitle,
+              coverUrl,
+              browseId,
+              playlistId,
+              tag: subtitle.toLowerCase().startsWith('single') ? 'SINGLE' : 'ESTRENO',
+            };
+          })
+          .filter((a) => a.title && a.coverUrl);
+
+        const items = [
+          {
+            id: 'top-charts',
+            title: 'Tendencias Globales',
+            subtitle: 'Lo más escuchado ahora en YouTube Music',
+            coverUrl: '',
+            browseId: 'FEmusic_charts',
+            params: 'ggMGCgQIgAQ%3D',
+            tag: 'TOP CHARTS',
+          },
+          ...realAlbums,
+        ];
+
+        const payload = { section, source: realAlbums.length > 0 ? 'innertube' : 'fallback', items: realAlbums.length > 0 ? items : defs };
+        if (realAlbums.length > 0) ytDiscoverCache.set(listCacheKey, { ts: Date.now(), payload });
+        return res.json(payload);
+      }
+
+      // Moods & Géneros reales de YouTube Music
+      const mgData = await ytMusicBrowse('FEmusic_moods_and_genres');
+      const grids =
+        mgData?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
+      const moodButtons = (grids[0]?.gridRenderer?.items || [])
+        .map((it) => it?.musicNavigationButtonRenderer)
+        .filter(Boolean)
+        .slice(0, 14)
+        .map((btn, idx) => {
+          const title = btn.buttonText?.runs?.map((x) => x.text).join('').trim() || '';
+          const browseId = btn.clickCommand?.browseEndpoint?.browseId || 'FEmusic_moods_and_genres_category';
+          const params = btn.clickCommand?.browseEndpoint?.params || '';
+          const colorHex = argbIntToHex(btn.solid?.leftStripeColor);
+          return {
+            id: params || `mood_${idx}`,
+            title,
+            subtitle: 'Selección YouTube Music',
+            browseId,
+            params,
+            colorHex,
+            tag: 'MOOD',
+          };
+        })
+        .filter((m) => m.title);
+
+      const payload = { section, source: moodButtons.length > 0 ? 'innertube' : 'fallback', items: moodButtons.length > 0 ? moodButtons : defs };
+      if (moodButtons.length > 0) ytDiscoverCache.set(listCacheKey, { ts: Date.now(), payload });
+      return res.json(payload);
+    } catch {
+      return res.json({ section, source: 'fallback', items: defs });
+    }
   }
 
-  const chosen = defs.find((d) => d.id === categoryId) || defs[0];
-  const cacheKey = `${section}:${chosen.id}`;
+  // 2. Obtener pistas reales de la categoría / estreno / mood seleccionado
+  const cacheKey = `tracks:${section}:${categoryId}:${browseIdParam}:${playlistIdParam}:${paramsParam}`;
   const cached = ytDiscoverCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
     return res.json(cached.payload);
   }
 
   try {
-    const rawList = await searchYouTubeDirect(chosen.query);
-    const videos = (Array.isArray(rawList) ? rawList : []).slice(0, 12).map((v) => ({
-      id: v.id,
-      title: v.title,
-      artist: v.artist || chosen.title,
-      duration: v.duration || 0,
-      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
-    }));
-    const payload = { section, category: chosen, tracks: videos };
+    let videos = [];
+
+    if (categoryId === 'top-charts' || browseIdParam === 'FEmusic_charts') {
+      const chartsData = await ytMusicBrowse('FEmusic_charts', paramsParam || 'ggMGCgQIgAQ%3D');
+      videos = extractTracksFromInnerTubeBrowse(chartsData, 'YouTube Music');
+    } else if (browseIdParam === 'FEmusic_moods_and_genres_category' && paramsParam) {
+      const moodData = await ytMusicBrowse(browseIdParam, paramsParam);
+      videos = extractTracksFromInnerTubeBrowse(moodData, titleParam);
+      if (videos.length === 0) {
+        const plBrowseId = findFirstPlaylistBrowseId(moodData);
+        if (plBrowseId) {
+          const plData = await ytMusicBrowse(plBrowseId);
+          videos = extractTracksFromInnerTubeBrowse(plData, titleParam);
+        }
+      }
+    } else if (browseIdParam || playlistIdParam) {
+      const targetBrowse = browseIdParam || (playlistIdParam.startsWith('VL') ? playlistIdParam : `VL${playlistIdParam}`);
+      const albumData = await ytMusicBrowse(targetBrowse);
+      videos = extractTracksFromInnerTubeBrowse(albumData, titleParam);
+      if (videos.length === 0 && playlistIdParam) {
+        const plData = await ytMusicBrowse(playlistIdParam.startsWith('VL') ? playlistIdParam : `VL${playlistIdParam}`);
+        videos = extractTracksFromInnerTubeBrowse(plData, titleParam);
+      }
+    }
+
+    // Respaldo garantizado con búsqueda directa si InnerTube devolvió vacío
+    if (videos.length === 0) {
+      const chosen = defs.find((d) => d.id === categoryId) || defs[0];
+      const fallbackQuery = titleParam ? `${titleParam} official audio` : chosen.query;
+      const rawList = await searchYouTubeDirect(fallbackQuery);
+      videos = (Array.isArray(rawList) ? rawList : []).slice(0, 12).map((v) => ({
+        id: v.id,
+        title: v.title,
+        artist: v.artist || titleParam || chosen.title,
+        duration: v.duration || 0,
+        thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+      }));
+    }
+
+    const payload = { section, id: categoryId, tracks: videos.slice(0, 18) };
     if (videos.length > 0) {
       ytDiscoverCache.set(cacheKey, { ts: Date.now(), payload });
     }
     return res.json(payload);
   } catch {
-    return res.json({ section, category: chosen, tracks: [] });
+    return res.json({ section, id: categoryId, tracks: [] });
   }
 });
 

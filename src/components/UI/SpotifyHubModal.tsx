@@ -167,6 +167,21 @@ interface HubCard {
   editorialCode?: string;
   editorialTag?: string;
   editorialTint?: string;
+  browseId?: string;
+  playlistId?: string;
+  params?: string;
+}
+
+interface LiveDiscoverItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  coverUrl?: string;
+  browseId?: string;
+  playlistId?: string;
+  params?: string;
+  colorHex?: string;
+  tag?: string;
 }
 
 /**
@@ -236,8 +251,14 @@ const SpotifyHubContent: React.FC = () => {
   const [isLoadingArtistTracks, setIsLoadingArtistTracks] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Descubrimiento (Charts / Moods) + Pinned Favorites estilo Square
+  // Descubrimiento real InnerTube (Novedades / Moods estilo Lelonio/Square) + Pinned Favorites
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedIds());
+  const [liveCharts, setLiveCharts] = useState<LiveDiscoverItem[]>(
+    () => catalogCacheService.get<LiveDiscoverItem[]>('discover:list:charts') ?? []
+  );
+  const [liveMoods, setLiveMoods] = useState<LiveDiscoverItem[]>(
+    () => catalogCacheService.get<LiveDiscoverItem[]>('discover:list:moods') ?? []
+  );
   const [discoverTracks, setDiscoverTracks] = useState<Track[]>([]);
   const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
   const [isMutatingPlaylist, setIsMutatingPlaylist] = useState(false);
@@ -350,14 +371,39 @@ const SpotifyHubContent: React.FC = () => {
 
   const wheelLockRef = useRef(0);
 
-  // Cargar biblioteca al abrir
+  // Cargar biblioteca Spotify y categorías reales de Novedades / Moods (YouTube Music InnerTube)
   useEffect(() => {
-    if (!isSpotifyHubOpen || !isSpotifyConnected) return;
-    if (spotifyAlbums.length === 0) void refreshSpotifyAlbums();
-    if (spotifyPlaylists.length === 0) void refreshSpotifyPlaylists();
+    if (!isSpotifyHubOpen) return;
+    if (isSpotifyConnected) {
+      if (spotifyAlbums.length === 0) void refreshSpotifyAlbums();
+      if (spotifyPlaylists.length === 0) void refreshSpotifyPlaylists();
+    }
+    const backendUrl = getBackendUrl();
+    const fetchSection = async (section: 'charts' | 'moods') => {
+      const cacheKey = `discover:list:${section}`;
+      if (catalogCacheService.get<LiveDiscoverItem[]>(cacheKey)) return;
+      try {
+        const res = await fetch(`${backendUrl}/api/youtube/discover?section=${section}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const items: LiveDiscoverItem[] = Array.isArray(data?.items) ? data.items : [];
+        if (items.length > 0) {
+          catalogCacheService.set(cacheKey, items, 15 * 60 * 1000);
+          if (section === 'charts') setLiveCharts(items);
+          else setLiveMoods(items);
+        }
+      } catch {
+        /* fallback a categorías por defecto */
+      }
+    };
+    if (mode === 'charts' && liveCharts.length === 0) void fetchSection('charts');
+    if (mode === 'moods' && liveMoods.length === 0) void fetchSection('moods');
   }, [
     isSpotifyHubOpen,
     isSpotifyConnected,
+    mode,
+    liveCharts.length,
+    liveMoods.length,
     spotifyAlbums.length,
     spotifyPlaylists.length,
     refreshSpotifyAlbums,
@@ -410,26 +456,57 @@ const SpotifyHubContent: React.FC = () => {
     }
 
     if (mode === 'charts' || mode === 'moods') {
-      const defs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
-      const list: HubCard[] = defs
-        .filter(
-          (d) =>
-            !q ||
-            d.title.toLowerCase().includes(q) ||
-            d.subtitle.toLowerCase().includes(q) ||
-            d.tag.toLowerCase().includes(q)
-        )
-        .map((d) => ({
-          id: `${mode}:${d.id}`,
-          kind: mode,
-          title: d.title,
-          subtitle: d.subtitle,
-          coverUrl: '',
-          uri: `discover:${mode}:${d.id}`,
-          editorialCode: d.code,
-          editorialTag: d.tag,
-          editorialTint: d.tint,
-        }));
+      const liveItems = mode === 'charts' ? liveCharts : liveMoods;
+      const fallbackDefs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
+      const list: HubCard[] =
+        liveItems.length > 0
+          ? liveItems
+              .filter(
+                (d) =>
+                  !q ||
+                  d.title.toLowerCase().includes(q) ||
+                  (d.subtitle || '').toLowerCase().includes(q) ||
+                  (d.tag || '').toLowerCase().includes(q)
+              )
+              .map((d, idx) => {
+                const fallbackTint = fallbackDefs[idx % fallbackDefs.length]?.tint;
+                const tint = d.colorHex
+                  ? `radial-gradient(circle at 24% 20%, ${d.colorHex}38 0%, rgba(16,20,30,0.78) 62%, rgba(8,10,16,0.94) 100%)`
+                  : fallbackTint;
+                return {
+                  id: `${mode}:${d.id}`,
+                  kind: mode,
+                  title: d.title,
+                  subtitle: d.subtitle || '',
+                  coverUrl: d.coverUrl || '',
+                  uri: `discover:${mode}:${d.id}`,
+                  editorialCode: `${mode === 'charts' ? 'NEW' : 'MOOD'} · ${String(idx + 1).padStart(2, '0')}`,
+                  editorialTag: d.tag || (mode === 'charts' ? 'ESTRENO' : 'MOOD'),
+                  editorialTint: tint,
+                  browseId: d.browseId,
+                  playlistId: d.playlistId,
+                  params: d.params,
+                };
+              })
+          : fallbackDefs
+              .filter(
+                (d) =>
+                  !q ||
+                  d.title.toLowerCase().includes(q) ||
+                  d.subtitle.toLowerCase().includes(q) ||
+                  d.tag.toLowerCase().includes(q)
+              )
+              .map((d) => ({
+                id: `${mode}:${d.id}`,
+                kind: mode,
+                title: d.title,
+                subtitle: d.subtitle,
+                coverUrl: '',
+                uri: `discover:${mode}:${d.id}`,
+                editorialCode: d.code,
+                editorialTag: d.tag,
+                editorialTint: d.tint,
+              }));
       return [...list].sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     }
 
@@ -480,7 +557,7 @@ const SpotifyHubContent: React.FC = () => {
       });
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, discoverTracks, currentTrack?.coverUrl]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, liveCharts, liveMoods]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -497,9 +574,9 @@ const SpotifyHubContent: React.FC = () => {
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
 
-    // Descubrimiento YouTube (Novedades / Moods): con caché TTL de 10 min
+    // Descubrimiento YouTube Music InnerTube (Novedades / Moods): con caché TTL de 10 min
     if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
-      const categoryId = centeredCard.id.split(':')[1] || '';
+      const categoryId = centeredCard.id.slice(centeredCard.id.indexOf(':') + 1);
       const cacheKey = `discover:${centeredCard.kind}:${categoryId}`;
       const cached = catalogCacheService.get<Track[]>(cacheKey);
       if (cached) {
@@ -509,14 +586,16 @@ const SpotifyHubContent: React.FC = () => {
       }
       let cancelled = false;
       setIsLoadingDiscover(true);
-      const backendUrl =
-        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-        (typeof window !== 'undefined'
-          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-          : 'http://localhost:4000');
-      fetch(
-        `${backendUrl}/api/youtube/discover?section=${centeredCard.kind}&id=${encodeURIComponent(categoryId)}`
-      )
+      const qs = new URLSearchParams({
+        section: centeredCard.kind,
+        id: categoryId,
+        title: centeredCard.title,
+      });
+      if (centeredCard.browseId) qs.set('browseId', centeredCard.browseId);
+      if (centeredCard.playlistId) qs.set('playlistId', centeredCard.playlistId);
+      if (centeredCard.params) qs.set('params', centeredCard.params);
+
+      fetch(`${getBackendUrl()}/api/youtube/discover?${qs.toString()}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (cancelled) return;
@@ -838,7 +917,8 @@ const SpotifyHubContent: React.FC = () => {
                         const scale = isCenter ? 1 : Math.max(0.68, 0.82 - Math.abs(offset) * 0.06);
                         const opacity = isCenter ? 1 : Math.max(0.28, 0.72 - Math.abs(offset) * 0.18);
 
-                        const isEditorialSleeve = card.kind === 'charts' || card.kind === 'moods';
+                        const isEditorialSleeve =
+                          (card.kind === 'charts' || card.kind === 'moods') && !card.coverUrl;
                         const activeDiscoverThumb = isCenter && isEditorialSleeve ? discoverTracks[0]?.coverUrl : '';
 
                         return (

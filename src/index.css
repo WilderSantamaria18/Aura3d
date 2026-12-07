@@ -356,6 +356,24 @@
   contain: layout style;
 }
 
+/* Fondo Canvas cinematográfico vivo (Ken Burns + deriva lenta sincronizada con isPlaying) */
+@keyframes aura-canvas-drift {
+  0% {
+    transform: scale(1.12) translate3d(-2%, -1.5%, 0) rotate(-0.8deg);
+  }
+  50% {
+    transform: scale(1.24) translate3d(2.5%, 1.8%, 0) rotate(0.9deg);
+  }
+  100% {
+    transform: scale(1.12) translate3d(-2%, -1.5%, 0) rotate(-0.8deg);
+  }
+}
+
+.aura-canvas-drift {
+  animation: aura-canvas-drift 22s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Pista transparente óptica para controles segmentados */
 .liquify-segment-track {
   background: rgba(255, 255, 255, 0.055);
