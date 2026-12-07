@@ -1,17 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Sliders,
   RotateCcw,
-  Zap,
-  Activity,
   Volume2,
   VolumeX,
-  FlipHorizontal,
-  Waves,
-  Gauge,
-  Compass,
-  Headphones,
   Speaker,
   Save,
   Trash2,
@@ -34,9 +27,6 @@ import { sleepTimerService } from '../../services/sleepTimerService';
 import { skipSilenceService } from '../../services/skipSilenceService';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { useShallow } from 'zustand/react/shallow';
-import { StereoVuMeter } from '../Player/StereoVuMeter';
-import { LissajousGoniometer } from '../Player/LissajousGoniometer';
-import { WaterfallSpectrogram } from '../Visualizers/WaterfallSpectrogram';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
 
@@ -219,7 +209,7 @@ export const EqualizerModal: React.FC = () => {
 
   const [activePresetId, setActivePresetId] = useState<string>(() => StorageService.getActiveEqPresetId());
   const [isBypassed, setIsBypassed] = useState<boolean>(false);
-  const [visViewMode, setVisViewMode] = useState<'split' | 'spline' | 'goniometer'>('split');
+  const [activeTab, setActiveTab] = useState<'eq' | 'fx' | 'output' | 'glass'>('eq');
   const [activeOutput, setActiveOutput] = useState<AudioOutputProfileId>(() => audioOutputProfiles.getState().activeOutput);
   const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>(() => audioOutputProfiles.getState().customPresets);
   const [newPresetName, setNewPresetName] = useState<string>('');
@@ -374,14 +364,6 @@ export const EqualizerModal: React.FC = () => {
     StorageService.saveActiveEqPresetId('flat');
     eqBands.forEach((band) => {
       setEqBandGain(band.id, 0);
-    });
-  };
-
-  const handleInvert = () => {
-    if (isBypassed) return;
-    setActivePresetId('custom');
-    eqBands.forEach((band) => {
-      setEqBandGain(band.id, -band.gain);
     });
   };
 
@@ -629,7 +611,7 @@ export const EqualizerModal: React.FC = () => {
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [eqBands, isLucid, activeColor, isBypassed, hoveredBandIdx, draggingBandIdx, visViewMode]);
+  }, [eqBands, isLucid, activeColor, isBypassed, hoveredBandIdx, draggingBandIdx, activeTab]);
 
   // Pointer Drag Handlers on Canvas
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -747,11 +729,12 @@ export const EqualizerModal: React.FC = () => {
     }
   };
 
+
   if (!isEqualizerOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 pointer-events-auto select-none font-display animate-aura-backdrop"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/55 backdrop-blur-sm pointer-events-auto select-none font-display animate-aura-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) setEqualizerOpen(false);
       }}
@@ -760,895 +743,599 @@ export const EqualizerModal: React.FC = () => {
       aria-labelledby="eq-dialog-title"
     >
       <div
-        className={`w-full max-w-3xl ios-glass-sheet rounded-t-[28px] sm:rounded-[28px] relative flex flex-col max-h-[90dvh] sm:max-h-[92vh] overflow-hidden animate-aura-modal`}
+        className="w-full max-w-[680px] ios-glass-chrome liquify-refract rounded-t-[28px] sm:rounded-[28px] relative flex flex-col max-h-[88dvh] sm:max-h-[86vh] overflow-hidden animate-aura-modal shadow-[0_32px_84px_-12px_rgba(0,0,0,0.88)]"
         style={{
           fontFeatureSettings: "'ss01', 'cv01'",
-          ...(isLucid
-            ? {
-                backgroundColor: lucidTheme.glassColor || 'rgba(15, 15, 22, 0.65)',
-                backgroundImage: 'none',
-                borderTopColor: `${activeColor}80`,
-                borderRightColor: `${activeColor}40`,
-                borderBottomColor: `${activeColor}40`,
-                borderLeftColor: `${activeColor}40`,
-                boxShadow: `0 32px 80px -10px rgba(0,0,0,0.85), 0 0 35px ${activeColor}20, inset 0 1px 1.5px rgba(255,255,255,0.30)`,
-              }
-            : {
-                backgroundColor: 'rgba(10, 12, 18, 0.72)',
-                backgroundImage:
-                  'linear-gradient(145deg, rgba(255, 255, 255, 0.09) 0%, rgba(18, 18, 22, 0.58) 45%, rgba(8, 8, 12, 0.80) 100%)',
-                borderTopColor: 'rgba(255, 255, 255, 0.35)',
-                borderRightColor: 'rgba(255, 255, 255, 0.14)',
-                borderBottomColor: 'rgba(255, 255, 255, 0.14)',
-                borderLeftColor: 'rgba(255, 255, 255, 0.14)',
-                boxShadow: '0 32px 80px -10px rgba(0, 0, 0, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.30)',
-              }),
+          borderColor: isLucid ? `${activeColor}45` : 'rgba(255, 255, 255, 0.16)',
         }}
       >
-        {/* Specular Liquid Edge Accent Highlight */}
+        {/* Brillo especular superior Liquid Glass */}
         <div
-          className="absolute top-0 inset-x-8 h-px pointer-events-none transition-all duration-300"
+          className="absolute top-0 inset-x-10 h-px pointer-events-none"
           style={{
             background: isLucid
               ? `linear-gradient(to right, transparent, ${activeColor}99, transparent)`
-              : 'linear-gradient(to right, transparent, rgba(255,255,255,0.4), transparent)',
+              : 'linear-gradient(to right, transparent, rgba(255,255,255,0.45), transparent)',
           }}
         />
 
-        {/* ── Header ── */}
-        <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08] flex-shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div
-              className="glass-item !rounded-2xl w-9 h-9 flex items-center justify-center shrink-0"
-              style={{ color: isLucid ? activeColor : '#ffffff' }}
-            >
-              <Sliders className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[17px] sm:text-[20px] truncate">
-                  Ecualizador de Estudio
-                </h2>
-                <span
-                  className="text-[10px] font-mono tracking-wider px-2 py-0.5 rounded-full uppercase font-bold transition-colors shrink-0"
-                  style={{
-                    backgroundColor: isLucid ? `${activeColor}18` : 'rgba(255, 255, 255, 0.08)',
-                    borderColor: isLucid ? `${activeColor}40` : 'rgba(255, 255, 255, 0.16)',
-                    color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.9)',
-                    borderWidth: 1,
-                  }}
-                >
-                  DSP 10 BANDAS
-                </span>
+        {/* ── Header compacto y consistente con el resto de Aura3D ── */}
+        <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] space-y-3 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-9 h-9 rounded-full bg-white/[0.07] border border-white/[0.12] flex items-center justify-center shrink-0"
+                style={{ color: activeColor }}
+              >
+                <Sliders className="w-4 h-4" aria-hidden="true" />
               </div>
-              <p className="font-editorial-serif italic text-white/68 text-[13.5px] sm:text-[14.5px] mt-0.5 truncate">
-                Calibración de frecuencia en tiempo real · 20 Hz – 20 kHz
-              </p>
+              <div className="min-w-0">
+                <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[17px] leading-tight truncate">
+                  Audio &amp; Cristal
+                </h2>
+                <p className="text-[11px] text-white/55 truncate">
+                  {isBypassed ? 'Modo Bypass (0 dB)' : `Ecualizador 10 bandas · ${AUDIO_OUTPUT_PROFILES.find((p) => p.id === activeOutput)?.label}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleBypass}
+                aria-pressed={isBypassed}
+                className={`h-8 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                  isBypassed
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/35'
+                    : 'bg-white/[0.07] text-white/90 border-white/[0.12] hover:bg-white/[0.14]'
+                }`}
+              >
+                {isBypassed ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span>{isBypassed ? 'Bypass' : 'Activo'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setEqualizerOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/[0.07] border border-white/[0.12] text-white/75 hover:text-white hover:bg-white/[0.14] flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Cerrar ecualizador"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Bypass Button */}
-            <button
-              onClick={handleToggleBypass}
-              aria-pressed={isBypassed}
-              aria-label={isBypassed ? 'Desactivar modo Bypass' : 'Activar modo Bypass a 0dB'}
-              className={`glass-btn btn-spring px-4 py-1.5 min-h-[36px] text-[11px] font-display font-tabular font-bold tracking-wider uppercase flex items-center gap-2 ${
-                isBypassed
-                  ? 'is-active text-amber-100 [--glass-accent:245,158,11]'
-                  : 'text-white/90 hover:text-white'
-              }`}
-              title="Alternar entre Ecualizador Activo y Bypass 0dB (A/B Test)"
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${isBypassed ? 'bg-amber-400 animate-pulse' : ''}`}
-                style={{
-                  backgroundColor: isBypassed ? undefined : isLucid ? activeColor : '#34c759',
-                }}
-              />
-              {isBypassed ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              <span>{isBypassed ? 'Bypass' : 'Activo'}</span>
-            </button>
-
-            {/* iOS Circle Close Button */}
-            <button
-              onClick={() => setEqualizerOpen(false)}
-              className="glass-btn btn-spring w-9 h-9 text-white/75 hover:text-white flex items-center justify-center"
-              aria-label="Cerrar ecualizador"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          {/* 4 Pestañas limpias estilo iOS 26 */}
+          <IOSSegmentedControl
+            options={[
+              { id: 'eq', label: 'Ecualizador' },
+              { id: 'fx', label: 'Efectos' },
+              { id: 'output', label: 'Salida y Sueño' },
+              { id: 'glass', label: 'Cristal' },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+            layoutId="eq-main-tabs"
+            ariaLabel="Secciones de audio"
+            className="w-full"
+          />
         </div>
 
-        {/* ── Continuous Studio Surface ── */}
-        <div className="flex-1 overflow-y-auto space-y-4 py-3 scrollbar-thin scrollbar-thumb-white/10 pr-1">
-          {/* 1. Curva de Respuesta de Frecuencia & Vector-Scope de Fase */}
-          <div className="space-y-1.5">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 px-1 text-[10px] font-mono text-white/60 uppercase">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-                <span className="flex items-center gap-1.5 font-bold tracking-wider">
-                  <Activity
-                    className="w-3 h-3"
-                    style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                  />
-                  Monitoreo de Estudio
-                </span>
-
-                {/* Segmented View Mode Toggle: Dual / Spline / Vector-Scope */}
-                <IOSSegmentedControl
-                  options={[
-                    { id: 'split', label: 'Dual' },
-                    { id: 'spline', label: 'Curva RTA' },
-                    { id: 'goniometer', label: 'Vector-Scope' },
-                  ]}
-                  value={visViewMode}
-                  onChange={setVisViewMode}
-                  layoutId="eq-vis-view-mode"
-                  ariaLabel="Modo de visualización del ecualizador"
-                  className="w-full sm:w-[252px]"
+        {/* ── Contenido de la pestaña activa ── */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 liquid-glass-scrollbar">
+          {/* ── TAB 1: ECUALIZADOR (Curva + Presets + 10 Faders limpios) ── */}
+          {activeTab === 'eq' && (
+            <>
+              {/* Curva interactiva limpia */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-2.5 relative overflow-hidden">
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleCanvasPointerMove}
+                  onPointerUp={handleCanvasPointerUp}
+                  onPointerCancel={handleCanvasPointerUp}
+                  onDoubleClick={handleCanvasDoubleClick}
+                  className="w-full block rounded-[14px] cursor-crosshair touch-none select-none"
+                  aria-label="Gráfica interactiva de ecualización"
                 />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <StereoVuMeter orientation="horizontal" segments={12} showLabels={true} showCorrelation={true} className="w-40 hidden sm:flex" />
-                <span className="font-bold text-white/80">{isBypassed ? 'Modo Bypass Flat' : 'Filtros Activos'}</span>
-              </div>
-            </div>
-
-            <div className="glass-card w-full relative !p-2.5 overflow-hidden">
-              <div className="flex flex-col sm:flex-row items-center gap-3">
-                {/* 1. Spline RTA Canvas (visible en 'spline' o 'split') */}
-                {(visViewMode === 'spline' || visViewMode === 'split') && (
-                  <div className={`relative ${visViewMode === 'split' ? 'w-full sm:flex-1' : 'w-full'} overflow-hidden rounded-[10px]`}>
-                    <canvas
-                      ref={canvasRef}
-                      onPointerDown={handleCanvasPointerDown}
-                      onPointerMove={handleCanvasPointerMove}
-                      onPointerUp={handleCanvasPointerUp}
-                      onPointerCancel={handleCanvasPointerUp}
-                      onDoubleClick={handleCanvasDoubleClick}
-                      className="w-full block rounded-[10px] cursor-crosshair touch-none select-none"
-                      aria-label="Gráfica interactiva de ecualización"
-                    />
-                    {tooltipInfo && (
-                      <div
-                        className="absolute pointer-events-none px-2.5 py-1 rounded-xl bg-black/92 border border-white/20 text-[10px] font-mono shadow-2xl -translate-x-1/2 z-20 whitespace-nowrap"
-                        style={{
-                          left: `${tooltipInfo.x}px`,
-                          top: `${tooltipInfo.y}px`,
-                          color: isLucid ? activeColor : '#ffffff',
-                        }}
-                      >
-                        {tooltipInfo.text}
-                      </div>
-                    )}
-                    {/* Va arriba a la derecha, no al pie: abajo se imprimía encima de las
-                        etiquetas de frecuencia (500 Hz…16 kHz) y ambas quedaban ilegibles. */}
-                    <div className="absolute top-2 right-3 pointer-events-none text-[11px] font-mono text-white/60 hidden sm:block">
-                      Arrastra los nodos para dibujar la curva • Doble clic para 0dB
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. Lissajous Vector-Scope (visible en 'goniometer' o 'split') */}
-                {(visViewMode === 'goniometer' || visViewMode === 'split') && (
-                  <div className={`${visViewMode === 'split' ? 'w-full sm:w-44 flex-shrink-0' : 'w-full py-2 flex justify-center'} flex flex-col items-center justify-center border-t sm:border-t-0 sm:border-l border-white/[0.08] pt-2 sm:pt-0 sm:pl-3`}>
-                    <LissajousGoniometer
-                      size={visViewMode === 'split' ? 125 : 160}
-                      showCorrelationBar={true}
-                      showLabels={true}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Matriz de Presets de Estudio */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-mono text-white/60 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                <Zap
-                  className="w-3 h-3"
-                  style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                />{' '}
-                Presets de Estudio:
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleInvert}
-                  className="flex items-center gap-1 text-[10px] font-mono text-white/70 hover:text-white btn-spring transition-colors cursor-pointer"
-                  title="Invertir curva"
-                  aria-label="Invertir curva de ecualización"
-                >
-                  <FlipHorizontal className="w-3 h-3" /> Invertir
-                </button>
-                <button
-                  onClick={handleReset}
-                  className="flex items-center gap-1 text-[10px] font-mono text-white/70 hover:text-white btn-spring transition-colors cursor-pointer"
-                  title="Restablecer todo a 0dB"
-                  aria-label="Restablecer todas las bandas a 0dB"
-                >
-                  <RotateCcw className="w-3 h-3" /> Reset 0dB
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-6 gap-1.5">
-              {EQ_PRESETS.map((preset) => {
-                const isSelected = activePresetId === preset.id && !isBypassed;
-                return (
-                  <button
-                    key={preset.id}
-                    onClick={() => handleApplyPreset(preset)}
-                    aria-pressed={isSelected}
-                    aria-label={`Aplicar preset ${preset.name}`}
-                    className={`glass-item !rounded-2xl min-h-[48px] px-3.5 py-2 text-left flex flex-col justify-between cursor-pointer ${
-                      isSelected
-                        ? isLucid
-                          ? 'is-active text-white'
-                          : 'is-active text-white'
-                        : 'text-white/80 hover:text-white'
-                    }`}
-                    style={
-                      isSelected && isLucid
-                        ? {
-                            backgroundColor: `${activeColor}25`,
-                            borderColor: `${activeColor}65`,
-                            boxShadow: `0 4px 14px ${activeColor}30`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <span className="text-[11px] font-medium leading-tight truncate">
-                      {preset.name}
-                    </span>
-                    <span
-                      className="text-[8px] font-mono tracking-wider uppercase mt-1 transition-colors"
-                      style={{
-                        color: isSelected && isLucid ? activeColor : 'rgba(255, 255, 255, 0.55)',
-                      }}
-                    >
-                      {preset.tag}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3. Acústica de Sala Espacial (Reverb de Convolución 3D) & Crossfade */}
-          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-mono text-white/60 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                <Waves
-                  className="w-3 h-3"
-                  style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                />{' '}
-                Acústica Espacial (Convolución 3D):
-              </span>
-              <button
-                type="button"
-                onClick={toggleCrossfade}
-                className={`flex items-center gap-1.5 text-[10px] font-mono px-2.5 py-0.5 rounded-full border transition-all cursor-pointer ${
-                  isCrossfadeActive
-                    ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.25)]'
-                    : 'bg-white/[0.04] border-white/10 text-white/50 hover:text-white/80'
-                }`}
-                title="Transición suave sin cortes entre canciones"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${isCrossfadeActive ? 'bg-cyan-400 animate-pulse' : 'bg-white/30'}`} />
-                Crossfade Hi-Fi {isCrossfadeActive ? 'ON' : 'OFF'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-              {REVERB_SPACES.map((space) => {
-                const isSelected = reverbPreset === space.id;
-                return (
-                  <button
-                    key={space.id}
-                    type="button"
-                    onClick={() => setReverbPreset(space.id)}
-                    aria-pressed={isSelected}
-                    className={`glass-item !rounded-2xl min-h-[44px] px-3 py-1.5 text-left flex flex-col justify-between cursor-pointer transition-all ${
-                      isSelected
-                        ? isLucid
-                          ? 'is-active text-white'
-                          : 'is-active text-white'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                    style={
-                      isSelected && isLucid
-                        ? {
-                            backgroundColor: `${activeColor}25`,
-                            borderColor: `${activeColor}65`,
-                            boxShadow: `0 4px 14px ${activeColor}30`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-[11px] font-semibold tracking-tight truncate">
-                        {space.label}
-                      </span>
-                      {isSelected && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse flex-shrink-0" />
-                      )}
-                    </div>
-                    <span className="text-[8px] font-mono text-white/45 truncate mt-0.5">
-                      {space.desc}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4. Nivelador Inteligente de Volumen (AGC) & Limitador Master */}
-          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-mono text-white/60 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                <Gauge
-                  className="w-3 h-3"
-                  style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                />{' '}
-                Nivelador Inteligente (Compresor RMS & Limitador):
-              </span>
-              <button
-                type="button"
-                onClick={toggleLoudnessNormalization}
-                className={`flex items-center gap-1.5 text-[10px] font-mono px-2.5 py-0.5 rounded-full border transition-all cursor-pointer ${
-                  isLoudnessNormalizationActive
-                    ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
-                    : 'bg-white/[0.04] border-white/10 text-white/50 hover:text-white/80'
-                }`}
-                title="Normaliza el volumen automáticamente para evitar saltos entre canciones"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${isLoudnessNormalizationActive ? 'bg-emerald-400 animate-pulse' : 'bg-white/30'}`} />
-                Normalizador AGC {isLoudnessNormalizationActive ? 'ACTIVO' : 'OFF'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-              {MASTERING_PRESETS.map((m) => {
-                const isSelected = masteringPreset === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMasteringPreset(m.id)}
-                    aria-pressed={isSelected}
-                    className={`glass-item !rounded-2xl min-h-[44px] px-3 py-1.5 text-left flex flex-col justify-between cursor-pointer transition-all ${
-                      isSelected
-                        ? isLucid
-                          ? 'is-active text-white'
-                          : 'is-active text-white'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                    style={
-                      isSelected && isLucid
-                        ? {
-                            backgroundColor: `${activeColor}25`,
-                            borderColor: `${activeColor}65`,
-                            boxShadow: `0 4px 14px ${activeColor}30`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-[11px] font-semibold tracking-tight truncate">
-                        {m.label}
-                      </span>
-                      {isSelected && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-                      )}
-                    </div>
-                    <span className="text-[8px] font-mono text-white/45 truncate mt-0.5">
-                      {m.desc}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 5. Audio Espacial 8D / Modo Órbita Binaural */}
-          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="font-mono text-white/60 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                <Headphones
-                  className="w-3 h-3"
-                  style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                />{' '}
-                Audio Espacial 8D (Órbita 360° para Auriculares):
-              </span>
-              <button
-                type="button"
-                onClick={toggle8DAudio}
-                className={`flex items-center gap-1.5 text-[10px] font-mono px-2.5 py-0.5 rounded-full border transition-all cursor-pointer ${
-                  is8DAudioActive
-                    ? 'bg-purple-500/15 border-purple-400/50 text-purple-300 shadow-[0_0_10px_rgba(168,85,247,0.25)]'
-                    : 'bg-white/[0.04] border-white/10 text-white/50 hover:text-white/80'
-                }`}
-                title="Efecto de rotación binaural continua alrededor de tu cabeza"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${is8DAudioActive ? 'bg-purple-400 animate-pulse' : 'bg-white/30'}`} />
-                Modo 8D {is8DAudioActive ? 'ACTIVO' : 'OFF'}
-              </button>
-            </div>
-
-            {is8DAudioActive && (
-              <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08]">
-                <Compass className="w-4 h-4 text-purple-400 animate-spin-slow flex-shrink-0" />
-                <div className="flex-1 flex flex-col gap-1">
-                  <div className="flex justify-between text-[11px] font-mono text-white/80">
-                    <span>Velocidad de rotación orbital</span>
-                    <span className="text-purple-300 font-bold">{(eightDSpeed * 100).toFixed(0)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.60"
-                    step="0.01"
-                    value={eightDSpeed}
-                    onChange={(e) => set8DSpeed(parseFloat(e.target.value))}
-                    className="w-full accent-purple-400 cursor-pointer h-1.5"
-                  />
-                  <div className="flex justify-between text-[8px] font-mono text-white/40">
-                    <span>0.05x (Lento y envolvente)</span>
-                    <span>0.60x (Rápido y vertiginoso)</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 6. Faders Verticales de Precisión con Espectrograma en Cascada */}
-          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
-            <div className="flex items-center justify-between text-[10px] font-mono text-white/60 uppercase px-1">
-              <span className="flex items-center gap-1.5">
-                <Sliders
-                  className="w-3 h-3"
-                  style={{ color: isLucid ? activeColor : 'rgba(255, 255, 255, 0.85)' }}
-                />{' '}
-                Faders DSP & Cascada FFT
-              </span>
-              <span className="text-[9px] text-white/40 font-mono hidden sm:inline">
-                Cascada Termo-Espectral Neón en Vivo
-              </span>
-            </div>
-
-            <div className="relative rounded-2xl overflow-hidden glass-card !p-0">
-              {/* Espectrograma FFT Neón en Cascada detrás de los deslizadores */}
-              <WaterfallSpectrogram className="z-0" opacity={0.38} height={215} />
-
-              <div className="relative z-10 grid grid-cols-5 sm:grid-cols-10 divide-x divide-white/[0.06] overflow-hidden bg-black/28">
-              {eqBands.map((band, idx) => {
-                const cat = BAND_CATEGORIES[idx] || { tag: 'MID' };
-
-                return (
+                {tooltipInfo && (
                   <div
-                    key={band.id}
-                    className="flex flex-col items-center py-2.5 px-1 hover:bg-white/[0.02] transition-colors"
+                    className="absolute pointer-events-none px-2.5 py-1 rounded-full bg-black/90 border border-white/20 text-[10px] font-mono shadow-xl -translate-x-1/2 z-20 whitespace-nowrap"
+                    style={{ left: `${tooltipInfo.x}px`, top: `${tooltipInfo.y}px`, color: activeColor }}
                   >
-                    <span className="text-[8px] font-mono text-white/60 tracking-wider uppercase">
-                      {cat.tag}
-                    </span>
-
-                    <span className="text-[11px] font-mono font-medium tabular-nums mt-0.5 text-white">
-                      {band.gain > 0 ? `+${band.gain.toFixed(1)}` : band.gain.toFixed(1)}
-                    </span>
-
-                    {/* Fader Vertical de Audio con Barra Bipolar Iluminada */}
-                    <div className="h-32 sm:h-36 flex items-center justify-center my-1 relative w-full">
-                      {/* Bipolar LED fill meter */}
-                      <div className="absolute w-1.5 h-28 sm:h-32 rounded-full bg-white/[0.08] overflow-hidden pointer-events-none">
-                        <div
-                          className="absolute w-full rounded-full transition-all duration-150"
-                          style={{
-                            top: band.gain >= 0 ? `${50 - (band.gain / 12) * 50}%` : '50%',
-                            bottom: band.gain < 0 ? `${50 - (Math.abs(band.gain) / 12) * 50}%` : '50%',
-                            height: `${(Math.abs(band.gain) / 12) * 50}%`,
-                            background: band.gain > 0
-                              ? `linear-gradient(to top, ${cat.color || activeColor}, #ffffff)`
-                              : `linear-gradient(to bottom, ${cat.color || activeColor}99, rgba(59, 130, 246, 0.8))`,
-                            boxShadow: Math.abs(band.gain) > 1 ? `0 0 10px ${cat.color || activeColor}99` : 'none',
-                          }}
-                        />
-                      </div>
-
-                      {/* Notch Central 0dB */}
-                      <div className="absolute w-4 h-[1px] bg-white/40 pointer-events-none z-0" />
-                      
-                      <input
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="0.5"
-                        value={band.gain}
-                        disabled={isBypassed}
-                        aria-label={`Banda ${band.label}`}
-                        aria-valuemin={-12}
-                        aria-valuemax={12}
-                        aria-valuenow={band.gain}
-                        aria-valuetext={`${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB`}
-                        onChange={(e) => {
-                          setEqBandGain(band.id, parseFloat(e.target.value));
-                          setActivePresetId('custom');
-                          StorageService.saveActiveEqPresetId('custom');
-                        }}
-                        onDoubleClick={() => {
-                          setEqBandGain(band.id, 0);
-                          setActivePresetId('custom');
-                          StorageService.saveActiveEqPresetId('custom');
-                        }}
-                        className="w-28 sm:w-32 h-1.5 bg-transparent rounded-full appearance-none cursor-pointer -rotate-90 origin-center z-10 disabled:opacity-30 focus:outline-none transition-all"
-                        style={{
-                          accentColor: isLucid ? activeColor : '#ffffff',
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-1 w-full justify-center mb-1">
-                      <button
-                        onClick={() => {
-                          setEqBandGain(band.id, Math.max(-12, band.gain - 0.5));
-                          setActivePresetId('custom');
-                          StorageService.saveActiveEqPresetId('custom');
-                        }}
-                        disabled={isBypassed || band.gain <= -12}
-                        aria-label={`Disminuir ${band.label} 0.5 dB`}
-                        className="glass-btn w-6 h-6 flex items-center justify-center text-white/85 hover:text-white text-[11px] font-bold disabled:opacity-20"
-                        title="Bajar 0.5dB"
-                      >
-                        -
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEqBandGain(band.id, Math.min(12, band.gain + 0.5));
-                          setActivePresetId('custom');
-                        }}
-                        disabled={isBypassed || band.gain >= 12}
-                        aria-label={`Aumentar ${band.label} 0.5 dB`}
-                        className="glass-btn w-6 h-6 flex items-center justify-center text-white/85 hover:text-white text-[11px] font-bold disabled:opacity-20"
-                        title="Subir 0.5dB"
-                      >
-                        +
-                      </button>
-                    </div>
-
-                    {/* Frecuencia de la Banda */}
-                    <span className="text-[10px] font-mono font-medium text-white/75 tracking-tight">
-                      {band.label}
-                    </span>
+                    {tooltipInfo.text}
                   </div>
-                );
-              })}
-              </div>
-            </div>
-          </div>
-
-          {/* 7. Perfiles por Salida de Audio, Presets Propios y Temporizador de Sueño */}
-          <div className="pt-2 border-t border-white/[0.06] grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {/* 7A. Perfil por Salida + Offset de Letras + Presets Personalizados */}
-            <div className="glass-card rounded-2xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
-                  <Speaker className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                  Perfil por Salida
-                </span>
-                <span className="text-[9px] font-mono text-white/45">
-                  Guarda EQ + Sync Letras
-                </span>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {AUDIO_OUTPUT_PROFILES.map((profile) => {
-                  const selected = activeOutput === profile.id;
-                  return (
-                    <button
-                      key={profile.id}
-                      type="button"
-                      onClick={() => handleSelectOutputProfile(profile.id)}
-                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
-                        selected
-                          ? 'bg-white/15 text-white border-white/30 shadow-sm'
-                          : 'bg-white/[0.03] text-white/60 border-white/[0.06] hover:bg-white/[0.08] hover:text-white'
-                      }`}
-                    >
-                      {profile.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Offset de letras por salida (ej. latencia Bluetooth) */}
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
-                <span className="text-[10px] text-white/65">
-                  Compensación de letras ({AUDIO_OUTPUT_PROFILES.find((p) => p.id === activeOutput)?.label})
-                </span>
-                <div className="flex items-center gap-1">
+              {/* Presets rápidos en fila compacta + Reset */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-white/75">Presets</span>
                   <button
                     type="button"
-                    onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset - 0.1)}
-                    className="glass-btn px-2 py-0.5 text-[10px] font-mono text-white/85"
-                    title="Adelantar letras 0.1s"
+                    onClick={handleReset}
+                    className="inline-flex items-center gap-1 text-[11px] text-white/60 hover:text-white transition-colors cursor-pointer"
                   >
-                    −0.1s
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAdjustOutputLyricsOffset(0)}
-                    className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-[10px] font-mono tabular-nums text-white min-w-[52px] text-center hover:bg-white/[0.12]"
-                    title="Restablecer a 0.0s"
-                  >
-                    {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset + 0.1)}
-                    className="glass-btn px-2 py-0.5 text-[10px] font-mono text-white/85"
-                    title="Retrasar letras 0.1s"
-                  >
-                    +0.1s
-                  </button>
-                </div>
-              </div>
-
-              {/* Guardar y aplicar presets personalizados */}
-              <div className="pt-1 border-t border-white/[0.06] space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={newPresetName}
-                    onChange={(e) => setNewPresetName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSaveCustomPreset();
-                    }}
-                    placeholder="Guardar curva actual como preset..."
-                    maxLength={24}
-                    className="flex-1 min-w-0 bg-white/[0.05] border border-white/[0.10] rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveCustomPreset}
-                    disabled={!newPresetName.trim()}
-                    className="glass-btn px-2.5 py-1.5 rounded-xl flex items-center gap-1 text-[10px] font-semibold text-white disabled:opacity-35"
-                  >
-                    <Save className="w-3 h-3" />
-                    Guardar
+                    <RotateCcw className="w-3 h-3" />
+                    Reset 0 dB
                   </button>
                 </div>
 
-                {customPresets.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {customPresets.map((preset) => (
-                      <div
+                <div className="flex flex-wrap gap-1.5">
+                  {EQ_PRESETS.slice(0, 8).map((preset) => {
+                    const selected = activePresetId === preset.id && !isBypassed;
+                    return (
+                      <button
                         key={preset.id}
-                        className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 text-[10px] transition-all ${
-                          activePresetId === preset.id
-                            ? 'bg-white/15 border-white/30 text-white'
-                            : 'bg-white/[0.04] border-white/[0.08] text-white/75 hover:bg-white/[0.10]'
+                        type="button"
+                        onClick={() => handleApplyPreset(preset)}
+                        className={`h-8 px-3 rounded-full text-[11px] font-medium transition-all cursor-pointer border ${
+                          selected
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11] hover:text-white'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleApplyCustomPreset(preset)}
-                          className="font-medium hover:text-white"
-                        >
+                        {preset.name.split('/')[0].trim()}
+                      </button>
+                    );
+                  })}
+
+                  {customPresets.map((preset) => {
+                    const selected = activePresetId === preset.id && !isBypassed;
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`inline-flex items-center gap-1 h-8 pl-3 pr-1.5 rounded-full text-[11px] border transition-all ${
+                          selected
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.06] text-white/80 border-white/[0.12]'
+                        }`}
+                      >
+                        <button type="button" onClick={() => handleApplyCustomPreset(preset)} className="cursor-pointer">
                           {preset.name}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteCustomPreset(preset.id)}
-                          className="p-0.5 rounded-full text-white/45 hover:text-red-300"
-                          title={`Eliminar ${preset.name}`}
+                          className="p-0.5 rounded-full opacity-60 hover:opacity-100 cursor-pointer"
                           aria-label={`Eliminar preset ${preset.name}`}
                         >
-                          <Trash2 className="w-2.5 h-2.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* 7B. Temporizador de Sueño Persistente */}
-            <div className="glass-card rounded-2xl p-3 space-y-2.5 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
-                  <Moon className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                  Temporizador de Sueño
-                </span>
-                {sleepSnap.active ? (
-                  <span className="text-[10px] font-mono font-semibold text-emerald-300 tabular-nums">
-                    {sleepSnap.mode === 'end_of_track'
-                      ? 'Al terminar pista'
-                      : `Apaga en ${formatSleepRemaining(sleepSnap.remainingMs)}`}
-                  </span>
-                ) : (
-                  <span className="text-[9px] font-mono text-white/45">
-                    Fade-out suave de 6s
-                  </span>
-                )}
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {[5, 15, 30, 45, 60].map((mins) => {
-                  const isCurrent = sleepSnap.mode === 'minutes' && sleepSnap.requestedMinutes === mins;
-                  return (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => sleepTimerService.startMinutes(mins)}
-                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-mono font-medium transition-all border ${
-                        isCurrent
-                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                          : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10] hover:text-white'
-                      }`}
-                    >
-                      {mins} min
-                    </button>
-                  );
-                })}
+              {/* 10 Faders verticales limpios (sin ruido de botones +/-) */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-3">
+                <div className="grid grid-cols-5 sm:grid-cols-10 gap-y-3 divide-x divide-white/[0.05]">
+                  {eqBands.map((band, idx) => {
+                    const cat = BAND_CATEGORIES[idx] || { color: activeColor };
+                    return (
+                      <div key={band.id} className="flex flex-col items-center px-1">
+                        <span className="text-[10px] font-mono tabular-nums text-white/85">
+                          {band.gain > 0 ? `+${band.gain.toFixed(0)}` : band.gain.toFixed(0)}
+                        </span>
+
+                        <div className="h-28 flex items-center justify-center my-1.5 relative w-full">
+                          <div className="absolute w-1.5 h-24 rounded-full bg-white/[0.08] overflow-hidden pointer-events-none">
+                            <div
+                              className="absolute w-full rounded-full transition-all duration-150"
+                              style={{
+                                top: band.gain >= 0 ? `${50 - (band.gain / 12) * 50}%` : '50%',
+                                bottom: band.gain < 0 ? `${50 - (Math.abs(band.gain) / 12) * 50}%` : '50%',
+                                height: `${(Math.abs(band.gain) / 12) * 50}%`,
+                                background:
+                                  band.gain > 0
+                                    ? `linear-gradient(to top, ${cat.color || activeColor}, #ffffff)`
+                                    : `linear-gradient(to bottom, ${cat.color || activeColor}99, rgba(59,130,246,0.8))`,
+                              }}
+                            />
+                          </div>
+                          <div className="absolute w-3.5 h-px bg-white/30 pointer-events-none" />
+                          <input
+                            type="range"
+                            min="-12"
+                            max="12"
+                            step="0.5"
+                            value={band.gain}
+                            disabled={isBypassed}
+                            aria-label={`Banda ${band.label}`}
+                            onChange={(e) => {
+                              setEqBandGain(band.id, parseFloat(e.target.value));
+                              setActivePresetId('custom');
+                              StorageService.saveActiveEqPresetId('custom');
+                            }}
+                            onDoubleClick={() => {
+                              setEqBandGain(band.id, 0);
+                              setActivePresetId('custom');
+                              StorageService.saveActiveEqPresetId('custom');
+                            }}
+                            className="w-24 h-1.5 bg-transparent rounded-full appearance-none cursor-pointer -rotate-90 origin-center z-10 disabled:opacity-30"
+                            style={{ accentColor: activeColor }}
+                          />
+                        </div>
+
+                        <span className="text-[9.5px] font-mono text-white/55">{band.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Guardar curva como preset propio */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newPresetName}
+                  onChange={(e) => setNewPresetName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveCustomPreset();
+                  }}
+                  placeholder="Guardar curva actual como preset..."
+                  maxLength={24}
+                  className="flex-1 h-9 rounded-full bg-white/[0.05] border border-white/[0.10] px-3.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/30"
+                />
                 <button
                   type="button"
-                  onClick={() => sleepTimerService.startEndOfTrack()}
-                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
-                    sleepSnap.mode === 'end_of_track'
-                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10] hover:text-white'
-                  }`}
+                  onClick={handleSaveCustomPreset}
+                  disabled={!newPresetName.trim()}
+                  className="h-9 px-4 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.14] text-xs font-semibold text-white flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer"
                 >
-                  Fin de canción
+                  <Save className="w-3.5 h-3.5" />
+                  Guardar
                 </button>
-                {sleepSnap.active && (
-                  <button
-                    type="button"
-                    onClick={() => sleepTimerService.cancel()}
-                    className="px-2.5 py-1.5 rounded-xl text-[10px] font-medium bg-red-500/15 text-red-200 border border-red-400/30 hover:bg-red-500/25 transition-all"
-                  >
-                    Cancelar
-                  </button>
-                )}
               </div>
+            </>
+          )}
 
-              <p className="text-[10px] text-white/45 leading-relaxed">
-                Sigue activo aunque cierres este panel. Reduce el volumen suavemente antes de pausar local o YouTube.
-              </p>
-            </div>
-          </div>
-
-          {/* 8. Efectos 1-Clic (Slowed+Reverb, Speed/Pitch, Karaoke, Skip Silence) + Cristal Liquid Glass & OLED */}
-          <div className="pt-2 border-t border-white/[0.06] grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {/* 8A. Efectos de Audio Square: Presets 1-clic, Velocidad/Pitch, Karaoke y Saltar Silencios */}
-            <div className="glass-card rounded-2xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
-                  <Sparkles className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                  Efectos 1-Clic &amp; Karaoke
-                </span>
-                <span className="text-[9px] font-mono text-white/45">
-                  {playbackSpeed.toFixed(2)}x · {preservePitch ? 'Pitch fijo' : 'Pitch libre'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {([
-                  ['normal', 'Normal'],
-                  ['slowed', 'Slowed + Rev'],
-                  ['nightcore', 'Nightcore'],
-                  ['vaporwave', 'Vaporwave'],
-                ] as const).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => applySquareFxPreset(id)}
-                    className={`px-2 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
-                      activeFxPreset === id
-                        ? 'bg-white/15 text-white border-white/30'
-                        : 'bg-white/[0.03] text-white/65 border-white/[0.06] hover:bg-white/[0.08] hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Slider de velocidad + Pitch Lock */}
-              <div className="space-y-1 pt-1 border-t border-white/[0.06]">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-white/65">Velocidad ({playbackSpeed.toFixed(2)}x)</span>
+          {/* ── TAB 2: EFECTOS (Slowed+Reverb, Speed/Pitch, Karaoke, 8D, Reverb, Mastering) ── */}
+          {activeTab === 'fx' && (
+            <div className="space-y-4">
+              {/* Efectos 1-Clic estilo Square */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                    Estilo Rápido y Velocidad
+                  </span>
                   <button
                     type="button"
                     onClick={handleTogglePreservePitch}
-                    className={`px-2 py-0.5 rounded-full text-[9px] font-mono border transition-all ${
+                    className={`h-7 px-3 rounded-full text-[10.5px] font-medium border transition-all cursor-pointer ${
                       preservePitch
                         ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35'
-                        : 'bg-white/[0.05] text-white/60 border-white/[0.10]'
+                        : 'bg-white/[0.06] text-white/70 border-white/[0.12]'
                     }`}
-                    title="Si se desactiva, cambiar velocidad también altera el tono (efecto vinilo / Slowed / Nightcore)"
                   >
-                    {preservePitch ? 'Tono bloqueado' : 'Tono libre (Pitch)'}
+                    {preservePitch ? 'Tono fijo' : 'Tono libre (Pitch)'}
                   </button>
                 </div>
-                <input
-                  type="range"
-                  min={0.65}
-                  max={1.5}
-                  step={0.01}
-                  value={playbackSpeed}
-                  onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
-                  aria-label="Velocidad de reproducción"
-                  className="w-full h-1.5 accent-cyan-400 cursor-pointer"
-                />
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {([
+                    ['normal', 'Normal'],
+                    ['slowed', 'Slowed + Reverb'],
+                    ['nightcore', 'Nightcore'],
+                    ['vaporwave', 'Vaporwave'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => applySquareFxPreset(id)}
+                      className={`h-9 rounded-full text-xs font-medium transition-all cursor-pointer border ${
+                        activeFxPreset === id
+                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11] hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex justify-between text-[11px] text-white/65">
+                    <span>Velocidad</span>
+                    <span className="font-mono text-white">{playbackSpeed.toFixed(2)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.65}
+                    max={1.5}
+                    step={0.01}
+                    value={playbackSpeed}
+                    onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
+                    aria-label="Velocidad de reproducción"
+                    className="w-full h-1.5 cursor-pointer"
+                  />
+                </div>
               </div>
 
-              {/* Karaoke / A Cappella + Saltar silencios finales */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => setVocalMode(vocalMode === 'karaoke' ? 'off' : 'karaoke')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
-                    vocalMode === 'karaoke'
-                      ? 'bg-pink-500/20 text-pink-200 border-pink-400/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
-                  }`}
-                >
-                  <MicOff className="w-3 h-3" />
-                  Karaoke (sin voz)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVocalMode(vocalMode === 'acappella' ? 'off' : 'acappella')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
-                    vocalMode === 'acappella'
-                      ? 'bg-purple-500/20 text-purple-200 border-purple-400/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
-                  }`}
-                >
-                  Solo Voz
-                </button>
-                <button
-                  type="button"
-                  onClick={() => skipSilenceService.toggle()}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
-                    skipSilenceEnabled
-                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
-                  }`}
-                  title="Detecta silencios al final de la pista y pasa automáticamente a la siguiente"
-                >
-                  <FastForward className="w-3 h-3" />
-                  Saltar silencios
-                </button>
+              {/* Interruptores rápidos (Karaoke, 8D, Crossfade, Saltar silencios, Nivelador) */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <span className="text-xs font-semibold text-white block">Modos de Audio</span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVocalMode(vocalMode === 'karaoke' ? 'off' : 'karaoke')}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                      vocalMode === 'karaoke'
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    <MicOff className="w-3.5 h-3.5" />
+                    Karaoke
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVocalMode(vocalMode === 'acappella' ? 'off' : 'acappella')}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      vocalMode === 'acappella'
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    Solo Voz
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggle8DAudio}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      is8DAudioActive
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    Audio 8D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleCrossfade}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      isCrossfadeActive
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    Crossfade
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => skipSilenceService.toggle()}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                      skipSilenceEnabled
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    <FastForward className="w-3.5 h-3.5" />
+                    Saltar silencios
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleLoudnessNormalization}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      isLoudnessNormalizationActive
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    Nivelador AGC
+                  </button>
+                </div>
+
+                {is8DAudioActive && (
+                  <div className="pt-2 border-t border-white/[0.06] space-y-1">
+                    <div className="flex justify-between text-[11px] text-white/65">
+                      <span>Velocidad orbital 8D</span>
+                      <span className="font-mono text-white">{(eightDSpeed * 100).toFixed(0)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.05"
+                      max="0.60"
+                      step="0.01"
+                      value={eightDSpeed}
+                      onChange={(e) => set8DSpeed(parseFloat(e.target.value))}
+                      className="w-full h-1.5 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Espacio Reverb + Mastering en pills limpias */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
+                  <span className="text-xs font-semibold text-white block">Acústica Reverb</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REVERB_SPACES.map((space) => (
+                      <button
+                        key={space.id}
+                        type="button"
+                        onClick={() => setReverbPreset(space.id)}
+                        className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                          reverbPreset === space.id
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.05] text-white/70 border-white/[0.09] hover:bg-white/[0.11]'
+                        }`}
+                      >
+                        {space.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
+                  <span className="text-xs font-semibold text-white block">Limitador Master</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MASTERING_PRESETS.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setMasteringPreset(m.id)}
+                        className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                          masteringPreset === m.id
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.05] text-white/70 border-white/[0.09] hover:bg-white/[0.11]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
+          )}
 
-            {/* 8B. Personalización Liquid Glass + Modo Ligero + OLED Negro Puro */}
-            <div className="glass-card rounded-2xl p-3 space-y-2.5">
+          {/* ── TAB 3: SALIDA Y TEMPORIZADOR DE SUEÑO ── */}
+          {activeTab === 'output' && (
+            <div className="space-y-4">
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Speaker className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                    Perfil por Salida de Audio
+                  </span>
+                  <span className="text-[10.5px] text-white/50">Guarda EQ y sync de letras</span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {AUDIO_OUTPUT_PROFILES.map((profile) => {
+                    const selected = activeOutput === profile.id;
+                    return (
+                      <button
+                        key={profile.id}
+                        type="button"
+                        onClick={() => handleSelectOutputProfile(profile.id)}
+                        className={`h-9 rounded-full text-xs font-medium transition-all cursor-pointer border ${
+                          selected
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                        }`}
+                      >
+                        {profile.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                  <span className="text-xs text-white/70">Compensación de letras</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset - 0.1)}
+                      className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-xs font-mono text-white cursor-pointer"
+                    >
+                      −0.1s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustOutputLyricsOffset(0)}
+                      className="h-8 px-3 rounded-full bg-white/[0.10] text-xs font-mono tabular-nums text-white min-w-[64px] text-center cursor-pointer"
+                      title="Restablecer a 0.00s"
+                    >
+                      {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset + 0.1)}
+                      className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-xs font-mono text-white cursor-pointer"
+                    >
+                      +0.1s
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Moon className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                    Temporizador de Sueño
+                  </span>
+                  {sleepSnap.active ? (
+                    <span className="text-xs font-mono font-semibold text-emerald-300 tabular-nums">
+                      {sleepSnap.mode === 'end_of_track'
+                        ? 'Al terminar pista'
+                        : `Apaga en ${formatSleepRemaining(sleepSnap.remainingMs)}`}
+                    </span>
+                  ) : (
+                    <span className="text-[10.5px] text-white/50">Fade-out suave de 6s</span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {[5, 15, 30, 45, 60].map((mins) => {
+                    const isCurrent = sleepSnap.mode === 'minutes' && sleepSnap.requestedMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => sleepTimerService.startMinutes(mins)}
+                        className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                          isCurrent
+                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                            : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                        }`}
+                      >
+                        {mins} min
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => sleepTimerService.startEndOfTrack()}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      sleepSnap.mode === 'end_of_track'
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                  >
+                    Fin de canción
+                  </button>
+                  {sleepSnap.active && (
+                    <button
+                      type="button"
+                      onClick={() => sleepTimerService.cancel()}
+                      className="h-9 px-3.5 rounded-full text-xs font-medium bg-red-500/20 text-red-200 border border-red-400/35 hover:bg-red-500/30 transition-all cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── TAB 4: CRISTAL LIQUID GLASS & OLED ── */}
+          {activeTab === 'glass' && (
+            <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-4">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
                   <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                  Cristal Liquid Glass &amp; OLED
+                  Apariencia Liquid Glass
                 </span>
                 <button
                   type="button"
                   onClick={() => glassAppearanceService.reset()}
-                  className="text-[9px] font-mono text-white/50 hover:text-white transition-colors"
+                  className="text-[11px] text-white/60 hover:text-white transition-colors cursor-pointer"
                 >
                   Restablecer
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <label className="space-y-1">
-                  <span className="flex justify-between text-[9px] font-mono text-white/60">
-                    <span>Blur</span>
-                    <span>{glassSettings.blurPx}px</span>
+              <div className="space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="flex justify-between text-xs text-white/70">
+                    <span>Desenfoque (Blur)</span>
+                    <span className="font-mono text-white">{glassSettings.blurPx}px</span>
                   </span>
                   <input
                     type="range"
@@ -1661,10 +1348,10 @@ export const EqualizerModal: React.FC = () => {
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="flex justify-between text-[9px] font-mono text-white/60">
-                    <span>Tinte</span>
-                    <span>{Math.round(glassSettings.tintOpacity * 100)}%</span>
+                <label className="block space-y-1.5">
+                  <span className="flex justify-between text-xs text-white/70">
+                    <span>Tinte oscuro</span>
+                    <span className="font-mono text-white">{Math.round(glassSettings.tintOpacity * 100)}%</span>
                   </span>
                   <input
                     type="range"
@@ -1677,10 +1364,10 @@ export const EqualizerModal: React.FC = () => {
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="flex justify-between text-[9px] font-mono text-white/60">
-                    <span>Escarcha</span>
-                    <span>{glassSettings.frostLevel.toFixed(1)}x</span>
+                <label className="block space-y-1.5">
+                  <span className="flex justify-between text-xs text-white/70">
+                    <span>Saturación / Escarcha</span>
+                    <span className="font-mono text-white">{glassSettings.frostLevel.toFixed(1)}x</span>
                   </span>
                   <input
                     type="range"
@@ -1694,14 +1381,14 @@ export const EqualizerModal: React.FC = () => {
                 </label>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-white/[0.06]">
                 <button
                   type="button"
                   onClick={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
-                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                     glassSettings.liteMode
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
                   }`}
                 >
                   Modo Ligero (GPU)
@@ -1709,17 +1396,17 @@ export const EqualizerModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
-                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                     glassSettings.oledBlack
-                      ? 'bg-white/20 text-white border-white/40'
-                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
                   }`}
                 >
                   Negro Puro OLED
                 </button>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
