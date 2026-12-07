@@ -39,7 +39,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
 
   const coverUrl = currentTrack?.coverUrl;
   const title = currentTrack?.title || 'Reproducción en curso';
-  const artist = currentTrack?.artist || 'Aura3D Studio';
+  const artist = currentTrack?.artist || '';
 
   const handleRestore = useCallback(() => {
     setIsUiIdle(false);

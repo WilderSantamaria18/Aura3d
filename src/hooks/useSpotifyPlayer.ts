@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { adGuardService } from '../services/adGuardService';
+import { catalogCacheService } from '../services/catalogCacheService';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
 import type { Track } from '../types/audio';
@@ -617,6 +618,7 @@ export const useSpotifyPlayer = () => {
         isLoadingPlaylists: false,
         isLoadingPlaylistTracks: false,
       });
+      catalogCacheService.clear();
       lastPolledUri = '';
       lastPolledContextUri = '';
       setIsLoading(false);
@@ -822,12 +824,29 @@ export const useSpotifyPlayer = () => {
     }
 
     const meta = catalogSnapshot.playlists.find((p) => p.id === playlistId);
+    const cacheKey = `spotify:playlist:${playlistId}`;
+    const cached = catalogCacheService.get<Track[]>(cacheKey);
+    if (cached) {
+      emitCatalogUpdate({
+        activeAlbumId: null,
+        activeAlbumName: null,
+        activeAlbumUri: null,
+        activePlaylistId: playlistId,
+        activePlaylistName: meta?.name || '',
+        activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
+        activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
+        playlistTracks: cached,
+        isLoadingPlaylistTracks: false,
+      });
+      return;
+    }
+
     emitCatalogUpdate({
       activeAlbumId: null,
       activeAlbumName: null,
       activeAlbumUri: null,
       activePlaylistId: playlistId,
-      activePlaylistName: meta?.name || 'Playlist Spotify',
+      activePlaylistName: meta?.name || '',
       activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
       activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
       isLoadingPlaylistTracks: true,
@@ -843,6 +862,9 @@ export const useSpotifyPlayer = () => {
       const tracks = rawList
         .map(normalizeServerSpotifyTrack)
         .filter((t): t is Track => Boolean(t));
+      if (tracks.length > 0) {
+        catalogCacheService.set(cacheKey, tracks, 3 * 60 * 1000);
+      }
       const updatedPlaylists =
         tracks.length > 0 && meta && meta.total === 0
           ? catalogSnapshot.playlists.map((p) => (p.id === playlistId ? { ...p, total: tracks.length } : p))
@@ -850,7 +872,7 @@ export const useSpotifyPlayer = () => {
       emitCatalogUpdate({
         playlists: updatedPlaylists,
         activePlaylistId: playlistId,
-        activePlaylistName: meta?.name || 'Playlist Spotify',
+        activePlaylistName: meta?.name || '',
         activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
         activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
         playlistTracks: tracks,
@@ -1091,13 +1113,30 @@ export const useSpotifyPlayer = () => {
       return;
     }
     const meta = catalogSnapshot.albums.find((a) => a.id === albumId);
+    const cacheKey = `spotify:album:${albumId}`;
+    const cached = catalogCacheService.get<Track[]>(cacheKey);
+    if (cached) {
+      emitCatalogUpdate({
+        activePlaylistId: null,
+        activePlaylistName: null,
+        activePlaylistUri: null,
+        activePlaylistHasMix: false,
+        activeAlbumId: albumId,
+        activeAlbumName: meta?.name || '',
+        activeAlbumUri: meta?.uri || `spotify:album:${albumId}`,
+        albumTracks: cached,
+        isLoadingAlbumTracks: false,
+      });
+      return;
+    }
+
     emitCatalogUpdate({
       activePlaylistId: null,
       activePlaylistName: null,
       activePlaylistUri: null,
       activePlaylistHasMix: false,
       activeAlbumId: albumId,
-      activeAlbumName: meta?.name || 'Álbum Spotify',
+      activeAlbumName: meta?.name || '',
       activeAlbumUri: meta?.uri || `spotify:album:${albumId}`,
       isLoadingAlbumTracks: true,
     });
@@ -1112,9 +1151,12 @@ export const useSpotifyPlayer = () => {
       const tracks = rawList
         .map(normalizeServerSpotifyTrack)
         .filter((t): t is Track => Boolean(t));
+      if (tracks.length > 0) {
+        catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+      }
       emitCatalogUpdate({
         activeAlbumId: albumId,
-        activeAlbumName: meta?.name || 'Álbum Spotify',
+        activeAlbumName: meta?.name || '',
         activeAlbumUri: data?.albumUri || meta?.uri || `spotify:album:${albumId}`,
         albumTracks: tracks,
         isLoadingAlbumTracks: false,
@@ -1285,6 +1327,9 @@ export const useSpotifyPlayer = () => {
     const q = query.trim();
     if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) return [];
     const safeLimit = Math.min(10, Math.max(1, limit));
+    const cacheKey = `spotify:tracks:${q.toLowerCase()}:${safeLimit}`;
+    const cached = catalogCacheService.get<Track[]>(cacheKey);
+    if (cached) return cached;
     try {
       const res = await spotifyFetch(
         `/search?q=${encodeURIComponent(q)}&limit=${safeLimit}`,
@@ -1299,9 +1344,13 @@ export const useSpotifyPlayer = () => {
       }
       const data = await res.json();
       const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
-      return rawList
+      const tracks = rawList
         .map(normalizeServerSpotifyTrack)
         .filter((t): t is Track => Boolean(t));
+      if (tracks.length > 0) {
+        catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+      }
+      return tracks;
     } catch {
       return [];
     }

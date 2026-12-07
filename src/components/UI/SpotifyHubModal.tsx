@@ -35,6 +35,7 @@ import { IOS_EASE, IOS_SPRING } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
+import { catalogCacheService } from '../../services/catalogCacheService';
 import type { Track } from '../../types/audio';
 
 type HubMode = 'albums' | 'playlists' | 'artists' | 'charts' | 'moods';
@@ -63,7 +64,6 @@ interface DiscoverCategory {
   id: string;
   title: string;
   subtitle: string;
-  query: string;
   code: string;
   tag: string;
   tint: string;
@@ -74,7 +74,6 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     id: 'global-top',
     title: 'Top Global 2026',
     subtitle: 'Éxitos mundiales del momento',
-    query: '',
     code: 'CHART · 01',
     tag: 'GLOBAL',
     tint: 'radial-gradient(circle at 22% 18%, rgba(255,244,224,0.22) 0%, rgba(18,22,34,0.72) 62%, rgba(8,10,16,0.92) 100%)',
@@ -83,7 +82,6 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     id: 'latin-top',
     title: 'Top Latino & Urbano',
     subtitle: 'Lo más escuchado en español',
-    query: '',
     code: 'CHART · 02',
     tag: 'LATAM',
     tint: 'radial-gradient(circle at 78% 20%, rgba(244,185,132,0.22) 0%, rgba(24,18,20,0.74) 62%, rgba(10,8,12,0.92) 100%)',
@@ -92,7 +90,6 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     id: 'new-releases',
     title: 'Novedades de la Semana',
     subtitle: 'Estrenos recién salidos',
-    query: '',
     code: 'CHART · 03',
     tag: 'FRESH',
     tint: 'radial-gradient(circle at 30% 80%, rgba(196,220,242,0.20) 0%, rgba(15,20,30,0.76) 60%, rgba(8,10,16,0.92) 100%)',
@@ -101,7 +98,6 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     id: 'viral-pop',
     title: 'Viral Pop & Indie',
     subtitle: 'Tendencias en streaming',
-    query: '',
     code: 'CHART · 04',
     tag: 'VIRAL',
     tint: 'radial-gradient(circle at 74% 76%, rgba(226,204,218,0.20) 0%, rgba(20,18,28,0.76) 62%, rgba(9,9,15,0.92) 100%)',
@@ -113,7 +109,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'chill',
     title: 'Chill & Lo-Fi',
     subtitle: 'Beats suaves para relajarte',
-    query: '',
     code: 'MOOD · 01',
     tag: 'LO-FI',
     tint: 'radial-gradient(circle at 24% 22%, rgba(214,228,220,0.20) 0%, rgba(16,22,24,0.76) 62%, rgba(8,11,14,0.92) 100%)',
@@ -122,7 +117,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'focus',
     title: 'Deep Focus & Ambient',
     subtitle: 'Concentración sin distracciones',
-    query: '',
     code: 'MOOD · 02',
     tag: 'AMBIENT',
     tint: 'radial-gradient(circle at 72% 24%, rgba(192,212,232,0.19) 0%, rgba(14,19,28,0.78) 62%, rgba(7,9,15,0.92) 100%)',
@@ -131,7 +125,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'workout',
     title: 'Workout & Energía',
     subtitle: 'Ritmo alto para entrenar',
-    query: '',
     code: 'MOOD · 03',
     tag: 'HI-NRG',
     tint: 'radial-gradient(circle at 26% 76%, rgba(236,196,170,0.22) 0%, rgba(24,17,18,0.76) 62%, rgba(10,8,10,0.92) 100%)',
@@ -140,7 +133,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'party',
     title: 'Party & Club Mix',
     subtitle: 'Electrónica y dancefloor',
-    query: '',
     code: 'MOOD · 04',
     tag: 'CLUB',
     tint: 'radial-gradient(circle at 76% 74%, rgba(218,208,236,0.20) 0%, rgba(19,17,28,0.78) 62%, rgba(9,8,14,0.92) 100%)',
@@ -149,7 +141,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'synthwave',
     title: 'Night Drive Synthwave',
     subtitle: 'Retrowave y pulso nocturno',
-    query: '',
     code: 'MOOD · 05',
     tag: 'NIGHT',
     tint: 'radial-gradient(circle at 50% 18%, rgba(202,196,224,0.20) 0%, rgba(15,16,26,0.78) 62%, rgba(7,8,14,0.92) 100%)',
@@ -158,7 +149,6 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     id: 'acoustic',
     title: 'Acústico & Café',
     subtitle: 'Guitarras y voces íntimas',
-    query: '',
     code: 'MOOD · 06',
     tag: 'UNPLUGGED',
     tint: 'radial-gradient(circle at 22% 26%, rgba(232,216,196,0.21) 0%, rgba(22,19,16,0.76) 62%, rgba(10,9,8,0.92) 100%)',
@@ -307,7 +297,10 @@ export const SpotifyHubModal: React.FC = () => {
           headers: getAuthHeaders(),
           body: JSON.stringify({ name: value }),
         });
-        if (res.ok) await refreshSpotifyPlaylists();
+        if (res.ok) {
+          catalogCacheService.invalidatePrefix('spotify:playlist:');
+          await refreshSpotifyPlaylists();
+        }
       } else if (dialog.kind === 'rename') {
         const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(dialog.id)}`, {
           method: 'PUT',
@@ -315,7 +308,10 @@ export const SpotifyHubModal: React.FC = () => {
           headers: getAuthHeaders(),
           body: JSON.stringify({ name: value }),
         });
-        if (res.ok) await refreshSpotifyPlaylists();
+        if (res.ok) {
+          catalogCacheService.invalidatePrefix('spotify:playlist:');
+          await refreshSpotifyPlaylists();
+        }
       } else if (dialog.kind === 'delete') {
         const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(dialog.id)}`, {
           method: 'DELETE',
@@ -323,6 +319,7 @@ export const SpotifyHubModal: React.FC = () => {
           headers: getAuthHeaders(),
         });
         if (res.ok) {
+          catalogCacheService.invalidatePrefix('spotify:playlist:');
           setCenterIdx(0);
           await refreshSpotifyPlaylists();
         }
@@ -440,7 +437,7 @@ export const SpotifyHubModal: React.FC = () => {
         id: p.id,
         kind: 'playlists',
         title: p.name,
-        subtitle: p.hasMixTransitions ? 'Playlist con mezclas · MIX' : 'Playlist de Spotify',
+        subtitle: p.hasMixTransitions ? 'Mezclas · MIX' : '',
         coverUrl: p.coverUrl,
         uri: p.uri,
         total: p.total,
@@ -455,7 +452,7 @@ export const SpotifyHubModal: React.FC = () => {
         id: ar.id,
         kind: 'artists',
         title: ar.name,
-        subtitle: ar.genres.length > 0 ? ar.genres.join(' · ') : 'Artista en Spotify',
+        subtitle: ar.genres.length > 0 ? ar.genres.join(' · ') : '',
         coverUrl: ar.imageUrl,
         uri: ar.uri,
       }));
@@ -471,7 +468,7 @@ export const SpotifyHubModal: React.FC = () => {
         id: `artist_${mainArtist}`,
         kind: 'artists',
         title: mainArtist,
-        subtitle: 'Artista de tu biblioteca',
+        subtitle: '',
         coverUrl: alb.coverUrl,
         uri: alb.uri,
       });
@@ -494,9 +491,16 @@ export const SpotifyHubModal: React.FC = () => {
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
 
-    // Descubrimiento YouTube (Novedades / Moods): funciona con o sin Spotify
+    // Descubrimiento YouTube (Novedades / Moods): con caché TTL de 10 min
     if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
       const categoryId = centeredCard.id.split(':')[1] || '';
+      const cacheKey = `discover:${centeredCard.kind}:${categoryId}`;
+      const cached = catalogCacheService.get<Track[]>(cacheKey);
+      if (cached) {
+        setDiscoverTracks(cached);
+        setIsLoadingDiscover(false);
+        return;
+      }
       let cancelled = false;
       setIsLoadingDiscover(true);
       const backendUrl =
@@ -523,6 +527,9 @@ export const SpotifyHubModal: React.FC = () => {
               sourceType: 'youtube',
             })
           );
+          if (mapped.length > 0) {
+            catalogCacheService.set(cacheKey, mapped, 10 * 60 * 1000);
+          }
           setDiscoverTracks(mapped);
         })
         .catch(() => {
@@ -784,8 +791,8 @@ export const SpotifyHubModal: React.FC = () => {
               <div className="ios-glass-sheet rounded-[28px] p-8 max-w-md text-center space-y-4">
                 <Disc3 className="w-11 h-11 text-[#1DB954] mx-auto" />
                 <h2 className="font-aesthetic text-xl text-white">Conecta Spotify</h2>
-                <p className="text-xs text-white/65 leading-relaxed">
-                  Explora tus álbumes, playlists y artistas en Cover Flow 3D y reproduce cualquiera de sus canciones al instante.
+                <p className="font-editorial-serif italic text-sm text-white/65 leading-relaxed">
+                  Vincula tu cuenta para acceder a tus álbumes y playlists.
                 </p>
                 <button
                   type="button"
@@ -938,12 +945,15 @@ export const SpotifyHubModal: React.FC = () => {
                           <h3 className="font-aesthetic text-[20px] sm:text-[24px] text-white leading-tight truncate max-w-[340px]">
                             {centeredCard.title}
                           </h3>
-                          <p className="font-editorial-serif italic text-[15px] text-white/65 truncate max-w-[320px]">
-                            {centeredCard.subtitle}
-                            {centeredCard.total && centeredCard.total > 0
-                              ? ` · ${centeredCard.total} canciones`
-                              : ''}
-                          </p>
+                          {(centeredCard.subtitle || (centeredCard.total && centeredCard.total > 0)) && (
+                            <p className="font-editorial-serif italic text-[15px] text-white/65 truncate max-w-[320px]">
+                              {centeredCard.subtitle}
+                              {centeredCard.subtitle && centeredCard.total && centeredCard.total > 0 ? ' · ' : ''}
+                              {centeredCard.total && centeredCard.total > 0
+                                ? `${centeredCard.total} canciones`
+                                : ''}
+                            </p>
+                          )}
                         </div>
 
                         {/* Fila principal limpia: Anterior · Reproducir · Fijar · Siguiente */}

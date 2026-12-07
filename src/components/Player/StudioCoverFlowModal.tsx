@@ -76,14 +76,18 @@ export const StudioCoverFlowModal: React.FC = () => {
     seek: spotifySeek,
   } = useSpotifyPlayer();
 
-  // Al abrir Cover Flow con Spotify conectado, refrescar una sola vez (nunca en bucle)
+  // Playlist elegida explícitamente DENTRO de Cover Flow (aislada de las vistas previas de Catálogo)
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+
+  // Al abrir Cover Flow, volver siempre a la cola activa real (nunca a una vista previa de Catálogo)
   const refreshedOnOpenRef = useRef(false);
   useEffect(() => {
-    if (!isCoverFlowOpen || !isSpotifyConnected) {
+    if (!isCoverFlowOpen) {
       refreshedOnOpenRef.current = false;
       return;
     }
-    if (refreshedOnOpenRef.current) return;
+    setSelectedPlaylistId(null);
+    if (!isSpotifyConnected || refreshedOnOpenRef.current) return;
     refreshedOnOpenRef.current = true;
     void refreshSpotifyPlaylists();
     void refreshSpotifyQueue();
@@ -137,13 +141,16 @@ export const StudioCoverFlowModal: React.FC = () => {
       if (!map.has(key)) map.set(key, t);
     };
 
-    // 1. Si el usuario eligió una playlist de Spotify, mostrar estrictamente esa playlist
-    if (isSpotifyConnected && activeSpotifyPlaylistId) {
+    // 1. Solo si el usuario eligió una playlist explícitamente DENTRO de Cover Flow
+    if (
+      isSpotifyConnected &&
+      selectedPlaylistId &&
+      selectedPlaylistId === activeSpotifyPlaylistId
+    ) {
       if (spotifyPlaylistTracks.length > 0) {
         spotifyPlaylistTracks.forEach(push);
         return Array.from(map.values());
       }
-      // Mientras cargan los tracks de la playlist elegida, mantener cola/pista actual para no parpadear vacío
       spotifyQueue.forEach(push);
       if (currentTrack && !map.has(getTrackCanonicalKey(currentTrack))) {
         return [currentTrack, ...Array.from(map.values())];
@@ -151,7 +158,7 @@ export const StudioCoverFlowModal: React.FC = () => {
       return Array.from(map.values());
     }
 
-    // 2. Si Spotify está sonando activamente, mostrar su cola real (sin mezclar archivos locales/YouTube)
+    // 2. Si Spotify está sonando activamente, mostrar su cola real + canción en curso siempre presente
     if (spotifyActive) {
       spotifyQueue.forEach(push);
       if (map.size < 3) {
@@ -178,6 +185,7 @@ export const StudioCoverFlowModal: React.FC = () => {
     spotifyActive,
     currentTrack,
     isSpotifyConnected,
+    selectedPlaylistId,
     activeSpotifyPlaylistId,
     spotifyPlaylistTracks,
     spotifyQueue,
@@ -199,7 +207,7 @@ export const StudioCoverFlowModal: React.FC = () => {
         return {
           id: canonicalId,
           title: t.title,
-          artist: t.artist || 'Aura3D Studio',
+          artist: t.artist || '',
           subtitle:
             ytId || directVideo
               ? 'VIDEO HD'
@@ -400,11 +408,18 @@ export const StudioCoverFlowModal: React.FC = () => {
             isSpotifyConnected,
             onConnectSpotify: connectSpotify,
             playlists: spotifyPlaylists,
-            activePlaylistId: activeSpotifyPlaylistId,
-            activePlaylistName: activeSpotifyPlaylistName,
+            activePlaylistId: selectedPlaylistId,
+            activePlaylistName:
+              selectedPlaylistId && selectedPlaylistId === activeSpotifyPlaylistId
+                ? activeSpotifyPlaylistName
+                : null,
             isLoadingPlaylists: isLoadingSpotifyPlaylists,
-            isLoadingPlaylistTracks: isLoadingSpotifyPlaylistTracks,
-            onSelectPlaylist: (id) => void selectSpotifyPlaylist(id),
+            isLoadingPlaylistTracks:
+              Boolean(selectedPlaylistId) && isLoadingSpotifyPlaylistTracks,
+            onSelectPlaylist: (id) => {
+              setSelectedPlaylistId(id);
+              void selectSpotifyPlaylist(id);
+            },
             onRefreshPlaylists: () => {
               void refreshSpotifyPlaylists();
               void refreshSpotifyQueue();

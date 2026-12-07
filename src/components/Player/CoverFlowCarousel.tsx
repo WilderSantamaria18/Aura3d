@@ -568,7 +568,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const fallbackDemoLines = useMemo(() => {
     if (centeredItem?.demoLyrics?.length) return centeredItem.demoLyrics;
     return [
-      centeredItem?.title || 'Aura3D Studio',
+      centeredItem?.title || '',
       'Frecuencia convertida en luz',
       'Cada pulso respira en el espacio',
       'Escucha sin distracciones',
