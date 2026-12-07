@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Play, Search, Upload, X } from 'lucide-react';
+import { Clock, Loader2, Play, Search, Upload, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -15,6 +15,28 @@ const YouTubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }
     <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
   </svg>
 );
+
+const RECENT_SEARCHES_KEY = 'aura3d_recent_searches_v1';
+
+function readRecentSearches(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string').slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearches(items: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(items.slice(0, 10)));
+  } catch {
+    /* ignorar */
+  }
+}
 
 const formatTime = (secs: number) => {
   if (!secs || Number.isNaN(secs) || !Number.isFinite(secs)) return '0:00';
@@ -77,9 +99,34 @@ export const MiniPlayer: React.FC = () => {
   const [searchSource, setSearchSource] = useState<'youtube' | 'spotify'>('youtube');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<'video' | 'playlist'>('video');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [spotifyResults, setSpotifyResults] = useState<Track[]>([]);
   const [isSearchingSpotify, setIsSearchingSpotify] = useState(false);
   const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
+
+  const pushRecentSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((s) => s.toLowerCase() !== clean.toLowerCase())].slice(0, 10);
+      saveRecentSearches(next);
+      return next;
+    });
+  }, []);
+
+  const removeRecentSearch = useCallback((term: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((s) => s !== term);
+      saveRecentSearches(next);
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    saveRecentSearches([]);
+  }, []);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,6 +143,29 @@ export const MiniPlayer: React.FC = () => {
     if (searchSource === 'youtube') {
       if (q.length >= 2) {
         searchYouTube(q, false, searchFilter);
+        // Sugerencias instantáneas InnerTube (como Square)
+        let cancelled = false;
+        const backendUrl =
+          (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+          (typeof window !== 'undefined'
+            ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+            : 'http://localhost:4000');
+        const sugTimer = window.setTimeout(() => {
+          fetch(`${backendUrl}/api/youtube/suggestions?q=${encodeURIComponent(q)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (!cancelled && Array.isArray(d?.suggestions)) {
+                setSuggestions(d.suggestions.slice(0, 5));
+              }
+            })
+            .catch(() => undefined);
+        }, 200);
+        return () => {
+          cancelled = true;
+          window.clearTimeout(sugTimer);
+        };
+      } else {
+        setSuggestions([]);
       }
       return;
     }
@@ -136,6 +206,7 @@ export const MiniPlayer: React.FC = () => {
   }, [isMiniPlayerOpen, setMiniPlayerOpen]);
 
   const handleSelectYouTubeTrack = async (item: YouTubeSearchResult) => {
+    pushRecentSearch(searchQuery || item.title);
     setLoadingTrackId(item.id);
     try {
       if (item.type === 'playlist') {
@@ -184,6 +255,7 @@ export const MiniPlayer: React.FC = () => {
   const handleSelectSpotifyTrack = async (track: Track, idx: number) => {
     const uri = track.spotifyUri || track.id;
     if (!uri) return;
+    pushRecentSearch(searchQuery || track.title);
     setLoadingTrackId(track.id);
     try {
       const orderedUris = spotifyResults
@@ -364,6 +436,65 @@ export const MiniPlayer: React.FC = () => {
 
             {/* Resultados */}
             <div className="px-4 pb-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5">
+              {/* Historial de búsquedas recientes (estilo Square) cuando el buscador está vacío */}
+              {!searchQuery.trim() && recentSearches.length > 0 && (
+                <div className="space-y-1.5 pb-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10.5px] font-mono uppercase tracking-wider text-white/50">
+                      Búsquedas recientes
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearRecentSearches}
+                      className="text-[10.5px] text-white/45 hover:text-white cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {recentSearches.map((term) => (
+                      <div
+                        key={term}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.05] transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery(term)}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <Clock className="w-3.5 h-3.5 text-white/40 shrink-0" />
+                          <span className="text-xs text-white/85 truncate">{term}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeRecentSearch(term)}
+                          aria-label={`Quitar ${term}`}
+                          className="text-white/35 hover:text-white p-0.5 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Sugerencias instantáneas InnerTube al escribir en YouTube */}
+              {searchSource === 'youtube' && searchQuery.trim().length >= 2 && suggestions.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 shrink-0">
+                  {suggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => setSearchQuery(sug)}
+                      className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-[11px] text-white/80 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {searchSource === 'spotify' ? (
                 !isSpotifyConnected ? (
                   <div className="py-8 px-3 text-center flex flex-col items-center gap-3">

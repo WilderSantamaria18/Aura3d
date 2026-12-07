@@ -8,6 +8,8 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { VolumeControl } from './VolumeControl';
 import { LiquifyCoverArt } from './LiquifyCoverArt';
+import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
+import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 
 /**
  * Controles de la cápsula inferior.
@@ -92,19 +94,36 @@ export const Controls: React.FC = React.memo(() => {
         usePlayerStore.getState().setAudioError('No se encontró un video musical oficial para esta canción.');
         return;
       }
+      const storeSnap = usePlayerStore.getState();
+      const resumeSec = Math.max(0, storeSnap.currentTime || 0);
+      const savedQueue = [...storeSnap.queue];
+      const savedQueueIdx = storeSnap.queueIndex;
+
+      saveVideoSwitchSnapshot({
+        originalTrack: currentTrack,
+        queue: savedQueue,
+        queueIndex: savedQueueIdx,
+        wasSpotify: spotifyActive,
+      });
+
       await spotifyPause().catch(() => undefined);
+      setPendingYouTubeStartSeek(best.id, resumeSec);
       await loadYouTubeTrack(best.id, {
         title: currentTrack.title,
         artist: currentTrack.artist,
         thumbnail: currentTrack.coverUrl || best.thumbnail,
       });
+      // Preservar la cola original intacta (como Lelonio/Square)
+      if (savedQueue.length > 0) {
+        usePlayerStore.setState({ queue: savedQueue, queueIndex: savedQueueIdx });
+      }
       usePlayerStore.getState().setVideoTheaterOpen(true);
     } catch {
       usePlayerStore.getState().setAudioError('No se pudo cargar el video musical en este momento.');
     } finally {
       setIsOpeningVideo(false);
     }
-  }, [currentTrack, isOpeningVideo, spotifyPause, loadYouTubeTrack]);
+  }, [currentTrack, isOpeningVideo, spotifyActive, spotifyPause, loadYouTubeTrack]);
 
   const spotifyCleanTrackId = currentTrack?.spotifyUri
     ? currentTrack.spotifyUri.replace(/^spotify:track:/, '').replace(/[^a-zA-Z0-9]/g, '')

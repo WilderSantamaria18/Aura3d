@@ -12,10 +12,21 @@ import {
   Gauge,
   Compass,
   Headphones,
+  Speaker,
+  Save,
+  Trash2,
+  Moon,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { StorageService } from '../../services/storageService';
 import { AudioEngine } from '../../services/audioEngine';
+import {
+  AUDIO_OUTPUT_PROFILES,
+  audioOutputProfiles,
+  type AudioOutputProfileId,
+  type CustomEqPreset,
+} from '../../services/audioOutputProfiles';
+import { sleepTimerService } from '../../services/sleepTimerService';
 import { useShallow } from 'zustand/react/shallow';
 import { StereoVuMeter } from '../Player/StereoVuMeter';
 import { LissajousGoniometer } from '../Player/LissajousGoniometer';
@@ -168,6 +179,8 @@ export const EqualizerModal: React.FC = () => {
     toggle8DAudio,
     eightDSpeed,
     set8DSpeed,
+    lyricsOffset,
+    setLyricsOffset,
   } = usePlayerStore(
     useShallow((s) => ({
       isEqualizerOpen: s.isEqualizerOpen,
@@ -189,14 +202,97 @@ export const EqualizerModal: React.FC = () => {
       toggle8DAudio: s.toggle8DAudio,
       eightDSpeed: s.eightDSpeed,
       set8DSpeed: s.set8DSpeed,
+      lyricsOffset: s.lyricsOffset,
+      setLyricsOffset: s.setLyricsOffset,
     }))
   );
 
   const [activePresetId, setActivePresetId] = useState<string>(() => StorageService.getActiveEqPresetId());
   const [isBypassed, setIsBypassed] = useState<boolean>(false);
   const [visViewMode, setVisViewMode] = useState<'split' | 'spline' | 'goniometer'>('split');
+  const [activeOutput, setActiveOutput] = useState<AudioOutputProfileId>(() => audioOutputProfiles.getState().activeOutput);
+  const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>(() => audioOutputProfiles.getState().customPresets);
+  const [newPresetName, setNewPresetName] = useState<string>('');
+  const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
   const previousGainsRef = useRef<number[]>(eqBands.map((b) => b.gain));
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const unsub = sleepTimerService.subscribe(() => {
+      setSleepSnap(sleepTimerService.getSnapshot());
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (isBypassed) return;
+    audioOutputProfiles.saveOutputEq(
+      activeOutput,
+      eqBands.map((b) => b.gain)
+    );
+  }, [activeOutput, eqBands, isBypassed]);
+
+  const handleSelectOutputProfile = (nextId: AudioOutputProfileId) => {
+    if (nextId === activeOutput) return;
+    if (!isBypassed) {
+      audioOutputProfiles.saveOutputEq(
+        activeOutput,
+        eqBands.map((b) => b.gain)
+      );
+    }
+    audioOutputProfiles.saveOutputLyricsOffset(activeOutput, lyricsOffset);
+
+    const restored = audioOutputProfiles.setActiveOutput(nextId);
+    setActiveOutput(nextId);
+    setLyricsOffset(restored.lyricsOffset);
+    if (restored.gains && restored.gains.length === eqBands.length) {
+      if (isBypassed) setIsBypassed(false);
+      eqBands.forEach((band, idx) => {
+        setEqBandGain(band.id, restored.gains?.[idx] ?? 0);
+      });
+    }
+  };
+
+  const handleAdjustOutputLyricsOffset = (nextOffset: number) => {
+    const rounded = Math.round(Math.max(-5, Math.min(5, nextOffset)) * 20) / 20;
+    setLyricsOffset(rounded);
+    audioOutputProfiles.saveOutputLyricsOffset(activeOutput, rounded);
+  };
+
+  const handleSaveCustomPreset = () => {
+    const clean = newPresetName.trim();
+    if (!clean) return;
+    const nextList = audioOutputProfiles.addCustomPreset(
+      clean,
+      eqBands.map((b) => b.gain)
+    );
+    setCustomPresets(nextList);
+    setNewPresetName('');
+    if (nextList[0]) {
+      setActivePresetId(nextList[0].id);
+      StorageService.saveActiveEqPresetId(nextList[0].id);
+    }
+  };
+
+  const handleApplyCustomPreset = (preset: CustomEqPreset) => {
+    if (isBypassed) setIsBypassed(false);
+    setActivePresetId(preset.id);
+    StorageService.saveActiveEqPresetId(preset.id);
+    eqBands.forEach((band, idx) => {
+      setEqBandGain(band.id, preset.gains[idx] ?? 0);
+    });
+  };
+
+  const handleDeleteCustomPreset = (id: string) => {
+    setCustomPresets(audioOutputProfiles.removeCustomPreset(id));
+  };
+
+  const formatSleepRemaining = (ms: number) => {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
 
   const activeColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary || '#00e5ff') : '#ffffff';
 
@@ -1168,6 +1264,198 @@ export const EqualizerModal: React.FC = () => {
                 );
               })}
               </div>
+            </div>
+          </div>
+
+          {/* 7. Perfiles por Salida de Audio, Presets Propios y Temporizador de Sueño */}
+          <div className="pt-2 border-t border-white/[0.06] grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {/* 7A. Perfil por Salida + Offset de Letras + Presets Personalizados */}
+            <div className="glass-card rounded-2xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
+                  <Speaker className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                  Perfil por Salida
+                </span>
+                <span className="text-[9px] font-mono text-white/45">
+                  Guarda EQ + Sync Letras
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {AUDIO_OUTPUT_PROFILES.map((profile) => {
+                  const selected = activeOutput === profile.id;
+                  return (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      onClick={() => handleSelectOutputProfile(profile.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
+                        selected
+                          ? 'bg-white/15 text-white border-white/30 shadow-sm'
+                          : 'bg-white/[0.03] text-white/60 border-white/[0.06] hover:bg-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {profile.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Offset de letras por salida (ej. latencia Bluetooth) */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                <span className="text-[10px] text-white/65">
+                  Compensación de letras ({AUDIO_OUTPUT_PROFILES.find((p) => p.id === activeOutput)?.label})
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset - 0.1)}
+                    className="glass-btn px-2 py-0.5 text-[10px] font-mono text-white/85"
+                    title="Adelantar letras 0.1s"
+                  >
+                    −0.1s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustOutputLyricsOffset(0)}
+                    className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-[10px] font-mono tabular-nums text-white min-w-[52px] text-center hover:bg-white/[0.12]"
+                    title="Restablecer a 0.0s"
+                  >
+                    {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset + 0.1)}
+                    className="glass-btn px-2 py-0.5 text-[10px] font-mono text-white/85"
+                    title="Retrasar letras 0.1s"
+                  >
+                    +0.1s
+                  </button>
+                </div>
+              </div>
+
+              {/* Guardar y aplicar presets personalizados */}
+              <div className="pt-1 border-t border-white/[0.06] space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newPresetName}
+                    onChange={(e) => setNewPresetName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveCustomPreset();
+                    }}
+                    placeholder="Guardar curva actual como preset..."
+                    maxLength={24}
+                    className="flex-1 min-w-0 bg-white/[0.05] border border-white/[0.10] rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomPreset}
+                    disabled={!newPresetName.trim()}
+                    className="glass-btn px-2.5 py-1.5 rounded-xl flex items-center gap-1 text-[10px] font-semibold text-white disabled:opacity-35"
+                  >
+                    <Save className="w-3 h-3" />
+                    Guardar
+                  </button>
+                </div>
+
+                {customPresets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {customPresets.map((preset) => (
+                      <div
+                        key={preset.id}
+                        className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 text-[10px] transition-all ${
+                          activePresetId === preset.id
+                            ? 'bg-white/15 border-white/30 text-white'
+                            : 'bg-white/[0.04] border-white/[0.08] text-white/75 hover:bg-white/[0.10]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleApplyCustomPreset(preset)}
+                          className="font-medium hover:text-white"
+                        >
+                          {preset.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomPreset(preset.id)}
+                          className="p-0.5 rounded-full text-white/45 hover:text-red-300"
+                          title={`Eliminar ${preset.name}`}
+                          aria-label={`Eliminar preset ${preset.name}`}
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 7B. Temporizador de Sueño Persistente */}
+            <div className="glass-card rounded-2xl p-3 space-y-2.5 flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
+                  <Moon className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                  Temporizador de Sueño
+                </span>
+                {sleepSnap.active ? (
+                  <span className="text-[10px] font-mono font-semibold text-emerald-300 tabular-nums">
+                    {sleepSnap.mode === 'end_of_track'
+                      ? 'Al terminar pista'
+                      : `Apaga en ${formatSleepRemaining(sleepSnap.remainingMs)}`}
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-mono text-white/45">
+                    Fade-out suave de 6s
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[5, 15, 30, 45, 60].map((mins) => {
+                  const isCurrent = sleepSnap.mode === 'minutes' && sleepSnap.requestedMinutes === mins;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => sleepTimerService.startMinutes(mins)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-mono font-medium transition-all border ${
+                        isCurrent
+                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                          : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10] hover:text-white'
+                      }`}
+                    >
+                      {mins} min
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => sleepTimerService.startEndOfTrack()}
+                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
+                    sleepSnap.mode === 'end_of_track'
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10] hover:text-white'
+                  }`}
+                >
+                  Fin de canción
+                </button>
+                {sleepSnap.active && (
+                  <button
+                    type="button"
+                    onClick={() => sleepTimerService.cancel()}
+                    className="px-2.5 py-1.5 rounded-xl text-[10px] font-medium bg-red-500/15 text-red-200 border border-red-400/30 hover:bg-red-500/25 transition-all"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[10px] text-white/45 leading-relaxed">
+                Sigue activo aunque cierres este panel. Reduce el volumen suavemente antes de pausar local o YouTube.
+              </p>
             </div>
           </div>
         </div>

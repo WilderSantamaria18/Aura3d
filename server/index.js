@@ -450,6 +450,102 @@ async function searchYouTubeDirect(query) {
   }
 }
 
+// ── YouTube Search Suggestions (InnerTube / Square pattern) ─────────────────
+const ytSuggestionsCache = new Map();
+const YT_SUGGESTIONS_TTL_MS = 10 * 60 * 1000;
+
+app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) => {
+  const query = (req.query.q || '').toString().trim();
+  if (!query || query.length < 2) {
+    return res.json({ suggestions: [] });
+  }
+  const cacheKey = query.toLowerCase();
+  const cached = ytSuggestionsCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < YT_SUGGESTIONS_TTL_MS) {
+    return res.json({ suggestions: cached.suggestions });
+  }
+
+  let suggestions = [];
+  // 1. InnerTube YouTube Music suggestions (como Lelonio/Square)
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const ytRes = await fetch(
+        'https://music.youtube.com/youtubei/v1/music/get_search_suggestions?prettyPrint=false',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          },
+          body: JSON.stringify({
+            input: query,
+            context: {
+              client: {
+                clientName: 'WEB_REMIX',
+                clientVersion: '1.20250101.01.00',
+                hl: 'es',
+                gl: 'US',
+              },
+            },
+          }),
+          signal: ctrl.signal,
+        }
+      );
+      if (ytRes.ok) {
+        const data = await ytRes.json();
+        const contents = data?.contents?.[0]?.searchSuggestionsSectionRenderer?.contents || [];
+        for (const item of contents) {
+          const runs = item?.searchSuggestionRenderer?.suggestion?.runs;
+          const text = Array.isArray(runs)
+            ? runs.map((r) => r?.text || '').join('').trim()
+            : item?.searchSuggestionRenderer?.navigationEndpoint?.searchEndpoint?.query || '';
+          if (text && !suggestions.includes(text)) {
+            suggestions.push(text);
+          }
+          if (suggestions.length >= 6) break;
+        }
+      }
+    } finally {
+      clearTimeout(t);
+    }
+  } catch {
+    /* fallback abajo */
+  }
+
+  // 2. Fallback ligero si InnerTube no devolvió sugerencias
+  if (suggestions.length === 0) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3000);
+      try {
+        const fbRes = await fetch(
+          `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(query)}`,
+          { signal: ctrl.signal }
+        );
+        if (fbRes.ok) {
+          const arr = await fbRes.json();
+          if (Array.isArray(arr?.[1])) {
+            suggestions = arr[1].filter((s) => typeof s === 'string').slice(0, 6);
+          }
+        }
+      } finally {
+        clearTimeout(t);
+      }
+    } catch {
+      /* devolver vacío */
+    }
+  }
+
+  if (ytSuggestionsCache.size >= 150) {
+    const oldest = ytSuggestionsCache.keys().next().value;
+    if (oldest) ytSuggestionsCache.delete(oldest);
+  }
+  ytSuggestionsCache.set(cacheKey, { ts: Date.now(), suggestions });
+  res.json({ suggestions });
+});
+
 // ── YouTube Search Endpoint ────────────────────────────────────────────────
 app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();

@@ -26,10 +26,17 @@ import {
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useLyrics } from '../../hooks/useLyrics';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
 import { audioEngine } from '../../services/audioEngine';
 import { formatClock } from '../../hooks/usePlaybackLoop';
+import {
+  getVideoSwitchSnapshot,
+  saveVideoSwitchSnapshot,
+  subscribeVideoSwitchSnapshot,
+  type VideoSwitchSnapshot,
+} from '../../services/videoSwitchBridge';
 
 type AmbilightMode = 'reactive' | 'static' | 'off';
 
@@ -46,7 +53,34 @@ export const VideoTheaterModal: React.FC = () => {
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
 
   const { togglePlay, playNext, playPrevious, setVolume, toggleMute, seek } = useAudioPlayer();
+  const { play: spotifyPlay, seek: spotifySeek } = useSpotifyPlayer();
   const { activeLine, lyricsData, activeLineIndex } = useLyrics();
+  const [videoSnap, setVideoSnap] = useState<VideoSwitchSnapshot | null>(() => getVideoSwitchSnapshot());
+  useEffect(() => subscribeVideoSwitchSnapshot(() => setVideoSnap(getVideoSwitchSnapshot())), []);
+
+  const handleReturnToAudio = useCallback(async () => {
+    const snap = getVideoSwitchSnapshot();
+    if (!snap) {
+      setVideoTheaterOpen(false);
+      return;
+    }
+    const resumeSec = Math.max(0, usePlayerStore.getState().currentTime || 0);
+    window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+    setVideoTheaterOpen(false);
+    usePlayerStore.setState({
+      currentTrack: snap.originalTrack,
+      queue: snap.queue.length > 0 ? snap.queue : usePlayerStore.getState().queue,
+      queueIndex: snap.queueIndex,
+      currentTime: resumeSec,
+    });
+    saveVideoSwitchSnapshot(null);
+    if (snap.wasSpotify) {
+      await spotifyPlay().catch(() => undefined);
+      setTimeout(() => {
+        void spotifySeek(Math.round(resumeSec * 1000)).catch(() => undefined);
+      }, 320);
+    }
+  }, [setVideoTheaterOpen, spotifyPlay, spotifySeek]);
   const [showSubtitles, setShowSubtitles] = useState(true);
   const nextSubtitleText =
     activeLineIndex >= 0 && activeLineIndex + 1 < lyricsData.lines.length
@@ -267,6 +301,18 @@ export const VideoTheaterModal: React.FC = () => {
 
             {/* Right Tools */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
+              {/* Volver a audio original en el segundo exacto (estilo Square) */}
+              {videoSnap && (
+                <button
+                  type="button"
+                  onClick={() => void handleReturnToAudio()}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#1DB954] text-[#05080f] hover:brightness-110 transition-all ios-press cursor-pointer"
+                  title="Volver a la canción en audio conservando el minuto actual"
+                >
+                  <span>Volver a audio</span>
+                </button>
+              )}
+
               {/* Subtítulos sincronizados toggle */}
               <button
                 type="button"

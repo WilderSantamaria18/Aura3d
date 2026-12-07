@@ -86,6 +86,17 @@ const SLOT_FALLBACK_INTERVAL_MS = 1200;
 
 let lastPlacedKey = "";
 let pauseRecoveryAttempts = 0;
+let prefetchedNextId = "";
+let pendingStartSeek: { videoId: string; seconds: number } | null = null;
+
+/** Solicita arrancar un videoId concreto exactamente en `seconds` (cambio Canción ↔ Video estilo Square) */
+export function setPendingYouTubeStartSeek(videoId: string, seconds: number) {
+  if (!videoId || !Number.isFinite(seconds) || seconds <= 1) {
+    pendingStartSeek = null;
+    return;
+  }
+  pendingStartSeek = { videoId, seconds: Math.max(0, seconds) };
+}
 
 function getOrCreatePortal(): HTMLElement {
   let portal = document.getElementById(PORTAL_ID);
@@ -428,6 +439,16 @@ function createOrUpdatePlayer(_handlers: {
             if (e.data === YTS.PLAYING) {
               if (!isCurrent) return; // evento tardío de un vídeo ya reemplazado
               pauseRecoveryAttempts = 0;
+              if (pendingStartSeek && pendingStartSeek.videoId === eventVideoId) {
+                const seekSec = pendingStartSeek.seconds;
+                pendingStartSeek = null;
+                try {
+                  e.target.seekTo?.(seekSec, true);
+                  feedPlaybackClock(seekSec, true, true);
+                } catch {
+                  /* ignorar */
+                }
+              }
               const state = usePlayerStore.getState();
               state.setIsPlaying(true);
               state.setPlaybackStatus(
@@ -714,6 +735,26 @@ export const GlobalYouTubeController: React.FC = () => {
       createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
     } else {
       ensureYtApi({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+    }
+
+    // Pre-calentamiento silencioso del siguiente tema de YouTube en cola (Zero-Stall)
+    const st = usePlayerStore.getState();
+    const nextTrack = st.queue[st.queueIndex + 1];
+    const nextYtId =
+      nextTrack?.youtubeId ||
+      (nextTrack?.id?.startsWith("yt_") ? nextTrack.id.replace(/^yt_/, "") : undefined);
+    if (nextYtId && nextYtId !== videoId && nextYtId !== prefetchedNextId) {
+      prefetchedNextId = nextYtId;
+      const backendUrl =
+        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+        (typeof window !== "undefined"
+          ? `${window.location.protocol}//${window.location.hostname || "localhost"}:4000`
+          : "http://localhost:4000");
+      const prefetchTimer = window.setTimeout(() => {
+        void fetch(`${backendUrl}/api/youtube/info?v=${encodeURIComponent(nextYtId)}`).catch(() => {});
+        void fetch(`${backendUrl}/api/youtube/captions?v=${encodeURIComponent(nextYtId)}`).catch(() => {});
+      }, 1500);
+      return () => window.clearTimeout(prefetchTimer);
     }
   }, [isYT, videoId]);
 
