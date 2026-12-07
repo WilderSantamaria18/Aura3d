@@ -4681,6 +4681,22 @@ app.get('/api/youtube/albums/search', async (req, res) => {
   }
 });
 
+// Purga periódica de cachés en memoria (cada 10 min) para mantener bajo consumo de RAM en PC
+setInterval(() => {
+  const now = Date.now();
+  const pruneMap = (map, ttlMs) => {
+    for (const [k, v] of map.entries()) {
+      if (!v || now - (v.ts || 0) > ttlMs) map.delete(k);
+    }
+  };
+  pruneMap(ytRadioCache, 15 * 60 * 1000);
+  pruneMap(ytArtistSearchCache, 15 * 60 * 1000);
+  pruneMap(ytArtistBrowseCache, 15 * 60 * 1000);
+  pruneMap(ytAlbumSearchCache, 15 * 60 * 1000);
+  pruneMap(ytDiscoverCache, 30 * 60 * 1000);
+  pruneMap(losslessLyricsCache, 30 * 60 * 1000);
+}, 10 * 60 * 1000).unref();
+
 // Start Server
 server.listen(PORT, () => {
   console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);

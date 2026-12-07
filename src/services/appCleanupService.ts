@@ -8,6 +8,7 @@
 import { catalogCacheService } from './catalogCacheService';
 import { lyricsPipeline } from './lyrics/lyricsPipeline';
 import { offlineAudioCache } from './offlineAudioCache';
+import { youtubeAuthService } from './youtubeAuthService';
 
 export interface AppCacheStats {
   catalogEntries: number;
@@ -86,9 +87,10 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
   let freedOfflineBytes = 0;
   let clearedSwCaches = 0;
 
-  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras)
+  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo)
   catalogCacheService.clear();
   lyricsPipeline.clear();
+  youtubeAuthService.clearMemoryCache();
 
   // 2. Claves temporales de caché en localStorage (preservando sesión, ajustes y playlists)
   if (typeof localStorage !== 'undefined') {

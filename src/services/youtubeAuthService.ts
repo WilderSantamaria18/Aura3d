@@ -1,13 +1,16 @@
 /**
- * youtubeAuthService — Cliente gratuito para Google/YouTube OAuth 2.0 y
- * carga de playlists personales de YouTube / YouTube Music.
+ * youtubeAuthService — Cliente gratuito optimizado para Google/YouTube OAuth 2.0,
+ * YouTube Music InnerTube (álbumes, artistas, playlists) y fallback Spotify Free.
  *
- * Usa el mismo token JWT (`aura3d_auth_token`) que `useSpotifyPlayer` para
- * autenticarse contra `authMiddleware` del backend local.
+ * Optimizaciones PC/RAM:
+ * - Deduplicación de peticiones en vuelo (`inFlight`) y TTL breve para `getStatus()`.
+ * - Cancelación real con `AbortSignal` al desplazarse rápido por Cover Flow o buscar.
+ * - `clearMemoryCache()` integrado con el limpiador de RAM en Ajustes → Sistema.
  */
 import type { Track } from '../types/audio';
 
 const AUTH_TOKEN_KEY = 'aura3d_auth_token';
+const STATUS_TTL_MS = 60_000;
 
 function getBackendUrl(): string {
   return (
@@ -18,27 +21,35 @@ function getBackendUrl(): string {
   );
 }
 
+let inFlightTokenPromise: Promise<string | null> | null = null;
+
 async function ensureAuthToken(forceRefresh = false): Promise<string | null> {
   if (typeof window === 'undefined') return null;
   if (!forceRefresh) {
     const existing = localStorage.getItem(AUTH_TOKEN_KEY);
     if (existing) return existing;
   }
-  try {
-    const res = await fetch(`${getBackendUrl()}/api/auth/session`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { token?: string };
-    if (data?.token) {
-      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
-      return data.token;
+  if (inFlightTokenPromise) return inFlightTokenPromise;
+  inFlightTokenPromise = (async () => {
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/auth/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { token?: string };
+      if (data?.token) {
+        localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+        return data.token;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inFlightTokenPromise = null;
     }
-    return null;
-  } catch {
-    return null;
-  }
+  })();
+  return inFlightTokenPromise;
 }
 
 async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -55,7 +66,7 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
     });
 
   let res = await doFetch(token);
-  if (res.status === 401 || res.status === 403) {
+  if ((res.status === 401 || res.status === 403) && !init.signal?.aborted) {
     token = await ensureAuthToken(true);
     if (token) {
       res = await doFetch(token);
@@ -93,18 +104,42 @@ export interface YouTubeAlbumSummary {
   coverUrl: string;
 }
 
+let cachedStatus: { ts: number; value: YouTubeAuthStatus } | null = null;
+let inFlightStatus: Promise<YouTubeAuthStatus> | null = null;
+let inFlightPlaylists: Promise<YouTubePlaylistSummary[]> | null = null;
+let inFlightArtists: Promise<YouTubeArtistSummary[]> | null = null;
+
 export const youtubeAuthService = {
-  async getStatus(): Promise<YouTubeAuthStatus> {
-    try {
-      const res = await authedFetch('/api/youtube/auth/status');
-      if (!res.ok) return { configured: false, connected: false, user: null };
-      return (await res.json()) as YouTubeAuthStatus;
-    } catch {
-      return { configured: false, connected: false, user: null };
+  clearMemoryCache(): void {
+    cachedStatus = null;
+    inFlightStatus = null;
+    inFlightPlaylists = null;
+    inFlightArtists = null;
+  },
+
+  async getStatus(force = false): Promise<YouTubeAuthStatus> {
+    if (!force && cachedStatus && Date.now() - cachedStatus.ts < STATUS_TTL_MS) {
+      return cachedStatus.value;
     }
+    if (!force && inFlightStatus) return inFlightStatus;
+    inFlightStatus = (async () => {
+      try {
+        const res = await authedFetch('/api/youtube/auth/status');
+        if (!res.ok) return { configured: false, connected: false, user: null };
+        const value = (await res.json()) as YouTubeAuthStatus;
+        cachedStatus = { ts: Date.now(), value };
+        return value;
+      } catch {
+        return { configured: false, connected: false, user: null };
+      } finally {
+        inFlightStatus = null;
+      }
+    })();
+    return inFlightStatus;
   },
 
   async connect(): Promise<{ ok: boolean; error?: string; needsSetup?: boolean }> {
+    cachedStatus = null;
     try {
       const res = await authedFetch('/api/youtube/auth', { method: 'POST' });
       const data = (await res.json().catch(() => ({}))) as {
@@ -130,6 +165,7 @@ export const youtubeAuthService = {
   },
 
   async logout(): Promise<void> {
+    this.clearMemoryCache();
     try {
       await authedFetch('/api/youtube/logout', { method: 'POST' });
     } catch {
@@ -138,20 +174,27 @@ export const youtubeAuthService = {
   },
 
   async getPlaylists(): Promise<YouTubePlaylistSummary[]> {
-    try {
-      const res = await authedFetch('/api/youtube/playlists');
-      if (!res.ok) return [];
-      const data = (await res.json()) as { items?: YouTubePlaylistSummary[] };
-      return Array.isArray(data.items) ? data.items : [];
-    } catch {
-      return [];
-    }
+    if (inFlightPlaylists) return inFlightPlaylists;
+    inFlightPlaylists = (async () => {
+      try {
+        const res = await authedFetch('/api/youtube/playlists');
+        if (!res.ok) return [];
+        const data = (await res.json()) as { items?: YouTubePlaylistSummary[] };
+        return Array.isArray(data.items) ? data.items : [];
+      } catch {
+        return [];
+      } finally {
+        inFlightPlaylists = null;
+      }
+    })();
+    return inFlightPlaylists;
   },
 
-  async getPlaylistTracks(playlistId: string): Promise<Track[]> {
+  async getPlaylistTracks(playlistId: string, signal?: AbortSignal): Promise<Track[]> {
     try {
       const res = await authedFetch(
-        `/api/youtube/playlists/${encodeURIComponent(playlistId)}/items`
+        `/api/youtube/playlists/${encodeURIComponent(playlistId)}/items`,
+        { signal }
       );
       if (!res.ok) return [];
       const data = (await res.json()) as { tracks?: Track[] };
@@ -162,21 +205,27 @@ export const youtubeAuthService = {
   },
 
   async getArtists(): Promise<YouTubeArtistSummary[]> {
-    try {
-      const res = await authedFetch('/api/youtube/artists');
-      if (!res.ok) return [];
-      const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
-      return Array.isArray(data.items) ? data.items : [];
-    } catch {
-      return [];
-    }
+    if (inFlightArtists) return inFlightArtists;
+    inFlightArtists = (async () => {
+      try {
+        const res = await authedFetch('/api/youtube/artists');
+        if (!res.ok) return [];
+        const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
+        return Array.isArray(data.items) ? data.items : [];
+      } catch {
+        return [];
+      } finally {
+        inFlightArtists = null;
+      }
+    })();
+    return inFlightArtists;
   },
 
-  async searchAlbums(query = ''): Promise<YouTubeAlbumSummary[]> {
+  async searchAlbums(query = '', signal?: AbortSignal): Promise<YouTubeAlbumSummary[]> {
     const base = getBackendUrl();
     try {
       const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
-      const res = await fetch(`${base}/api/youtube/albums/search${qs}`);
+      const res = await fetch(`${base}/api/youtube/albums/search${qs}`, { signal });
       if (!res.ok) return [];
       const data = (await res.json()) as { items?: YouTubeAlbumSummary[] };
       return Array.isArray(data.items) ? data.items : [];
@@ -185,7 +234,7 @@ export const youtubeAuthService = {
     }
   },
 
-  async getAlbumTracks(browseId: string, title: string): Promise<Track[]> {
+  async getAlbumTracks(browseId: string, title: string, signal?: AbortSignal): Promise<Track[]> {
     const base = getBackendUrl();
     try {
       const qs = new URLSearchParams({
@@ -194,7 +243,7 @@ export const youtubeAuthService = {
         browseId,
         title,
       });
-      const res = await fetch(`${base}/api/youtube/discover?${qs.toString()}`);
+      const res = await fetch(`${base}/api/youtube/discover?${qs.toString()}`, { signal });
       if (!res.ok) return [];
       const data = (await res.json()) as {
         tracks?: Array<{
@@ -221,12 +270,14 @@ export const youtubeAuthService = {
     }
   },
 
-  async searchArtists(query: string): Promise<YouTubeArtistSummary[]> {
+  async searchArtists(query: string, signal?: AbortSignal): Promise<YouTubeArtistSummary[]> {
     const q = query.trim();
     if (q.length < 2) return [];
     const base = getBackendUrl();
     try {
-      const res = await fetch(`${base}/api/youtube/artists/search?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`${base}/api/youtube/artists/search?q=${encodeURIComponent(q)}`, {
+        signal,
+      });
       if (!res.ok) return [];
       const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
       return Array.isArray(data.items) ? data.items : [];
@@ -235,11 +286,16 @@ export const youtubeAuthService = {
     }
   },
 
-  async getArtistTopTracks(browseId: string, artistName: string): Promise<Track[]> {
+  async getArtistTopTracks(
+    browseId: string,
+    artistName: string,
+    signal?: AbortSignal
+  ): Promise<Track[]> {
     const base = getBackendUrl();
     try {
       const res = await fetch(
-        `${base}/api/youtube/artist/${encodeURIComponent(browseId)}?name=${encodeURIComponent(artistName)}`
+        `${base}/api/youtube/artist/${encodeURIComponent(browseId)}?name=${encodeURIComponent(artistName)}`,
+        { signal }
       );
       if (res.ok) {
         const data = (await res.json()) as { tracks?: Track[] };
@@ -248,17 +304,17 @@ export const youtubeAuthService = {
         }
       }
     } catch {
-      /* fallback a búsqueda */
+      if (signal?.aborted) return [];
     }
-    return this.getArtistTracks(artistName);
+    return this.getArtistTracks(artistName, signal);
   },
 
-  async getArtistTracks(artistName: string): Promise<Track[]> {
+  async getArtistTracks(artistName: string, signal?: AbortSignal): Promise<Track[]> {
     const base = getBackendUrl();
     const q = `${artistName} official music`.trim();
     if (!q) return [];
     try {
-      const res = await fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`, { signal });
       if (!res.ok) return [];
       type SearchHit = {
         id?: string;

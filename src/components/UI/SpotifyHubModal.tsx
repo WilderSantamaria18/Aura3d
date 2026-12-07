@@ -449,12 +449,13 @@ const SpotifyHubContent: React.FC = () => {
       return;
     }
     let cancelled = false;
+    const ctrl = new AbortController();
     setIsSearching(true);
     const tasks: Promise<void>[] = [];
 
     if (mode === 'artists') {
       tasks.push(
-        youtubeAuthService.searchArtists(q).then((items) => {
+        youtubeAuthService.searchArtists(q, ctrl.signal).then((items) => {
           if (!cancelled) setSearchedYtArtists(items);
         })
       );
@@ -464,7 +465,7 @@ const SpotifyHubContent: React.FC = () => {
 
     if (mode === 'albums') {
       tasks.push(
-        youtubeAuthService.searchAlbums(q).then((items) => {
+        youtubeAuthService.searchAlbums(q, ctrl.signal).then((items) => {
           if (!cancelled) setSearchedYtAlbums(items);
         })
       );
@@ -490,6 +491,7 @@ const SpotifyHubContent: React.FC = () => {
     });
     return () => {
       cancelled = true;
+      ctrl.abort();
     };
   }, [debouncedQuery, mode, isSpotifyHubOpen, isSpotifyConnected, searchSpotifyCatalog]);
 
@@ -802,7 +804,7 @@ const SpotifyHubContent: React.FC = () => {
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
 
-    // Álbum de YouTube Music (FILTER_ALBUM / New Releases estilo Square)
+    // Álbum de YouTube Music (FILTER_ALBUM / New Releases estilo Square) con cancelación + settle 160ms
     if (centeredCard.id.startsWith('ytal:')) {
       const ytAlbumId = centeredCard.id.slice(5);
       const cacheKey = `yt:al:${ytAlbumId}`;
@@ -813,19 +815,24 @@ const SpotifyHubContent: React.FC = () => {
         return;
       }
       let cancelled = false;
+      const ctrl = new AbortController();
       setIsLoadingYtAlbumTracks(true);
-      void youtubeAuthService.getAlbumTracks(ytAlbumId, centeredCard.title).then((tracks) => {
-        if (cancelled) return;
-        catalogCacheService.set(cacheKey, tracks, 15 * 60 * 1000);
-        setYtAlbumTracks(tracks);
-        setIsLoadingYtAlbumTracks(false);
-      });
+      const timer = window.setTimeout(() => {
+        void youtubeAuthService.getAlbumTracks(ytAlbumId, centeredCard.title, ctrl.signal).then((tracks) => {
+          if (cancelled) return;
+          if (tracks.length > 0) catalogCacheService.set(cacheKey, tracks, 15 * 60 * 1000);
+          setYtAlbumTracks(tracks);
+          setIsLoadingYtAlbumTracks(false);
+        });
+      }, 160);
       return () => {
         cancelled = true;
+        window.clearTimeout(timer);
+        ctrl.abort();
       };
     }
 
-    // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito)
+    // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito) con cancelación + settle 160ms
     if (centeredCard.id.startsWith('ytpl:')) {
       const ytPlId = centeredCard.id.slice(5);
       const cacheKey = `yt:pl:${ytPlId}`;
@@ -836,19 +843,24 @@ const SpotifyHubContent: React.FC = () => {
         return;
       }
       let cancelled = false;
+      const ctrl = new AbortController();
       setIsLoadingYtTracks(true);
-      void youtubeAuthService.getPlaylistTracks(ytPlId).then((tracks) => {
-        if (cancelled) return;
-        catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
-        setYtPlaylistTracks(tracks);
-        setIsLoadingYtTracks(false);
-      });
+      const timer = window.setTimeout(() => {
+        void youtubeAuthService.getPlaylistTracks(ytPlId, ctrl.signal).then((tracks) => {
+          if (cancelled) return;
+          if (tracks.length > 0) catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+          setYtPlaylistTracks(tracks);
+          setIsLoadingYtTracks(false);
+        });
+      }, 160);
       return () => {
         cancelled = true;
+        window.clearTimeout(timer);
+        ctrl.abort();
       };
     }
 
-    // Artista / canal suscrito de YouTube (OAuth 2.0 gratuito)
+    // Artista / canal suscrito de YouTube (OAuth 2.0 gratuito) con cancelación + settle 160ms
     if (centeredCard.id.startsWith('ytar:')) {
       const cacheKey = `yt:ar:${centeredCard.id}`;
       const cached = catalogCacheService.get<Track[]>(cacheKey);
@@ -858,16 +870,21 @@ const SpotifyHubContent: React.FC = () => {
         return;
       }
       let cancelled = false;
+      const ctrl = new AbortController();
       setIsLoadingArtistTracks(true);
       const ytBrowseId = centeredCard.id.slice(5);
-      void youtubeAuthService.getArtistTopTracks(ytBrowseId, centeredCard.title).then((tracks) => {
-        if (cancelled) return;
-        catalogCacheService.set(cacheKey, tracks, 10 * 60 * 1000);
-        setArtistTracks(tracks);
-        setIsLoadingArtistTracks(false);
-      });
+      const timer = window.setTimeout(() => {
+        void youtubeAuthService.getArtistTopTracks(ytBrowseId, centeredCard.title, ctrl.signal).then((tracks) => {
+          if (cancelled) return;
+          if (tracks.length > 0) catalogCacheService.set(cacheKey, tracks, 10 * 60 * 1000);
+          setArtistTracks(tracks);
+          setIsLoadingArtistTracks(false);
+        });
+      }, 160);
       return () => {
         cancelled = true;
+        window.clearTimeout(timer);
+        ctrl.abort();
       };
     }
 
@@ -1659,7 +1676,7 @@ const SpotifyHubContent: React.FC = () => {
                     displayedTracks.map((track, idx) => {
                       const isActive = currentTrack?.id === track.id;
                       return (
-                        <div key={`cf_hub_${track.id}_${idx}`} className="py-1 first:pt-0 last:pb-0">
+                        <div key={`cf_hub_${track.id}_${idx}`} className="cv-track-row py-1 first:pt-0 last:pb-0">
                           <TrackItem
                             track={track}
                             isActive={isActive}
