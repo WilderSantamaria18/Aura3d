@@ -88,6 +88,7 @@ const YT_GIVE_UP_AFTER_MS = 12000;
 const SLOT_FALLBACK_INTERVAL_MS = 1200;
 
 let lastPlacedKey = "";
+let portalResumeTimer: ReturnType<typeof setTimeout> | null = null;
 let pauseRecoveryAttempts = 0;
 let prefetchedNextId = "";
 let pendingStartSeek: { videoId: string; seconds: number } | null = null;
@@ -97,6 +98,7 @@ let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
 const sponsorSegmentsMap = new Map<string, SkipSegment[]>();
 let lastSponsorSkipAt = 0;
 let resumedLongTrackId: string | null = null;
+let seekGraceUntil = 0;
 
 function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
   if (!player || lastFadeInVideoId === videoId) return;
@@ -251,9 +253,11 @@ function placePortal(rect: {
   portal.style.zIndex = String(z);
 
   // Al mover o redimensionar el portal hacia un hueco visible, Chromium puede pausar el iframe
-  // un instante por composición GPU: reanudar suavemente si la reproducción debe continuar.
+  // un instante por composición GPU: un único timer debounced evita re-disparar playVideo en bucle.
   if (latest.isPlaying && ytPlayerReady && ytPlayer) {
-    setTimeout(() => {
+    if (portalResumeTimer) clearTimeout(portalResumeTimer);
+    portalResumeTimer = setTimeout(() => {
+      portalResumeTimer = null;
       try {
         const st = ytPlayer?.getPlayerState?.();
         if (latest.isPlaying && st === window.YT?.PlayerState?.PAUSED) {
@@ -262,7 +266,7 @@ function placePortal(rect: {
       } catch {
         /* ignorar */
       }
-    }, 160);
+    }, 220);
   }
 }
 
@@ -890,8 +894,15 @@ export const GlobalYouTubeController: React.FC = () => {
     const doSeek = (sec: number) => {
       if (ytPlayer && ytPlayerReady && latest.videoId) {
         try {
+          seekGraceUntil = performance.now() + 450;
           ytPlayer.seekTo(sec, true);
           feedPlaybackClock(sec, latest.isPlaying, true);
+          if (latest.isPlaying) {
+            const st = ytPlayer.getPlayerState?.();
+            if (st !== window.YT?.PlayerState?.PLAYING && st !== window.YT?.PlayerState?.BUFFERING) {
+              ytPlayer.playVideo?.();
+            }
+          }
         } catch {
           /* ignorar */
         }
@@ -1071,7 +1082,7 @@ export const GlobalYouTubeController: React.FC = () => {
           fractionChangedAt = now;
         }
 
-        if (typeof t === "number" && !isNaN(t)) {
+        if (typeof t === "number" && !isNaN(t) && now >= seekGraceUntil) {
           // Reloj rápido para las letras (a 60 fps se interpola entre muestras)
           feedPlaybackClock(t, state === YTS?.PLAYING, true);
           if (Math.abs(t - lastTime) > 0.05) {
@@ -1240,6 +1251,23 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   const instanceId = useRef<string>(reactInstanceId);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isBlockedByPlayerModal = usePlayerStore(
+    (s) =>
+      s.isSidebarOpen ||
+      s.isEqualizerOpen ||
+      s.isShortcutsModalOpen ||
+      s.isSessionStatsOpen ||
+      s.isCommandPaletteOpen ||
+      s.isProfileModalOpen ||
+      s.isAdminModalOpen
+  );
+  const isBlockedByAestheticOverlay = useAestheticStore(
+    (s) => s.isSpotifyHubOpen || s.isCollectionOpen || s.isCoverFlowOpen
+  );
+  // Solo Modo Cine (zIndex >= 80) permanece por encima de otros overlays; los slots embebidos
+  // (Letras / MiniPlayer) ceden limpiamente al abrir Catálogo, Colección, Biblioteca o Ajustes.
+  const isOccludedByOverlay = zIndex < 80 && (isBlockedByPlayerModal || isBlockedByAestheticOverlay);
+
   const videoId =
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
@@ -1272,7 +1300,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */
   useEffect(() => {
     const holderId = instanceId.current;
-    if (!isYT || !showVideoInPlayer) {
+    if (!isYT || !showVideoInPlayer || isOccludedByOverlay) {
       if (activeHolders.delete(holderId)) {
         applyTopHolder();
       }
@@ -1287,11 +1315,16 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
       if (!document.hidden) sync();
     }, SLOT_FALLBACK_INTERVAL_MS);
 
-    // 3. ResizeObserver para cambios de tamaño responsivos sin coste en CPU
+    // 3. ResizeObserver debounced (evita redimensionar el iframe 30 veces en transiciones CSS)
     let ro: ResizeObserver | null = null;
+    let roTimer: ReturnType<typeof setTimeout> | null = null;
     if (typeof ResizeObserver !== "undefined" && slotRef.current) {
       ro = new ResizeObserver(() => {
-        sync();
+        if (roTimer) clearTimeout(roTimer);
+        roTimer = setTimeout(() => {
+          roTimer = null;
+          sync();
+        }, 90);
       });
       ro.observe(slotRef.current);
     }
@@ -1309,6 +1342,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
 
     return () => {
       window.clearInterval(fallbackTimer);
+      if (roTimer) clearTimeout(roTimer);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
@@ -1318,7 +1352,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
         applyTopHolder();
       }
     };
-  }, [isYT, showVideoInPlayer, sync]);
+  }, [isYT, showVideoInPlayer, isOccludedByOverlay, sync]);
 
   if (!isYT) return null;
 

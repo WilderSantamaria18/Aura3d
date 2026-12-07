@@ -1121,7 +1121,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: -24, scale: 0.96 }}
                 transition={{ duration: 0.42, ease: IOS_EASE.out }}
-                className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
+                className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none ${
                   isInlineVideoActive
                     ? 'w-[440px] lg:w-[580px] xl:w-[700px] 2xl:w-[780px]'
                     : 'w-[290px] lg:w-[350px] xl:w-[400px]'

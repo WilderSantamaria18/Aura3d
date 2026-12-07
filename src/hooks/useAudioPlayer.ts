@@ -197,11 +197,25 @@ export const useAudioPlayerActions = () => {
 
   const seek = useCallback(
     (seconds: number) => {
-      audioEngine.seek(seconds);
-      feedPlaybackClock(seconds, usePlayerStore.getState().isPlaying, true);
-      setCurrentTime(seconds);
-      if (usePlayerStore.getState().currentTrack?.isIframePlayback) {
-        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds } }));
+      const state = usePlayerStore.getState();
+      const maxDur = state.duration > 0 ? state.duration : Number.POSITIVE_INFINITY;
+      const clamped = Math.max(0, Math.min(seconds, maxDur));
+      const track = state.currentTrack;
+      const isYouTubeTrack = Boolean(
+        track &&
+          (track.isIframePlayback ||
+            track.sourceType === 'youtube' ||
+            track.youtubeId ||
+            track.id?.startsWith('yt_'))
+      );
+
+      if (!isYouTubeTrack) {
+        audioEngine.seek(clamped);
+      }
+      feedPlaybackClock(clamped, state.isPlaying, true);
+      setCurrentTime(clamped);
+      if (isYouTubeTrack) {
+        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: clamped } }));
       }
     },
     [setCurrentTime]

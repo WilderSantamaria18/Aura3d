@@ -746,7 +746,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <div className="flex-1 w-full max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-center gap-6 lg:gap-14 min-h-0 overflow-hidden z-20 my-auto">
           {/* Left Column: Holographic 3D Album Sleeve OR Inline 16:9 Video in-place (md+) */}
           <div
-            className={`hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none transition-[width] duration-300 ease-out ${
+            className={`hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none ${
               isInlineVideoActive
                 ? 'w-[360px] lg:w-[460px] xl:w-[540px]'
                 : 'w-[300px] lg:w-[380px] xl:w-[440px]'
