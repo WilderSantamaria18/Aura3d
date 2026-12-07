@@ -24,6 +24,7 @@ import {
   BookmarkPlus,
 } from 'lucide-react';
 import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
+import { streamingPrefsService } from '../../services/streamingPrefsService';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -184,6 +185,13 @@ export const PlaylistSidebar: React.FC = () => {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [offlineTracks, setOfflineTracks] = useState<OfflineTrackMeta[]>([]);
   const [queueSavedFlash, setQueueSavedFlash] = useState(false);
+  const [offlineOnly, setOfflineOnly] = useState<boolean>(() => streamingPrefsService.get().offlineOnly);
+
+  useEffect(() => {
+    return streamingPrefsService.subscribe(() => {
+      setOfflineOnly(streamingPrefsService.get().offlineOnly);
+    });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -689,6 +697,18 @@ export const PlaylistSidebar: React.FC = () => {
               {/* TAB 1: QUEUE */}
               {activeTab === 'queue' && (
                 <div className="space-y-2">
+                  {offlineOnly && (
+                    <div className="rounded-2xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
+                      <span>Modo Solo Offline activo</span>
+                      <button
+                        type="button"
+                        onClick={() => streamingPrefsService.setOfflineOnly(false)}
+                        className="underline font-semibold cursor-pointer hover:text-white"
+                      >
+                        Desactivar
+                      </button>
+                    </div>
+                  )}
                   {/* Barra de origen Spotify en vivo vs Cola local */}
                   {isSpotifyConnected && (
                     <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">

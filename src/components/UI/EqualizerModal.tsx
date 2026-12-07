@@ -26,6 +26,8 @@ import {
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { skipSilenceService } from '../../services/skipSilenceService';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
+import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
+import i18n, { SUPPORTED_LANGUAGES, changeLanguage, type SupportedLocale } from '../../i18n';
 import { useShallow } from 'zustand/react/shallow';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
@@ -219,6 +221,8 @@ export const EqualizerModal: React.FC = () => {
   const [activeFxPreset, setActiveFxPreset] = useState<'normal' | 'slowed' | 'nightcore' | 'vaporwave'>('normal');
   const [skipSilenceEnabled, setSkipSilenceEnabled] = useState<boolean>(() => skipSilenceService.isEnabled());
   const [glassSettings, setGlassSettings] = useState(() => glassAppearanceService.get());
+  const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
+  const [currentLang, setCurrentLang] = useState<SupportedLocale>(() => (i18n.language?.slice(0, 2) as SupportedLocale) || 'es');
   const previousGainsRef = useRef<number[]>(eqBands.map((b) => b.gain));
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -232,10 +236,14 @@ export const EqualizerModal: React.FC = () => {
     const unsubGlass = glassAppearanceService.subscribe(() => {
       setGlassSettings(glassAppearanceService.get());
     });
+    const unsubStream = streamingPrefsService.subscribe(() => {
+      setStreamingPrefs(streamingPrefsService.get());
+    });
     return () => {
       unsubSleep();
       unsubSilence();
       unsubGlass();
+      unsubStream();
     };
   }, []);
 
@@ -1311,6 +1319,48 @@ export const EqualizerModal: React.FC = () => {
                   )}
                 </div>
               </div>
+
+              {/* Calidad de Streaming adaptable a la red + Modo Solo Offline */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">Calidad de Streaming &amp; Offline</span>
+                  <span className="text-[10.5px] text-white/50">Adaptable a tu conexión</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      ['auto', 'Automática'],
+                      ['high', 'Alta (HD)'],
+                      ['saver', 'Ahorro datos'],
+                    ] as ReadonlyArray<[StreamingQualityMode, string]>
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => streamingPrefsService.setQualityMode(id)}
+                      className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                        streamingPrefs.qualityMode === id
+                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => streamingPrefsService.setOfflineOnly(!streamingPrefs.offlineOnly)}
+                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                      streamingPrefs.offlineOnly
+                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                    }`}
+                    title="Filtra la cola para reproducir únicamente pistas locales en caché"
+                  >
+                    Modo Solo Offline
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1416,6 +1466,36 @@ export const EqualizerModal: React.FC = () => {
                 >
                   Fondo Canvas (Video)
                 </button>
+              </div>
+
+              {/* Selector de idioma de la interfaz (8 idiomas estilo Square) */}
+              <div className="pt-3 border-t border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">Idioma de la Interfaz</span>
+                  <span className="text-[10.5px] text-white/50">
+                    {SUPPORTED_LANGUAGES.find((l) => l.id === currentLang)?.native || 'Español'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SUPPORTED_LANGUAGES.map((lang) => (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() => {
+                        changeLanguage(lang.id);
+                        setCurrentLang(lang.id);
+                      }}
+                      className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                        currentLang === lang.id
+                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
+                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
+                      }`}
+                      title={lang.native}
+                    >
+                      {lang.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}

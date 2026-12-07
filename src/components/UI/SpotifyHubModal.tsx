@@ -10,6 +10,10 @@ import {
   Music,
   Pin,
   Play,
+  Plus,
+  Pencil,
+  Trash2,
+  Link2,
   Radio,
   RefreshCw,
   Search,
@@ -100,7 +104,7 @@ export const SpotifyHubModal: React.FC = () => {
       setQueue: s.setQueue,
     }))
   );
-  const { loadYouTubeTrack } = useAudioPlayerActions();
+  const { loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
 
   const {
     isSpotifyConnected,
@@ -145,6 +149,88 @@ export const SpotifyHubModal: React.FC = () => {
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedIds());
   const [discoverTracks, setDiscoverTracks] = useState<Track[]>([]);
   const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
+  const [isMutatingPlaylist, setIsMutatingPlaylist] = useState(false);
+
+  const getBackendUrl = () =>
+    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+    (typeof window !== 'undefined'
+      ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+      : 'http://localhost:4000');
+
+  const getAuthHeaders = (): Record<string, string> => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('aura3d_auth_token') : null;
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
+
+  const handleCreateSpotifyPlaylist = async () => {
+    const name = window.prompt('Nombre de la nueva playlist en Spotify:');
+    if (!name || !name.trim()) return;
+    setIsMutatingPlaylist(true);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      if (res.ok) {
+        await refreshSpotifyPlaylists();
+      }
+    } finally {
+      setIsMutatingPlaylist(false);
+    }
+  };
+
+  const handleRenameSpotifyPlaylist = async (playlistId: string, currentName: string) => {
+    const nextName = window.prompt('Nuevo nombre para la playlist:', currentName);
+    if (!nextName || !nextName.trim() || nextName.trim() === currentName) return;
+    setIsMutatingPlaylist(true);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(playlistId)}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ name: nextName.trim() }),
+      });
+      if (res.ok) {
+        await refreshSpotifyPlaylists();
+      }
+    } finally {
+      setIsMutatingPlaylist(false);
+    }
+  };
+
+  const handleDeleteSpotifyPlaylist = async (playlistId: string, currentName: string) => {
+    if (!window.confirm(`¿Eliminar / dejar de seguir "${currentName}" de tu biblioteca de Spotify?`)) return;
+    setIsMutatingPlaylist(true);
+    try {
+      const res = await fetch(`${getBackendUrl()}/api/spotify/playlists/${encodeURIComponent(playlistId)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setCenterIdx(0);
+        await refreshSpotifyPlaylists();
+      }
+    } finally {
+      setIsMutatingPlaylist(false);
+    }
+  };
+
+  const handleImportYouTubePlaylistUrl = () => {
+    const raw = window.prompt('Pega un enlace de playlist de YouTube o YouTube Music:');
+    if (!raw) return;
+    const match = raw.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+    const listId = match?.[1] || (raw.trim().length > 10 ? raw.trim() : '');
+    if (!listId) return;
+    void loadYouTubePlaylist(listId, 'Playlist de YouTube Music', 'YouTube Music').then(() => {
+      setSpotifyHubOpen(false);
+    });
+  };
 
   const togglePinCard = useCallback((id: string) => {
     setPinnedIds((prev) => {
@@ -762,6 +848,53 @@ export const SpotifyHubModal: React.FC = () => {
                             <Pin className="w-4 h-4" />
                           </button>
 
+                          {centeredCard.kind === 'playlists' && isSpotifyConnected && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isMutatingPlaylist}
+                                onClick={() => void handleCreateSpotifyPlaylist()}
+                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
+                                title="Crear nueva playlist en Spotify"
+                                aria-label="Crear playlist en Spotify"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isMutatingPlaylist}
+                                onClick={() => void handleRenameSpotifyPlaylist(centeredCard.id, centeredCard.title)}
+                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer disabled:opacity-40"
+                                title="Renombrar esta playlist en Spotify"
+                                aria-label="Renombrar playlist"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isMutatingPlaylist}
+                                onClick={() => void handleDeleteSpotifyPlaylist(centeredCard.id, centeredCard.title)}
+                                className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-rose-300 border border-white/15 cursor-pointer disabled:opacity-40"
+                                title="Eliminar playlist de tu biblioteca de Spotify"
+                                aria-label="Eliminar playlist"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+
+                          {(centeredCard.kind === 'charts' || centeredCard.kind === 'moods') && (
+                            <button
+                              type="button"
+                              onClick={handleImportYouTubePlaylistUrl}
+                              className="w-10 h-10 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white border border-white/15 cursor-pointer"
+                              title="Importar playlist de YouTube Music por enlace"
+                              aria-label="Importar playlist de YouTube Music"
+                            >
+                              <Link2 className="w-4 h-4" />
+                            </button>
+                          )}
+
                           {centeredCard.hasMixTransitions && (
                             <button
                               type="button"
@@ -851,6 +984,45 @@ export const SpotifyHubModal: React.FC = () => {
                         />
                       );
                     })
+                  )}
+
+                  {/* Playlists / Mixes similares al final de la lista (estilo Square) */}
+                  {cards.length > 1 && !isLoadingTracks && (
+                    <div className="pt-4 mt-3 border-t border-white/[0.08] space-y-2 pb-2">
+                      <span className="text-[10.5px] font-mono uppercase tracking-wider text-white/45 px-1 block">
+                        Similares para seguir escuchando
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {cards
+                          .map((c, cIdx) => ({ card: c, idx: cIdx }))
+                          .filter(({ idx }) => idx !== safeIdx)
+                          .slice(0, 4)
+                          .map(({ card, idx }) => (
+                            <button
+                              key={`sim_${card.id}`}
+                              type="button"
+                              onClick={() => goTo(idx)}
+                              className="flex items-center gap-2.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.10] border border-white/[0.08] text-left transition-colors cursor-pointer"
+                            >
+                              {card.coverUrl ? (
+                                <img
+                                  src={card.coverUrl}
+                                  alt={card.title}
+                                  className="w-9 h-9 rounded-xl object-cover shrink-0"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
+                                  <Disc3 className="w-4 h-4 text-white/60" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-white truncate">{card.title}</p>
+                                <p className="text-[10px] text-white/50 truncate">{card.subtitle}</p>
+                              </div>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

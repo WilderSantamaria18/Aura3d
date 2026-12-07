@@ -11,6 +11,7 @@ import { LiquifyCoverArt } from './LiquifyCoverArt';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
+import { TrackCreditsModal } from '../UI/TrackCreditsModal';
 
 /**
  * Controles de la cápsula inferior.
@@ -78,6 +79,7 @@ export const Controls: React.FC = React.memo(() => {
   } = useSpotifyPlayer();
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
+  const [isCreditsOpen, setIsCreditsOpen] = useState(false);
 
   // Insignia de calidad en vivo estilo Square
   const qualityBadge = (() => {
@@ -256,9 +258,17 @@ export const Controls: React.FC = React.memo(() => {
         />
 
         <div className="flex-1 min-w-0">
-          <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight">
-            {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
-          </h4>
+          <button
+            type="button"
+            onClick={() => currentTrack && setIsCreditsOpen(true)}
+            disabled={!currentTrack}
+            className="block max-w-full text-left cursor-pointer disabled:cursor-default group/title"
+            title={currentTrack ? 'Ver créditos y fecha de lanzamiento' : undefined}
+          >
+            <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight group-hover/title:underline decoration-white/40 underline-offset-2">
+              {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
+            </h4>
+          </button>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
             <p className="font-editorial-serif italic text-white/70 text-[13.5px] truncate leading-tight">
               {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
@@ -428,6 +438,7 @@ export const Controls: React.FC = React.memo(() => {
           </button>
         </div>
       </div>
+      <TrackCreditsModal track={isCreditsOpen ? currentTrack : null} onClose={() => setIsCreditsOpen(false)} />
     </div>
   );
 });

@@ -2348,6 +2348,151 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
 });
 
 /**
+ * POST /api/spotify/playlists — Crear una nueva playlist en Spotify
+ */
+app.post('/api/spotify/playlists', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const name = String(req.body?.name || '').trim().slice(0, 100);
+  const description = String(req.body?.description || 'Creada desde Aura3D').trim().slice(0, 200);
+  if (!name) return res.status(400).json({ error: 'Nombre requerido' });
+
+  const created = await spotifyApiRequest(userId, '/me/playlists', {
+    method: 'POST',
+    body: JSON.stringify({ name, description, public: false }),
+  });
+  if (created.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sin permisos de playlist' });
+  }
+  if (!created.ok) {
+    return res.status(created.status || 500).json({ error: created.data?.error?.message || 'No se pudo crear la playlist' });
+  }
+  spotifyPlaylistsCache.delete(userId);
+  return res.status(201).json({
+    playlist: {
+      id: created.data?.id,
+      name: created.data?.name || name,
+      description: created.data?.description || description,
+      uri: created.data?.uri || `spotify:playlist:${created.data?.id}`,
+      coverUrl: created.data?.images?.[0]?.url || '',
+      total: 0,
+      hasMixTransitions: false,
+    },
+  });
+});
+
+/**
+ * PUT /api/spotify/playlists/:playlistId — Renombrar playlist en Spotify
+ */
+app.put('/api/spotify/playlists/:playlistId', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const playlistId = String(req.params.playlistId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const name = String(req.body?.name || '').trim().slice(0, 100);
+  if (!playlistId || !name) return res.status(400).json({ error: 'Datos inválidos' });
+
+  const updated = await spotifyApiRequest(userId, `/playlists/${playlistId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  });
+  if (!updated.ok) {
+    return res.status(updated.status || 500).json({ error: 'No se pudo renombrar la playlist' });
+  }
+  spotifyPlaylistsCache.delete(userId);
+  return res.json({ ok: true, id: playlistId, name });
+});
+
+/**
+ * DELETE /api/spotify/playlists/:playlistId — Eliminar / dejar de seguir playlist en Spotify
+ */
+app.delete('/api/spotify/playlists/:playlistId', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const playlistId = String(req.params.playlistId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!playlistId) return res.status(400).json({ error: 'playlistId inválido' });
+
+  const removed = await spotifyApiRequest(userId, `/playlists/${playlistId}/followers`, {
+    method: 'DELETE',
+  });
+  if (!removed.ok) {
+    return res.status(removed.status || 500).json({ error: 'No se pudo eliminar la playlist' });
+  }
+  spotifyPlaylistsCache.delete(userId);
+  return res.json({ ok: true, id: playlistId });
+});
+
+/**
+ * GET /api/music/credits — Créditos y fecha exacta de lanzamiento vía MusicBrainz (estilo Square)
+ */
+const musicCreditsCache = new Map();
+app.get(['/api/music/credits', '/music/credits'], async (req, res) => {
+  const artist = String(req.query.artist || '').trim();
+  const title = String(req.query.title || '').trim();
+  if (!title) return res.status(400).json({ error: 'title requerido' });
+
+  const key = `${artist.toLowerCase()}::${title.toLowerCase()}`;
+  const cached = musicCreditsCache.get(key);
+  if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const cleanTitle = title.replace(/\s*[\(\[].*?[\)\]]\s*/g, ' ').trim();
+    const cleanArtist = artist.split(',')[0]?.trim() || '';
+    const q = cleanArtist
+      ? `recording:"${cleanTitle}" AND artist:"${cleanArtist}"`
+      : `recording:"${cleanTitle}"`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const mbRes = await fetch(
+        `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(q)}&fmt=json&limit=3`,
+        {
+          headers: { 'User-Agent': 'Aura3D/2.0 (https://aura3d-sand.vercel.app)' },
+          signal: ctrl.signal,
+        }
+      );
+      if (!mbRes.ok) {
+        return res.json({ found: false, title, artist });
+      }
+      const data = await mbRes.json();
+      const rec = Array.isArray(data?.recordings) ? data.recordings[0] : null;
+      if (!rec) {
+        return res.json({ found: false, title, artist });
+      }
+      const firstRelease = Array.isArray(rec.releases) ? rec.releases[0] : null;
+      const performers = Array.isArray(rec['artist-credit'])
+        ? rec['artist-credit'].map((c) => c?.name || c?.artist?.name).filter(Boolean)
+        : [artist].filter(Boolean);
+      const genres = Array.isArray(rec.tags)
+        ? rec.tags
+            .sort((a, b) => (b.count || 0) - (a.count || 0))
+            .slice(0, 4)
+            .map((t) => t.name)
+        : [];
+      const payload = {
+        found: true,
+        title: rec.title || title,
+        artist: performers.join(', ') || artist,
+        performers,
+        album: firstRelease?.title || '',
+        releaseDate: rec['first-release-date'] || firstRelease?.date || '',
+        country: firstRelease?.country || '',
+        genres,
+        isrc: Array.isArray(rec.isrcs) ? rec.isrcs[0] || '' : '',
+      };
+      if (musicCreditsCache.size >= 200) {
+        const oldest = musicCreditsCache.keys().next().value;
+        if (oldest) musicCreditsCache.delete(oldest);
+      }
+      musicCreditsCache.set(key, { ts: Date.now(), payload });
+      return res.json(payload);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return res.json({ found: false, title, artist });
+  }
+});
+
+/**
  * GET /api/spotify/profile
  * Perfil del usuario conectado (detecta cuenta Premium para habilitar Spotify AI DJ)
  */
