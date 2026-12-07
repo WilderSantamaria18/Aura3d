@@ -44,6 +44,7 @@ import { FullscreenControls } from './FullscreenControls';
 import { LyricsSettingsModal } from './LyricsSettingsModal';
 import { PlaceholderLines } from './PlaceholderLines';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
+import { translateLyricLines } from '../../services/lyricsTranslationService';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
@@ -490,6 +491,30 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   // ── Romanization & Furigana Cache ────────────────────────────────────────
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
   const romanizedRequestedRef = useRef<Set<string>>(new Set());
+
+  // ── Live Translation (estilo Lelonio/Square) ─────────────────────────────
+  const [showTranslation, setShowTranslation] = useState<boolean>(false);
+  const [translatedLines, setTranslatedLines] = useState<string[]>([]);
+  const [isTranslating, setIsTranslating] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!showTranslation || !lyrics.length) {
+      setTranslatedLines([]);
+      setIsTranslating(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setIsTranslating(true);
+    const texts = lyrics.map((l) => l.text || '');
+    translateLyricLines(texts, 'es', ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setTranslatedLines(res);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setIsTranslating(false);
+      });
+    return () => ctrl.abort();
+  }, [showTranslation, lyrics]);
 
   useEffect(() => {
     if (romanizationMode === 'off' || !lyrics.length) return;
@@ -939,6 +964,12 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                         {(isActive || distance <= 2) && romanizationMode === 'romaji' && romanizedMap[index]?.romanized && (
                           <p className={`text-center md:text-left font-editorial-serif italic tracking-normal mt-1.5 transition-opacity duration-300 ${isActive ? 'text-base sm:text-xl text-white/80' : 'text-sm sm:text-base text-white/45'}`}>
                             {romanizedMap[index].romanized}
+                          </p>
+                        )}
+                        {/* Live Translated Subtitle (estilo Square) */}
+                        {showTranslation && translatedLines[index] && translatedLines[index].toLowerCase() !== (line.text || '').trim().toLowerCase() && (
+                          <p className={`text-center md:text-left font-normal tracking-normal mt-1 transition-opacity duration-300 ${isActive ? 'text-sm sm:text-lg text-cyan-200/85' : 'text-xs sm:text-sm text-white/45'}`}>
+                            {translatedLines[index]}
                           </p>
                         )}
                       </div>
@@ -1514,6 +1545,11 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                                   {romanizedMap[index].romanized}
                                 </span>
                               )}
+                              {showTranslation && translatedLines[index] && translatedLines[index].toLowerCase() !== (line.text || '').trim().toLowerCase() && (
+                                <span className="text-[12px] text-cyan-200/80 tracking-normal block mt-0.5">
+                                  {translatedLines[index]}
+                                </span>
+                              )}
                             </div>
 
                             {/* Copy verse + Timestamp */}
@@ -1607,6 +1643,20 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 +
               </button>
             </div>
+
+            {/* 1-click Live Translation toggle (estilo Square) */}
+            <button
+              type="button"
+              onClick={() => setShowTranslation((prev) => !prev)}
+              title={showTranslation ? 'Ocultar traducción al español' : 'Traducir letra al español debajo de cada línea'}
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold transition-colors cursor-pointer ios-press ${
+                showTranslation
+                  ? 'ios-pill-active'
+                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white/70 hover:text-white border border-white/10'
+              }`}
+            >
+              {isTranslating ? '...' : 'ES'}
+            </button>
 
             {/* 1-click Romanization toggle */}
             <button

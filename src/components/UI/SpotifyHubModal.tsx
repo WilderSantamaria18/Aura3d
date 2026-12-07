@@ -4,10 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Disc3,
+  Flame,
   ListMusic,
   Loader2,
   Music,
+  Pin,
   Play,
+  Radio,
   RefreshCw,
   Search,
   User,
@@ -16,6 +19,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import {
   useSpotifyPlayer,
   type SpotifyArtistSummary,
@@ -28,7 +32,42 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { TrackItem } from './TrackItem';
 import type { Track } from '../../types/audio';
 
-type HubMode = 'albums' | 'playlists' | 'artists';
+type HubMode = 'albums' | 'playlists' | 'artists' | 'charts' | 'moods';
+
+const PINNED_HUB_KEY = 'aura3d_pinned_hub_cards_v1';
+function loadPinnedIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(PINNED_HUB_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+interface DiscoverCategory {
+  id: string;
+  title: string;
+  subtitle: string;
+  query: string;
+}
+
+const DEFAULT_CHARTS: DiscoverCategory[] = [
+  { id: 'global-top', title: 'Top Global 2026', subtitle: 'Éxitos mundiales del momento', query: '' },
+  { id: 'latin-top', title: 'Top Latino & Urbano', subtitle: 'Lo más escuchado en español', query: '' },
+  { id: 'new-releases', title: 'Novedades de la Semana', subtitle: 'Estrenos recién salidos', query: '' },
+  { id: 'viral-pop', title: 'Viral Pop & Indie', subtitle: 'Tendencias en streaming', query: '' },
+];
+
+const DEFAULT_MOODS: DiscoverCategory[] = [
+  { id: 'chill', title: 'Chill & Lo-Fi', subtitle: 'Beats suaves para relajarte', query: '' },
+  { id: 'focus', title: 'Deep Focus & Ambient', subtitle: 'Concentración sin distracciones', query: '' },
+  { id: 'workout', title: 'Workout & Energía', subtitle: 'Ritmo alto para entrenar', query: '' },
+  { id: 'party', title: 'Party & Club Mix', subtitle: 'Electrónica y dancefloor', query: '' },
+  { id: 'synthwave', title: 'Night Drive Synthwave', subtitle: 'Retrowave y neón nocturno', query: '' },
+  { id: 'acoustic', title: 'Acústico & Café', subtitle: 'Guitarras y voces íntimas', query: '' },
+];
 
 interface HubCard {
   id: string;
@@ -52,14 +91,16 @@ export const SpotifyHubModal: React.FC = () => {
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
   const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
 
-  const { currentTrack, isPlaying, favorites, toggleFavorite } = usePlayerStore(
+  const { currentTrack, isPlaying, favorites, toggleFavorite, setQueue } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
       favorites: s.favorites,
       toggleFavorite: s.toggleFavorite,
+      setQueue: s.setQueue,
     }))
   );
+  const { loadYouTubeTrack } = useAudioPlayerActions();
 
   const {
     isSpotifyConnected,
@@ -89,7 +130,7 @@ export const SpotifyHubModal: React.FC = () => {
 
   const palette = useChameleonPalette();
 
-  const [mode, setMode] = useState<HubMode>('albums');
+  const [mode, setMode] = useState<HubMode>(() => (isSpotifyConnected ? 'albums' : 'charts'));
   const [centerIdx, setCenterIdx] = useState(0);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 280);
@@ -99,6 +140,23 @@ export const SpotifyHubModal: React.FC = () => {
   const [artistTracks, setArtistTracks] = useState<Track[]>([]);
   const [isLoadingArtistTracks, setIsLoadingArtistTracks] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+
+  // Descubrimiento (Charts / Moods) + Pinned Favorites estilo Square
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedIds());
+  const [discoverTracks, setDiscoverTracks] = useState<Track[]>([]);
+  const [isLoadingDiscover, setIsLoadingDiscover] = useState(false);
+
+  const togglePinCard = useCallback((id: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev].slice(0, 20);
+      try {
+        localStorage.setItem(PINNED_HUB_KEY, JSON.stringify(next));
+      } catch {
+        /* ignorar */
+      }
+      return next;
+    });
+  }, []);
 
   const wheelLockRef = useRef(0);
 
@@ -161,13 +219,28 @@ export const SpotifyHubModal: React.FC = () => {
       }));
     }
 
+    if (mode === 'charts' || mode === 'moods') {
+      const defs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
+      const list: HubCard[] = defs
+        .filter((d) => !q || d.title.toLowerCase().includes(q) || d.subtitle.toLowerCase().includes(q))
+        .map((d) => ({
+          id: `${mode}:${d.id}`,
+          kind: mode,
+          title: d.title,
+          subtitle: d.subtitle,
+          coverUrl: discoverTracks[0]?.coverUrl || currentTrack?.coverUrl || '',
+          uri: `discover:${mode}:${d.id}`,
+        }));
+      return [...list].sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
+    }
+
     if (mode === 'playlists') {
       const source = q.length >= 2 && searchedPlaylists.length > 0 ? searchedPlaylists : spotifyPlaylists;
       const filtered =
         q && searchedPlaylists.length === 0
           ? source.filter((p) => p.name.toLowerCase().includes(q))
           : source;
-      return filtered.map((p) => ({
+      const mapped: HubCard[] = filtered.map((p) => ({
         id: p.id,
         kind: 'playlists',
         title: p.name,
@@ -177,6 +250,7 @@ export const SpotifyHubModal: React.FC = () => {
         total: p.total,
         hasMixTransitions: p.hasMixTransitions,
       }));
+      return mapped.sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
     }
 
     // Artistas: buscados en Spotify o derivados de los álbumes guardados
@@ -207,7 +281,7 @@ export const SpotifyHubModal: React.FC = () => {
       });
     }
     return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists]);
+  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, searchedPlaylists, searchedArtists, pinnedIds, discoverTracks, currentTrack?.coverUrl]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -222,7 +296,51 @@ export const SpotifyHubModal: React.FC = () => {
 
   // Cargar automáticamente las canciones del elemento centrado en el Cover Flow 3D
   useEffect(() => {
-    if (!isSpotifyHubOpen || !isSpotifyConnected || !centeredCard) return;
+    if (!isSpotifyHubOpen || !centeredCard) return;
+
+    // Descubrimiento YouTube (Novedades / Moods): funciona con o sin Spotify
+    if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
+      const categoryId = centeredCard.id.split(':')[1] || '';
+      let cancelled = false;
+      setIsLoadingDiscover(true);
+      const backendUrl =
+        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+        (typeof window !== 'undefined'
+          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+          : 'http://localhost:4000');
+      fetch(
+        `${backendUrl}/api/youtube/discover?section=${centeredCard.kind}&id=${encodeURIComponent(categoryId)}`
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const items = Array.isArray(data?.tracks) ? data.tracks : [];
+          const mapped: Track[] = items.map(
+            (v: { id: string; title: string; artist: string; duration: number; thumbnail: string }) => ({
+              id: `yt_${v.id}`,
+              youtubeId: v.id,
+              title: v.title,
+              artist: v.artist,
+              album: centeredCard.title,
+              duration: v.duration || 0,
+              coverUrl: v.thumbnail,
+              sourceType: 'youtube',
+            })
+          );
+          setDiscoverTracks(mapped);
+        })
+        .catch(() => {
+          if (!cancelled) setDiscoverTracks([]);
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingDiscover(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!isSpotifyConnected) return;
 
     if (centeredCard.kind === 'albums') {
       if (activeSpotifyAlbumId !== centeredCard.id) {
@@ -293,22 +411,37 @@ export const SpotifyHubModal: React.FC = () => {
 
   const displayedTracks: Track[] = useMemo(() => {
     if (!centeredCard) return [];
+    if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') return discoverTracks;
     if (centeredCard.kind === 'albums') return spotifyAlbumTracks;
     if (centeredCard.kind === 'playlists') return spotifyPlaylistTracks;
     return artistTracks;
-  }, [centeredCard, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
+  }, [centeredCard, discoverTracks, spotifyAlbumTracks, spotifyPlaylistTracks, artistTracks]);
 
   const isLoadingTracks =
-    centeredCard?.kind === 'albums'
-      ? isLoadingSpotifyAlbumTracks
-      : centeredCard?.kind === 'playlists'
-        ? isLoadingSpotifyPlaylistTracks
-        : isLoadingArtistTracks;
+    centeredCard?.kind === 'charts' || centeredCard?.kind === 'moods'
+      ? isLoadingDiscover
+      : centeredCard?.kind === 'albums'
+        ? isLoadingSpotifyAlbumTracks
+        : centeredCard?.kind === 'playlists'
+          ? isLoadingSpotifyPlaylistTracks
+          : isLoadingArtistTracks;
 
   const isFav = (id: string) => favorites.some((f) => f.id === id);
 
   const handlePlayCentered = () => {
     if (!centeredCard) return;
+    if (centeredCard.kind === 'charts' || centeredCard.kind === 'moods') {
+      const first = displayedTracks[0];
+      if (first?.youtubeId) {
+        setQueue(displayedTracks, 0);
+        void loadYouTubeTrack(first.youtubeId, {
+          title: first.title,
+          artist: first.artist,
+          thumbnail: first.coverUrl,
+        });
+      }
+      return;
+    }
     if (centeredCard.kind === 'albums') {
       void playSpotifyAlbum(centeredCard.uri);
       return;
@@ -351,13 +484,15 @@ export const SpotifyHubModal: React.FC = () => {
 
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Selector Segmentado: Álbumes · Playlists · Artistas */}
-            <div className="ios-glass-chrome rounded-full p-1 flex items-center gap-1">
+            {/* Selector Segmentado: Álbumes · Playlists · Artistas · Novedades · Moods */}
+            <div className="ios-glass-chrome rounded-full p-1 flex items-center gap-1 overflow-x-auto max-w-full">
               {(
                 [
                   ['albums', 'Álbumes', Disc3],
                   ['playlists', 'Playlists', ListMusic],
                   ['artists', 'Artistas', User],
+                  ['charts', 'Novedades', Flame],
+                  ['moods', 'Moods', Radio],
                 ] as const
               ).map(([id, label, Icon]) => {
                 const active = mode === id;
@@ -463,7 +598,7 @@ export const SpotifyHubModal: React.FC = () => {
           </header>
 
           {/* Cuerpo principal */}
-          {!isSpotifyConnected ? (
+          {!isSpotifyConnected && mode !== 'charts' && mode !== 'moods' ? (
             <div className="relative z-20 flex-1 flex items-center justify-center px-6">
               <div className="ios-glass-sheet rounded-[28px] p-8 max-w-md text-center space-y-4">
                 <Disc3 className="w-11 h-11 text-[#1DB954] mx-auto" />
@@ -613,6 +748,20 @@ export const SpotifyHubModal: React.FC = () => {
                             <span>Reproducir</span>
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => togglePinCard(centeredCard.id)}
+                            className={`w-10 h-10 rounded-full ios-press flex items-center justify-center border transition-all cursor-pointer ${
+                              pinnedIds.includes(centeredCard.id)
+                                ? 'bg-amber-400/20 text-amber-200 border-amber-300/40'
+                                : 'ios-glass-tile text-white/75 hover:text-white border-white/15'
+                            }`}
+                            title={pinnedIds.includes(centeredCard.id) ? 'Quitar fijado' : 'Fijar favorito al inicio'}
+                            aria-label="Fijar favorito"
+                          >
+                            <Pin className="w-4 h-4" />
+                          </button>
+
                           {centeredCard.hasMixTransitions && (
                             <button
                               type="button"
@@ -679,6 +828,15 @@ export const SpotifyHubModal: React.FC = () => {
                           isPlaying={isPlaying && isActive}
                           isFavorite={isFav(track.id)}
                           onPlay={() => {
+                            if (track.sourceType === 'youtube' && track.youtubeId) {
+                              setQueue(displayedTracks, idx);
+                              void loadYouTubeTrack(track.youtubeId, {
+                                title: track.title,
+                                artist: track.artist,
+                                thumbnail: track.coverUrl,
+                              });
+                              return;
+                            }
                             const orderedUris = displayedTracks
                               .slice(idx)
                               .map((t) => t.spotifyUri || t.id)

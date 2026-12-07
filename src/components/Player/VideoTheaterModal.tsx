@@ -23,6 +23,7 @@ import {
   ExternalLink,
   RotateCw,
   AlignLeft,
+  PictureInPicture2,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
@@ -81,6 +82,46 @@ export const VideoTheaterModal: React.FC = () => {
       }, 320);
     }
   }, [setVideoTheaterOpen, spotifyPlay, spotifySeek]);
+
+  // Picture-in-Picture (PiP) flotante estilo Lelonio/Square
+  const handleOpenPiP = useCallback(async () => {
+    const ytId = currentTrack?.youtubeId;
+    if (!ytId) return;
+    const startSec = Math.max(0, Math.floor(usePlayerStore.getState().currentTime || 0));
+    const embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}?autoplay=1&start=${startSec}&rel=0&modestbranding=1`;
+
+    window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+    usePlayerStore.getState().setIsPlaying(false);
+
+    const docPip = (window as unknown as {
+      documentPictureInPicture?: {
+        requestWindow: (opts: { width: number; height: number }) => Promise<Window>;
+      };
+    }).documentPictureInPicture;
+
+    if (docPip) {
+      try {
+        const pipWin = await docPip.requestWindow({ width: 480, height: 270 });
+        pipWin.document.body.style.margin = '0';
+        pipWin.document.body.style.background = '#000';
+        const iframe = pipWin.document.createElement('iframe');
+        iframe.src = embedUrl;
+        iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
+        iframe.allowFullscreen = true;
+        iframe.style.width = '100vw';
+        iframe.style.height = '100vh';
+        iframe.style.border = '0';
+        pipWin.document.body.appendChild(iframe);
+        setVideoTheaterOpen(false);
+        return;
+      } catch {
+        /* fallback a ventana emergente compacta */
+      }
+    }
+
+    window.open(embedUrl, 'aura3d_pip_video', 'width=480,height=270,resizable=yes');
+    setVideoTheaterOpen(false);
+  }, [currentTrack?.youtubeId, setVideoTheaterOpen]);
   const [showSubtitles, setShowSubtitles] = useState(true);
   const nextSubtitleText =
     activeLineIndex >= 0 && activeLineIndex + 1 < lyricsData.lines.length
@@ -301,6 +342,19 @@ export const VideoTheaterModal: React.FC = () => {
 
             {/* Right Tools */}
             <div className="flex items-center gap-1.5 flex-shrink-0">
+              {/* Picture-in-Picture flotante */}
+              {currentTrack?.youtubeId && (
+                <button
+                  type="button"
+                  onClick={() => void handleOpenPiP()}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/10 text-white/90 hover:bg-white/20 border border-white/15 transition-all ios-press cursor-pointer"
+                  title="Abrir video en ventana flotante (Picture-in-Picture)"
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">PiP</span>
+                </button>
+              )}
+
               {/* Volver a audio original en el segundo exacto (estilo Square) */}
               {videoSnap && (
                 <button

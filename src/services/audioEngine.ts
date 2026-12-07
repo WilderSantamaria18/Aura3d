@@ -1772,14 +1772,58 @@ export class AudioEngine {
 
   /** Set playback rate with pitch preservation or vinyl glide */
   public setPlaybackRate(rate: number): void {
+    const safeRate = Math.max(0.5, Math.min(2.0, rate));
     const audio = this.getActiveAudioElement();
     if (audio) {
-      audio.playbackRate = Math.max(0.5, Math.min(2.0, rate));
+      audio.playbackRate = safeRate;
     }
     if (this.bufferSourceNode && this.audioContext) {
       try {
-        this.bufferSourceNode.playbackRate.setValueAtTime(rate, this.audioContext.currentTime);
+        this.bufferSourceNode.playbackRate.setValueAtTime(safeRate, this.audioContext.currentTime);
       } catch {}
+    }
+  }
+
+  /**
+   * Square-style independent Speed & Pitch control.
+   * When preservePitch is false, changing speed also shifts pitch (classic Slowed+Reverb / Nightcore).
+   * When preservePitch is true, tempo changes while keeping original vocal pitch.
+   */
+  public setSpeedAndPitch(rate: number, preservePitch: boolean): void {
+    const safeRate = Math.max(0.5, Math.min(2.0, rate));
+    const audio = this.getActiveAudioElement() as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    if (audio) {
+      try {
+        audio.preservesPitch = preservePitch;
+        audio.mozPreservesPitch = preservePitch;
+        audio.webkitPreservesPitch = preservePitch;
+      } catch {}
+      audio.playbackRate = safeRate;
+    }
+    if (this.bufferSourceNode && this.audioContext) {
+      try {
+        this.bufferSourceNode.playbackRate.setValueAtTime(safeRate, this.audioContext.currentTime);
+      } catch {}
+    }
+  }
+
+  /** Returns normalized real-time RMS amplitude [0..1] for silence detection. */
+  public getRealtimeRms(): number {
+    if (!this.analyser) return 0;
+    try {
+      const buf = new Float32Array(this.analyser.fftSize);
+      this.analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        sum += buf[i] * buf[i];
+      }
+      return Math.sqrt(sum / buf.length);
+    } catch {
+      return 0;
     }
   }
 

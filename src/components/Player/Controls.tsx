@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2 } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2, Radio } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -10,6 +10,7 @@ import { VolumeControl } from './VolumeControl';
 import { LiquifyCoverArt } from './LiquifyCoverArt';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
+import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
 
 /**
  * Controles de la cápsula inferior.
@@ -76,6 +77,56 @@ export const Controls: React.FC = React.memo(() => {
     toggleSpotifySaved,
   } = useSpotifyPlayer();
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
+  const [isStartingRadio, setIsStartingRadio] = useState(false);
+
+  // Insignia de calidad en vivo estilo Square
+  const qualityBadge = (() => {
+    if (!currentTrack) return null;
+    if (currentTrack.sourceType === 'spotify' || currentTrack.spotifyUri) return isSpotifyPremium ? '320K' : 'SPOTIFY';
+    if (currentTrack.sourceType === 'youtube' || currentTrack.youtubeId) return 'YT HQ';
+    if (currentTrack.sourceType === 'radio') return 'LIVE';
+    const raw = (currentTrack.url || currentTrack.title || '').toLowerCase();
+    if (raw.includes('.flac')) return 'FLAC';
+    if (raw.includes('.wav')) return 'WAV';
+    if (raw.includes('.ogg') || raw.includes('.opus')) return 'OPUS';
+    if (raw.includes('.m4a') || raw.includes('.aac')) return 'AAC';
+    if (raw.includes('.mp3')) return 'MP3';
+    return 'HD';
+  })();
+
+  // Radio infinita desde cualquier canción (estilo Square)
+  const handleStartTrackRadio = useCallback(async () => {
+    if (!currentTrack || isStartingRadio) return;
+    setIsStartingRadio(true);
+    try {
+      let seedYtId = currentTrack.youtubeId;
+      if (!seedYtId) {
+        const serverUrl =
+          (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+          (typeof window !== 'undefined'
+            ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+            : 'http://localhost:4000');
+        const q = `${currentTrack.artist} ${currentTrack.title}`.trim();
+        const res = await fetch(`${serverUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=song`);
+        if (res.ok) {
+          const data = await res.json();
+          seedYtId = data.results?.[0]?.id;
+        }
+      }
+      if (!seedYtId) return;
+      const related = await fetchRelatedTracks(seedYtId, currentTrack.title, currentTrack.artist);
+      if (related && related.length > 0) {
+        const st = usePlayerStore.getState();
+        const existing = new Set([currentTrack.id, currentTrack.youtubeId, seedYtId].filter(Boolean));
+        const fresh = related.filter((t) => !existing.has(t.id) && (!t.youtubeId || !existing.has(t.youtubeId)));
+        if (fresh.length > 0) {
+          st.setQueue([currentTrack, ...fresh], 0);
+        }
+      }
+    } finally {
+      setIsStartingRadio(false);
+    }
+  }, [currentTrack, isStartingRadio]);
 
   const handleOpenSpotifyVideo = useCallback(async () => {
     if (!currentTrack || isOpeningVideo) return;
@@ -313,9 +364,35 @@ export const Controls: React.FC = React.memo(() => {
         </div>
       </div>
 
-      {/* Volumen, Video Musical (Spotify Premium) y buscador iOS Liquid Glass */}
+      {/* Volumen, Radio, Calidad, Video Musical (Spotify Premium) y buscador iOS Liquid Glass */}
       <div className="hidden sm:flex justify-end items-center gap-2">
         <VolumeControl compact />
+        {qualityBadge && (
+          <button
+            type="button"
+            onClick={() => usePlayerStore.getState().setEqualizerOpen(true)}
+            className="hidden lg:inline-flex items-center px-2 h-7 rounded-full border border-white/[0.12] bg-white/[0.05] text-[9px] font-mono font-bold tracking-wider text-white/75 hover:text-white hover:bg-white/[0.12] transition-all"
+            title="Calidad de audio activa — abrir Ecualizador y Perfiles"
+          >
+            {qualityBadge}
+          </button>
+        )}
+        {currentTrack && (
+          <button
+            type="button"
+            onClick={() => void handleStartTrackRadio()}
+            disabled={isStartingRadio}
+            className="dock-btn w-9 h-9 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] text-white/75 hover:text-white hover:bg-white/[0.12] active:scale-92 transition-all"
+            title="Iniciar Radio similar a esta canción"
+            aria-label="Radio desde esta canción"
+          >
+            {isStartingRadio ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Radio className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
         {spotifyActive && isSpotifyPremium && currentTrack && (
           <button
             type="button"

@@ -2974,3 +2974,33 @@ input.studio-range::-moz-range-thumb {
     transform: none !important;
   }
 }
+
+/* ── Square-inspired Liquid Glass Fine Controls, Lite Mode & OLED Pure Black (opt-in) ── */
+:root[data-glass-custom="1"] .glass-card,
+:root[data-glass-custom="1"] .ios-glass-card,
+:root[data-glass-custom="1"] .ios-glass-chrome,
+:root[data-glass-custom="1"] .ios-glass-modal,
+:root[data-glass-custom="1"] .liquify-card {
+  backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
+  -webkit-backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
+  background-color: rgba(12, 16, 28, calc(0.45 + var(--aura-glass-tint, 0.1))) !important;
+}
+
+:root[data-glass-lite="1"] .glass-card,
+:root[data-glass-lite="1"] .ios-glass-card,
+:root[data-glass-lite="1"] .ios-glass-chrome,
+:root[data-glass-lite="1"] .ios-glass-modal,
+:root[data-glass-lite="1"] .liquify-card,
+:root[data-glass-lite="1"] .glass-panel {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45) !important;
+}
+
+:root[data-oled-black="1"],
+:root[data-oled-black="1"] body,
+:root[data-oled-black="1"] #root {
+  background-color: #000000 !important;
+  --surface-base: #000000;
+  --color-bg: #000000;
+}

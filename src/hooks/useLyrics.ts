@@ -154,6 +154,41 @@ export const useLyrics = (): UseLyricsResult => {
       .then(async (result) => {
         if (isStale()) return; // respuesta de una canción anterior: se descarta
 
+        // Mejora estilo Lelonio/Square: consultar lossless.wtf para letras palabra-por-palabra
+        if (
+          (result.status !== 'loaded' || !result.data.isWordSynced) &&
+          metadata.title
+        ) {
+          try {
+            const backendUrl =
+              (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+              (typeof window !== 'undefined'
+                ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
+                : 'http://localhost:4000');
+            const llRes = await fetch(
+              `${backendUrl}/api/lyrics/lossless?artist=${encodeURIComponent(metadata.artist || '')}&title=${encodeURIComponent(metadata.title)}`,
+              { signal: controller.signal }
+            );
+            if (llRes.ok && !isStale()) {
+              const llData = (await llRes.json()) as { syncedLyrics?: string | null };
+              if (llData?.syncedLyrics) {
+                const parsed = parseEnhancedLRC(llData.syncedLyrics);
+                if (
+                  parsed.lines.length > 0 &&
+                  (parsed.isWordSynced || !result.data.synced || result.status !== 'loaded')
+                ) {
+                  setLyricsData(parsed);
+                  setStatus('loaded');
+                  setStatusMessage(null);
+                  return;
+                }
+              }
+            }
+          } catch {
+            /* continuar con LRCLIB / YouTube captions */
+          }
+        }
+
         // Respaldo directo de subtítulos sincronizados de YouTube si LRCLIB/Lyrics.ovh no
         // encontraron letra (o solo devolvieron texto plano sin sincronizar).
         if (

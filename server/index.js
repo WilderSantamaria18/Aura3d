@@ -546,6 +546,160 @@ app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) =
   res.json({ suggestions });
 });
 
+// ── Lyrics: lossless.wtf word-synced + Live Translation (estilo Lelonio/Square) ──
+const losslessLyricsCache = new Map();
+const translateLyricsCache = new Map();
+
+app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
+  const artist = (req.query.artist || '').toString().trim();
+  const title = (req.query.title || '').toString().trim();
+  if (!title) return res.status(400).json({ error: 'title requerido' });
+
+  const key = `${artist.toLowerCase()}::${title.toLowerCase()}`;
+  const cached = losslessLyricsCache.get(key);
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
+      const r = await fetch(url, {
+        headers: { 'User-Agent': 'Aura3D/2.0' },
+        signal: ctrl.signal,
+      });
+      if (!r.ok) {
+        return res.json({ syncedLyrics: null, plainLyrics: null, source: 'none' });
+      }
+      const data = await r.json();
+      const payload = {
+        syncedLyrics: typeof data?.syncedLyrics === 'string' ? data.syncedLyrics : typeof data?.lrc === 'string' ? data.lrc : null,
+        plainLyrics: typeof data?.plainLyrics === 'string' ? data.plainLyrics : typeof data?.lyrics === 'string' ? data.lyrics : null,
+        source: 'lossless.wtf',
+      };
+      if (losslessLyricsCache.size >= 200) {
+        const oldest = losslessLyricsCache.keys().next().value;
+        if (oldest) losslessLyricsCache.delete(oldest);
+      }
+      losslessLyricsCache.set(key, { ts: Date.now(), payload });
+      return res.json(payload);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return res.json({ syncedLyrics: null, plainLyrics: null, source: 'none' });
+  }
+});
+
+app.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => {
+  try {
+    const lines = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, 120) : [];
+    const target = ((req.body?.target || 'es').toString().trim().toLowerCase().slice(0, 5)) || 'es';
+    if (lines.length === 0) return res.json({ translations: [] });
+
+    const cleanLines = lines.map((l) => (typeof l === 'string' ? l.trim() : ''));
+    const cacheKey = `${target}::${cleanLines.join('\n').slice(0, 500)}::${cleanLines.length}`;
+    const cached = translateLyricsCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
+      return res.json({ translations: cached.translations });
+    }
+
+    // Batch en bloques de ~25 líneas separados por marcador seguro para mantener alineación 1:1
+    const chunkSize = 25;
+    const translatedAll = [];
+    for (let i = 0; i < cleanLines.length; i += chunkSize) {
+      const chunk = cleanLines.slice(i, i + chunkSize);
+      const joined = chunk.map((line) => (line ? line : '·')).join('\n');
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(joined)}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        if (!r.ok) {
+          translatedAll.push(...chunk.map(() => ''));
+          continue;
+        }
+        const raw = await r.json();
+        const combined = Array.isArray(raw?.[0])
+          ? raw[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('')
+          : '';
+        const parts = combined.split('\n');
+        for (let j = 0; j < chunk.length; j++) {
+          const tLine = (parts[j] || '').trim();
+          translatedAll.push(tLine === '·' ? '' : tLine);
+        }
+      } catch {
+        translatedAll.push(...chunk.map(() => ''));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (translateLyricsCache.size >= 150) {
+      const oldest = translateLyricsCache.keys().next().value;
+      if (oldest) translateLyricsCache.delete(oldest);
+    }
+    translateLyricsCache.set(cacheKey, { ts: Date.now(), translations: translatedAll });
+    return res.json({ translations: translatedAll });
+  } catch {
+    return res.status(500).json({ translations: [] });
+  }
+});
+
+// ── Descubrimiento: Novedades / Charts y Moods / Géneros (estilo Square) ──
+const ytDiscoverCache = new Map();
+const YT_DISCOVER_QUERIES = {
+  charts: [
+    { id: 'global-top', title: 'Top Global 2026', subtitle: 'Éxitos mundiales del momento', query: 'top hits music 2026 official audio' },
+    { id: 'latin-top', title: 'Top Latino & Urbano', subtitle: 'Lo más escuchado en español', query: 'exitos latinos reggaeton 2026 official audio' },
+    { id: 'new-releases', title: 'Novedades de la Semana', subtitle: 'Estrenos recién salidos', query: 'new music releases this week official audio' },
+    { id: 'viral-pop', title: 'Viral Pop & Indie', subtitle: 'Tendencias en streaming', query: 'viral pop indie hits 2026 official audio' },
+  ],
+  moods: [
+    { id: 'chill', title: 'Chill & Lo-Fi', subtitle: 'Beats suaves para relajarte', query: 'chill lofi hip hop beats study relax' },
+    { id: 'focus', title: 'Deep Focus & Ambient', subtitle: 'Concentración sin distracciones', query: 'deep focus ambient electronic music instrumental' },
+    { id: 'workout', title: 'Workout & Energía', subtitle: 'Ritmo alto para entrenar', query: 'workout gym phonk edm hype music' },
+    { id: 'party', title: 'Party & Club Mix', subtitle: 'Electrónica y dancefloor', query: 'club dance edm party hits 2026' },
+    { id: 'synthwave', title: 'Night Drive Synthwave', subtitle: 'Retrowave y neón nocturno', query: 'synthwave retrowave night drive music' },
+    { id: 'acoustic', title: 'Acústico & Café', subtitle: 'Guitarras y voces íntimas', query: 'acoustic chill indie coffeehouse songs' },
+  ],
+};
+
+app.get(['/api/youtube/discover', '/youtube/discover'], async (req, res) => {
+  const section = req.query.section === 'moods' ? 'moods' : 'charts';
+  const categoryId = (req.query.id || '').toString().trim();
+  const defs = YT_DISCOVER_QUERIES[section];
+
+  if (!categoryId) {
+    return res.json({ section, items: defs });
+  }
+
+  const chosen = defs.find((d) => d.id === categoryId) || defs[0];
+  const cacheKey = `${section}:${chosen.id}`;
+  const cached = ytDiscoverCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const searchRes = await ytSearch(chosen.query);
+    const videos = (searchRes?.videos || []).slice(0, 15).map((v) => ({
+      id: v.videoId,
+      title: v.title,
+      artist: v.author?.name || chosen.title,
+      duration: v.seconds || 0,
+      thumbnail: v.thumbnail || v.image || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+    }));
+    const payload = { section, category: chosen, tracks: videos };
+    ytDiscoverCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.json(payload);
+  } catch {
+    return res.json({ section, category: chosen, tracks: [] });
+  }
+});
+
 // ── YouTube Search Endpoint ────────────────────────────────────────────────
 app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();

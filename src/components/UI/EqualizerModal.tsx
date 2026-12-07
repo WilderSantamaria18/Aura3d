@@ -16,6 +16,10 @@ import {
   Save,
   Trash2,
   Moon,
+  Sparkles,
+  MicOff,
+  FastForward,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { StorageService } from '../../services/storageService';
@@ -27,6 +31,8 @@ import {
   type CustomEqPreset,
 } from '../../services/audioOutputProfiles';
 import { sleepTimerService } from '../../services/sleepTimerService';
+import { skipSilenceService } from '../../services/skipSilenceService';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { useShallow } from 'zustand/react/shallow';
 import { StereoVuMeter } from '../Player/StereoVuMeter';
 import { LissajousGoniometer } from '../Player/LissajousGoniometer';
@@ -181,6 +187,8 @@ export const EqualizerModal: React.FC = () => {
     set8DSpeed,
     lyricsOffset,
     setLyricsOffset,
+    vocalMode,
+    setVocalMode,
   } = usePlayerStore(
     useShallow((s) => ({
       isEqualizerOpen: s.isEqualizerOpen,
@@ -204,6 +212,8 @@ export const EqualizerModal: React.FC = () => {
       set8DSpeed: s.set8DSpeed,
       lyricsOffset: s.lyricsOffset,
       setLyricsOffset: s.setLyricsOffset,
+      vocalMode: s.vocalMode,
+      setVocalMode: s.setVocalMode,
     }))
   );
 
@@ -214,15 +224,68 @@ export const EqualizerModal: React.FC = () => {
   const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>(() => audioOutputProfiles.getState().customPresets);
   const [newPresetName, setNewPresetName] = useState<string>('');
   const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
+  const [preservePitch, setPreservePitch] = useState<boolean>(true);
+  const [activeFxPreset, setActiveFxPreset] = useState<'normal' | 'slowed' | 'nightcore' | 'vaporwave'>('normal');
+  const [skipSilenceEnabled, setSkipSilenceEnabled] = useState<boolean>(() => skipSilenceService.isEnabled());
+  const [glassSettings, setGlassSettings] = useState(() => glassAppearanceService.get());
   const previousGainsRef = useRef<number[]>(eqBands.map((b) => b.gain));
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    const unsub = sleepTimerService.subscribe(() => {
+    const unsubSleep = sleepTimerService.subscribe(() => {
       setSleepSnap(sleepTimerService.getSnapshot());
     });
-    return unsub;
+    const unsubSilence = skipSilenceService.subscribe(() => {
+      setSkipSilenceEnabled(skipSilenceService.isEnabled());
+    });
+    const unsubGlass = glassAppearanceService.subscribe(() => {
+      setGlassSettings(glassAppearanceService.get());
+    });
+    return () => {
+      unsubSleep();
+      unsubSilence();
+      unsubGlass();
+    };
   }, []);
+
+  const applySquareFxPreset = (preset: 'normal' | 'slowed' | 'nightcore' | 'vaporwave') => {
+    setActiveFxPreset(preset);
+    const engine = AudioEngine.getInstance();
+    if (preset === 'normal') {
+      setPlaybackSpeed(1.0);
+      setPreservePitch(true);
+      engine.setSpeedAndPitch(1.0, true);
+      setReverbPreset('off');
+    } else if (preset === 'slowed') {
+      setPlaybackSpeed(0.84);
+      setPreservePitch(false);
+      engine.setSpeedAndPitch(0.84, false);
+      setReverbPreset('cathedral');
+    } else if (preset === 'nightcore') {
+      setPlaybackSpeed(1.22);
+      setPreservePitch(false);
+      engine.setSpeedAndPitch(1.22, false);
+      setReverbPreset('off');
+    } else if (preset === 'vaporwave') {
+      setPlaybackSpeed(0.78);
+      setPreservePitch(false);
+      engine.setSpeedAndPitch(0.78, false);
+      setReverbPreset('concert');
+    }
+  };
+
+  const handleSpeedChange = (nextSpeed: number) => {
+    setPlaybackSpeed(nextSpeed);
+    setActiveFxPreset(nextSpeed === 1 ? 'normal' : activeFxPreset);
+    AudioEngine.getInstance().setSpeedAndPitch(nextSpeed, preservePitch);
+  };
+
+  const handleTogglePreservePitch = () => {
+    const next = !preservePitch;
+    setPreservePitch(next);
+    AudioEngine.getInstance().setSpeedAndPitch(playbackSpeed, next);
+  };
 
   useEffect(() => {
     if (isBypassed) return;
@@ -1456,6 +1519,205 @@ export const EqualizerModal: React.FC = () => {
               <p className="text-[10px] text-white/45 leading-relaxed">
                 Sigue activo aunque cierres este panel. Reduce el volumen suavemente antes de pausar local o YouTube.
               </p>
+            </div>
+          </div>
+
+          {/* 8. Efectos 1-Clic (Slowed+Reverb, Speed/Pitch, Karaoke, Skip Silence) + Cristal Liquid Glass & OLED */}
+          <div className="pt-2 border-t border-white/[0.06] grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {/* 8A. Efectos de Audio Square: Presets 1-clic, Velocidad/Pitch, Karaoke y Saltar Silencios */}
+            <div className="glass-card rounded-2xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                  Efectos 1-Clic &amp; Karaoke
+                </span>
+                <span className="text-[9px] font-mono text-white/45">
+                  {playbackSpeed.toFixed(2)}x · {preservePitch ? 'Pitch fijo' : 'Pitch libre'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {([
+                  ['normal', 'Normal'],
+                  ['slowed', 'Slowed + Rev'],
+                  ['nightcore', 'Nightcore'],
+                  ['vaporwave', 'Vaporwave'],
+                ] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => applySquareFxPreset(id)}
+                    className={`px-2 py-1.5 rounded-xl text-[10px] font-medium transition-all border ${
+                      activeFxPreset === id
+                        ? 'bg-white/15 text-white border-white/30'
+                        : 'bg-white/[0.03] text-white/65 border-white/[0.06] hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Slider de velocidad + Pitch Lock */}
+              <div className="space-y-1 pt-1 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-white/65">Velocidad ({playbackSpeed.toFixed(2)}x)</span>
+                  <button
+                    type="button"
+                    onClick={handleTogglePreservePitch}
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-mono border transition-all ${
+                      preservePitch
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35'
+                        : 'bg-white/[0.05] text-white/60 border-white/[0.10]'
+                    }`}
+                    title="Si se desactiva, cambiar velocidad también altera el tono (efecto vinilo / Slowed / Nightcore)"
+                  >
+                    {preservePitch ? 'Tono bloqueado' : 'Tono libre (Pitch)'}
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  min={0.65}
+                  max={1.5}
+                  step={0.01}
+                  value={playbackSpeed}
+                  onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
+                  aria-label="Velocidad de reproducción"
+                  className="w-full h-1.5 accent-cyan-400 cursor-pointer"
+                />
+              </div>
+
+              {/* Karaoke / A Cappella + Saltar silencios finales */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setVocalMode(vocalMode === 'karaoke' ? 'off' : 'karaoke')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                    vocalMode === 'karaoke'
+                      ? 'bg-pink-500/20 text-pink-200 border-pink-400/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                  }`}
+                >
+                  <MicOff className="w-3 h-3" />
+                  Karaoke (sin voz)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVocalMode(vocalMode === 'acappella' ? 'off' : 'acappella')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                    vocalMode === 'acappella'
+                      ? 'bg-purple-500/20 text-purple-200 border-purple-400/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                  }`}
+                >
+                  Solo Voz
+                </button>
+                <button
+                  type="button"
+                  onClick={() => skipSilenceService.toggle()}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                    skipSilenceEnabled
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                  }`}
+                  title="Detecta silencios al final de la pista y pasa automáticamente a la siguiente"
+                >
+                  <FastForward className="w-3 h-3" />
+                  Saltar silencios
+                </button>
+              </div>
+            </div>
+
+            {/* 8B. Personalización Liquid Glass + Modo Ligero + OLED Negro Puro */}
+            <div className="glass-card rounded-2xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 uppercase tracking-wider">
+                  <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: activeColor }} />
+                  Cristal Liquid Glass &amp; OLED
+                </span>
+                <button
+                  type="button"
+                  onClick={() => glassAppearanceService.reset()}
+                  className="text-[9px] font-mono text-white/50 hover:text-white transition-colors"
+                >
+                  Restablecer
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className="space-y-1">
+                  <span className="flex justify-between text-[9px] font-mono text-white/60">
+                    <span>Blur</span>
+                    <span>{glassSettings.blurPx}px</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={8}
+                    max={44}
+                    step={2}
+                    value={glassSettings.blurPx}
+                    onChange={(e) => glassAppearanceService.update({ blurPx: Number(e.target.value) })}
+                    className="w-full h-1.5 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="flex justify-between text-[9px] font-mono text-white/60">
+                    <span>Tinte</span>
+                    <span>{Math.round(glassSettings.tintOpacity * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.02}
+                    max={0.32}
+                    step={0.02}
+                    value={glassSettings.tintOpacity}
+                    onChange={(e) => glassAppearanceService.update({ tintOpacity: Number(e.target.value) })}
+                    className="w-full h-1.5 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="flex justify-between text-[9px] font-mono text-white/60">
+                    <span>Escarcha</span>
+                    <span>{glassSettings.frostLevel.toFixed(1)}x</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={2.0}
+                    step={0.1}
+                    value={glassSettings.frostLevel}
+                    onChange={(e) => glassAppearanceService.update({ frostLevel: Number(e.target.value) })}
+                    className="w-full h-1.5 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
+                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                    glassSettings.liteMode
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                  }`}
+                >
+                  Modo Ligero (GPU)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
+                  className={`px-2.5 py-1.5 rounded-xl text-[10px] font-medium border transition-all ${
+                    glassSettings.oledBlack
+                      ? 'bg-white/20 text-white border-white/40'
+                      : 'bg-white/[0.03] text-white/70 border-white/[0.08] hover:bg-white/[0.10]'
+                  }`}
+                >
+                  Negro Puro OLED
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -140,6 +140,41 @@ export const MiniPlayer: React.FC = () => {
   useEffect(() => {
     if (!isMiniPlayerOpen) return;
     const q = searchQuery.trim();
+
+    // Detección instantánea de enlaces directos (YouTube / YouTube Music / Spotify) estilo Square
+    if (/^https?:\/\//i.test(q) || q.startsWith('spotify:')) {
+      const ytVideoMatch = q.match(/(?:youtube\.com\/watch\?.*v=|youtu\.be\/|music\.youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/);
+      const ytPlaylistMatch = q.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+      const spTrackMatch = q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/|spotify:track:)([a-zA-Z0-9]{22})/);
+      const spContextMatch = q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(album|playlist)\/|spotify:(album|playlist):)([a-zA-Z0-9]{22})/);
+
+      if (ytVideoMatch?.[1]) {
+        const videoId = ytVideoMatch[1];
+        setSearchQuery('');
+        void loadYouTubeTrack(videoId).then(() => setMiniPlayerOpen(false));
+        return;
+      }
+      if (ytPlaylistMatch?.[1]) {
+        const listId = ytPlaylistMatch[1];
+        setSearchQuery('');
+        void loadYouTubePlaylist(listId, 'Playlist de YouTube', 'YouTube').then(() => setMiniPlayerOpen(false));
+        return;
+      }
+      if (spTrackMatch?.[1] && isSpotifyConnected) {
+        const uri = `spotify:track:${spTrackMatch[1]}`;
+        setSearchQuery('');
+        void playUri(uri).then(() => setMiniPlayerOpen(false));
+        return;
+      }
+      if (spContextMatch?.[3] && isSpotifyConnected) {
+        const kind = spContextMatch[1] || spContextMatch[2];
+        const uri = `spotify:${kind}:${spContextMatch[3]}`;
+        setSearchQuery('');
+        void playUri(uri, uri).then(() => setMiniPlayerOpen(false));
+        return;
+      }
+    }
+
     if (searchSource === 'youtube') {
       if (q.length >= 2) {
         searchYouTube(q, false, searchFilter);
