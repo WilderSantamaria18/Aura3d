@@ -22,41 +22,35 @@ interface NextSongGlassCardProps {
  * `--liquify-shadow`. Se oculta automáticamente cuando hay paneles laterales abiertos.
  */
 export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({ shouldHideUI }) => {
-  const {
-    hasStarted,
-    currentTrack,
-    queue,
-    isSpotifyConnected,
-    isLyricsOpen,
-    isKaraokeFullscreen,
-    isSidebarOpen,
-    isBlobPanelOpen,
-    isVisualizerSettingsOpen,
-    isMiniPlayerOpen,
-    isVideoTheaterOpen,
-  } = usePlayerStore(
+  const isBlockedByPlayer = usePlayerStore(
+    (s) =>
+      !s.hasStarted ||
+      s.isLyricsOpen ||
+      s.isKaraokeFullscreen ||
+      s.isSidebarOpen ||
+      s.isBlobPanelOpen ||
+      s.isVisualizerSettingsOpen ||
+      s.isMiniPlayerOpen ||
+      s.isVideoTheaterOpen
+  );
+  const isBlockedByModal = useAestheticStore(
+    (s) => s.isCoverFlowOpen || s.isSpotifyHubOpen || s.isCollectionOpen
+  );
+
+  if (shouldHideUI || isBlockedByPlayer || isBlockedByModal) return null;
+
+  return <NextSongGlassCardInner />;
+});
+
+const NextSongGlassCardInner: React.FC = React.memo(() => {
+  const { currentTrack, queue, isSpotifyConnected } = usePlayerStore(
     useShallow((s) => ({
-      hasStarted: s.hasStarted,
       currentTrack: s.currentTrack,
       queue: s.queue,
       isSpotifyConnected: s.isSpotifyConnected,
-      isLyricsOpen: s.isLyricsOpen,
-      isKaraokeFullscreen: s.isKaraokeFullscreen,
-      isSidebarOpen: s.isSidebarOpen,
-      isBlobPanelOpen: s.isBlobPanelOpen,
-      isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
-      isMiniPlayerOpen: s.isMiniPlayerOpen,
-      isVideoTheaterOpen: s.isVideoTheaterOpen,
     }))
   );
 
-  const { isCoverFlowOpen, isSpotifyHubOpen, isCollectionOpen } = useAestheticStore(
-    useShallow((s) => ({
-      isCoverFlowOpen: s.isCoverFlowOpen,
-      isSpotifyHubOpen: s.isSpotifyHubOpen,
-      isCollectionOpen: s.isCollectionOpen,
-    }))
-  );
   const { playTrack } = useAudioPlayerActions();
   const {
     spotifyQueue,
@@ -95,21 +89,6 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
     currentTrack,
   ]);
 
-  const blocked =
-    !hasStarted ||
-    shouldHideUI ||
-    isCoverFlowOpen ||
-    isSpotifyHubOpen ||
-    isCollectionOpen ||
-    isLyricsOpen ||
-    isKaraokeFullscreen ||
-    isSidebarOpen ||
-    isBlobPanelOpen ||
-    isVisualizerSettingsOpen ||
-    isMiniPlayerOpen ||
-    isVideoTheaterOpen ||
-    !nextTrack;
-
   const handlePlayNextTrack = () => {
     if (!nextTrack) return;
     if (nextTrack.sourceType === 'spotify' && (nextTrack.spotifyUri || nextTrack.id) && isSpotifyConnected) {
@@ -121,7 +100,7 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
 
   return (
     <AnimatePresence>
-      {!blocked && nextTrack && (
+      {nextTrack && (
         <motion.button
           key="next-song-glass-card"
           type="button"
@@ -176,6 +155,8 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
     </AnimatePresence>
   );
 });
+
+NextSongGlassCardInner.displayName = 'NextSongGlassCardInner';
 
 NextSongGlassCard.displayName = 'NextSongGlassCard';
 export default NextSongGlassCard;

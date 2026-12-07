@@ -43,6 +43,12 @@ type AmbilightMode = 'reactive' | 'static' | 'off';
 
 export const VideoTheaterModal: React.FC = () => {
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
+  if (!isVideoTheaterOpen) return null;
+  return <VideoTheaterContent />;
+};
+
+const VideoTheaterContent: React.FC = () => {
+  const isVideoTheaterOpen = true;
   const setVideoTheaterOpen = usePlayerStore((s) => s.setVideoTheaterOpen);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);

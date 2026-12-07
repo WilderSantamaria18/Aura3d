@@ -31,6 +31,15 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
  */
 export const StudioCoverFlowModal: React.FC = () => {
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  return (
+    <AnimatePresence>
+      {isCoverFlowOpen && <StudioCoverFlowContent key="studio-cover-flow-content" />}
+    </AnimatePresence>
+  );
+};
+
+const StudioCoverFlowContent: React.FC = () => {
+  const isCoverFlowOpen = true;
   const setCoverFlowOpen = useAestheticStore((s) => s.setCoverFlowOpen);
 
   const { queue, favorites, currentTrack, isPlaying, isSpotifyConnected, currentTime, duration } = usePlayerStore(
@@ -390,50 +399,46 @@ export const StudioCoverFlowModal: React.FC = () => {
   }, [spotifyActive, spotifyPlayPrevious, localPlayPrevious]);
 
   return (
-    <AnimatePresence>
-      {isCoverFlowOpen && (
-        <CoverFlowCarousel
-          key="studio-cover-flow-modal"
-          variant="overlay"
-          items={items}
-          activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
-          isPlaying={isPlaying}
-          currentTime={currentTime}
-          duration={duration}
-          onSeekTime={handleSeek}
-          onSkipNext={handleSkipNext}
-          onSkipPrev={handleSkipPrev}
-          sourceInfo={{
-            isSpotifyActive: spotifyActive,
-            isSpotifyConnected,
-            onConnectSpotify: connectSpotify,
-            playlists: spotifyPlaylists,
-            activePlaylistId: selectedPlaylistId,
-            activePlaylistName:
-              selectedPlaylistId && selectedPlaylistId === activeSpotifyPlaylistId
-                ? activeSpotifyPlaylistName
-                : null,
-            isLoadingPlaylists: isLoadingSpotifyPlaylists,
-            isLoadingPlaylistTracks:
-              Boolean(selectedPlaylistId) && isLoadingSpotifyPlaylistTracks,
-            onSelectPlaylist: (id) => {
-              setSelectedPlaylistId(id);
-              void selectSpotifyPlaylist(id);
-            },
-            onRefreshPlaylists: () => {
-              void refreshSpotifyPlaylists();
-              void refreshSpotifyQueue();
-            },
-          }}
-          lyricsLines={lyricsLines}
-          activeLyricIndex={activeLineIndex}
-          onSeekLyric={handleSeek}
-          onPlayItem={handlePlayItem}
-          getSignal={getHybridSignal}
-          onClose={() => setCoverFlowOpen(false)}
-        />
-      )}
-    </AnimatePresence>
+    <CoverFlowCarousel
+      key="studio-cover-flow-modal"
+      variant="overlay"
+      items={items}
+      activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
+      isPlaying={isPlaying}
+      currentTime={currentTime}
+      duration={duration}
+      onSeekTime={handleSeek}
+      onSkipNext={handleSkipNext}
+      onSkipPrev={handleSkipPrev}
+      sourceInfo={{
+        isSpotifyActive: spotifyActive,
+        isSpotifyConnected,
+        onConnectSpotify: connectSpotify,
+        playlists: spotifyPlaylists,
+        activePlaylistId: selectedPlaylistId,
+        activePlaylistName:
+          selectedPlaylistId && selectedPlaylistId === activeSpotifyPlaylistId
+            ? activeSpotifyPlaylistName
+            : null,
+        isLoadingPlaylists: isLoadingSpotifyPlaylists,
+        isLoadingPlaylistTracks:
+          Boolean(selectedPlaylistId) && isLoadingSpotifyPlaylistTracks,
+        onSelectPlaylist: (id) => {
+          setSelectedPlaylistId(id);
+          void selectSpotifyPlaylist(id);
+        },
+        onRefreshPlaylists: () => {
+          void refreshSpotifyPlaylists();
+          void refreshSpotifyQueue();
+        },
+      }}
+      lyricsLines={lyricsLines}
+      activeLyricIndex={activeLineIndex}
+      onSeekLyric={handleSeek}
+      onPlayItem={handlePlayItem}
+      getSignal={getHybridSignal}
+      onClose={() => setCoverFlowOpen(false)}
+    />
   );
 };
 

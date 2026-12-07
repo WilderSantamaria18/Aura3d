@@ -178,6 +178,15 @@ interface HubCard {
  */
 export const SpotifyHubModal: React.FC = () => {
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
+  return (
+    <AnimatePresence>
+      {isSpotifyHubOpen && <SpotifyHubContent key="spotify-hub-content" />}
+    </AnimatePresence>
+  );
+};
+
+const SpotifyHubContent: React.FC = () => {
+  const isSpotifyHubOpen = true;
   const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
 
   const { currentTrack, isPlaying, favorites, toggleFavorite, setQueue } = usePlayerStore(
@@ -663,18 +672,16 @@ export const SpotifyHubModal: React.FC = () => {
   };
 
   return (
-    <AnimatePresence>
-      {isSpotifyHubOpen && (
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Catálogo Cover Flow de Álbumes, Playlists y Artistas"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: IOS_EASE.out }}
-          className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#05070e] text-white select-none pointer-events-auto"
-        >
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Catálogo Cover Flow de Álbumes, Playlists y Artistas"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18, ease: IOS_EASE.out }}
+      className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#05070e] text-white select-none pointer-events-auto"
+    >
           {/* Fondo Kawarp Líquido derivado de la portada centrada (como Cover Flow) */}
           <CoverFlowKawarpBackdrop
             coverUrl={
@@ -907,6 +914,7 @@ export const SpotifyHubModal: React.FC = () => {
                                   card.kind === 'artists' ? 'scale-[1.02]' : ''
                                 }`}
                                 loading="lazy"
+                                decoding="async"
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center bg-white/[0.04]">
@@ -1254,8 +1262,6 @@ export const SpotifyHubModal: React.FC = () => {
             </div>
           )}
         </motion.div>
-      )}
-    </AnimatePresence>
   );
 };
 

@@ -336,6 +336,7 @@
 
 /* Tarjeta interna óptica (sin backdrop-filter anidado, con bisel Liquify) */
 .liquify-card {
+  contain: layout style;
   background: linear-gradient(
     160deg,
     rgba(255, 255, 255, 0.06) 0%,
@@ -346,6 +347,13 @@
     transform 220ms var(--ease-smooth),
     background 220ms var(--ease-smooth),
     box-shadow 260ms var(--ease-smooth);
+}
+
+/* Optimización de listas largas de pistas: salta layout/pintado fuera del viewport */
+.cv-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 68px;
+  contain: layout style;
 }
 
 /* Pista transparente óptica para controles segmentados */

@@ -449,45 +449,7 @@ export const PlaylistSidebar: React.FC = () => {
     return list;
   }, [showSpotifyQueue, liveSpotifyTracks, queue, filterQuery, energyFilter, currentTrack]);
 
-  const filteredFavorites = useMemo(() => {
-    if (!filterQuery) return favorites;
-    return favorites.filter(
-      (t) =>
-        t.title.toLowerCase().includes(filterQuery) ||
-        t.artist.toLowerCase().includes(filterQuery) ||
-        (t.genre && t.genre.toLowerCase().includes(filterQuery))
-    );
-  }, [favorites, filterQuery]);
-
-  const activePlaylist = playlists.find((p) => p.id === selectedPlaylistId);
-
-  const filteredPlaylistTracks = useMemo(() => {
-    if (!activePlaylist) return [];
-    if (!filterQuery) return activePlaylist.tracks;
-    return activePlaylist.tracks.filter(
-      (t) =>
-        t.title.toLowerCase().includes(filterQuery) ||
-        t.artist.toLowerCase().includes(filterQuery)
-    );
-  }, [activePlaylist, filterQuery]);
-
-  const filteredRadio = useMemo(() => {
-    if (!filterQuery) return RADIO_STATIONS;
-    return RADIO_STATIONS.filter(
-      (s) =>
-        s.name.toLowerCase().includes(filterQuery) ||
-        s.genre.toLowerCase().includes(filterQuery) ||
-        s.description.toLowerCase().includes(filterQuery)
-    );
-  }, [filterQuery]);
-
-  // Current active track list for telemetry
-  const currentTabTracks = useMemo(() => {
-    if (activeTab === 'queue') return filteredQueue;
-    if (activeTab === 'favorites') return filteredFavorites;
-    if (activeTab === 'playlists' && activePlaylist) return filteredPlaylistTracks;
-    return [];
-  }, [activeTab, filteredQueue, filteredFavorites, activePlaylist, filteredPlaylistTracks]);
+  const currentTabTracks = filteredQueue;
 
   const isFavTrack = (trackId: string) => favorites.some((f) => f.id === trackId);
 

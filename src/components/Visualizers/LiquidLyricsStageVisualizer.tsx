@@ -951,6 +951,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                             : Math.max(0.18, 0.72 - distance * 0.15),
                       '--ll-line-blur': `${computedBlur.toFixed(2)}px`,
                       willChange: isSyncedLyrics && (distance <= 2 || isHovered) ? 'filter, opacity, transform' : 'auto',
+                      contentVisibility: isSyncedLyrics && distance > 6 && !isHovered ? 'auto' : undefined,
+                      containIntrinsicSize: isSyncedLyrics && distance > 6 && !isHovered ? '0 64px' : undefined,
                     } as React.CSSProperties}
                   >
                     {isHovered && (

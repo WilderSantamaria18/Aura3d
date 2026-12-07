@@ -13,19 +13,32 @@ interface ZenTrackCapsuleProps {
   onExpand?: () => void;
 }
 
+const ZenProgressBar: React.FC = React.memo(() => {
+  const currentTime = usePlayerStore((s) => s.currentTime);
+  const duration = usePlayerStore((s) => s.duration);
+  if (duration <= 0) return null;
+  const progressPct = Math.min(100, Math.max(0, (currentTime / duration) * 100));
+  return (
+    <div className="pointer-events-none absolute bottom-0 inset-x-4 h-[2px] bg-white/10 overflow-hidden rounded-full">
+      <div
+        className="h-full bg-white/80 rounded-full transition-[width] duration-200"
+        style={{ width: `${progressPct}%` }}
+      />
+    </div>
+  );
+});
+ZenProgressBar.displayName = 'ZenProgressBar';
+
 /**
  * ZenTrackCapsule — iOS Dynamic Island Compacta (Modo Cinema / Zen)
  *
  * Morphing continuo desde el dock principal sin `filter: blur()` animado.
  * Permite expandir con toque o deslizando hacia arriba.
  */
-export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) => {
+export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onExpand }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const currentTime = usePlayerStore((s) => s.currentTime);
-  const duration = usePlayerStore((s) => s.duration);
   const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const setIsUiIdle = usePlayerStore((s) => s.setIsUiIdle);
   const { togglePlayPause: engineTogglePlayPause } = useAudioPlayerActions();
   const { togglePlayPause: spotifyTogglePlayPause } = useSpotifyPlayer();
@@ -100,6 +113,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
             <img
               src={coverUrl}
               alt=""
+              decoding="async"
               className="w-full h-full object-cover select-none pointer-events-none"
             />
           ) : (
@@ -146,18 +160,13 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = ({ onExpand }) =>
           <ChevronUp className="w-4 h-4" />
         </div>
 
-        {/* Micro-progreso integrado en el borde inferior de la cápsula */}
-        {duration > 0 && (
-          <div className="pointer-events-none absolute bottom-0 inset-x-4 h-[2px] bg-white/10 overflow-hidden rounded-full">
-            <div
-              className="h-full bg-white/80 rounded-full transition-[width] duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        )}
+        {/* Micro-progreso aislado para no re-renderizar la cápsula en cada tick */}
+        <ZenProgressBar />
       </div>
     </motion.div>
   );
-};
+});
+
+ZenTrackCapsule.displayName = 'ZenTrackCapsule';
 
 export default ZenTrackCapsule;

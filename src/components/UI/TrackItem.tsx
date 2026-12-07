@@ -22,7 +22,7 @@ export function formatDuration(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export const TrackItem: React.FC<TrackItemProps> = ({
+export const TrackItem: React.FC<TrackItemProps> = React.memo(({
   track,
   isActive,
   isPlaying = false,
@@ -46,7 +46,7 @@ export const TrackItem: React.FC<TrackItemProps> = ({
 
   return (
     <div
-      className={`track-item-glass p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
+      className={`track-item-glass cv-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
         isActive ? 'is-active' : ''
       }`}
       onClick={() => {
@@ -77,6 +77,7 @@ export const TrackItem: React.FC<TrackItemProps> = ({
             alt={track.title}
             className="w-full h-full object-cover"
             loading="lazy"
+            decoding="async"
           />
         ) : (
           <Music className={`w-4 h-4 ${isActive ? 'text-white' : 'text-white/40'}`} />
@@ -213,6 +214,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({
       </div>
     </div>
   );
-};
+});
+
+TrackItem.displayName = 'TrackItem';
 
 export default TrackItem;

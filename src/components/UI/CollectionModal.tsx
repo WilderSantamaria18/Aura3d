@@ -46,12 +46,14 @@ function formatRelativeTime(ts: number): string {
 }
 
 export const CollectionModal: React.FC = () => {
-  const { isCollectionOpen, setCollectionOpen } = useAestheticStore(
-    useShallow((s) => ({
-      isCollectionOpen: s.isCollectionOpen,
-      setCollectionOpen: s.setCollectionOpen,
-    }))
-  );
+  const isCollectionOpen = useAestheticStore((s) => s.isCollectionOpen);
+  if (!isCollectionOpen) return null;
+  return <CollectionModalContent />;
+};
+
+const CollectionModalContent: React.FC = () => {
+  const isCollectionOpen = true;
+  const setCollectionOpen = useAestheticStore((s) => s.setCollectionOpen);
 
   const {
     currentTrack,
@@ -121,33 +123,39 @@ export const CollectionModal: React.FC = () => {
 
   const filteredHistory = useMemo(
     () =>
-      !q
-        ? historyEntries
-        : historyEntries.filter(
-            (e) => e.track.title.toLowerCase().includes(q) || e.track.artist.toLowerCase().includes(q)
-          ),
-    [historyEntries, q]
+      activeTab !== 'history'
+        ? []
+        : !q
+          ? historyEntries
+          : historyEntries.filter(
+              (e) => e.track.title.toLowerCase().includes(q) || e.track.artist.toLowerCase().includes(q)
+            ),
+    [activeTab, historyEntries, q]
   );
 
   const filteredFavorites = useMemo(
     () =>
-      !q
-        ? favorites
-        : favorites.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)),
-    [favorites, q]
+      activeTab !== 'favorites'
+        ? []
+        : !q
+          ? favorites
+          : favorites.filter((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)),
+    [activeTab, favorites, q]
   );
 
   const filteredRadio = useMemo(
     () =>
-      !q
-        ? RADIO_STATIONS
-        : RADIO_STATIONS.filter(
-            (s) =>
-              s.name.toLowerCase().includes(q) ||
-              s.genre.toLowerCase().includes(q) ||
-              s.description.toLowerCase().includes(q)
-          ),
-    [q]
+      activeTab !== 'radio'
+        ? []
+        : !q
+          ? RADIO_STATIONS
+          : RADIO_STATIONS.filter(
+              (s) =>
+                s.name.toLowerCase().includes(q) ||
+                s.genre.toLowerCase().includes(q) ||
+                s.description.toLowerCase().includes(q)
+            ),
+    [activeTab, q]
   );
 
   const activePlaylist = useMemo(

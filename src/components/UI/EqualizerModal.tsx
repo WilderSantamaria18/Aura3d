@@ -148,6 +148,12 @@ const NOTE_HINTS = [
 ];
 
 export const EqualizerModal: React.FC = () => {
+  const isEqualizerOpen = usePlayerStore((s) => s.isEqualizerOpen);
+  if (!isEqualizerOpen) return null;
+  return <EqualizerModalContent />;
+};
+
+const EqualizerModalContent: React.FC = () => {
   const {
     isEqualizerOpen,
     setEqualizerOpen,

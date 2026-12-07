@@ -88,6 +88,25 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   onClose,
   isFullscreen,
   onToggleFullscreen,
+}) => (
+  <AnimatePresence>
+    {isOpen && (
+      <IOSControlCenterContent
+        key="ios-control-center-content"
+        isOpen={isOpen}
+        onClose={onClose}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={onToggleFullscreen}
+      />
+    )}
+  </AnimatePresence>
+);
+
+const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
+  isOpen,
+  onClose,
+  isFullscreen,
+  onToggleFullscreen,
 }) => {
   const [tab, setTab] = useState<ControlCenterTab>('glass');
   const [glassSettings, setGlassSettings] = useState(() => glassAppearanceService.get());
@@ -194,17 +213,15 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          role="dialog"
-          aria-label="Estilo y ajustes del estudio"
-          variants={iosPopoverVariants}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[420px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
-        >
+    <motion.div
+      role="dialog"
+      aria-label="Estilo y ajustes del estudio"
+      variants={iosPopoverVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[420px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
+    >
           {/* Cabecera */}
           <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
             <div>
@@ -741,8 +758,6 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
             </div>
           )}
         </motion.div>
-      )}
-    </AnimatePresence>
   );
 };
 

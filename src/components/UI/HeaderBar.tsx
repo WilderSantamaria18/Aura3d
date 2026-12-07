@@ -37,7 +37,7 @@ const VISUALIZERS = [
   { id: 'liquid_glass', name: 'Cristal Líquido', shortName: 'Cristal', icon: Droplets, desc: 'Escenario Liquid Glass para Spotify y YouTube' },
 ] as const;
 
-export const HeaderBar: React.FC = () => {
+export const HeaderBar: React.FC = React.memo(() => {
   const [isJamOpen, setIsJamOpen] = useState(false);
   const [jamSnap, setJamSnap] = useState(() => jamRoomService.getSnapshot());
   useEffect(() => jamRoomService.subscribe(() => setJamSnap(jamRoomService.getSnapshot())), []);
@@ -727,6 +727,8 @@ export const HeaderBar: React.FC = () => {
       <JamRoomModal isOpen={isJamOpen} onClose={() => setIsJamOpen(false)} />
     </header>
   );
-};
+});
+
+HeaderBar.displayName = 'HeaderBar';
 
 export default HeaderBar;
