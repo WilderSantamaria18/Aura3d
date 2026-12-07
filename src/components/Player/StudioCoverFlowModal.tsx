@@ -31,11 +31,8 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
  */
 export const StudioCoverFlowModal: React.FC = () => {
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
-  return (
-    <AnimatePresence>
-      {isCoverFlowOpen && <StudioCoverFlowContent key="studio-cover-flow-content" />}
-    </AnimatePresence>
-  );
+  if (!isCoverFlowOpen) return null;
+  return <StudioCoverFlowContent />;
 };
 
 const StudioCoverFlowContent: React.FC = () => {

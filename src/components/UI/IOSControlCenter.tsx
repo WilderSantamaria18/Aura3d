@@ -88,19 +88,17 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
   onClose,
   isFullscreen,
   onToggleFullscreen,
-}) => (
-  <AnimatePresence>
-    {isOpen && (
-      <IOSControlCenterContent
-        key="ios-control-center-content"
-        isOpen={isOpen}
-        onClose={onClose}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={onToggleFullscreen}
-      />
-    )}
-  </AnimatePresence>
-);
+}) => {
+  if (!isOpen) return null;
+  return (
+    <IOSControlCenterContent
+      isOpen={isOpen}
+      onClose={onClose}
+      isFullscreen={isFullscreen}
+      onToggleFullscreen={onToggleFullscreen}
+    />
+  );
+};
 
 const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   isOpen,

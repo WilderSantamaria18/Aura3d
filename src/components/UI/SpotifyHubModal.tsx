@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
@@ -178,11 +178,8 @@ interface HubCard {
  */
 export const SpotifyHubModal: React.FC = () => {
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
-  return (
-    <AnimatePresence>
-      {isSpotifyHubOpen && <SpotifyHubContent key="spotify-hub-content" />}
-    </AnimatePresence>
-  );
+  if (!isSpotifyHubOpen) return null;
+  return <SpotifyHubContent />;
 };
 
 const SpotifyHubContent: React.FC = () => {

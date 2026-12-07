@@ -260,6 +260,7 @@ export const HeaderBar: React.FC = React.memo(() => {
                 const next = !isSpotifyHubOpen;
                 setSpotifyHubOpen(next);
                 if (next) {
+                  setCoverFlowOpen(false);
                   setSidebarOpen(false);
                   setCollectionOpen(false);
                   setMiniPlayerOpen(false);

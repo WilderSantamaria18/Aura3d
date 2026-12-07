@@ -469,13 +469,23 @@ export const App: React.FC = () => {
 
       {/* MiniPlayer, Cover Flow Visualizer, Catálogo Álbumes/Playlists y Letras Flotantes */}
       {hasStarted && (
-        <Suspense fallback={null}>
-          <MiniPlayer />
-          <StudioCoverFlowModal />
-          <SpotifyHubModal />
-          <CollectionModal />
-          <FloatingLyricsStrip />
-        </Suspense>
+        <>
+          <Suspense fallback={null}>
+            <MiniPlayer />
+          </Suspense>
+          <Suspense fallback={null}>
+            <StudioCoverFlowModal />
+          </Suspense>
+          <Suspense fallback={null}>
+            <SpotifyHubModal />
+          </Suspense>
+          <Suspense fallback={null}>
+            <CollectionModal />
+          </Suspense>
+          <Suspense fallback={null}>
+            <FloatingLyricsStrip />
+          </Suspense>
+        </>
       )}
 
       {/* Utilidades de Estudio */}
