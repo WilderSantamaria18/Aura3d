@@ -28,6 +28,30 @@ import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { LivingAlbumBackdrop } from './components/Effects/LivingAlbumBackdrop';
 import { LiquifyGlassFilterHost } from './components/Effects/LiquifyGlassFilterHost';
 
+/**
+ * Envoltorio seguro para React.lazy: garantiza siempre un objeto plano `{ default }`
+ * con fallback al export nombrado (evita el crash `Cannot convert object to primitive value`
+ * en `lazyInitializer` durante recargas HMR de Vite).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function safeLazy<T extends React.ComponentType<any>>(
+  loader: () => Promise<Record<string, unknown>>,
+  namedExport?: string
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    const mod = await loader();
+    const candidate =
+      (mod && typeof mod === 'object' && 'default' in mod ? mod.default : undefined) ??
+      (namedExport && mod && typeof mod === 'object' ? mod[namedExport] : undefined) ??
+      (mod && typeof mod === 'object'
+        ? Object.values(mod).find(
+            (v) => typeof v === 'function' || (typeof v === 'object' && v !== null && '$$typeof' in v)
+          )
+        : undefined);
+    return { default: (candidate ?? (() => null)) as T };
+  });
+}
+
 const loadHeaderBar = () => import('./components/UI/HeaderBar').then((m) => ({ default: m.HeaderBar }));
 const loadMiniPlayer = () => import('./components/Player/MiniPlayer').then((m) => ({ default: m.MiniPlayer }));
 const loadLiquidPlaybackDock = () =>
@@ -39,37 +63,37 @@ const loadAudioAnnouncer = () => import('./components/UI/AudioAnnouncer').then((
 /** Inactividad (ms) antes de que el Modo Cinema oculte la interfaz */
 const CINEMA_IDLE_MS = 4000;
 
-const HeaderBar = lazy(loadHeaderBar);
-const AudioAnnouncer = lazy(loadAudioAnnouncer);
-const MiniPlayer = lazy(loadMiniPlayer);
-const LiquidPlaybackDock = lazy(loadLiquidPlaybackDock);
-const AtmosphereBackground = lazy(loadAtmosphereBackground);
-const CanvasBackdropLayer = lazy(() => import('./components/Player/CanvasBackdropLayer'));
+const HeaderBar = safeLazy(loadHeaderBar, 'HeaderBar');
+const AudioAnnouncer = safeLazy(loadAudioAnnouncer, 'AudioAnnouncer');
+const MiniPlayer = safeLazy(loadMiniPlayer, 'MiniPlayer');
+const LiquidPlaybackDock = safeLazy(loadLiquidPlaybackDock, 'LiquidPlaybackDock');
+const AtmosphereBackground = safeLazy(loadAtmosphereBackground, 'AtmosphereBackground');
+const CanvasBackdropLayer = safeLazy(() => import('./components/Player/CanvasBackdropLayer'), 'CanvasBackdropLayer');
 
-const RainbowBlobVisualizer = lazy(() => import('./components/Visualizers/RainbowBlobVisualizer'));
-const LiquidLyricsStageVisualizer = lazy(() => import('./components/Visualizers/LiquidLyricsStageVisualizer'));
-const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
-const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
-const SpotifyHubModal = lazy(() => import('./components/UI/SpotifyHubModal'));
-const CollectionModal = lazy(() => import('./components/UI/CollectionModal'));
-const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
-const EqualizerModal = lazy(() => import('./components/UI/EqualizerModal'));
-const PlaylistSidebar = lazy(() => import('./components/UI/PlaylistSidebar'));
-const LyricsOverlay = lazy(() => import('./components/Lyrics/LyricsOverlay'));
-const KeyboardShortcutsModal = lazy(() => import('./components/UI/KeyboardShortcutsModal'));
-const QuickstartStudioModal = lazy(() => import('./components/UI/QuickstartStudioModal'));
-const UserProfileModal = lazy(() => import('./components/UI/UserProfileModal'));
-const SystemRequirementsModal = lazy(() => import('./components/UI/SystemRequirementsModal'));
-const UniversalCommandPalette = lazy(() => import('./components/UI/UniversalCommandPalette'));
-const SessionStatsModal = lazy(() => import('./components/UI/SessionStatsModal'));
-const RgbGlitchOverlay = lazy(() => import('./components/Visualizers/RgbGlitchOverlay').then((m) => ({ default: m.RgbGlitchOverlay })));
-const RetroCrtOverlay = lazy(() => import('./components/UI/RetroCrtOverlay').then((m) => ({ default: m.RetroCrtOverlay })));
-const AmbientGlow = lazy(() => import('./components/UI/AmbientGlow').then((m) => ({ default: m.AmbientGlow })));
-const Ambilight360Layer = lazy(() => import('./components/Effects/Ambilight360Layer').then((m) => ({ default: m.Ambilight360Layer })));
-const VideoTheaterModal = lazy(() => import('./components/Player/VideoTheaterModal'));
-const StudioCoverFlowModal = lazy(() => import('./components/Player/StudioCoverFlowModal'));
-const FloatingLyricsStrip = lazy(() => import('./components/Lyrics/FloatingLyricsStrip'));
-const NextSongGlassCard = lazy(() => import('./components/Player/NextSongGlassCard'));
+const RainbowBlobVisualizer = safeLazy(() => import('./components/Visualizers/RainbowBlobVisualizer'), 'RainbowBlobVisualizer');
+const LiquidLyricsStageVisualizer = safeLazy(() => import('./components/Visualizers/LiquidLyricsStageVisualizer'), 'LiquidLyricsStageVisualizer');
+const LiquidGlassVisualizer = safeLazy(() => import('./components/Visualizers/LiquidGlassVisualizer'), 'LiquidGlassVisualizer');
+const VisualizerPanel = safeLazy(() => import('./components/UI/VisualizerPanel'), 'VisualizerPanel');
+const SpotifyHubModal = safeLazy(() => import('./components/UI/SpotifyHubModal'), 'SpotifyHubModal');
+const CollectionModal = safeLazy(() => import('./components/UI/CollectionModal'), 'CollectionModal');
+const AdminModal = safeLazy(() => import('./components/Admin/AdminModal'), 'AdminModal');
+const EqualizerModal = safeLazy(() => import('./components/UI/EqualizerModal'), 'EqualizerModal');
+const PlaylistSidebar = safeLazy(() => import('./components/UI/PlaylistSidebar'), 'PlaylistSidebar');
+const LyricsOverlay = safeLazy(() => import('./components/Lyrics/LyricsOverlay'), 'LyricsOverlay');
+const KeyboardShortcutsModal = safeLazy(() => import('./components/UI/KeyboardShortcutsModal'), 'KeyboardShortcutsModal');
+const QuickstartStudioModal = safeLazy(() => import('./components/UI/QuickstartStudioModal'), 'QuickstartStudioModal');
+const UserProfileModal = safeLazy(() => import('./components/UI/UserProfileModal'), 'UserProfileModal');
+const SystemRequirementsModal = safeLazy(() => import('./components/UI/SystemRequirementsModal'), 'SystemRequirementsModal');
+const UniversalCommandPalette = safeLazy(() => import('./components/UI/UniversalCommandPalette'), 'UniversalCommandPalette');
+const SessionStatsModal = safeLazy(() => import('./components/UI/SessionStatsModal'), 'SessionStatsModal');
+const RgbGlitchOverlay = safeLazy(() => import('./components/Visualizers/RgbGlitchOverlay'), 'RgbGlitchOverlay');
+const RetroCrtOverlay = safeLazy(() => import('./components/UI/RetroCrtOverlay'), 'RetroCrtOverlay');
+const AmbientGlow = safeLazy(() => import('./components/UI/AmbientGlow'), 'AmbientGlow');
+const Ambilight360Layer = safeLazy(() => import('./components/Effects/Ambilight360Layer'), 'Ambilight360Layer');
+const VideoTheaterModal = safeLazy(() => import('./components/Player/VideoTheaterModal'), 'VideoTheaterModal');
+const StudioCoverFlowModal = safeLazy(() => import('./components/Player/StudioCoverFlowModal'), 'StudioCoverFlowModal');
+const FloatingLyricsStrip = safeLazy(() => import('./components/Lyrics/FloatingLyricsStrip'), 'FloatingLyricsStrip');
+const NextSongGlassCard = safeLazy(() => import('./components/Player/NextSongGlassCard'), 'NextSongGlassCard');
 
 export const App: React.FC = () => {
   const { loadAudioFiles } = useAudioPlayerActions();

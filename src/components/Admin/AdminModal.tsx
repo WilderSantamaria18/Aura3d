@@ -4,7 +4,9 @@ import { X, Lock, Shield, User, Key, AlertCircle, ArrowRight, Loader2 } from 'lu
 import { usePlayerStore } from '../../stores/playerStore';
 import { socketService } from '../../services/socketService';
 
-const AdminDashboard = React.lazy(() => import('./AdminDashboard'));
+const AdminDashboard = React.lazy(() =>
+  import('./AdminDashboard').then((m) => ({ default: m.default ?? m.AdminDashboard }))
+);
 
 export const AdminModal: React.FC = () => {
   const { isAdminModalOpen, setAdminModalOpen } = usePlayerStore(
