@@ -684,16 +684,18 @@ app.get(['/api/youtube/discover', '/youtube/discover'], async (req, res) => {
   }
 
   try {
-    const searchRes = await ytSearch(chosen.query);
-    const videos = (searchRes?.videos || []).slice(0, 15).map((v) => ({
-      id: v.videoId,
+    const rawList = await searchYouTubeDirect(chosen.query);
+    const videos = (Array.isArray(rawList) ? rawList : []).slice(0, 12).map((v) => ({
+      id: v.id,
       title: v.title,
-      artist: v.author?.name || chosen.title,
-      duration: v.seconds || 0,
-      thumbnail: v.thumbnail || v.image || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+      artist: v.artist || chosen.title,
+      duration: v.duration || 0,
+      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
     }));
     const payload = { section, category: chosen, tracks: videos };
-    ytDiscoverCache.set(cacheKey, { ts: Date.now(), payload });
+    if (videos.length > 0) {
+      ytDiscoverCache.set(cacheKey, { ts: Date.now(), payload });
+    }
     return res.json(payload);
   } catch {
     return res.json({ section, category: chosen, tracks: [] });

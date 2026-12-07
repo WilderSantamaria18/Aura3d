@@ -16,6 +16,7 @@ import {
   Droplets,
   Tv,
   SlidersHorizontal,
+  Sliders,
   Palette,
   Users,
 } from 'lucide-react';
@@ -203,7 +204,7 @@ export const HeaderBar: React.FC = () => {
               className={`${navPillClass(isSidebarOpen, 'min440')} relative`}
             >
               <ListMusic className="w-4 h-4 shrink-0" />
-              <span className="hidden min-[440px]:inline">Música</span>
+              <span className="hidden min-[440px]:inline">Cola</span>
               {queue.length > 0 && (
                 <span
                   className={`min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full text-[9.5px] sm:text-[10px] font-mono font-bold tabular-nums flex items-center justify-center leading-none max-[439px]:absolute max-[439px]:-top-0.5 max-[439px]:-right-0.5 ${
@@ -475,8 +476,23 @@ export const HeaderBar: React.FC = () => {
           </div>
         </div>
 
-        {/* ── 3. DERECHA: Personalizar (contextual) · Fuentes · Estilo/Ajustes · Pantalla ── */}
+        {/* ── 3. DERECHA: Audio (EQ/FX/DJ) · Personalizar · Fuentes · Estilo · Pantalla ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
+          {/* Acceso directo a Audio & Cristal (Ecualizador, Efectos, Crossfader DJ, Sueño y Cristal) */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenu(null);
+              usePlayerStore.getState().setEqualizerOpen(true);
+            }}
+            aria-label="Abrir Audio y Cristal (Ecualizador, Efectos y DJ)"
+            title="Audio & Cristal: Ecualizador, Efectos, Crossfader DJ, Sueño y Cristal"
+            className={navPillClass(false, 'md')}
+          >
+            <Sliders className="w-4 h-4 shrink-0" />
+            <span className="hidden md:inline">Audio</span>
+          </button>
+
           {/* Personalizar visualizador activo (solo en modos con panel activo: Letras / Cristal) */}
           {canCustomizeStage && (
             <button

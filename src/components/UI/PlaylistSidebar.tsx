@@ -428,7 +428,6 @@ export const PlaylistSidebar: React.FC = () => {
     { id: 'history', label: 'Recientes', count: historyEntries.length, icon: <Clock className="w-3 h-3" /> },
     { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
     { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
-    { id: 'radio', label: 'Radio', icon: <Radio className="w-3 h-3" /> },
   ];
 
   // Search Filtering
@@ -554,7 +553,7 @@ export const PlaylistSidebar: React.FC = () => {
                       STUDIO
                     </span>
                   </h3>
-                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">Cola, favoritos y emisoras 24/7</p>
+                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">Cola, historial, favoritos y listas</p>
                 </div>
               </div>
 
@@ -592,11 +591,11 @@ export const PlaylistSidebar: React.FC = () => {
               }
             />
 
-            {/* Action Bar: Balanced Responsive iOS Action Pills */}
-            <div className="px-3 sm:px-4 pt-3 pb-1 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-              <label className="col-span-2 sm:col-span-1 sm:flex-1 min-w-0 sm:min-w-[140px] min-h-[40px] rounded-full ios-glass-tile ios-press flex items-center justify-center gap-2 py-2 px-3.5 text-[12px] sm:text-[12.5px] font-semibold text-white cursor-pointer">
+            {/* Barra de acciones compacta en una sola fila limpia */}
+            <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
+              <label className="h-9 rounded-full ios-glass-tile ios-press inline-flex items-center gap-1.5 px-3.5 text-[12px] font-semibold text-white cursor-pointer shrink-0">
                 <Upload className="w-3.5 h-3.5 text-white/85 shrink-0" />
-                <span className="truncate">Importar audio</span>
+                <span>Importar</span>
                 <input
                   type="file"
                   accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac"
@@ -606,79 +605,73 @@ export const PlaylistSidebar: React.FC = () => {
                 />
               </label>
 
-              {activeTab === 'queue' && queue.length > 1 && (
-                <button
-                  type="button"
-                  onClick={handleDjSmartSort}
-                  disabled={isDjSorting}
-                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
-                    isDjSorting
-                      ? 'ios-pill-active'
-                      : 'ios-glass-tile text-white/85 hover:text-white'
-                  }`}
-                  title="DJ Smart Sort: Reorganizar por armonía Camelot y BPM"
-                >
-                  <Disc3 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">DJ Sort</span>
-                </button>
-              )}
-
               {activeTab === 'queue' && (
-                <button
-                  type="button"
-                  onClick={toggleInfiniteRadio}
-                  aria-pressed={isInfiniteRadioActive}
-                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
-                    isInfiniteRadioActive
-                      ? 'ios-pill-active'
-                      : 'ios-glass-tile text-white/75 hover:text-white'
-                  }`}
-                  title={isInfiniteRadioActive ? 'Radio Infinita activa: reproduce temas similares sin parar' : 'Activar Radio Infinita'}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Radio Infinita</span>
-                </button>
-              )}
-
-              {activeTab === 'queue' && queue.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleSaveQueueAsPlaylist}
-                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
-                    queueSavedFlash
-                      ? 'ios-pill-active'
-                      : 'ios-glass-tile text-white/85 hover:text-white'
-                  }`}
-                  title="Guardar la cola actual (YouTube, Spotify y locales) como una playlist"
-                >
-                  {queueSavedFlash ? <Check className="w-3.5 h-3.5 shrink-0" /> : <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="truncate">{queueSavedFlash ? 'Guardada' : 'Guardar cola'}</span>
-                </button>
-              )}
-
-              {activeTab === 'queue' && queue.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearQueueClick}
-                  className={`min-h-[40px] px-3 rounded-full text-[11.5px] sm:text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ios-press ${
-                    isConfirmingClear
-                      ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
-                      : 'ios-glass-tile text-white/75 hover:text-rose-200'
-                  }`}
-                  title="Limpiar cola de reproducción"
-                >
-                  {isConfirmingClear ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                      <span className="truncate">Confirmar</span>
-                    </>
-                  ) : (
-                    <>
-                      <Eraser className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Limpiar</span>
-                    </>
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.04] border border-white/[0.09]">
+                  {queue.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleDjSmartSort}
+                      disabled={isDjSorting}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                        isDjSorting ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                      }`}
+                      title="DJ Smart Sort: ordenar por BPM y armonía Camelot"
+                      aria-label="DJ Smart Sort"
+                    >
+                      <Disc3 className="w-3.5 h-3.5" />
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleInfiniteRadio}
+                    aria-pressed={isInfiniteRadioActive}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                      isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                    }`}
+                    title={isInfiniteRadioActive ? 'Radio Infinita activa' : 'Activar Radio Infinita'}
+                    aria-label="Radio Infinita"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </button>
+
+                  {queue.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSaveQueueAsPlaylist}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                        queueSavedFlash ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                      }`}
+                      title="Guardar cola actual como playlist"
+                      aria-label="Guardar cola como playlist"
+                    >
+                      {queueSavedFlash ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+
+                  {queue.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearQueueClick}
+                      className={`h-8 rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer ios-press ${
+                        isConfirmingClear
+                          ? 'px-2.5 bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[11px] font-semibold'
+                          : 'w-8 text-white/70 hover:text-rose-200 hover:bg-white/[0.09]'
+                      }`}
+                      title="Limpiar cola de reproducción"
+                      aria-label="Limpiar cola"
+                    >
+                      {isConfirmingClear ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                          <span>Borrar</span>
+                        </>
+                      ) : (
+                        <Eraser className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
