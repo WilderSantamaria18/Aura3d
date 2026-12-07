@@ -4,7 +4,7 @@ import { ATMOSPHERE_CATALOG, ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphere
 import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
-import { STUDIO_MOODS, useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
+import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
 import {
   effectiveValue,
   getVizSchema,
@@ -312,16 +312,12 @@ export const VisualizerPanel: React.FC = () => {
   );
 
   const {
-    studioMood,
-    setStudioMood,
     livingAlbumBackdrop,
     toggleLivingAlbumBackdrop,
     edgeLightMode,
     setEdgeLightMode,
   } = useAestheticStore(
     useShallow((s) => ({
-      studioMood: s.studioMood,
-      setStudioMood: s.setStudioMood,
       livingAlbumBackdrop: s.livingAlbumBackdrop,
       toggleLivingAlbumBackdrop: s.toggleLivingAlbumBackdrop,
       edgeLightMode: s.edgeLightMode,
@@ -635,41 +631,8 @@ export const VisualizerPanel: React.FC = () => {
         {/* TAB: ENTORNO (Paleta + Fondo + Calidad y comodidad) */}
         {activeTab === 'entorno' && (
           <div className="space-y-2.5">
-            {/* Ambiente de Color (Studio Moods en lugar de Lucid) */}
-            <GroupedCard group={{ id: 'palette', title: 'Ambiente de color', controls: [] }} defaultOpen>
-              <div role="radiogroup" aria-label="Ambiente de color" className="py-1.5 grid grid-cols-2 gap-1.5">
-                {STUDIO_MOODS.map((m) => {
-                  const selected = studioMood === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setStudioMood(m.id)}
-                      title={m.desc}
-                      className={`flex min-h-[42px] items-center gap-2 rounded-2xl px-2.5 text-left text-[12px] font-semibold transition-all cursor-pointer ios-press ${focusRing} ${
-                        selected
-                          ? 'ios-pill-active'
-                          : 'ios-glass-tile text-white/82 hover:text-white'
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 rounded-full border border-black/30 shrink-0"
-                        style={{
-                          background:
-                            m.id === 'cover'
-                              ? 'conic-gradient(#ffb340, #fb7185, #38bdf8, #34c759, #ffb340)'
-                              : `linear-gradient(135deg, ${m.primary}, ${m.secondary})`,
-                        }}
-                      />
-                      <span className="truncate">{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
+            {/* Escenario y Fondo (los colores siempre se adaptan a la portada activa) */}
+            <GroupedCard group={{ id: 'palette', title: 'Escenario y Fondo', controls: [] }} defaultOpen>
               <ToggleRow
                 control={{
                   kind: 'toggle',

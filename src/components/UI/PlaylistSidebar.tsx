@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import {
@@ -659,32 +659,6 @@ export const PlaylistSidebar: React.FC = () => {
               )}
             </div>
 
-            {/* Energy & Harmonic Filters Pill Bar (Queue Tab — sin emojis) */}
-            {activeTab === 'queue' && queue.length > 0 && (
-              <div className="px-4 pt-2 pb-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {[
-                  { id: 'all', label: 'Todos' },
-                  { id: 'harmonic', label: 'Armónicos' },
-                  { id: 'high_energy', label: 'Alta Energía' },
-                  { id: 'chill', label: 'Chill' },
-                  { id: 'peak_time', label: 'Peak Time' },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setEnergyFilter(f.id as EnergyFilterType)}
-                    className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-colors border cursor-pointer ios-press ${
-                      energyFilter === f.id
-                        ? 'ios-pill-active border-white'
-                        : 'ios-glass-tile text-white/70 hover:text-white'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* Scrollable Track Content List */}
             <div
               ref={scrollContainerRef}
@@ -751,48 +725,14 @@ export const PlaylistSidebar: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Sub-navegación limpia en Cola: En vivo · Recientes */}
-                      {showSpotifyQueue && (
-                        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar relative z-10">
-                          {(
-                            [
-                              ['queue', 'En vivo'],
-                              ['recent', 'Recientes'],
-                            ] as const
-                          ).map(([id, label]) => (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => {
-                                setSpotifySection(id);
-                                if (id === 'recent' && spotifyRecentTracks.length === 0) {
-                                  void refreshSpotifyRecent();
-                                }
-                              }}
-                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap cursor-pointer transition-all ${
-                                spotifySection === id
-                                  ? 'ios-pill-active'
-                                  : 'bg-white/[0.05] text-white/70 hover:text-white'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
                       {showSpotifyQueue && (
                         <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
                           <span className="truncate">
-                            {spotifySection === 'recent'
-                              ? 'Escuchado recientemente en Spotify'
-                              : spotifyQueueSource === 'queue'
-                                ? 'Cola en reproducción de Spotify'
-                                : spotifyQueueSource === 'context'
-                                  ? 'Contexto actual (playlist / álbum)'
-                                  : spotifyQueueSource === 'recent'
-                                    ? 'Historial reciente de Spotify'
-                                    : 'Sincronizando reproducción de Spotify...'}
+                            {spotifyQueueSource === 'queue'
+                              ? 'Cola en reproducción de Spotify'
+                              : spotifyQueueSource === 'context'
+                                ? 'Contexto actual (playlist / álbum)'
+                                : 'Sincronizando reproducción de Spotify...'}
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
                             {spotifyNeedsReauth && (

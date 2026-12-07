@@ -5,29 +5,20 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
-  Speaker,
   Save,
   Trash2,
-  Moon,
   Sparkles,
   MicOff,
   FastForward,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { StorageService } from '../../services/storageService';
 import { AudioEngine } from '../../services/audioEngine';
 import {
-  AUDIO_OUTPUT_PROFILES,
   audioOutputProfiles,
-  type AudioOutputProfileId,
   type CustomEqPreset,
 } from '../../services/audioOutputProfiles';
-import { sleepTimerService } from '../../services/sleepTimerService';
 import { skipSilenceService } from '../../services/skipSilenceService';
-import { glassAppearanceService } from '../../services/glassAppearanceService';
-import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
-import i18n, { SUPPORTED_LANGUAGES, changeLanguage, type SupportedLocale } from '../../i18n';
 import { useShallow } from 'zustand/react/shallow';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import type { ReverbPreset, MasteringLimiterPreset } from '../../types/audio';
@@ -177,8 +168,6 @@ export const EqualizerModal: React.FC = () => {
     toggle8DAudio,
     eightDSpeed,
     set8DSpeed,
-    lyricsOffset,
-    setLyricsOffset,
     vocalMode,
     setVocalMode,
     currentTrack,
@@ -206,8 +195,6 @@ export const EqualizerModal: React.FC = () => {
       toggle8DAudio: s.toggle8DAudio,
       eightDSpeed: s.eightDSpeed,
       set8DSpeed: s.set8DSpeed,
-      lyricsOffset: s.lyricsOffset,
-      setLyricsOffset: s.setLyricsOffset,
       vocalMode: s.vocalMode,
       setVocalMode: s.setVocalMode,
       currentTrack: s.currentTrack,
@@ -243,40 +230,20 @@ export const EqualizerModal: React.FC = () => {
 
   const [activePresetId, setActivePresetId] = useState<string>(() => StorageService.getActiveEqPresetId());
   const [isBypassed, setIsBypassed] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'eq' | 'fx' | 'output' | 'glass'>('eq');
-  const [activeOutput, setActiveOutput] = useState<AudioOutputProfileId>(() => audioOutputProfiles.getState().activeOutput);
+  const [activeTab, setActiveTab] = useState<'eq' | 'fx'>('eq');
   const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>(() => audioOutputProfiles.getState().customPresets);
   const [newPresetName, setNewPresetName] = useState<string>('');
-  const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
   const [preservePitch, setPreservePitch] = useState<boolean>(true);
   const [activeFxPreset, setActiveFxPreset] = useState<'normal' | 'slowed' | 'nightcore' | 'vaporwave'>('normal');
   const [skipSilenceEnabled, setSkipSilenceEnabled] = useState<boolean>(() => skipSilenceService.isEnabled());
-  const [glassSettings, setGlassSettings] = useState(() => glassAppearanceService.get());
-  const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
-  const [currentLang, setCurrentLang] = useState<SupportedLocale>(() => (i18n.language?.slice(0, 2) as SupportedLocale) || 'es');
   const previousGainsRef = useRef<number[]>(eqBands.map((b) => b.gain));
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    const unsubSleep = sleepTimerService.subscribe(() => {
-      setSleepSnap(sleepTimerService.getSnapshot());
-    });
-    const unsubSilence = skipSilenceService.subscribe(() => {
+    return skipSilenceService.subscribe(() => {
       setSkipSilenceEnabled(skipSilenceService.isEnabled());
     });
-    const unsubGlass = glassAppearanceService.subscribe(() => {
-      setGlassSettings(glassAppearanceService.get());
-    });
-    const unsubStream = streamingPrefsService.subscribe(() => {
-      setStreamingPrefs(streamingPrefsService.get());
-    });
-    return () => {
-      unsubSleep();
-      unsubSilence();
-      unsubGlass();
-      unsubStream();
-    };
   }, []);
 
   const applySquareFxPreset = (preset: 'normal' | 'slowed' | 'nightcore' | 'vaporwave') => {
@@ -319,38 +286,12 @@ export const EqualizerModal: React.FC = () => {
 
   useEffect(() => {
     if (isBypassed) return;
+    const activeOut = audioOutputProfiles.getState().activeOutput;
     audioOutputProfiles.saveOutputEq(
-      activeOutput,
+      activeOut,
       eqBands.map((b) => b.gain)
     );
-  }, [activeOutput, eqBands, isBypassed]);
-
-  const handleSelectOutputProfile = (nextId: AudioOutputProfileId) => {
-    if (nextId === activeOutput) return;
-    if (!isBypassed) {
-      audioOutputProfiles.saveOutputEq(
-        activeOutput,
-        eqBands.map((b) => b.gain)
-      );
-    }
-    audioOutputProfiles.saveOutputLyricsOffset(activeOutput, lyricsOffset);
-
-    const restored = audioOutputProfiles.setActiveOutput(nextId);
-    setActiveOutput(nextId);
-    setLyricsOffset(restored.lyricsOffset);
-    if (restored.gains && restored.gains.length === eqBands.length) {
-      if (isBypassed) setIsBypassed(false);
-      eqBands.forEach((band, idx) => {
-        setEqBandGain(band.id, restored.gains?.[idx] ?? 0);
-      });
-    }
-  };
-
-  const handleAdjustOutputLyricsOffset = (nextOffset: number) => {
-    const rounded = Math.round(Math.max(-5, Math.min(5, nextOffset)) * 20) / 20;
-    setLyricsOffset(rounded);
-    audioOutputProfiles.saveOutputLyricsOffset(activeOutput, rounded);
-  };
+  }, [eqBands, isBypassed]);
 
   const handleSaveCustomPreset = () => {
     const clean = newPresetName.trim();
@@ -378,13 +319,6 @@ export const EqualizerModal: React.FC = () => {
 
   const handleDeleteCustomPreset = (id: string) => {
     setCustomPresets(audioOutputProfiles.removeCustomPreset(id));
-  };
-
-  const formatSleepRemaining = (ms: number) => {
-    const totalSec = Math.max(0, Math.ceil(ms / 1000));
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
   const activeColor = isLucid ? (lucidPrimaryColor || lucidTheme.primary || '#00e5ff') : '#ffffff';
@@ -811,10 +745,10 @@ export const EqualizerModal: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <h2 id="eq-dialog-title" className="font-aesthetic text-white text-[17px] leading-tight truncate">
-                  Audio &amp; Cristal
+                  Ecualizador y Efectos
                 </h2>
                 <p className="text-[11px] text-white/55 truncate">
-                  {isBypassed ? 'Modo Bypass (0 dB)' : `Ecualizador 10 bandas · ${AUDIO_OUTPUT_PROFILES.find((p) => p.id === activeOutput)?.label}`}
+                  {isBypassed ? 'Modo Bypass (0 dB)' : '10 bandas DSP · Efectos y Crossfader DJ'}
                 </p>
               </div>
             </div>
@@ -845,18 +779,16 @@ export const EqualizerModal: React.FC = () => {
             </div>
           </div>
 
-          {/* 4 Pestañas limpias estilo iOS 26 */}
+          {/* 2 Pestañas puras de audio */}
           <IOSSegmentedControl
             options={[
               { id: 'eq', label: 'Ecualizador' },
               { id: 'fx', label: 'Efectos' },
-              { id: 'output', label: 'Salida y Sueño' },
-              { id: 'glass', label: 'Cristal' },
             ]}
             value={activeTab}
             onChange={setActiveTab}
             layoutId="eq-main-tabs"
-            ariaLabel="Secciones de audio"
+            ariaLabel="Secciones del ecualizador"
             className="w-full"
           />
         </div>
@@ -1287,304 +1219,6 @@ export const EqualizerModal: React.FC = () => {
             </div>
           )}
 
-          {/* ── TAB 3: SALIDA Y TEMPORIZADOR DE SUEÑO ── */}
-          {activeTab === 'output' && (
-            <div className="space-y-4">
-              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Speaker className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                    Perfil por Salida de Audio
-                  </span>
-                  <span className="text-[10.5px] text-white/50">Guarda EQ y sync de letras</span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {AUDIO_OUTPUT_PROFILES.map((profile) => {
-                    const selected = activeOutput === profile.id;
-                    return (
-                      <button
-                        key={profile.id}
-                        type="button"
-                        onClick={() => handleSelectOutputProfile(profile.id)}
-                        className={`h-9 rounded-full text-xs font-medium transition-all cursor-pointer border ${
-                          selected
-                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                            : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                        }`}
-                      >
-                        {profile.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
-                  <span className="text-xs text-white/70">Compensación de letras</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset - 0.1)}
-                      className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-xs font-mono text-white cursor-pointer"
-                    >
-                      −0.1s
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAdjustOutputLyricsOffset(0)}
-                      className="h-8 px-3 rounded-full bg-white/[0.10] text-xs font-mono tabular-nums text-white min-w-[64px] text-center cursor-pointer"
-                      title="Restablecer a 0.00s"
-                    >
-                      {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAdjustOutputLyricsOffset(lyricsOffset + 0.1)}
-                      className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-xs font-mono text-white cursor-pointer"
-                    >
-                      +0.1s
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Moon className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                    Temporizador de Sueño
-                  </span>
-                  {sleepSnap.active ? (
-                    <span className="text-xs font-mono font-semibold text-emerald-300 tabular-nums">
-                      {sleepSnap.mode === 'end_of_track'
-                        ? 'Al terminar pista'
-                        : `Apaga en ${formatSleepRemaining(sleepSnap.remainingMs)}`}
-                    </span>
-                  ) : (
-                    <span className="text-[10.5px] text-white/50">Fade-out suave de 6s</span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {[5, 15, 30, 45, 60].map((mins) => {
-                    const isCurrent = sleepSnap.mode === 'minutes' && sleepSnap.requestedMinutes === mins;
-                    return (
-                      <button
-                        key={mins}
-                        type="button"
-                        onClick={() => sleepTimerService.startMinutes(mins)}
-                        className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                          isCurrent
-                            ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                            : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                        }`}
-                      >
-                        {mins} min
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => sleepTimerService.startEndOfTrack()}
-                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                      sleepSnap.mode === 'end_of_track'
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                  >
-                    Fin de canción
-                  </button>
-                  {sleepSnap.active && (
-                    <button
-                      type="button"
-                      onClick={() => sleepTimerService.cancel()}
-                      className="h-9 px-3.5 rounded-full text-xs font-medium bg-red-500/20 text-red-200 border border-red-400/35 hover:bg-red-500/30 transition-all cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Calidad de Streaming adaptable a la red + Modo Solo Offline */}
-              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">Calidad de Streaming &amp; Offline</span>
-                  <span className="text-[10.5px] text-white/50">Adaptable a tu conexión</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(
-                    [
-                      ['auto', 'Automática'],
-                      ['high', 'Alta (HD)'],
-                      ['saver', 'Ahorro datos'],
-                    ] as ReadonlyArray<[StreamingQualityMode, string]>
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => streamingPrefsService.setQualityMode(id)}
-                      className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                        streamingPrefs.qualityMode === id
-                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => streamingPrefsService.setOfflineOnly(!streamingPrefs.offlineOnly)}
-                    className={`h-9 px-3.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                      streamingPrefs.offlineOnly
-                        ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                        : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                    }`}
-                    title="Filtra la cola para reproducir únicamente pistas locales en caché"
-                  >
-                    Modo Solo Offline
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ── TAB 4: CRISTAL LIQUID GLASS & OLED ── */}
-          {activeTab === 'glass' && (
-            <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: activeColor }} />
-                  Apariencia Liquid Glass
-                </span>
-                <button
-                  type="button"
-                  onClick={() => glassAppearanceService.reset()}
-                  className="text-[11px] text-white/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  Restablecer
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                <label className="block space-y-1.5">
-                  <span className="flex justify-between text-xs text-white/70">
-                    <span>Desenfoque (Blur)</span>
-                    <span className="font-mono text-white">{glassSettings.blurPx}px</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={8}
-                    max={44}
-                    step={2}
-                    value={glassSettings.blurPx}
-                    onChange={(e) => glassAppearanceService.update({ blurPx: Number(e.target.value) })}
-                    className="w-full h-1.5 cursor-pointer"
-                  />
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="flex justify-between text-xs text-white/70">
-                    <span>Tinte oscuro</span>
-                    <span className="font-mono text-white">{Math.round(glassSettings.tintOpacity * 100)}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0.02}
-                    max={0.32}
-                    step={0.02}
-                    value={glassSettings.tintOpacity}
-                    onChange={(e) => glassAppearanceService.update({ tintOpacity: Number(e.target.value) })}
-                    className="w-full h-1.5 cursor-pointer"
-                  />
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="flex justify-between text-xs text-white/70">
-                    <span>Saturación / Escarcha</span>
-                    <span className="font-mono text-white">{glassSettings.frostLevel.toFixed(1)}x</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={2.0}
-                    step={0.1}
-                    value={glassSettings.frostLevel}
-                    onChange={(e) => glassAppearanceService.update({ frostLevel: Number(e.target.value) })}
-                    className="w-full h-1.5 cursor-pointer"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
-                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                    glassSettings.liteMode
-                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                  }`}
-                >
-                  Modo Ligero (GPU)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
-                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                    glassSettings.oledBlack
-                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                  }`}
-                >
-                  Negro Puro OLED
-                </button>
-                <button
-                  type="button"
-                  onClick={() => glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })}
-                  className={`h-9 px-4 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                    glassSettings.canvasBackdrop
-                      ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                      : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                  }`}
-                  title="Muestra un bucle ambiental sutil del video musical detrás de los controles (estilo Spotify Canvas)"
-                >
-                  Fondo Canvas (Video)
-                </button>
-              </div>
-
-              {/* Selector de idioma de la interfaz (8 idiomas estilo Square) */}
-              <div className="pt-3 border-t border-white/[0.06] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">Idioma de la Interfaz</span>
-                  <span className="text-[10.5px] text-white/50">
-                    {SUPPORTED_LANGUAGES.find((l) => l.id === currentLang)?.native || 'Español'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUPPORTED_LANGUAGES.map((lang) => (
-                    <button
-                      key={lang.id}
-                      type="button"
-                      onClick={() => {
-                        changeLanguage(lang.id);
-                        setCurrentLang(lang.id);
-                      }}
-                      className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
-                        currentLang === lang.id
-                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                          : 'bg-white/[0.05] text-white/75 border-white/[0.09] hover:bg-white/[0.11]'
-                      }`}
-                      title={lang.native}
-                    >
-                      {lang.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
