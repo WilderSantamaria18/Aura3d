@@ -539,7 +539,7 @@ export const MiniPlayer: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void connectSpotify()}
-                      className="px-4 py-2 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
+                      className="px-4 py-2 rounded-full ios-pill-active text-xs font-semibold cursor-pointer ios-press"
                     >
                       Conectar Spotify
                     </button>
@@ -564,24 +564,30 @@ export const MiniPlayer: React.FC = () => {
                       key={`${track.id}_${idx}`}
                       type="button"
                       onClick={() => void handleSelectSpotifyTrack(track, idx)}
-                      className="group w-full text-left flex items-center justify-between p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-[#1DB954]/35 transition-all cursor-pointer"
+                      className="cv-track-row group w-full text-left flex items-center justify-between p-2 rounded-[18px] bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
+                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-white/[0.06] shrink-0 border border-white/10">
                           {track.coverUrl ? (
-                            <img src={track.coverUrl} alt={track.title} className="w-full h-full object-cover" />
+                            <img
+                              src={track.coverUrl}
+                              alt={track.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center text-[#1DB954]">
+                            <div className="w-full h-full flex items-center justify-center text-white/60">
                               <Play className="w-3.5 h-3.5" />
                             </div>
                           )}
                           {loadingTrackId === track.id ? (
-                            <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
-                              <Loader2 className="w-3.5 h-3.5 text-[#1DB954] animate-spin" />
+                            <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                              <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
                             </div>
                           ) : (
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                              <Play className="w-3.5 h-3.5 text-[#1DB954] fill-current" />
+                            <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Play className="w-3.5 h-3.5 text-white fill-current" />
                             </div>
                           )}
                         </div>

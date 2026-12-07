@@ -87,6 +87,12 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
               }, var(--liquify-shadow)`,
             }}
           >
+            {/* Brillo especular superior de cristal maquinado */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 inset-x-10 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent"
+            />
+
             {/* Espectro de barra continua estilo Liquify Playbar Visualizer */}
             <DockSpectrumCrest />
 

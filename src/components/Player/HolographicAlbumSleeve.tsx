@@ -251,7 +251,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 
           {/* Center Spindle Hole with Chrome Bevel */}
           <div
-            className="absolute w-2.5 h-2.5 rounded-full bg-slate-950 border border-white/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8),0_0_2px_rgba(255,255,255,0.6)]"
+            className="absolute w-2.5 h-2.5 rounded-full bg-[#05080f] border border-white/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8),0_0_2px_rgba(255,255,255,0.6)]"
           />
         </div>
       </div>

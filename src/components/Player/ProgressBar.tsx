@@ -249,8 +249,8 @@ export const ProgressBar: React.FC = React.memo(() => {
           >
             <div className="w-1.5 h-1.5 rounded-full bg-amber-400" title={`${drop.label} a los ${formatClock(drop.timestampSec)}`} />
             <div className="w-px flex-1 bg-amber-400/30" />
-            <span className="hidden group-hover:flex items-center gap-0.5 text-[7px] font-mono font-bold text-amber-300 bg-black/80 px-1 rounded absolute -top-4 -translate-x-1/2 whitespace-nowrap border border-amber-400/30">
-              <Zap className="w-2 h-2 text-amber-400" />
+            <span className="hidden group-hover:flex items-center gap-0.5 text-[7.5px] font-mono tabular-nums font-bold text-amber-300 ios-glass-chrome px-1.5 py-0.5 rounded-full absolute -top-5 -translate-x-1/2 whitespace-nowrap border border-amber-300/25">
+              <Zap className="w-2 h-2 text-amber-300" />
               {drop.label}
             </span>
           </div>
@@ -274,7 +274,7 @@ export const ProgressBar: React.FC = React.memo(() => {
         >
           <span
             ref={hoverLabelRef}
-            className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full liquify-badge text-[10px] font-mono text-white/95 tabular-nums whitespace-nowrap"
+            className="absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full ios-glass-chrome text-[10.5px] font-mono font-semibold text-white tabular-nums whitespace-nowrap shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
           >
             0:00
           </span>

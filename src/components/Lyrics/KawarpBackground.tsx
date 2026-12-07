@@ -162,8 +162,9 @@ export const KawarpBackground: React.FC<KawarpBackgroundProps> = ({
     >
       {/* Base deep frosted backdrop: Defocuses and diffuses the underlying 3D visualizer */}
       <div
-        className="absolute inset-0 bg-slate-950/65"
+        className="absolute inset-0"
         style={{
+          background: 'rgba(4, 6, 13, 0.66)',
           backdropFilter: 'blur(54px) saturate(180%) brightness(0.9)',
           WebkitBackdropFilter: 'blur(54px) saturate(180%) brightness(0.9)',
         }}

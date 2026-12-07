@@ -394,7 +394,7 @@ export const UserProfileModal: React.FC = () => {
                     type="text"
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
+                    className="w-full px-3.5 py-2 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-white text-xs font-mono focus:outline-none focus:border-white/40 transition-colors"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
@@ -674,7 +674,7 @@ export const UserProfileModal: React.FC = () => {
                   placeholder="ej. WilderSantamaria26"
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
+                  className="w-full px-3.5 py-2 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-white text-xs font-mono focus:outline-none focus:border-white/40 transition-colors"
                 />
               </div>
             )}
@@ -689,7 +689,7 @@ export const UserProfileModal: React.FC = () => {
                 placeholder={authMode === 'register' ? 'tu@email.com' : 'usuario o email'}
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
+                className="w-full px-3.5 py-2 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-white text-xs font-mono focus:outline-none focus:border-white/40 transition-colors"
               />
             </div>
 
@@ -701,7 +701,7 @@ export const UserProfileModal: React.FC = () => {
                 placeholder="••••••••"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-white/50"
+                className="w-full px-3.5 py-2 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-white text-xs font-mono focus:outline-none focus:border-white/40 transition-colors"
               />
             </div>
 

@@ -369,6 +369,15 @@
   }
 }
 
+/* Transición líquida suave al alternar Normal / Modo Ligero GPU / Negro Puro OLED */
+.ios-glass-chrome,
+.ios-glass-sheet,
+.ios-glass-tile {
+  transition-property: background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 .aura-canvas-drift {
   animation: aura-canvas-drift 22s ease-in-out infinite;
   will-change: transform;

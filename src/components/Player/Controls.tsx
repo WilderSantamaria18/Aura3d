@@ -270,9 +270,11 @@ export const Controls: React.FC = React.memo(() => {
             </h4>
           </button>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-            <p className="font-editorial-serif italic text-white/70 text-[13.5px] truncate leading-tight">
-              {currentTrack ? currentTrack.artist : 'Aura3D Engine'}
-            </p>
+            {currentTrack?.artist && (
+              <p className="font-editorial-serif italic text-white/70 text-[13.5px] truncate leading-tight">
+                {currentTrack.artist}
+              </p>
+            )}
             {qualityBadge && (
               <button
                 type="button"

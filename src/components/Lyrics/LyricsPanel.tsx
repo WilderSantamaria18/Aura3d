@@ -991,7 +991,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-white/70 hover:text-white transition-colors border border-white/10 text-[11px] backdrop-blur-md"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white transition-colors text-[11px] cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Importar .LRC</span>
