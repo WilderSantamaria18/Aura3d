@@ -55,16 +55,16 @@ const AppleSwitchRow: React.FC<{
     aria-checked={checked}
     disabled={disabled}
     onClick={onToggle}
-    className={`w-full py-2.5 px-2 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors ${
-      disabled ? 'opacity-45 cursor-not-allowed' : 'hover:bg-white/[0.05] cursor-pointer'
+    className={`w-full py-2.5 px-3 flex items-center justify-between gap-3 text-left transition-colors ${
+      disabled ? 'opacity-45 cursor-not-allowed' : 'hover:bg-white/[0.04] cursor-pointer'
     }`}
   >
-    <div className="flex items-center gap-3 min-w-0">
-      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center text-white/80 shrink-0">
+    <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/[0.09] flex items-center justify-center text-white/80 shrink-0">
         {icon}
       </div>
-      <div className="min-w-0">
-        <div className="text-[13px] font-semibold text-white leading-tight">{title}</div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[12.5px] font-semibold text-white leading-tight truncate">{title}</div>
         <div className="text-[11px] text-white/50 leading-snug mt-0.5 truncate">{description}</div>
       </div>
     </div>
@@ -240,163 +240,234 @@ export const IOSControlCenter: React.FC<IOSControlCenterProps> = ({
             className="w-full"
           />
 
-          {/* ── TAB 1: APARIENCIA (Cristal Liquid Glass + Escena) ── */}
-          {tab === 'glass' && (
-            <div className="space-y-3">
-              {/* Controles de Cristal con efecto inmediato */}
-              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-white/75" />
-                    Cristal Liquid Glass
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => glassAppearanceService.reset()}
-                    className="inline-flex items-center gap-1 text-[11px] text-white/55 hover:text-white cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Restablecer
-                  </button>
+          {/* ── TAB 1: APARIENCIA (Modo de renderizado · Ajuste fino de Cristal · Escena) ── */}
+          {tab === 'glass' && (() => {
+            const renderMode: 'normal' | 'lite' | 'oled' = glassSettings.oledBlack
+              ? 'oled'
+              : glassSettings.liteMode
+                ? 'lite'
+                : 'normal';
+
+            const applyRenderMode = (mode: 'normal' | 'lite' | 'oled') => {
+              if (mode === 'normal') {
+                glassAppearanceService.update({ liteMode: false, oledBlack: false });
+              } else if (mode === 'lite') {
+                glassAppearanceService.update({ liteMode: true, oledBlack: false });
+              } else {
+                glassAppearanceService.update({ oledBlack: true, liteMode: false });
+              }
+            };
+
+            const renderModeDesc =
+              renderMode === 'oled'
+                ? 'Fondo #000000 puro para AMOLED; las letras sobre el cover mantienen su transparencia.'
+                : renderMode === 'lite'
+                  ? 'Reduce el blur a 6px para priorizar fluidez y menor carga de GPU.'
+                  : 'Cristal Liquid Glass completo con desenfoque y refracción adaptativa.';
+
+            return (
+              <div className="space-y-3">
+                {/* A. Modo de renderizado */}
+                <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-aesthetic text-[13.5px] text-white leading-tight">
+                      Modo de renderizado
+                    </span>
+                    <span className="font-mono tabular-nums text-[10px] uppercase tracking-wider text-white/50">
+                      {renderMode === 'oled' ? 'AMOLED' : renderMode === 'lite' ? 'GPU LITE' : 'FULL GLASS'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['normal', 'Normal', SlidersHorizontal],
+                        ['lite', 'Ligero GPU', Zap],
+                        ['oled', 'Negro OLED', Moon],
+                      ] as const
+                    ).map(([id, label, Icon]) => {
+                      const active = renderMode === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => applyRenderMode(id)}
+                          aria-pressed={active}
+                          className={`h-9 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ios-press ${
+                            active
+                              ? 'ios-pill-active border-transparent'
+                              : 'ios-glass-tile text-white/75 hover:text-white border-white/[0.09]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="font-editorial-serif italic text-[12.5px] text-white/60 leading-snug">
+                    {renderModeDesc}
+                  </p>
                 </div>
 
-                <div className="space-y-2.5">
-                  <label className="block space-y-1">
-                    <span className="flex justify-between text-xs text-white/75">
-                      <span>Desenfoque del cristal (Blur)</span>
-                      <span className="font-mono text-white">{glassSettings.blurPx}px</span>
+                {/* B. Ajuste fino de Cristal */}
+                <div className="liquify-card rounded-[20px] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-aesthetic text-[13.5px] text-white leading-tight">
+                      Ajuste fino de Cristal
                     </span>
-                    <input
-                      type="range"
-                      min={8}
-                      max={44}
-                      step={2}
-                      value={glassSettings.blurPx}
-                      onChange={(e) => glassAppearanceService.update({ blurPx: Number(e.target.value) })}
-                      className="w-full h-1.5 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="flex justify-between text-xs text-white/75">
-                      <span>Oscuridad de paneles (Tinte)</span>
-                      <span className="font-mono text-white">{Math.round(glassSettings.tintOpacity * 100)}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.02}
-                      max={0.32}
-                      step={0.02}
-                      value={glassSettings.tintOpacity}
-                      onChange={(e) => glassAppearanceService.update({ tintOpacity: Number(e.target.value) })}
-                      className="w-full h-1.5 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="flex justify-between text-xs text-white/75">
-                      <span>Intensidad de color (Escarcha)</span>
-                      <span className="font-mono text-white">{glassSettings.frostLevel.toFixed(1)}x</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.8}
-                      max={2.0}
-                      step={0.1}
-                      value={glassSettings.frostLevel}
-                      onChange={(e) => glassAppearanceService.update({ frostLevel: Number(e.target.value) })}
-                      className="w-full h-1.5 cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* Interruptores claros estilo iOS */}
-              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-2 divide-y divide-white/[0.06]">
-                <AppleSwitchRow
-                  icon={<Moon className="w-4 h-4" />}
-                  title="Negro Puro OLED"
-                  description="Fondo #000000 real para pantallas AMOLED"
-                  checked={glassSettings.oledBlack}
-                  onToggle={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
-                />
-
-                <AppleSwitchRow
-                  icon={<Zap className="w-4 h-4" />}
-                  title="Modo Ligero (GPU)"
-                  description="Reduce el desenfoque para mayor fluidez"
-                  checked={glassSettings.liteMode}
-                  onToggle={() => glassAppearanceService.update({ liteMode: !glassSettings.liteMode })}
-                />
-
-                <AppleSwitchRow
-                  icon={<Film className="w-4 h-4" />}
-                  title="Fondo Canvas (Video)"
-                  description={
-                    hasYouTubeVideo
-                      ? 'Video ambiental en bucle detrás de la escena'
-                      : 'Disponible al reproducir una pista de YouTube'
-                  }
-                  checked={glassSettings.canvasBackdrop}
-                  disabled={!hasYouTubeVideo && !glassSettings.canvasBackdrop}
-                  onToggle={() =>
-                    glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })
-                  }
-                />
-
-                {showLivingBackdropSwitch && (
-                  <AppleSwitchRow
-                    icon={<Image className="w-4 h-4" />}
-                    title="Fondo vivo de portada"
-                    description="Muestra la carátula difuminada detrás del Void"
-                    checked={livingAlbumBackdrop}
-                    onToggle={toggleLivingAlbumBackdrop}
-                  />
-                )}
-
-                {showFloatingLyricsSwitch && (
-                  <AppleSwitchRow
-                    icon={<AlignCenter className="w-4 h-4" />}
-                    title="Letras flotantes"
-                    description="Muestra el verso actual sobre el visualizador"
-                    checked={floatingLyricsStrip}
-                    onToggle={toggleFloatingLyricsStrip}
-                  />
-                )}
-              </div>
-
-              {/* Borde luminoso */}
-              <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <ScanLine className="w-3.5 h-3.5 text-white/75" />
-                  Borde luminoso (Edge Light)
-                </span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(
-                    [
-                      ['off', 'Apagado'],
-                      ['subtle', 'Sutil'],
-                      ['reactive', 'Reactivo'],
-                      ['studio', 'Studio'],
-                    ] as ReadonlyArray<[EdgeLightMode, string]>
-                  ).map(([id, label]) => (
                     <button
-                      key={id}
                       type="button"
-                      onClick={() => setEdgeLightMode(id)}
-                      className={`h-8 rounded-full text-[11px] font-medium transition-all cursor-pointer border ${
-                        edgeLightMode === id
-                          ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
-                          : 'bg-white/[0.05] text-white/70 border-white/[0.09] hover:bg-white/[0.11]'
-                      }`}
+                      onClick={() => glassAppearanceService.reset()}
+                      className="h-7 px-2.5 rounded-full ios-glass-tile inline-flex items-center gap-1 text-[10.5px] font-semibold text-white/80 hover:text-white cursor-pointer ios-press shrink-0"
+                      title="Volver a los valores por defecto"
                     >
-                      {label}
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restablecer</span>
                     </button>
-                  ))}
+                  </div>
+
+                  {glassSettings.liteMode && (
+                    <p className="font-editorial-serif italic text-[12px] text-white/55 px-2.5 py-1.5 rounded-[14px] bg-white/[0.04] border border-white/[0.08]">
+                      Modo Ligero GPU fija el desenfoque para priorizar fluidez. Cambia a Normal para ajustar.
+                    </p>
+                  )}
+
+                  <div
+                    className={`divide-y divide-white/[0.08] transition-opacity ${
+                      glassSettings.liteMode ? 'opacity-45 pointer-events-none' : ''
+                    }`}
+                  >
+                    <label className="block py-2 first:pt-0 space-y-1.5">
+                      <span className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-white/80 font-medium">Blur (Desenfoque)</span>
+                        <span className="font-mono tabular-nums text-[11px] text-white/90">
+                          {glassSettings.blurPx}px
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={8}
+                        max={44}
+                        step={2}
+                        disabled={glassSettings.liteMode}
+                        value={glassSettings.blurPx}
+                        onChange={(e) => glassAppearanceService.update({ blurPx: Number(e.target.value) })}
+                        className="w-full h-1.5 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="block py-2 space-y-1.5">
+                      <span className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-white/80 font-medium">Tinte (Opacidad)</span>
+                        <span className="font-mono tabular-nums text-[11px] text-white/90">
+                          {Math.round(glassSettings.tintOpacity * 100)}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.02}
+                        max={0.32}
+                        step={0.02}
+                        disabled={glassSettings.liteMode}
+                        value={glassSettings.tintOpacity}
+                        onChange={(e) => glassAppearanceService.update({ tintOpacity: Number(e.target.value) })}
+                        className="w-full h-1.5 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="block py-2 last:pb-0 space-y-1.5">
+                      <span className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-white/80 font-medium">Escarcha (Saturación)</span>
+                        <span className="font-mono tabular-nums text-[11px] text-white/90">
+                          {glassSettings.frostLevel.toFixed(1)}x
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.8}
+                        max={2.0}
+                        step={0.1}
+                        disabled={glassSettings.liteMode}
+                        value={glassSettings.frostLevel}
+                        onChange={(e) => glassAppearanceService.update({ frostLevel: Number(e.target.value) })}
+                        className="w-full h-1.5 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* C. Escena y Borde Luminoso */}
+                <div className="liquify-card rounded-[20px] overflow-hidden divide-y divide-white/[0.08]">
+                  <AppleSwitchRow
+                    icon={<Film className="w-4 h-4" />}
+                    title="Fondo Canvas (Video)"
+                    description={
+                      hasYouTubeVideo
+                        ? 'Video ambiental en bucle detrás de la escena'
+                        : 'Disponible al reproducir una pista de YouTube'
+                    }
+                    checked={glassSettings.canvasBackdrop}
+                    disabled={!hasYouTubeVideo && !glassSettings.canvasBackdrop}
+                    onToggle={() =>
+                      glassAppearanceService.update({ canvasBackdrop: !glassSettings.canvasBackdrop })
+                    }
+                  />
+
+                  {showLivingBackdropSwitch && (
+                    <AppleSwitchRow
+                      icon={<Image className="w-4 h-4" />}
+                      title="Fondo vivo de portada"
+                      description="Carátula difuminada detrás de Rainbow Void"
+                      checked={livingAlbumBackdrop}
+                      onToggle={toggleLivingAlbumBackdrop}
+                    />
+                  )}
+
+                  {showFloatingLyricsSwitch && (
+                    <AppleSwitchRow
+                      icon={<AlignCenter className="w-4 h-4" />}
+                      title="Letras flotantes"
+                      description="Muestra el verso actual sobre el visualizador"
+                      checked={floatingLyricsStrip}
+                      onToggle={toggleFloatingLyricsStrip}
+                    />
+                  )}
+
+                  <div className="p-3.5 space-y-2">
+                    <span className="flex items-center gap-1.5 font-aesthetic text-[13px] text-white">
+                      <ScanLine className="w-3.5 h-3.5 text-white/75" />
+                      Borde luminoso
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          ['off', 'Off'],
+                          ['subtle', 'Sutil'],
+                          ['reactive', 'Reactivo'],
+                          ['studio', 'Studio'],
+                        ] as ReadonlyArray<[EdgeLightMode, string]>
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setEdgeLightMode(id)}
+                          className={`h-8 rounded-full text-[11px] font-medium transition-all cursor-pointer border ${
+                            edgeLightMode === id
+                              ? 'ios-pill-active border-transparent font-bold'
+                              : 'ios-glass-tile text-white/70 border-white/[0.09] hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ── TAB 2: SALIDA, SUEÑO Y STREAMING ── */}
           {tab === 'output' && (

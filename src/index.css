@@ -3014,8 +3014,7 @@ input.studio-range::-moz-range-thumb {
 
 :root[data-oled-black="1"] .ios-glass-sheet,
 :root[data-oled-black="1"] .ios-glass-chrome,
-:root[data-oled-black="1"] .liquify-card,
-:root[data-oled-black="1"] .liquify-lyrics-card {
+:root[data-oled-black="1"] .liquify-card {
   background: rgba(0, 0, 0, 0.86) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
