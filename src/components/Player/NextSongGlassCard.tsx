@@ -50,7 +50,13 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
     }))
   );
 
-  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
+  const { isCoverFlowOpen, isSpotifyHubOpen, isCollectionOpen } = useAestheticStore(
+    useShallow((s) => ({
+      isCoverFlowOpen: s.isCoverFlowOpen,
+      isSpotifyHubOpen: s.isSpotifyHubOpen,
+      isCollectionOpen: s.isCollectionOpen,
+    }))
+  );
   const { playTrack } = useAudioPlayerActions();
   const {
     spotifyQueue,
@@ -64,18 +70,37 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const nextTrack = useMemo(() => {
+    // Usar siempre la cola real en reproducción de Spotify; solo usar spotifyPlaylistTracks
+    // si esa playlist es exactamente el contexto que está sonando (nunca una vista previa del Catálogo).
+    const isPlayingSelectedPlaylist =
+      Boolean(activeSpotifyPlaylistId) &&
+      Boolean(activeSpotifyPlaylistUri) &&
+      Boolean(spotifyContextUri) &&
+      activeSpotifyPlaylistUri === spotifyContextUri &&
+      spotifyPlaylistTracks.length > 0;
     const deck = spotifyActive
-      ? activeSpotifyPlaylistId && spotifyPlaylistTracks.length > 0
+      ? isPlayingSelectedPlaylist
         ? spotifyPlaylistTracks
         : spotifyQueue
       : queue;
     return getNextTrackFromDeck(deck, currentTrack);
-  }, [spotifyActive, activeSpotifyPlaylistId, spotifyPlaylistTracks, spotifyQueue, queue, currentTrack]);
+  }, [
+    spotifyActive,
+    activeSpotifyPlaylistId,
+    activeSpotifyPlaylistUri,
+    spotifyContextUri,
+    spotifyPlaylistTracks,
+    spotifyQueue,
+    queue,
+    currentTrack,
+  ]);
 
   const blocked =
     !hasStarted ||
     shouldHideUI ||
     isCoverFlowOpen ||
+    isSpotifyHubOpen ||
+    isCollectionOpen ||
     isLyricsOpen ||
     isKaraokeFullscreen ||
     isSidebarOpen ||
