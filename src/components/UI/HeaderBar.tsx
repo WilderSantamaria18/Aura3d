@@ -19,6 +19,7 @@ import {
   Sliders,
   Palette,
   Users,
+  FolderHeart,
 } from 'lucide-react';
 import { JamRoomModal } from './JamRoomModal';
 import { jamRoomService } from '../../services/jamRoomService';
@@ -41,12 +42,22 @@ export const HeaderBar: React.FC = () => {
   const [jamSnap, setJamSnap] = useState(() => jamRoomService.getSnapshot());
   useEffect(() => jamRoomService.subscribe(() => setJamSnap(jamRoomService.getSnapshot())), []);
 
-  const { isCoverFlowOpen, setCoverFlowOpen, isSpotifyHubOpen, setSpotifyHubOpen, studioMood } = useAestheticStore(
+  const {
+    isCoverFlowOpen,
+    setCoverFlowOpen,
+    isSpotifyHubOpen,
+    setSpotifyHubOpen,
+    isCollectionOpen,
+    setCollectionOpen,
+    studioMood,
+  } = useAestheticStore(
     useShallow((s) => ({
       isCoverFlowOpen: s.isCoverFlowOpen,
       setCoverFlowOpen: s.setCoverFlowOpen,
       isSpotifyHubOpen: s.isSpotifyHubOpen,
       setSpotifyHubOpen: s.setSpotifyHubOpen,
+      isCollectionOpen: s.isCollectionOpen,
+      setCollectionOpen: s.setCollectionOpen,
       studioMood: s.studioMood,
     }))
   );
@@ -196,11 +207,15 @@ export const HeaderBar: React.FC = () => {
               onClick={() => {
                 const next = !isSidebarOpen;
                 setSidebarOpen(next);
-                if (next) setMiniPlayerOpen(false);
+                if (next) {
+                  setMiniPlayerOpen(false);
+                  setCollectionOpen(false);
+                  setSpotifyHubOpen(false);
+                }
               }}
               aria-pressed={isSidebarOpen}
-              aria-label="Abrir biblioteca de música (B)"
-              title="Biblioteca, cola, favoritos y radios (B)"
+              aria-label="Abrir cola de reproducción (B)"
+              title="Cola de reproducción (B)"
               className={`${navPillClass(isSidebarOpen, 'min440')} relative`}
             >
               <ListMusic className="w-4 h-4 shrink-0" />
@@ -216,7 +231,29 @@ export const HeaderBar: React.FC = () => {
               )}
             </button>
 
-            {/* Botón independiente de Álbumes (carrusel), Playlists y Buscador de Artistas — al lado de DJ */}
+            {/* Mi Colección: Recientes, Favoritos, Listas Offline y Radio 24/7 (apartado independiente) */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isCollectionOpen;
+                setCollectionOpen(next);
+                if (next) {
+                  setSidebarOpen(false);
+                  setSpotifyHubOpen(false);
+                  setMiniPlayerOpen(false);
+                  setActiveMenu(null);
+                }
+              }}
+              aria-pressed={isCollectionOpen}
+              aria-label="Abrir Mi Colección (Recientes, Favoritos, Listas y Radio)"
+              title="Mi Colección: Recientes, Favoritos, Mis Listas Offline y Radio 24/7"
+              className={navPillClass(isCollectionOpen, 'md')}
+            >
+              <FolderHeart className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Colección</span>
+            </button>
+
+            {/* Catálogo: Álbumes (carrusel), Playlists Spotify, Artistas, Novedades y Moods */}
             <button
               type="button"
               onClick={() => {
@@ -224,6 +261,7 @@ export const HeaderBar: React.FC = () => {
                 setSpotifyHubOpen(next);
                 if (next) {
                   setSidebarOpen(false);
+                  setCollectionOpen(false);
                   setMiniPlayerOpen(false);
                   setActiveMenu(null);
                 }

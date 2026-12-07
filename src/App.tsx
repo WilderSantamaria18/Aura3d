@@ -51,6 +51,7 @@ const LiquidLyricsStageVisualizer = lazy(() => import('./components/Visualizers/
 const LiquidGlassVisualizer = lazy(() => import('./components/Visualizers/LiquidGlassVisualizer'));
 const VisualizerPanel = lazy(() => import('./components/UI/VisualizerPanel'));
 const SpotifyHubModal = lazy(() => import('./components/UI/SpotifyHubModal'));
+const CollectionModal = lazy(() => import('./components/UI/CollectionModal'));
 const AdminModal = lazy(() => import('./components/Admin/AdminModal'));
 const EqualizerModal = lazy(() => import('./components/UI/EqualizerModal'));
 const PlaylistSidebar = lazy(() => import('./components/UI/PlaylistSidebar'));
@@ -448,6 +449,7 @@ export const App: React.FC = () => {
           <MiniPlayer />
           <StudioCoverFlowModal />
           <SpotifyHubModal />
+          <CollectionModal />
           <FloatingLyricsStrip />
         </Suspense>
       )}

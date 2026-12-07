@@ -69,6 +69,8 @@ interface AestheticState {
   isCoverFlowOpen: boolean;
   /** Apartado independiente de Álbumes (carrusel) + Playlists + Buscador de artistas/playlists */
   isSpotifyHubOpen: boolean;
+  /** Apartado independiente de Colección (Recientes, Favoritos, Mis Listas/Offline y Radio 24/7) */
+  isCollectionOpen: boolean;
   /** True mientras algún hueco visible (MiniPlayer, Theater, CoverFlow) muestra el iframe de YouTube */
   isYouTubeVideoVisible: boolean;
   livingAlbumBackdrop: boolean;
@@ -92,6 +94,8 @@ interface AestheticState {
   toggleCoverFlow: () => void;
   setSpotifyHubOpen: (open: boolean) => void;
   toggleSpotifyHub: () => void;
+  setCollectionOpen: (open: boolean) => void;
+  toggleCollection: () => void;
   setYouTubeVideoVisible: (visible: boolean) => void;
   setLivingAlbumBackdrop: (enabled: boolean) => void;
   toggleLivingAlbumBackdrop: () => void;
@@ -180,6 +184,7 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
   studioMood: initial.studioMood ?? 'cover',
   isCoverFlowOpen: false,
   isSpotifyHubOpen: false,
+  isCollectionOpen: false,
   isYouTubeVideoVisible: false,
   livingAlbumBackdrop: initial.livingAlbumBackdrop ?? false,
   floatingLyricsStrip: initial.floatingLyricsStrip ?? true,
@@ -210,6 +215,8 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
   toggleCoverFlow: () => set((s) => ({ isCoverFlowOpen: !s.isCoverFlowOpen })),
   setSpotifyHubOpen: (isSpotifyHubOpen) => set({ isSpotifyHubOpen }),
   toggleSpotifyHub: () => set((s) => ({ isSpotifyHubOpen: !s.isSpotifyHubOpen })),
+  setCollectionOpen: (isCollectionOpen) => set({ isCollectionOpen }),
+  toggleCollection: () => set((s) => ({ isCollectionOpen: !s.isCollectionOpen })),
   setYouTubeVideoVisible: (isYouTubeVideoVisible) =>
     set((s) => (s.isYouTubeVideoVisible === isYouTubeVideoVisible ? s : { isYouTubeVideoVisible })),
 
