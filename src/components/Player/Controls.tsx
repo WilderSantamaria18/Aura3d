@@ -11,8 +11,7 @@ import { LiquifyCoverArt } from './LiquifyCoverArt';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
-import { TrackCreditsModal } from '../UI/TrackCreditsModal';
-import { ArtistProfileModal } from '../UI/ArtistProfileModal';
+import { TrackDetailsModal, type TrackDetailsTab } from '../UI/TrackDetailsModal';
 
 /**
  * Controles de la cápsula inferior.
@@ -80,8 +79,7 @@ export const Controls: React.FC = React.memo(() => {
   } = useSpotifyPlayer();
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
-  const [isCreditsOpen, setIsCreditsOpen] = useState(false);
-  const [artistModalName, setArtistModalName] = useState<string | null>(null);
+  const [detailsTab, setDetailsTab] = useState<TrackDetailsTab | null>(null);
 
   // Insignia de calidad en vivo estilo Square
   const qualityBadge = (() => {
@@ -262,10 +260,10 @@ export const Controls: React.FC = React.memo(() => {
         <div className="flex-1 min-w-0">
           <button
             type="button"
-            onClick={() => currentTrack && setIsCreditsOpen(true)}
+            onClick={() => currentTrack && setDetailsTab('credits')}
             disabled={!currentTrack}
             className="block max-w-full text-left cursor-pointer disabled:cursor-default group/title"
-            title={currentTrack ? 'Ver créditos y fecha de lanzamiento' : undefined}
+            title={currentTrack ? 'Ver ficha, créditos y artista' : undefined}
           >
             <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight group-hover/title:underline decoration-white/40 underline-offset-2">
               {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
@@ -275,7 +273,7 @@ export const Controls: React.FC = React.memo(() => {
             {currentTrack?.artist && (
               <button
                 type="button"
-                onClick={() => setArtistModalName(currentTrack.artist)}
+                onClick={() => setDetailsTab('artist')}
                 className="font-editorial-serif italic text-white/70 hover:text-white text-[13.5px] truncate leading-tight cursor-pointer hover:underline decoration-white/35 underline-offset-2 text-left"
                 title={`Ver página de ${currentTrack.artist}`}
               >
@@ -447,11 +445,10 @@ export const Controls: React.FC = React.memo(() => {
           </button>
         </div>
       </div>
-      <TrackCreditsModal track={isCreditsOpen ? currentTrack : null} onClose={() => setIsCreditsOpen(false)} />
-      <ArtistProfileModal
-        isOpen={Boolean(artistModalName)}
-        artistName={artistModalName}
-        onClose={() => setArtistModalName(null)}
+      <TrackDetailsModal
+        track={detailsTab ? currentTrack : null}
+        initialTab={detailsTab || 'credits'}
+        onClose={() => setDetailsTab(null)}
       />
     </div>
   );

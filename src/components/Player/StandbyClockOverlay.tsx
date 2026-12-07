@@ -93,12 +93,33 @@ const StandbyClockContent: React.FC<{ onExit: () => void }> = ({ onExit }) => {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.35, ease: IOS_EASE.out }}
       onClick={onExit}
-      className="fixed inset-0 z-[45] flex flex-col items-center justify-center px-6 py-12 pointer-events-auto cursor-pointer select-none"
+      className="fixed inset-0 z-[62] flex flex-col items-center justify-center px-6 py-12 pointer-events-auto cursor-pointer select-none overflow-hidden"
       style={{
-        background: 'radial-gradient(circle at 50% 45%, rgba(5,8,16,0.45) 0%, rgba(2,4,10,0.86) 80%)',
+        background: 'rgba(3, 5, 11, 0.78)',
+        backdropFilter: 'blur(48px) saturate(145%) brightness(0.55)',
+        WebkitBackdropFilter: 'blur(48px) saturate(145%) brightness(0.55)',
       }}
     >
-      <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] items-center gap-8 md:gap-12">
+      {/* Lavado difuminado de portada para ocultar totalmente el fondo anterior */}
+      {currentTrack?.coverUrl && (
+        <img
+          src={currentTrack.coverUrl}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 blur-3xl scale-125"
+        />
+      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 45%, rgba(4,6,13,0.35) 0%, rgba(2,4,10,0.82) 78%, rgba(0,0,0,0.94) 100%)',
+        }}
+      />
+
+      <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] items-center gap-8 md:gap-12">
         {/* Reloj editorial gigante */}
         <div className="text-center md:text-left space-y-2">
           <div className="font-aesthetic font-semibold text-[clamp(4.5rem,14vw,9.5rem)] leading-[0.9] tracking-[-0.04em] text-white tabular-nums">
