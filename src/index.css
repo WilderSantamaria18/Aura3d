@@ -369,11 +369,12 @@
   }
 }
 
-/* Transición líquida suave al alternar Normal / Modo Ligero GPU / Negro Puro OLED */
+/* Transición líquida suave al alternar Normal / Modo Ligero GPU / Negro Puro OLED.
+   Importante: NO transicionar transform ni opacity aquí, para no pelear con Framer Motion. */
 .ios-glass-chrome,
 .ios-glass-sheet,
 .ios-glass-tile {
-  transition-property: background-color, border-color, box-shadow, opacity, transform;
+  transition-property: background-color, border-color, box-shadow;
   transition-duration: 220ms;
   transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }

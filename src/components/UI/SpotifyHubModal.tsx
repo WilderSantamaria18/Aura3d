@@ -955,26 +955,36 @@ const SpotifyHubContent: React.FC = () => {
                               if (isCenter) handlePlayCentered();
                               else goTo(idx);
                             }}
+                            initial={false}
                             animate={{
                               x: translateX,
+                              y: 0,
                               z: translateZ,
                               rotateY,
                               scale,
                               opacity,
                             }}
+                            whileHover={
+                              isCenter
+                                ? { y: -5, scale: 1.02 }
+                                : { opacity: Math.min(1, opacity + 0.16) }
+                            }
+                            whileTap={{ scale: scale * 0.97 }}
                             transition={IOS_SPRING.snappy}
                             style={{
                               zIndex: 30 - Math.abs(offset),
-                              transformStyle: 'preserve-3d',
+                              backfaceVisibility: 'hidden',
+                              WebkitBackfaceVisibility: 'hidden',
+                              willChange: 'transform, opacity',
                             }}
-                            className={`absolute w-[196px] h-[196px] sm:w-[238px] sm:h-[238px] lg:w-[266px] lg:h-[266px] rounded-[26px] overflow-hidden cursor-pointer border text-left ${
+                            className={`absolute w-[196px] h-[196px] sm:w-[238px] sm:h-[238px] lg:w-[266px] lg:h-[266px] rounded-[26px] overflow-hidden cursor-pointer border text-left bg-[#0c101b] ${
                               isCenter
-                                ? 'border-white/25 shadow-[0_28px_70px_rgba(0,0,0,0.78)]'
+                                ? 'border-white/28 shadow-[0_28px_70px_rgba(0,0,0,0.78)]'
                                 : 'border-white/12 shadow-[0_18px_40px_rgba(0,0,0,0.62)]'
                             } ${
                               card.hasMixTransitions && mixMonographEnabled
                                 ? 'spotify-mix-monograph'
-                                : 'ios-glass-chrome'
+                                : ''
                             }`}
                           >
                             {isEditorialSleeve ? (
@@ -1040,7 +1050,7 @@ const SpotifyHubContent: React.FC = () => {
                             />
 
                             {card.hasMixTransitions && (
-                              <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full ios-glass-chrome text-white text-[10px] font-mono tabular-nums font-semibold">
+                              <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-black/65 border border-white/20 text-white text-[10px] font-mono tabular-nums font-semibold">
                                 MIX
                               </span>
                             )}
