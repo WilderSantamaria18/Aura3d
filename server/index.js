@@ -2356,14 +2356,15 @@ app.post('/api/spotify/playlists', authMiddleware, async (req, res) => {
   const description = String(req.body?.description || 'Creada desde Aura3D').trim().slice(0, 200);
   if (!name) return res.status(400).json({ error: 'Nombre requerido' });
 
-  const created = await spotifyApiRequest(userId, '/me/playlists', {
-    method: 'POST',
-    body: JSON.stringify({ name, description, public: false }),
+  const created = await spotifyApiRequest(userId, '/me/playlists', 'POST', {
+    name,
+    description,
+    public: false,
   });
   if (created.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sin permisos de playlist' });
   }
-  if (!created.ok) {
+  if (created.status < 200 || created.status >= 300) {
     return res.status(created.status || 500).json({ error: created.data?.error?.message || 'No se pudo crear la playlist' });
   }
   spotifyPlaylistsCache.delete(userId);
@@ -2389,11 +2390,8 @@ app.put('/api/spotify/playlists/:playlistId', authMiddleware, async (req, res) =
   const name = String(req.body?.name || '').trim().slice(0, 100);
   if (!playlistId || !name) return res.status(400).json({ error: 'Datos inválidos' });
 
-  const updated = await spotifyApiRequest(userId, `/playlists/${playlistId}`, {
-    method: 'PUT',
-    body: JSON.stringify({ name }),
-  });
-  if (!updated.ok) {
+  const updated = await spotifyApiRequest(userId, `/playlists/${playlistId}`, 'PUT', { name });
+  if (updated.status < 200 || updated.status >= 300) {
     return res.status(updated.status || 500).json({ error: 'No se pudo renombrar la playlist' });
   }
   spotifyPlaylistsCache.delete(userId);
@@ -2408,10 +2406,8 @@ app.delete('/api/spotify/playlists/:playlistId', authMiddleware, async (req, res
   const playlistId = String(req.params.playlistId || '').replace(/[^a-zA-Z0-9_-]/g, '');
   if (!playlistId) return res.status(400).json({ error: 'playlistId inválido' });
 
-  const removed = await spotifyApiRequest(userId, `/playlists/${playlistId}/followers`, {
-    method: 'DELETE',
-  });
-  if (!removed.ok) {
+  const removed = await spotifyApiRequest(userId, `/playlists/${playlistId}/followers`, 'DELETE');
+  if (removed.status < 200 || removed.status >= 300) {
     return res.status(removed.status || 500).json({ error: 'No se pudo eliminar la playlist' });
   }
   spotifyPlaylistsCache.delete(userId);

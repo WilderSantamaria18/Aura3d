@@ -1031,15 +1031,25 @@ export const useSpotifyPlayer = () => {
         lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
         usePlayerStore.getState().setCurrentTime(targetSec);
-        const res = await spotifyFetch(
-          '/seek',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ position_ms: clampedMs }),
-          },
-          { bypassBackoff: true }
-        );
+        const sendSeek = () =>
+          spotifyFetch(
+            '/seek',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ position_ms: clampedMs }),
+            },
+            { bypassBackoff: true }
+          );
+
+        let res: Response;
+        try {
+          res = await sendSeek();
+        } catch {
+          // Reintento único automático si el servidor local estaba reiniciando (ERR_CONNECTION_REFUSED/RESET)
+          await new Promise((r) => setTimeout(r, 650));
+          res = await sendSeek();
+        }
         if (res.ok) {
           setTimeout(() => void pollCurrentTrack(true), 450);
         }
