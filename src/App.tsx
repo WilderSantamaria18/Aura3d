@@ -435,7 +435,7 @@ export const App: React.FC = () => {
       {/* 3. Barra de Navegación Superior iOS Liquid Glass (Auto-ocultación Cinemática Zero-Chrome) */}
       {hasStarted && (
         <motion.div
-          className="fixed top-0 left-0 right-0 z-50 pointer-events-none"
+          className="fixed top-0 left-0 right-0 z-[62] pointer-events-none"
           initial={false}
           animate={shouldHideUI ? { opacity: 0, y: '-100%' } : { opacity: 1, y: 0 }}
           transition={{ duration: 0.48, ease: [0.2, 0.8, 0.2, 1] }}

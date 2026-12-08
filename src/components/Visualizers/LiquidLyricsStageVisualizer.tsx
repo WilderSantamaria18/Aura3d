@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
@@ -798,90 +799,95 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   };
 
   /** Marco estable para el video: se recorta automáticamente a 1:1 HD si detecta bandas oscuras laterales */
-  const renderVideoBezel = (maxWidthCss: string) => (
-    <div
-      key={`inline-video-${effectiveVideoLayout}`}
-      className="relative group/video w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5 transition-[max-width] duration-300"
-      style={{
-        maxWidth: isCroppedSquare
-          ? isCinemaVideo
-            ? 'min(520px, 60dvh, 88vw)'
-            : 'min(420px, 48dvh, 86vw)'
-          : maxWidthCss,
-        boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
-      }}
-    >
+  const renderVideoBezel = (maxWidthCss: string) => {
+    const videoBlocked = videoObscuredByPanel || Boolean(activeControlMenu) || !controlsHidden;
+    return (
       <div
-        className={`relative w-full ${
-          isCroppedSquare ? 'aspect-square' : 'aspect-video'
-        } rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black`}
+        key={`inline-video-${effectiveVideoLayout}`}
+        className="relative group/video w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5 transition-[max-width] duration-300"
+        style={{
+          maxWidth: isCroppedSquare
+            ? isCinemaVideo
+              ? 'min(460px, calc(100dvh - 17rem), 86vw)'
+              : isStackedVideo
+                ? 'min(340px, calc(100dvh - 22rem), 76vw)'
+                : 'min(400px, calc(100dvh - 18.5rem), 84vw)'
+            : maxWidthCss,
+          boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
+        }}
       >
-        <GlobalYouTubePlayer
-          showVideoInPlayer={true}
-          interactive={!videoObscuredByPanel}
-          className="w-full h-full"
-          borderRadius="18px"
-          zIndex={videoObscuredByPanel ? 8 : 25}
-          cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
-        />
-      </div>
-      {pillarbox.isPillarboxed && youtubeVideoId && (
-        <div className="mt-1.5 px-2 pb-0.5 flex items-center gap-2.5">
-          {isCroppedSquare && (
-            <div
-              role="slider"
-              aria-label="Adelantar video"
-              aria-valuemin={0}
-              aria-valuemax={Math.round(usePlayerStore.getState().duration || currentTrack?.duration || 0)}
-              aria-valuenow={Math.round(usePlayerStore.getState().currentTime || 0)}
-              tabIndex={0}
-              onClick={(e) => {
-                e.stopPropagation();
-                const dur = usePlayerStore.getState().duration || currentTrack?.duration || 0;
-                if (!dur) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                engineSeek(ratio * dur);
-              }}
-              className="flex-1 h-4 flex items-center cursor-pointer"
-              title="Haz clic para adelantar o retroceder el video"
-            >
-              <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-white/85 transition-[width] duration-150"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        0,
-                        ((usePlayerStore.getState().currentTime || 0) /
-                          Math.max(1, usePlayerStore.getState().duration || currentTrack?.duration || 1)) *
-                          100
-                      )
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              setUncropOverrideId((prev) => (prev === youtubeVideoId ? null : youtubeVideoId))
-            }
-            title={
-              isCroppedSquare
-                ? 'Recorte automático 1:1 HD activo (sin bandas oscuras) — clic para ver 16:9'
-                : 'Mostrando 16:9 completo — clic para recortar bandas oscuras a 1:1 HD'
-            }
-            className="ml-auto h-6 px-2.5 rounded-full ios-glass-tile border border-white/15 text-[10px] font-mono tabular-nums font-semibold text-white/85 hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            {isCroppedSquare ? '1:1 HD' : '16:9'}
-          </button>
+        <div
+          className={`relative w-full ${
+            isCroppedSquare ? 'aspect-square' : 'aspect-video'
+          } rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black`}
+        >
+          <GlobalYouTubePlayer
+            showVideoInPlayer={true}
+            interactive={!videoBlocked}
+            className="w-full h-full"
+            borderRadius="18px"
+            zIndex={videoBlocked ? 8 : 22}
+            cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
+          />
         </div>
-      )}
-    </div>
-  );
+        {pillarbox.isPillarboxed && youtubeVideoId && (
+          <div className="mt-1.5 px-2 pb-0.5 flex items-center gap-2.5">
+            {isCroppedSquare && (
+              <div
+                role="slider"
+                aria-label="Adelantar video"
+                aria-valuemin={0}
+                aria-valuemax={Math.round(usePlayerStore.getState().duration || currentTrack?.duration || 0)}
+                aria-valuenow={Math.round(usePlayerStore.getState().currentTime || 0)}
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const dur = usePlayerStore.getState().duration || currentTrack?.duration || 0;
+                  if (!dur) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  engineSeek(ratio * dur);
+                }}
+                className="flex-1 h-4 flex items-center cursor-pointer"
+                title="Haz clic para adelantar o retroceder el video"
+              >
+                <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-white/85 transition-[width] duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          ((usePlayerStore.getState().currentTime || 0) /
+                            Math.max(1, usePlayerStore.getState().duration || currentTrack?.duration || 1)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setUncropOverrideId((prev) => (prev === youtubeVideoId ? null : youtubeVideoId))
+              }
+              title={
+                isCroppedSquare
+                  ? 'Recorte automático 1:1 HD activo (sin bandas oscuras) — clic para ver 16:9'
+                  : 'Mostrando 16:9 completo — clic para recortar bandas oscuras a 1:1 HD'
+              }
+              className="ml-auto h-6 px-2.5 rounded-full ios-glass-tile border border-white/15 text-[10px] font-mono tabular-nums font-semibold text-white/85 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              {isCroppedSquare ? '1:1 HD' : '16:9'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   /** Bloque de letras Liquid-Lyrics */
   const renderLyricsScroller = (compactStacked = false) => (
@@ -1167,27 +1173,31 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
       {isCinemaVideo ? (
-        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video 16:9 amplio centrado + controles flotantes auto-ocultables */
-        <div className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-center min-h-0 overflow-hidden">
-          {renderVideoBezel('min(100%, calc((100dvh - 11.5rem) * 16 / 9), 1240px)')}
-          <div className="absolute bottom-[98px] sm:bottom-[110px] inset-x-0 z-30 px-4">
-            {renderControlsBar(true)}
-          </div>
+        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video amplio centrado + controles en portal z-[45] sobre el iframe */
+        <div className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto pt-16 sm:pt-18 pb-32 sm:pb-36 flex flex-col items-center justify-center min-h-0 overflow-hidden">
+          {renderVideoBezel('min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)')}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div className="fixed bottom-[112px] sm:bottom-[124px] inset-x-0 z-[45] px-4 pointer-events-none flex justify-center">
+                <div className="pointer-events-auto">{renderControlsBar(true)}</div>
+              </div>,
+              document.body
+            )}
         </div>
       ) : isStackedVideo ? (
-        /* MODO ARRIBA (VERTICAL): Video 16:9 amplio arriba + letras centradas debajo; controles flotantes auto-ocultables */
-        <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
+        /* MODO ARRIBA (VERTICAL): Video amplio arriba + letras centradas debajo; controles flotantes auto-ocultables */
+        <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-16 sm:pt-18 pb-28 sm:pb-32 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
           <div className="relative w-full flex flex-col items-center shrink-0">
-            {renderVideoBezel('min(100%, calc((100dvh - 19rem) * 16 / 9), 860px)')}
-            <div className="absolute top-full left-0 right-0 mt-2 z-30 px-4">
+            {renderVideoBezel('min(100%, calc((100dvh - 21.5rem) * 16 / 9), 760px)')}
+            <div className="relative mt-2 z-30 px-4">
               {renderControlsBar(true)}
             </div>
           </div>
           {renderLyricsScroller(true)}
         </div>
       ) : (
-        /* MODO LADO A LADO (POR DEFECTO): Portada 3D o Video 16:9 amplio a la izquierda + Letras a la derecha */
-        <div className="relative z-20 flex-1 w-full max-w-[1520px] mx-auto pt-14 sm:pt-16 pb-24 sm:pb-28 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-7 lg:gap-11 min-h-0 overflow-hidden">
+        /* MODO LADO A LADO (POR DEFECTO): Portada 3D o Video amplio a la izquierda + Letras a la derecha */
+        <div className="relative z-20 flex-1 w-full max-w-[1520px] mx-auto pt-16 sm:pt-18 pb-28 sm:pb-32 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-7 lg:gap-11 min-h-0 overflow-hidden">
           {/* Columna Izquierda (md+) */}
           <AnimatePresence initial={false}>
             {showSleeve && (
@@ -1199,15 +1209,15 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 transition={{ duration: 0.42, ease: IOS_EASE.out }}
                 className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none ${
                   isInlineVideoActive
-                    ? 'w-[440px] lg:w-[580px] xl:w-[700px] 2xl:w-[780px]'
+                    ? 'w-[420px] lg:w-[540px] xl:w-[640px] 2xl:w-[720px]'
                     : 'w-[290px] lg:w-[350px] xl:w-[400px]'
                 }`}
               >
                 <AnimatePresence mode="wait">
                   {isInlineVideoActive ? (
                     <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
-                      {renderVideoBezel('100%')}
-                      <div className="absolute top-full left-0 right-0 mt-3 z-30">
+                      {renderVideoBezel('min(100%, calc((100dvh - 18rem) * 16 / 9))')}
+                      <div className="relative mt-3 z-30">
                         {renderControlsBar(true)}
                       </div>
                     </div>

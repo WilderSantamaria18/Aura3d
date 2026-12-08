@@ -54,6 +54,7 @@ export const HeaderBar: React.FC = React.memo(() => {
     isCollectionOpen,
     setCollectionOpen,
     studioMood,
+    setHeaderMenuOpen,
   } = useAestheticStore(
     useShallow((s) => ({
       isCoverFlowOpen: s.isCoverFlowOpen,
@@ -63,6 +64,7 @@ export const HeaderBar: React.FC = React.memo(() => {
       isCollectionOpen: s.isCollectionOpen,
       setCollectionOpen: s.setCollectionOpen,
       studioMood: s.studioMood,
+      setHeaderMenuOpen: s.setHeaderMenuOpen,
     }))
   );
 
@@ -114,6 +116,11 @@ export const HeaderBar: React.FC = React.memo(() => {
 
   type HeaderMenuType = 'visualizers' | 'sources' | 'control_center' | 'dj' | null;
   const [activeMenu, setActiveMenu] = useState<HeaderMenuType>(null);
+
+  useEffect(() => {
+    setHeaderMenuOpen(activeMenu !== null);
+    return () => setHeaderMenuOpen(false);
+  }, [activeMenu, setHeaderMenuOpen]);
   const [ytAuth, setYtAuth] = useState<YouTubeAuthStatus>({
     configured: false,
     connected: false,

@@ -785,7 +785,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
                     interactive={!isSettingsModalOpen}
                     className="w-full h-full"
                     borderRadius="18px"
-                    zIndex={isSettingsModalOpen ? 45 : 56}
+                    zIndex={isSettingsModalOpen ? 8 : 44}
                     cropScaleX={pillarbox.isPillarboxed ? pillarbox.cropScaleX : 1}
                   />
                 </div>

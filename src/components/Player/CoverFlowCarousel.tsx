@@ -1427,8 +1427,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               className="relative group/cfvideo w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[max-width] duration-300 ease-out"
               style={{
                 maxWidth: isCroppedSquare
-                  ? 'min(100%, calc(100dvh - 16.5rem), 540px)'
-                  : 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)',
+                  ? 'min(100%, calc(100dvh - 18.5rem), 500px)'
+                  : 'min(100%, calc((100dvh - 18.5rem) * 16 / 9), 980px)',
                 boxShadow: `0 30px 80px -20px rgba(0,0,0,0.88), 0 0 42px ${centeredItem.accent}26, var(--liquify-bevel)`,
               }}
             >
@@ -1443,7 +1443,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                     interactive={!playlistMenuOpen && !playlistDrawerOpen}
                     className="w-full h-full"
                     borderRadius="20px"
-                    zIndex={playlistMenuOpen || playlistDrawerOpen ? 40 : 58}
+                    zIndex={playlistMenuOpen || playlistDrawerOpen ? 8 : 48}
                     cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
                   />
                 ) : hasNativeVideo && centeredItem.videoUrl ? (

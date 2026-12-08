@@ -1333,9 +1333,14 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   const isBlockedByAestheticOverlay = useAestheticStore(
     (s) => s.isSpotifyHubOpen || s.isCollectionOpen || s.isCoverFlowOpen
   );
+  const isHeaderMenuOpen = useAestheticStore((s) => s.isHeaderMenuOpen);
   // Solo Modo Cine (zIndex >= 80) permanece por encima de otros overlays; los slots embebidos
   // (Letras / MiniPlayer) ceden limpiamente al abrir Catálogo, Colección, Biblioteca o Ajustes.
   const isOccludedByOverlay = zIndex < 80 && (isBlockedByPlayerModal || isBlockedByAestheticOverlay);
+  // Cuando el usuario abre Estilos / Visualizadores / Fuentes en HeaderBar, el video embebido
+  // cede su z-index y puntero para nunca opacar ni bloquear los menús desplegables ni el dock.
+  const effectiveZIndex = zIndex < 80 && isHeaderMenuOpen ? 5 : zIndex;
+  const effectiveInteractive = zIndex < 80 && isHeaderMenuOpen ? false : interactive;
 
   const videoId =
     currentTrack?.youtubeId ||
@@ -1353,8 +1358,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
           width: r.width,
           height: r.height,
           borderRadius,
-          interactive,
-          zIndex,
+          interactive: effectiveInteractive,
+          zIndex: effectiveZIndex,
           cropScaleX,
         });
         applyTopHolder();
@@ -1364,7 +1369,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     if (activeHolders.delete(instanceId.current)) {
       applyTopHolder();
     }
-  }, [borderRadius, interactive, zIndex, cropScaleX]);
+  }, [borderRadius, effectiveInteractive, effectiveZIndex, cropScaleX]);
 
   /* Mantiene el portal pegado al hueco de mayor z-index: evita conflictos entre MiniPlayer,
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */
