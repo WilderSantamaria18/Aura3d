@@ -391,6 +391,267 @@ function parseDurationText(str) {
   return parts[0] || 0;
 }
 
+function extractTextFromRuns(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node.simpleText === 'string') return node.simpleText;
+  if (typeof node.content === 'string') return node.content;
+  if (Array.isArray(node.runs)) return node.runs.map((r) => r.text || '').join('');
+  return '';
+}
+
+function collectYouTubePlaylists(node, out, seen) {
+  if (!node || typeof node !== 'object' || out.length >= 12) return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectYouTubePlaylists(item, out, seen);
+    return;
+  }
+
+  // Formato clásico: playlistRenderer
+  const pr = node.playlistRenderer;
+  if (pr && pr.playlistId && !seen.has(pr.playlistId)) {
+    seen.add(pr.playlistId);
+    const title = extractTextFromRuns(pr.title) || 'Playlist de YouTube';
+    const artist =
+      extractTextFromRuns(pr.shortBylineText) ||
+      extractTextFromRuns(pr.longBylineText) ||
+      'YouTube';
+    const countRaw = pr.videoCount || extractTextFromRuns(pr.videoCountText) || '';
+    const countNum = String(countRaw).replace(/[^\d]/g, '');
+    const thumb =
+      pr.thumbnails?.[0]?.thumbnails?.slice(-1)[0]?.url ||
+      pr.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+      '';
+    out.push({
+      id: pr.playlistId,
+      type: 'playlist',
+      title,
+      artist,
+      duration: 0,
+      videoCount: countNum ? `${countNum} pistas` : 'Playlist',
+      thumbnail: thumb,
+      url: `https://www.youtube.com/playlist?list=${pr.playlistId}`,
+    });
+    return;
+  }
+
+  // Formato nuevo de YouTube (2024-2026): lockupViewModel
+  const lv = node.lockupViewModel;
+  if (lv && lv.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' && lv.contentId && !seen.has(lv.contentId)) {
+    seen.add(lv.contentId);
+    const meta = lv.metadata?.lockupMetadataViewModel;
+    const title = extractTextFromRuns(meta?.title) || 'Playlist de YouTube';
+    const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows || [];
+    const artist =
+      extractTextFromRuns(rows?.[0]?.metadataParts?.[0]?.text) || 'YouTube';
+    const thumbSources =
+      lv.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources ||
+      lv.contentImage?.thumbnailViewModel?.image?.sources ||
+      [];
+    const thumb = thumbSources.slice(-1)[0]?.url || '';
+    const badgeText =
+      lv.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.overlays
+        ?.flatMap((o) => o.thumbnailOverlayBadgeViewModel?.thumbnailBadges || [])
+        ?.map((b) => b.thumbnailBadgeViewModel?.text || '')
+        ?.find(Boolean) || '';
+    const countNum = String(badgeText).replace(/[^\d]/g, '');
+    out.push({
+      id: lv.contentId,
+      type: 'playlist',
+      title,
+      artist,
+      duration: 0,
+      videoCount: countNum ? `${countNum} pistas` : badgeText || 'Playlist',
+      thumbnail: thumb,
+      url: `https://www.youtube.com/playlist?list=${lv.contentId}`,
+    });
+    return;
+  }
+
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      collectYouTubePlaylists(val, out, seen);
+      if (out.length >= 12) break;
+    }
+  }
+}
+
+async function searchYouTubePlaylistsDirect(query) {
+  // sp=EgIQAw== filtra exclusivamente Playlists en YouTube
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAw%3D%3D`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6500);
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        'Cache-Control': 'no-cache',
+      },
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return [];
+    const html = await res.text();
+    const match = html.match(/var ytInitialData = ({.*?});<\/script>/);
+    if (!match || !match[1]) return [];
+    const parsed = JSON.parse(match[1]);
+    const out = [];
+    collectYouTubePlaylists(
+      parsed.contents?.twoColumnSearchResultsRenderer?.primaryContents,
+      out,
+      new Set()
+    );
+    return out;
+  } catch (e) {
+    clearTimeout(timeoutId);
+    console.debug('[YouTube Playlist Scrape skipped]:', e.message);
+    return [];
+  }
+}
+
+async function fetchPublicYouTubePlaylistTracks(playlistId) {
+  const cleanId = (playlistId || '').toString().trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) return null;
+
+  const tracks = [];
+  const seen = new Set();
+  let playlistTitle = 'Playlist de YouTube';
+  let playlistArtist = 'YouTube';
+
+  const pushVideo = (vr) => {
+    if (!vr || !vr.videoId || seen.has(vr.videoId)) return;
+    seen.add(vr.videoId);
+    const title = extractTextFromRuns(vr.title) || 'Canción de YouTube';
+    const artist =
+      extractTextFromRuns(vr.shortBylineText) ||
+      extractTextFromRuns(vr.longBylineText) ||
+      playlistArtist;
+    const duration =
+      Number(vr.lengthSeconds) || parseDurationText(extractTextFromRuns(vr.lengthText)) || 0;
+    const thumbnail =
+      vr.thumbnail?.thumbnails?.slice(-1)[0]?.url ||
+      `https://img.youtube.com/vi/${vr.videoId}/hqdefault.jpg`;
+    tracks.push({
+      id: vr.videoId,
+      youtubeId: vr.videoId,
+      title,
+      artist,
+      duration,
+      thumbnail,
+      coverUrl: thumbnail,
+    });
+  };
+
+  // 1. Innertube /youtubei/v1/browse con VL<playlistId>
+  try {
+    const browseId = cleanId.startsWith('VL') ? cleanId : `VL${cleanId}`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6500);
+    try {
+      const r = await fetch('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        },
+        body: JSON.stringify({
+          browseId,
+          context: {
+            client: {
+              clientName: 'WEB',
+              clientVersion: '2.20250101.00.00',
+              hl: 'es',
+              gl: 'US',
+            },
+          },
+        }),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        const headerTitle =
+          extractTextFromRuns(data?.header?.playlistHeaderRenderer?.title) ||
+          data?.metadata?.playlistMetadataRenderer?.title ||
+          '';
+        if (headerTitle) playlistTitle = headerTitle;
+        const owner = extractTextFromRuns(data?.header?.playlistHeaderRenderer?.ownerText);
+        if (owner) playlistArtist = owner;
+
+        const walkVideos = (node) => {
+          if (!node || typeof node !== 'object' || tracks.length >= 60) return;
+          if (Array.isArray(node)) {
+            for (const item of node) walkVideos(item);
+            return;
+          }
+          if (node.playlistVideoRenderer) {
+            pushVideo(node.playlistVideoRenderer);
+            return;
+          }
+          if (node.playlistPanelVideoRenderer) {
+            pushVideo(node.playlistPanelVideoRenderer);
+            return;
+          }
+          for (const v of Object.values(node)) {
+            if (v && typeof v === 'object') walkVideos(v);
+          }
+        };
+        walkVideos(data?.contents);
+      }
+    } finally {
+      clearTimeout(t);
+    }
+  } catch (err) {
+    console.debug('[YouTube Playlist Innertube skipped]:', err.message);
+  }
+
+  // 2. Fallback con yt-dlp --flat-playlist si Innertube no devolvió pistas
+  if (tracks.length === 0 && fs.existsSync(YTDLP_BIN)) {
+    try {
+      const { stdout } = await execFileAsync(
+        YTDLP_BIN,
+        [
+          '--dump-json',
+          '--flat-playlist',
+          '--playlist-end',
+          '40',
+          `https://www.youtube.com/playlist?list=${cleanId}`,
+        ],
+        { timeout: 10000 }
+      );
+      for (const line of stdout.trim().split(/\r?\n/).filter(Boolean)) {
+        try {
+          const item = JSON.parse(line);
+          if (item?.id && !seen.has(item.id)) {
+            seen.add(item.id);
+            tracks.push({
+              id: item.id,
+              youtubeId: item.id,
+              title: item.title || 'Canción de YouTube',
+              artist: item.uploader || item.channel || playlistArtist,
+              duration: Math.round(Number(item.duration) || 0),
+              thumbnail:
+                item.thumbnail ||
+                item.thumbnails?.slice(-1)[0]?.url ||
+                `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+              coverUrl:
+                item.thumbnail ||
+                item.thumbnails?.slice(-1)[0]?.url ||
+                `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+            });
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  return { id: cleanId, title: playlistTitle, artist: playlistArtist, tracks };
+}
+
 async function searchYouTubeDirect(query) {
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
   const controller = new AbortController();
@@ -922,7 +1183,7 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
   }
 });
 
-// ── Búsqueda por Letra (Lyrics Search vía LRCLIB) ───────────────────────────
+// ── Búsqueda por Letra (LRCLIB + Respaldo Inteligente por YouTube) ───────────
 const lyricsSearchCache = new Map();
 
 app.get(['/api/lyrics/search', '/lyrics/search'], async (req, res) => {
@@ -936,57 +1197,116 @@ app.get(['/api/lyrics/search', '/lyrics/search'], async (req, res) => {
     return res.json(cached.payload);
   }
 
+  const seen = new Set();
+  const results = [];
+
+  // 1. Consulta en LRCLIB
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'Aura3D/1.0' },
+      headers: { 'User-Agent': 'Aura3D/2.0' },
     }).finally(() => clearTimeout(timer));
 
-    if (!r.ok) return res.json({ results: [] });
-    const list = await r.json();
-    const seen = new Set();
-    const results = (Array.isArray(list) ? list : [])
-      .filter((item) => {
+    if (r.ok) {
+      const list = await r.json();
+      for (const item of Array.isArray(list) ? list : []) {
         const key = `${(item.trackName || '').toLowerCase()}::${(item.artistName || '').toLowerCase()}`;
-        if (!item.trackName || !item.artistName || seen.has(key)) return false;
+        if (!item.trackName || !item.artistName || seen.has(key)) continue;
         seen.add(key);
-        return true;
-      })
-      .slice(0, 10)
-      .map((item) => {
+
         const plain = (item.plainLyrics || '').toString();
         const lowerQ = q.toLowerCase();
         const idx = plain.toLowerCase().indexOf(lowerQ);
         let snippet = '';
         if (idx >= 0) {
-          const start = Math.max(0, idx - 32);
-          const end = Math.min(plain.length, idx + q.length + 52);
+          const start = Math.max(0, idx - 28);
+          const end = Math.min(plain.length, idx + q.length + 56);
           snippet = plain.slice(start, end).replace(/\s+/g, ' ').trim();
         } else if (plain) {
           snippet = plain.split('\n').filter(Boolean).slice(0, 2).join(' · ').slice(0, 96);
         }
-        return {
-          id: String(item.id || `${item.artistName}_${item.trackName}`),
+
+        results.push({
+          id: `lrc_${item.id || results.length}`,
           title: item.trackName,
           artist: item.artistName,
           album: item.albumName || '',
           duration: Number(item.duration) || 0,
           synced: Boolean(item.syncedLyrics),
           snippet,
-        };
-      });
+          source: 'LRCLIB',
+        });
+        if (results.length >= 8) break;
+      }
+    }
+  } catch {
+    /* continuar con respaldo YouTube */
+  }
 
-    const payload = { results };
+  // 2. Respaldo / complemento en YouTube cuando se busca una frase literal de letra
+  if (results.length < 4) {
+    try {
+      const ytMatches = await searchYouTubeDirect(`${q} letra`);
+      for (const v of ytMatches) {
+        const cleanTitle = (v.title || '')
+          .replace(/\s*[\[(](?:letra|lyrics?|official\s*(?:lyric|music)?\s*video|video\s*oficial|audio|hd|4k)[^\])]*[\])]/gi, '')
+          .trim() || v.title;
+        let title = cleanTitle;
+        let artist = v.artist || 'YouTube';
+        const dashIdx = cleanTitle.indexOf(' - ');
+        if (dashIdx > 1 && dashIdx < cleanTitle.length - 3) {
+          artist = cleanTitle.slice(0, dashIdx).trim();
+          title = cleanTitle.slice(dashIdx + 3).trim();
+        }
+        const key = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push({
+          id: `ytl_${v.id}`,
+          youtubeId: v.id,
+          title,
+          artist,
+          album: '',
+          duration: Number(v.duration) || 0,
+          thumbnail: v.thumbnail || `https://img.youtube.com/vi/${v.id}/hqdefault.jpg`,
+          synced: false,
+          snippet: `Coincidencia para «${q}»`,
+          source: 'YouTube',
+        });
+        if (results.length >= 10) break;
+      }
+    } catch {
+      /* sin resultados adicionales */
+    }
+  }
+
+  const payload = { results };
+  if (results.length > 0) {
     if (lyricsSearchCache.size >= 100) {
       const oldest = lyricsSearchCache.keys().next().value;
       if (oldest) lyricsSearchCache.delete(oldest);
     }
     lyricsSearchCache.set(cacheKey, { ts: Date.now(), payload });
-    return res.json(payload);
-  } catch {
-    return res.json({ results: [] });
+  }
+  return res.json(payload);
+});
+
+// ── YouTube Public Playlist Tracks Endpoint ─────────────────────────────────
+app.get(['/api/youtube/playlist', '/youtube/playlist'], async (req, res) => {
+  const id = (req.query.id || req.query.list || '').toString().trim();
+  if (!id) return res.status(400).json({ error: 'id de playlist requerido', tracks: [] });
+  try {
+    const data = await fetchPublicYouTubePlaylistTracks(id);
+    if (!data || data.tracks.length === 0) {
+      return res.json({ id, title: 'Playlist de YouTube', artist: 'YouTube', tracks: [] });
+    }
+    res.setHeader('Cache-Control', 'private, max-age=900');
+    return res.json(data);
+  } catch (err) {
+    console.warn('[YouTube Playlist Load Error]', err.message);
+    return res.status(500).json({ error: 'No se pudo cargar la playlist', tracks: [] });
   }
 });
 
@@ -995,15 +1315,26 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();
   try {
     const query = (req.query.q || req.query.query || '').toString().trim();
+    const type = (req.query.type || req.query.filter || 'video').toString().trim().toLowerCase();
     if (!query || query.length < 2) {
       return res.status(400).json({ error: 'Término de búsqueda requerido (mínimo 2 caracteres)' });
     }
 
-    const cacheKey = query.toLowerCase();
+    const isPlaylistSearch = type === 'playlist' || type === 'playlists';
+    const cacheKey = `${isPlaylistSearch ? 'playlist' : 'video'}::${query.toLowerCase()}`;
     const cached = readSearchCache(cacheKey);
     if (cached) {
       res.setHeader('Cache-Control', 'private, max-age=1800');
       return res.json({ results: cached, cached: true });
+    }
+
+    if (isPlaylistSearch) {
+      const playlists = await searchYouTubePlaylistsDirect(query);
+      if (playlists.length > 0) {
+        writeSearchCache(cacheKey, playlists);
+      }
+      res.setHeader('Cache-Control', 'private, max-age=1800');
+      return res.json({ results: playlists, elapsedMs: Date.now() - startedAt });
     }
 
     // 1. Intento primario ultra-rápido: Direct Web Scraping (~400ms, 6 s de presupuesto máximo)

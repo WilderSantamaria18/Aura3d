@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock, Loader2, Play, Search, Upload, X } from 'lucide-react';
+import { AlignLeft, Clock, ListMusic, Loader2, Play, Search, Upload, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -85,7 +85,17 @@ export const MiniPlayer: React.FC = () => {
   const [spotifyResults, setSpotifyResults] = useState<Track[]>([]);
   const [isSearchingSpotify, setIsSearchingSpotify] = useState(false);
   const [lyricsResults, setLyricsResults] = useState<
-    { id: string; title: string; artist: string; album: string; duration: number; snippet: string }[]
+    {
+      id: string;
+      youtubeId?: string;
+      thumbnail?: string;
+      source?: string;
+      title: string;
+      artist: string;
+      album: string;
+      duration: number;
+      snippet: string;
+    }[]
   >([]);
   const [isSearchingLyrics, setIsSearchingLyrics] = useState(false);
   const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
@@ -168,6 +178,10 @@ export const MiniPlayer: React.FC = () => {
       } else {
         setSuggestions([]);
       }
+      return;
+    }
+
+    if (searchSource === 'lyrics') {
       return;
     }
 
@@ -292,12 +306,7 @@ export const MiniPlayer: React.FC = () => {
     let cancelled = false;
     setIsSearchingLyrics(true);
     const timer = setTimeout(() => {
-      const backendUrl =
-        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-        (typeof window !== 'undefined'
-          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-          : 'http://localhost:4000');
-      fetch(`${backendUrl}/api/lyrics/search?q=${encodeURIComponent(q)}`)
+      fetch(`/api/lyrics/search?q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!cancelled) {
@@ -317,25 +326,41 @@ export const MiniPlayer: React.FC = () => {
     };
   }, [isMiniPlayerOpen, searchSource, searchQuery]);
 
-  const handleSelectLyricsMatch = async (item: { id: string; title: string; artist: string }) => {
+  const handleSelectLyricsMatch = async (item: {
+    id: string;
+    youtubeId?: string;
+    thumbnail?: string;
+    title: string;
+    artist: string;
+  }) => {
+    pushRecentSearch(searchQuery || item.title);
     setLoadingTrackId(item.id);
     try {
-      const backendUrl =
-        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-        (typeof window !== 'undefined'
-          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-          : 'http://localhost:4000');
+      if (item.youtubeId) {
+        const track = await loadYouTubeTrack(item.youtubeId, {
+          title: item.title,
+          artist: item.artist,
+          thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.youtubeId}/hqdefault.jpg`,
+        });
+        setQueue([track], 0);
+        setMiniPlayerOpen(false);
+        return;
+      }
+
       const res = await fetch(
-        `${backendUrl}/api/youtube/search?q=${encodeURIComponent(`${item.artist} ${item.title} official audio`)}&limit=1`
+        `/api/youtube/search?q=${encodeURIComponent(`${item.artist} ${item.title} official audio`)}&type=video`
       );
       const data = res.ok ? await res.json() : null;
-      const first = (Array.isArray(data?.results) ? data.results : Array.isArray(data?.videos) ? data.videos : [])[0];
+      const first = (
+        Array.isArray(data?.results) ? data.results : Array.isArray(data?.videos) ? data.videos : []
+      )[0];
       if (first?.id) {
-        await loadYouTubeTrack(first.id, {
+        const track = await loadYouTubeTrack(first.id, {
           title: item.title,
           artist: item.artist,
           thumbnail: first.thumbnail || `https://i.ytimg.com/vi/${first.id}/hqdefault.jpg`,
         });
+        setQueue([track], 0);
         setMiniPlayerOpen(false);
       }
     } finally {
@@ -379,61 +404,25 @@ export const MiniPlayer: React.FC = () => {
                   className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${
                     searchSource === 'spotify'
                       ? 'bg-[#1DB954]/15 border-[#1DB954]/35 text-[#1DB954]'
-                      : 'bg-red-500/15 border-red-400/25 text-red-400'
+                      : searchSource === 'lyrics'
+                        ? 'bg-white/[0.08] border-white/[0.16] text-white/90'
+                        : 'bg-red-500/15 border-red-400/25 text-red-400'
                   }`}
                 >
                   {searchSource === 'lyrics' ? (
-                isSearchingLyrics && lyricsResults.length === 0 ? (
-                  <div className="py-10 flex flex-col items-center justify-center gap-2 text-white/55 text-xs">
-                    <Loader2 className="w-5 h-5 text-white/75 animate-spin" />
-                    <span>Buscando coincidencias de letra…</span>
-                  </div>
-                ) : searchQuery.trim().length < 3 ? (
-                  <div className="py-10 text-center text-xs text-white/45 flex flex-col items-center gap-1.5 px-4">
-                    <Search className="w-5 h-5 text-white/30" />
-                    <span>Escribe al menos 3 letras de un verso para encontrar la canción</span>
-                  </div>
-                ) : lyricsResults.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-white/45">
-                    Sin canciones con esa frase: «{searchQuery}»
-                  </div>
-                ) : (
-                  lyricsResults.map((item) => (
-                    <button
-                      key={`lyr_${item.id}`}
-                      type="button"
-                      onClick={() => void handleSelectLyricsMatch(item)}
-                      className="cv-track-row w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-[18px] bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="font-aesthetic text-[13px] text-white truncate">{item.title}</p>
-                        <p className="text-[11.5px] text-white/60 truncate">{item.artist}</p>
-                        {item.snippet && (
-                          <p className="font-editorial-serif italic text-[12px] text-white/50 line-clamp-2 pt-0.5">
-                            “{item.snippet}”
-                          </p>
-                        )}
-                      </div>
-                      <div className="shrink-0 flex flex-col items-end gap-1 pt-0.5">
-                        {loadingTrackId === item.id ? (
-                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
-                        ) : (
-                          <span className="text-[10.5px] font-mono tabular-nums text-white/45">
-                            {formatTime(item.duration)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))
-                )
-              ) : searchSource === 'spotify' ? (
+                    <AlignLeft className="w-3.5 h-3.5" />
+                  ) : searchSource === 'spotify' ? (
                     <Search className="w-3.5 h-3.5" />
                   ) : (
                     <YouTubeIcon className="w-3.5 h-3.5" />
                   )}
                 </span>
                 <span className="font-aesthetic text-[15px] text-white tracking-[-0.02em] truncate">
-                  {searchSource === 'spotify' ? 'Buscar en Spotify' : 'Buscar en YouTube'}
+                  {searchSource === 'spotify'
+                    ? 'Buscar en Spotify'
+                    : searchSource === 'lyrics'
+                      ? 'Buscar por letra'
+                      : 'Buscar en YouTube'}
                 </span>
               </div>
 
@@ -625,42 +614,62 @@ export const MiniPlayer: React.FC = () => {
                     <span>Buscando coincidencias de letra…</span>
                   </div>
                 ) : searchQuery.trim().length < 3 ? (
-                  <div className="py-10 text-center text-xs text-white/45 flex flex-col items-center gap-1.5 px-4">
-                    <Search className="w-5 h-5 text-white/30" />
-                    <span>Escribe al menos 3 letras de un verso para encontrar la canción</span>
+                  <div className="py-8 text-center text-xs text-white/50 flex flex-col items-center gap-2 px-4">
+                    <AlignLeft className="w-5 h-5 text-white/30" />
+                    <span className="font-editorial-serif italic text-[13px] text-white/60">
+                      Escribe al menos 3 letras de un verso para encontrar la canción
+                    </span>
                   </div>
                 ) : lyricsResults.length === 0 ? (
                   <div className="py-10 text-center text-xs text-white/45">
                     Sin canciones con esa frase: «{searchQuery}»
                   </div>
                 ) : (
-                  lyricsResults.map((item) => (
-                    <button
-                      key={`lyr_${item.id}`}
-                      type="button"
-                      onClick={() => void handleSelectLyricsMatch(item)}
-                      className="cv-track-row w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-[18px] bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="font-aesthetic text-[13px] text-white truncate">{item.title}</p>
-                        <p className="text-[11.5px] text-white/60 truncate">{item.artist}</p>
-                        {item.snippet && (
-                          <p className="font-editorial-serif italic text-[12px] text-white/50 line-clamp-2 pt-0.5">
-                            “{item.snippet}”
-                          </p>
-                        )}
-                      </div>
-                      <div className="shrink-0 flex flex-col items-end gap-1 pt-0.5">
-                        {loadingTrackId === item.id ? (
-                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
-                        ) : (
-                          <span className="text-[10.5px] font-mono tabular-nums text-white/45">
-                            {formatTime(item.duration)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  ))
+                  <div className="flex flex-col gap-1.5">
+                    {lyricsResults.map((item) => (
+                      <button
+                        key={`lyr_${item.id}`}
+                        type="button"
+                        onClick={() => void handleSelectLyricsMatch(item)}
+                        className="cv-track-row group w-full text-left flex items-center gap-2.5 p-2 rounded-[18px] bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all cursor-pointer"
+                      >
+                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-white/[0.06] border border-white/10 shrink-0 flex items-center justify-center text-white/60">
+                          {item.thumbnail ? (
+                            <img
+                              src={item.thumbnail}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <AlignLeft className="w-4 h-4" />
+                          )}
+                          {loadingTrackId === item.id ? (
+                            <div className="absolute inset-0 bg-black/65 flex items-center justify-center">
+                              <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                            </div>
+                          ) : (
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Play className="w-3.5 h-3.5 text-white fill-current" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-aesthetic text-[13px] text-white truncate">{item.title}</p>
+                          <p className="text-[11.5px] text-white/65 truncate">{item.artist}</p>
+                          {item.snippet && (
+                            <p className="font-editorial-serif italic text-[11.5px] text-white/50 truncate mt-0.5">
+                              “{item.snippet}”
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-[10.5px] font-mono tabular-nums text-white/45 group-hover:text-white/75 shrink-0">
+                          {item.duration > 0 ? formatTime(item.duration) : item.source || 'LRC'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 )
               ) : searchSource === 'spotify' ? (
                 !isSpotifyConnected ? (
@@ -768,15 +777,23 @@ export const MiniPlayer: React.FC = () => {
                       className="group w-full text-left flex items-center justify-between p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-white/15 transition-all cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/40 shrink-0 border border-white/10">
-                          <img
-                            src={item.thumbnail}
-                            alt={item.title}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`;
-                            }}
-                          />
+                        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-white/[0.06] shrink-0 border border-white/10 flex items-center justify-center text-white/60">
+                          {item.thumbnail ? (
+                            <img
+                              src={item.thumbnail}
+                              alt={item.title}
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                if (item.type === 'playlist') {
+                                  (e.target as HTMLImageElement).style.display = 'none';
+                                } else {
+                                  (e.target as HTMLImageElement).src = `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`;
+                                }
+                              }}
+                            />
+                          ) : (
+                            <ListMusic className="w-4 h-4" />
+                          )}
                           {loadingTrackId === item.id ? (
                             <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
                               <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
