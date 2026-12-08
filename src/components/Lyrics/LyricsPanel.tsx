@@ -47,6 +47,7 @@ import { romanizeLine, type RomanizeResult } from '../../services/romanizationSe
 import { translateLyricLines } from '../../services/lyricsTranslationService';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
+import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 
 export type LyricsFontType = 'modern' | 'serif' | 'mono' | 'cursive' | 'display';
@@ -196,6 +197,10 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
       Boolean(currentTrack.youtubeId) ||
       currentTrack.id?.startsWith('yt_'))
   );
+  const youtubeVideoId =
+    currentTrack?.youtubeId ||
+    (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
+  const pillarbox = useYouTubePillarbox(isVideoTrack ? youtubeVideoId : null);
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const isInlineVideoActive = showInlineVideo && isVideoTrack;
   const duration = usePlayerStore((s) => s.duration);
@@ -763,18 +768,24 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           >
             {isInlineVideoActive ? (
               <div
-                className="w-full bg-black/85 border border-white/15 rounded-[24px] p-1.5"
+                className="w-full bg-black/85 border border-white/15 rounded-[24px] p-1.5 transition-[max-width] duration-300"
                 style={{
+                  maxWidth: pillarbox.isPillarboxed ? 'min(420px, 50dvh)' : undefined,
                   boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
                 }}
               >
-                <div className="relative w-full aspect-video rounded-[18px] overflow-hidden bg-black">
+                <div
+                  className={`relative w-full ${
+                    pillarbox.isPillarboxed ? 'aspect-square' : 'aspect-video'
+                  } rounded-[18px] overflow-hidden bg-black`}
+                >
                   <GlobalYouTubePlayer
                     showVideoInPlayer={true}
                     interactive={!isSettingsModalOpen}
                     className="w-full h-full"
                     borderRadius="18px"
                     zIndex={isSettingsModalOpen ? 45 : 56}
+                    cropScaleX={pillarbox.isPillarboxed ? pillarbox.cropScaleX : 1}
                   />
                 </div>
               </div>

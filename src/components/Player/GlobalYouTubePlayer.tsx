@@ -182,8 +182,8 @@ function getOrCreatePortal(): HTMLElement {
         #${PORTAL_ID} embed {
           position: absolute !important;
           top: 0 !important;
-          left: 0 !important;
-          width: 100% !important;
+          left: var(--yt-crop-left, 0px) !important;
+          width: var(--yt-crop-width, 100%) !important;
           height: 100% !important;
           border: 0 !important;
           border-radius: inherit !important;
@@ -228,6 +228,7 @@ function placePortal(rect: {
   borderRadius?: string;
   interactive?: boolean;
   zIndex?: number;
+  cropScaleX?: number;
 }) {
   // Medios píxeles para la posición y enteros para el tamaño: evita iframes borrosos
   const x = Math.round(rect.left * 2) / 2;
@@ -237,7 +238,8 @@ function placePortal(rect: {
   const radius = rect.borderRadius || "12px";
   const interactive = rect.interactive !== false;
   const z = rect.zIndex ?? 51;
-  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}`;
+  const cropX = rect.cropScaleX && rect.cropScaleX > 1.01 ? Math.min(2, rect.cropScaleX) : 1;
+  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}`;
   if (key === lastPlacedKey) return; // sin cambios: no se toca el DOM
   lastPlacedKey = key;
 
@@ -251,6 +253,13 @@ function placePortal(rect: {
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
+  if (cropX > 1.01) {
+    portal.style.setProperty("--yt-crop-width", `${(cropX * 100).toFixed(2)}%`);
+    portal.style.setProperty("--yt-crop-left", `${(((1 - cropX) / 2) * 100).toFixed(2)}%`);
+  } else {
+    portal.style.setProperty("--yt-crop-width", "100%");
+    portal.style.setProperty("--yt-crop-left", "0px");
+  }
 
   // Al mover o redimensionar el portal hacia un hueco visible, Chromium puede pausar el iframe
   // un instante por composición GPU: un único timer debounced evita re-disparar playVideo en bucle.
@@ -277,6 +286,8 @@ function hidePortal() {
   lastPlacedKey = nextKey;
   const portal = document.getElementById(PORTAL_ID);
   if (portal) {
+    portal.style.setProperty("--yt-crop-width", "100%");
+    portal.style.setProperty("--yt-crop-left", "0px");
     if (keepAlive) {
       // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium
       // y permite que el ABR de YouTube baje el vídeo oculto a 144p/240p conservando audio HD.
@@ -304,6 +315,7 @@ interface HolderEntry {
   borderRadius: string;
   interactive: boolean;
   zIndex: number;
+  cropScaleX?: number;
 }
 
 /**
@@ -1237,6 +1249,8 @@ export interface GlobalYouTubePlayerProps {
   borderRadius?: string;
   /** Capa donde vive el vídeo. El Modo Cine está en z-[80], así que necesita más que eso. */
   zIndex?: number;
+  /** Recorte horizontal (> 1) para eliminar bandas oscuras laterales en portadas 1:1. */
+  cropScaleX?: number;
 }
 
 export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
@@ -1245,6 +1259,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   className = "w-full aspect-video rounded-2xl bg-black overflow-hidden",
   borderRadius = "12px",
   zIndex = 51,
+  cropScaleX = 1,
 }) => {
   const slotRef = useRef<HTMLDivElement>(null);
   const reactInstanceId = React.useId();
@@ -1286,6 +1301,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
           borderRadius,
           interactive,
           zIndex,
+          cropScaleX,
         });
         applyTopHolder();
         return;
@@ -1294,7 +1310,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     if (activeHolders.delete(instanceId.current)) {
       applyTopHolder();
     }
-  }, [borderRadius, interactive, zIndex]);
+  }, [borderRadius, interactive, zIndex, cropScaleX]);
 
   /* Mantiene el portal pegado al hueco de mayor z-index: evita conflictos entre MiniPlayer,
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */

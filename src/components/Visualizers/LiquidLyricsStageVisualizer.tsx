@@ -31,6 +31,7 @@ import { romanizeLine, type RomanizeResult } from '../../services/romanizationSe
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
+import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
 import { LyricsSyncEditorModal } from '../Lyrics/LyricsSyncEditorModal';
 import { IOS_EASE } from '../../motion/iosSprings';
@@ -213,6 +214,23 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         currentTrack.id?.startsWith('yt_'))
   );
   const isInlineVideoActive = showInlineVideo && isVideoTrack;
+  const youtubeVideoId =
+    currentTrack?.youtubeId ||
+    (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
+  const pillarbox = useYouTubePillarbox(isInlineVideoActive ? youtubeVideoId : null);
+  const [uncropOverrideId, setUncropOverrideId] = useState<string | null>(null);
+  const isCroppedSquare = Boolean(
+    pillarbox.isPillarboxed && youtubeVideoId && uncropOverrideId !== youtubeVideoId
+  );
+
+  useEffect(() => {
+    if (!isInlineVideoActive) return;
+    const t = window.setTimeout(() => {
+      window.dispatchEvent(new Event('aura:sync-yt-slot'));
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [isInlineVideoActive, isCroppedSquare, pillarbox.cropScaleX]);
+
   const noLyricsAvailable = !isLoading && lyrics.length === 0;
   // Si el video está activo y no hay letra disponible, el video se agranda automáticamente al centro
   const effectiveVideoLayout: VideoLayoutId =
@@ -778,25 +796,50 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     );
   };
 
-  /** Marco 16:9 estable para el video (sin remount por canción ni backdrop-filter detrás del iframe) */
+  /** Marco estable para el video: se recorta automáticamente a 1:1 HD si detecta bandas oscuras laterales */
   const renderVideoBezel = (maxWidthCss: string) => (
     <div
       key={`inline-video-${effectiveVideoLayout}`}
-      className="w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5"
+      className="relative group/video w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5 transition-[max-width] duration-300"
       style={{
-        maxWidth: maxWidthCss,
+        maxWidth: isCroppedSquare
+          ? isCinemaVideo
+            ? 'min(520px, 60dvh, 88vw)'
+            : 'min(420px, 48dvh, 86vw)'
+          : maxWidthCss,
         boxShadow: `0 22px 54px -16px rgba(0,0,0,0.82), 0 0 28px ${activeColor}22`,
       }}
     >
-      <div className="relative w-full aspect-video rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black">
+      <div
+        className={`relative w-full ${
+          isCroppedSquare ? 'aspect-square' : 'aspect-video'
+        } rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black`}
+      >
         <GlobalYouTubePlayer
           showVideoInPlayer={true}
           interactive={!videoObscuredByPanel}
           className="w-full h-full"
           borderRadius="18px"
           zIndex={videoObscuredByPanel ? 8 : 25}
+          cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
         />
       </div>
+      {pillarbox.isPillarboxed && youtubeVideoId && (
+        <button
+          type="button"
+          onClick={() =>
+            setUncropOverrideId((prev) => (prev === youtubeVideoId ? null : youtubeVideoId))
+          }
+          title={
+            isCroppedSquare
+              ? 'Recorte automático 1:1 HD activo (sin bandas oscuras) — clic para ver 16:9'
+              : 'Mostrando 16:9 completo — clic para recortar bandas oscuras a 1:1 HD'
+          }
+          className="absolute top-3 right-3 z-30 h-6 px-2.5 rounded-full ios-glass-chrome border border-white/20 text-[10px] font-mono tabular-nums font-semibold text-white/90 opacity-0 group-hover/video:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+        >
+          {isCroppedSquare ? '1:1 HD' : '16:9'}
+        </button>
+      )}
     </div>
   );
 

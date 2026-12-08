@@ -23,6 +23,7 @@ import { IOS_SPRING, IOS_EASE, iosPopoverVariants } from '../../motion/iosSpring
 import { CoverFlowKawarpBackdrop } from './CoverFlowKawarpBackdrop';
 import { PerimeterGasContourLayer } from '../Effects/PerimeterGasContourLayer';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
+import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { IOSSegmentedControl, type IOSSegmentOption } from '../UI/IOSSegmentedControl';
 import type { SpotifyPlaylistSummary } from '../../hooks/useSpotifyPlayer';
 
@@ -440,9 +441,25 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const hasNativeVideo = Boolean(isCurrentActive && centeredItem?.videoUrl);
   const hasVideo = hasYouTubeVideo || hasNativeVideo;
 
+  const centeredYtId =
+    centeredItem?.youtubeId ||
+    (centeredItem?.id?.startsWith('yt_') ? centeredItem.id.replace(/^yt_/, '') : undefined);
   const effectiveViewMode: CoverFlowViewMode = viewMode === 'video' && !hasVideo ? 'lyrics' : viewMode;
   const showLyricsSplit = effectiveViewMode === 'lyrics';
   const showVideoStage = variant === 'overlay' && effectiveViewMode === 'video' && hasVideo;
+  const pillarbox = useYouTubePillarbox(showVideoStage && hasYouTubeVideo ? centeredYtId : null);
+  const [uncropCoverFlowId, setUncropCoverFlowId] = useState<string | null>(null);
+  const isCroppedSquare = Boolean(
+    pillarbox.isPillarboxed && centeredYtId && uncropCoverFlowId !== centeredYtId
+  );
+
+  useEffect(() => {
+    if (!showVideoStage) return;
+    const t = window.setTimeout(() => {
+      window.dispatchEvent(new Event('aura:sync-yt-slot'));
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [showVideoStage, isCroppedSquare, pillarbox.cropScaleX]);
 
   // Pulso orgánico de doble aura + giro continuo del vinilo con inercia real al pausar (GPU-only)
   useEffect(() => {
@@ -1405,15 +1422,21 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
             }}
             className="relative z-20 flex-1 min-h-0 w-full max-w-[1280px] mx-auto px-3 sm:px-8 py-2 sm:py-3 flex flex-col items-center justify-center gap-3 sm:gap-4"
           >
-            {/* Marco cinematográfico 16:9 estrictamente responsivo (nunca se deforma ni pisa el dock) */}
+            {/* Marco cinematográfico responsivo: se recorta automáticamente a 1:1 HD si el vídeo trae bandas oscuras laterales */}
             <div
-              className="relative w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[width] duration-300 ease-out"
+              className="relative group/cfvideo w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[max-width] duration-300 ease-out"
               style={{
-                maxWidth: 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)',
+                maxWidth: isCroppedSquare
+                  ? 'min(100%, calc(100dvh - 16.5rem), 540px)'
+                  : 'min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)',
                 boxShadow: `0 30px 80px -20px rgba(0,0,0,0.88), 0 0 42px ${centeredItem.accent}26, var(--liquify-bevel)`,
               }}
             >
-              <div className="relative w-full aspect-video rounded-[16px] sm:rounded-[22px] overflow-hidden bg-black">
+              <div
+                className={`relative w-full ${
+                  isCroppedSquare ? 'aspect-square' : 'aspect-video'
+                } rounded-[16px] sm:rounded-[22px] overflow-hidden bg-black`}
+              >
                 {hasYouTubeVideo ? (
                   <GlobalYouTubePlayer
                     showVideoInPlayer={true}
@@ -1421,6 +1444,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                     className="w-full h-full"
                     borderRadius="20px"
                     zIndex={playlistMenuOpen || playlistDrawerOpen ? 40 : 58}
+                    cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
                   />
                 ) : hasNativeVideo && centeredItem.videoUrl ? (
                   <NativeCoverVideo
@@ -1430,6 +1454,22 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   />
                 ) : null}
               </div>
+              {pillarbox.isPillarboxed && centeredYtId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUncropCoverFlowId((prev) => (prev === centeredYtId ? null : centeredYtId))
+                  }
+                  title={
+                    isCroppedSquare
+                      ? 'Recorte automático 1:1 HD activo — clic para ver 16:9'
+                      : 'Mostrando 16:9 — clic para recortar bandas oscuras a 1:1 HD'
+                  }
+                  className="absolute top-3.5 right-3.5 z-[62] h-7 px-2.5 rounded-full ios-glass-chrome border border-white/20 text-[10px] font-mono tabular-nums font-semibold text-white/90 opacity-0 group-hover/cfvideo:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                >
+                  {isCroppedSquare ? '1:1 HD' : '16:9'}
+                </button>
+              )}
             </div>
 
             {/* En modo video dentro de Cover Flow no mostramos letras: solo la identidad limpia del tema */}

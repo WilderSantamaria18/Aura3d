@@ -30,6 +30,7 @@ import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useLyrics } from '../../hooks/useLyrics';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
+import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { audioEngine } from '../../services/audioEngine';
 import { formatClock } from '../../hooks/usePlaybackLoop';
 import {
@@ -64,6 +65,22 @@ const VideoTheaterContent: React.FC = () => {
   const { activeLine, lyricsData, activeLineIndex } = useLyrics();
   const [videoSnap, setVideoSnap] = useState<VideoSwitchSnapshot | null>(() => getVideoSwitchSnapshot());
   useEffect(() => subscribeVideoSwitchSnapshot(() => setVideoSnap(getVideoSwitchSnapshot())), []);
+  const theaterYtId =
+    currentTrack?.youtubeId ||
+    (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
+  const pillarbox = useYouTubePillarbox(isVideoTheaterOpen ? theaterYtId : null);
+  const [uncropTheaterId, setUncropTheaterId] = useState<string | null>(null);
+  const isCroppedSquare = Boolean(
+    pillarbox.isPillarboxed && theaterYtId && uncropTheaterId !== theaterYtId
+  );
+
+  useEffect(() => {
+    if (!isVideoTheaterOpen) return;
+    const t = window.setTimeout(() => {
+      window.dispatchEvent(new Event('aura:sync-yt-slot'));
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [isVideoTheaterOpen, isCroppedSquare, pillarbox.cropScaleX]);
 
   const handleReturnToAudio = useCallback(async () => {
     const snap = getVideoSwitchSnapshot();
@@ -267,7 +284,11 @@ const VideoTheaterContent: React.FC = () => {
           {/* ── Reactive Ambilight Halo Layer ── */}
           {ambilightMode !== 'off' && (
             <div
-              className="absolute inset-0 m-auto w-[min(94vw,1040px)] aspect-video pointer-events-none transition-transform duration-75"
+              className={`absolute inset-0 m-auto pointer-events-none transition-transform duration-75 ${
+                isCroppedSquare
+                  ? 'w-[min(86vw,580px,76dvh)] aspect-square'
+                  : 'w-[min(94vw,1040px)] aspect-video'
+              }`}
               style={{
                 transform: `scale(${effectiveAmbScale})`,
                 opacity: effectiveAmbOpacity,
@@ -309,10 +330,17 @@ const VideoTheaterContent: React.FC = () => {
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.92, opacity: 0, y: 20 }}
           transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-          className="relative w-[min(94vw,1040px)] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.95)] border border-white/20 bg-transparent flex flex-col group/stage pointer-events-none"
+          className={`relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.95)] border border-white/20 bg-transparent flex flex-col group/stage pointer-events-none transition-[width] duration-300 ${
+            isCroppedSquare ? 'w-[min(86vw,580px,76dvh)]' : 'w-[min(94vw,1040px)]'
+          }`}
         >
           {/* YouTube Video Slot */}
-          <div data-youtube-host="cinema" className="relative w-full aspect-video pointer-events-none">
+          <div
+            data-youtube-host="cinema"
+            className={`relative w-full pointer-events-none ${
+              isCroppedSquare ? 'aspect-square' : 'aspect-video'
+            }`}
+          >
             <GlobalYouTubePlayer
               showVideoInPlayer={isVideoTheaterOpen}
               interactive={true}
@@ -321,6 +349,7 @@ const VideoTheaterContent: React.FC = () => {
               /* El modal vive en z-[80]: el portal debe quedar por encima o el vídeo se vería
                  detrás del fondo negro con blur (era el fallo del Modo Cine). */
               zIndex={85}
+              cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
             />
           </div>
 
@@ -332,6 +361,22 @@ const VideoTheaterContent: React.FC = () => {
           >
             {/* Left Info Badge */}
             <div className="flex items-center gap-2.5 min-w-0 pr-2">
+              {pillarbox.isPillarboxed && theaterYtId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUncropTheaterId((prev) => (prev === theaterYtId ? null : theaterYtId))
+                  }
+                  className="h-7 px-2.5 rounded-full ios-glass-tile border border-white/20 text-[10px] font-mono tabular-nums font-semibold text-white/90 hover:text-white cursor-pointer shrink-0"
+                  title={
+                    isCroppedSquare
+                      ? 'Recorte automático 1:1 HD activo — clic para ver 16:9'
+                      : 'Mostrando 16:9 — clic para recortar bandas oscuras a 1:1 HD'
+                  }
+                >
+                  {isCroppedSquare ? '1:1 HD' : '16:9'}
+                </button>
+              )}
               <span className="liquify-badge flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-white/90">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
                 CINEMA
