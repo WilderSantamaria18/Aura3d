@@ -243,6 +243,7 @@ export const MiniPlayer: React.FC = () => {
       fetchRelatedTracks(item.id, item.title, item.artist, item.duration).then((mixTracks) => {
         if (!mixTracks || mixTracks.length === 0) return;
         const latest = usePlayerStore.getState();
+        if (latest.activeMusicPlatform !== 'youtube') return;
         const active = latest.currentTrack;
         if (!active || (active.id !== track.id && active.youtubeId !== item.id)) return;
 
@@ -251,10 +252,7 @@ export const MiniPlayer: React.FC = () => {
           (r) => !existingIds.has(r.id) && !(r.youtubeId && existingIds.has(r.youtubeId))
         );
         if (freshMix.length > 0) {
-          usePlayerStore.setState({
-            queue: [active, ...freshMix],
-            queueIndex: 0,
-          });
+          latest.setPlatformSessionQueue('youtube', [active, ...freshMix], 0);
         }
       });
 

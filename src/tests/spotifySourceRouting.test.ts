@@ -43,10 +43,13 @@ describe('isSpotifyActiveSource', () => {
 describe('updateFromSpotify no pisa otras fuentes', () => {
   beforeEach(() => {
     usePlayerStore.setState({
+      activeMusicPlatform: 'spotify',
       currentTrack: null,
       isPlaying: false,
       isMicActive: false,
       isSpotifyConnected: true,
+      youtubeSession: { queue: [], queueIndex: 0, currentTrack: null },
+      spotifySession: { queue: [], queueIndex: 0, currentTrack: null },
     });
   });
 

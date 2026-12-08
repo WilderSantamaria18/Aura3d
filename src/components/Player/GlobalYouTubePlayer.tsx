@@ -666,6 +666,7 @@ function ensureYtApi(handlers: {
 ────────────────────────────────────────────────────────────── */
 export const GlobalYouTubeController: React.FC = () => {
   const { playSavedTrack, playYouTubeWithFallback } = useAudioPlayerActions();
+  const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const volume = usePlayerStore((s) => s.volume);
@@ -682,7 +683,12 @@ export const GlobalYouTubeController: React.FC = () => {
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
 
-  const isYT = Boolean(currentTrack && (currentTrack.sourceType === "youtube" || Boolean(videoId)) && videoId);
+  const isYT = Boolean(
+    activeMusicPlatform !== "spotify" &&
+    currentTrack &&
+    (currentTrack.sourceType === "youtube" || Boolean(videoId)) &&
+    videoId
+  );
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
   useEffect(() => {
@@ -695,6 +701,7 @@ export const GlobalYouTubeController: React.FC = () => {
     // Un «ended» tardío de una pista que ya no suena no debe saltar de canción.
     if (endedVideoId && latest.videoId && endedVideoId !== latest.videoId) return;
     const store = usePlayerStore.getState();
+    if (store.activeMusicPlatform !== "youtube") return;
     let next = store.nextTrack();
 
     if (!next && (store.isInfiniteRadioActive || infiniteRadioService.isEnabled()) && store.currentTrack) {
@@ -718,16 +725,15 @@ export const GlobalYouTubeController: React.FC = () => {
           );
         }
         if (related && related.length > 0) {
-          const currentQ = usePlayerStore.getState().queue;
+          const latestStore = usePlayerStore.getState();
+          if (latestStore.activeMusicPlatform !== "youtube") return;
+          const currentQ = latestStore.queue.filter((t) => t.sourceType !== "spotify");
           const existingIds = new Set(currentQ.map((t) => t.id || t.youtubeId));
           const fresh = related.filter((t) => !existingIds.has(t.id || t.youtubeId));
           const toAdd = fresh.length > 0 ? fresh : related;
           const nextTrackItem = toAdd[0];
-          usePlayerStore.setState({
-            queue: [...currentQ, ...toAdd],
-            queueIndex: currentQ.length,
-            currentTrack: nextTrackItem,
-          });
+          latestStore.setPlatformSessionQueue("youtube", [...currentQ, ...toAdd], currentQ.length);
+          latestStore.setCurrentTrack(nextTrackItem);
           next = nextTrackItem;
         }
       } catch (err) {

@@ -19,10 +19,11 @@ import {
   Search,
   User,
   X,
+  PlayCircle,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAestheticStore } from '../../stores/aestheticStore';
-import { usePlayerStore } from '../../stores/playerStore';
+import { usePlayerStore, type MusicPlatform } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import {
   useSpotifyPlayer,
@@ -47,12 +48,23 @@ import type { Track } from '../../types/audio';
 
 type HubMode = 'albums' | 'playlists' | 'artists' | 'charts' | 'moods';
 
-const HUB_MODE_OPTIONS: ReadonlyArray<IOSSegmentOption<HubMode>> = [
+const HUB_PLATFORM_OPTIONS: ReadonlyArray<IOSSegmentOption<MusicPlatform>> = [
+  { id: 'youtube', label: 'YouTube', icon: PlayCircle },
+  { id: 'spotify', label: 'Spotify', icon: Disc3 },
+];
+
+const HUB_MODE_OPTIONS_YOUTUBE: ReadonlyArray<IOSSegmentOption<HubMode>> = [
   { id: 'albums', label: 'Álbumes', icon: Disc3 },
   { id: 'playlists', label: 'Playlists', icon: ListMusic },
   { id: 'artists', label: 'Artistas', icon: User },
   { id: 'charts', label: 'Novedades', icon: Flame },
   { id: 'moods', label: 'Moods', icon: Radio },
+];
+
+const HUB_MODE_OPTIONS_SPOTIFY: ReadonlyArray<IOSSegmentOption<HubMode>> = [
+  { id: 'albums', label: 'Álbumes', icon: Disc3 },
+  { id: 'playlists', label: 'Playlists', icon: ListMusic },
+  { id: 'artists', label: 'Artistas', icon: User },
 ];
 
 const PINNED_HUB_KEY = 'aura3d_pinned_hub_cards_v1';
@@ -208,15 +220,17 @@ const SpotifyHubContent: React.FC = () => {
   const isSpotifyHubOpen = true;
   const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
 
-  const { currentTrack, isPlaying, favorites, toggleFavorite, setQueue } = usePlayerStore(
-    useShallow((s) => ({
-      currentTrack: s.currentTrack,
-      isPlaying: s.isPlaying,
-      favorites: s.favorites,
-      toggleFavorite: s.toggleFavorite,
-      setQueue: s.setQueue,
-    }))
-  );
+  const { activeMusicPlatform, currentTrack, isPlaying, favorites, toggleFavorite, setQueue } =
+    usePlayerStore(
+      useShallow((s) => ({
+        activeMusicPlatform: s.activeMusicPlatform,
+        currentTrack: s.currentTrack,
+        isPlaying: s.isPlaying,
+        favorites: s.favorites,
+        toggleFavorite: s.toggleFavorite,
+        setQueue: s.setQueue,
+      }))
+    );
   const { loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
 
   const {
@@ -247,7 +261,14 @@ const SpotifyHubContent: React.FC = () => {
 
   const palette = useChameleonPalette();
 
-  const [mode, setMode] = useState<HubMode>(() => (isSpotifyConnected ? 'albums' : 'charts'));
+  const [hubPlatform, setHubPlatform] = useState<MusicPlatform>(() =>
+    activeMusicPlatform === 'spotify' && isSpotifyConnected ? 'spotify' : 'youtube'
+  );
+  const [mode, setMode] = useState<HubMode>(() =>
+    activeMusicPlatform === 'spotify' && isSpotifyConnected ? 'albums' : 'charts'
+  );
+  const modeOptions =
+    hubPlatform === 'spotify' ? HUB_MODE_OPTIONS_SPOTIFY : HUB_MODE_OPTIONS_YOUTUBE;
   const [centerIdx, setCenterIdx] = useState(0);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 280);
@@ -438,7 +459,7 @@ const SpotifyHubContent: React.FC = () => {
     refreshSpotifyPlaylists,
   ]);
 
-  // Búsqueda en catálogo real: YouTube Music Artists (estilo Square, 100 % gratis) + Spotify si está conectado
+  // Búsqueda estrictamente separada por plataforma activa del Hub (YouTube Music vs Spotify)
   useEffect(() => {
     const q = debouncedQuery.trim();
     if (!isSpotifyHubOpen || q.length < 2) {
@@ -454,37 +475,43 @@ const SpotifyHubContent: React.FC = () => {
     setIsSearching(true);
     const tasks: Promise<void>[] = [];
 
-    if (mode === 'artists') {
-      tasks.push(
-        youtubeAuthService.searchArtists(q, ctrl.signal).then((items) => {
-          if (!cancelled) setSearchedYtArtists(items);
-        })
-      );
-    } else {
-      setSearchedYtArtists([]);
-    }
-
-    if (mode === 'albums') {
-      tasks.push(
-        youtubeAuthService.searchAlbums(q, ctrl.signal).then((items) => {
-          if (!cancelled) setSearchedYtAlbums(items);
-        })
-      );
-    } else {
-      setSearchedYtAlbums([]);
-    }
-
-    if (isSpotifyConnected) {
-      tasks.push(
-        searchSpotifyCatalog(q, 10).then((res) => {
-          if (cancelled) return;
-          setSearchedPlaylists(res.playlists);
-          setSearchedArtists(res.artists);
-        })
-      );
-    } else {
+    if (hubPlatform === 'youtube') {
       setSearchedPlaylists([]);
       setSearchedArtists([]);
+      if (mode === 'artists') {
+        tasks.push(
+          youtubeAuthService.searchArtists(q, ctrl.signal).then((items) => {
+            if (!cancelled) setSearchedYtArtists(items);
+          })
+        );
+      } else {
+        setSearchedYtArtists([]);
+      }
+
+      if (mode === 'albums') {
+        tasks.push(
+          youtubeAuthService.searchAlbums(q, ctrl.signal).then((items) => {
+            if (!cancelled) setSearchedYtAlbums(items);
+          })
+        );
+      } else {
+        setSearchedYtAlbums([]);
+      }
+    } else {
+      setSearchedYtArtists([]);
+      setSearchedYtAlbums([]);
+      if (isSpotifyConnected) {
+        tasks.push(
+          searchSpotifyCatalog(q, 10).then((res) => {
+            if (cancelled) return;
+            setSearchedPlaylists(res.playlists);
+            setSearchedArtists(res.artists);
+          })
+        );
+      } else {
+        setSearchedPlaylists([]);
+        setSearchedArtists([]);
+      }
     }
 
     void Promise.all(tasks).finally(() => {
@@ -494,26 +521,83 @@ const SpotifyHubContent: React.FC = () => {
       cancelled = true;
       ctrl.abort();
     };
-  }, [debouncedQuery, mode, isSpotifyHubOpen, isSpotifyConnected, searchSpotifyCatalog]);
+  }, [debouncedQuery, hubPlatform, mode, isSpotifyHubOpen, isSpotifyConnected, searchSpotifyCatalog]);
 
-  // Construir tarjetas del Cover Flow según modo activo + filtro
+  // Construir tarjetas del Cover Flow estrictamente puras por plataforma (cero mezcla YouTube + Spotify)
   const cards: HubCard[] = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
+
+    if (hubPlatform === 'spotify') {
+      if (mode === 'albums') {
+        const spList = q
+          ? spotifyAlbums.filter(
+              (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+            )
+          : spotifyAlbums;
+        return spList.map((a) => ({
+          id: a.id,
+          kind: 'albums',
+          title: a.name,
+          subtitle: a.artist,
+          coverUrl: a.coverUrl,
+          uri: a.uri,
+          total: a.total,
+        }));
+      }
+
+      if (mode === 'playlists') {
+        const source = q.length >= 2 && searchedPlaylists.length > 0 ? searchedPlaylists : spotifyPlaylists;
+        const filtered =
+          q && searchedPlaylists.length === 0
+            ? source.filter((p) => p.name.toLowerCase().includes(q))
+            : source;
+        const spotifyMapped: HubCard[] = filtered.map((p) => ({
+          id: p.id,
+          kind: 'playlists',
+          title: p.name,
+          subtitle: p.hasMixTransitions ? 'Mezclas · MIX' : '',
+          coverUrl: p.coverUrl,
+          uri: p.uri,
+          total: p.total,
+          hasMixTransitions: p.hasMixTransitions,
+        }));
+        return spotifyMapped.sort(
+          (a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id))
+        );
+      }
+
+      // Artistas de Spotify exclusivamente
+      if (searchedArtists.length > 0) {
+        return searchedArtists.map((ar) => ({
+          id: ar.id,
+          kind: 'artists',
+          title: ar.name,
+          subtitle: ar.genres.length > 0 ? ar.genres.join(' · ') : 'Spotify',
+          coverUrl: ar.imageUrl,
+          uri: ar.uri,
+        }));
+      }
+      const seen = new Set<string>();
+      const derived: HubCard[] = [];
+      for (const alb of spotifyAlbums) {
+        const mainArtist = alb.artist.split(',')[0]?.trim();
+        if (!mainArtist || seen.has(mainArtist.toLowerCase())) continue;
+        if (q && !mainArtist.toLowerCase().includes(q)) continue;
+        seen.add(mainArtist.toLowerCase());
+        derived.push({
+          id: `artist_${mainArtist}`,
+          kind: 'artists',
+          title: mainArtist,
+          subtitle: 'Spotify',
+          coverUrl: alb.coverUrl,
+          uri: alb.uri,
+        });
+      }
+      return derived;
+    }
+
+    // ── Plataforma YouTube Music exclusivamente ─────────────────────────────
     if (mode === 'albums') {
-      const spList = q
-        ? spotifyAlbums.filter(
-            (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
-          )
-        : spotifyAlbums;
-      const spCards: HubCard[] = spList.map((a) => ({
-        id: a.id,
-        kind: 'albums',
-        title: a.name,
-        subtitle: a.artist,
-        coverUrl: a.coverUrl,
-        uri: a.uri,
-        total: a.total,
-      }));
       const ytSource = q.length >= 2 && searchedYtAlbums.length > 0 ? searchedYtAlbums : ytAlbums;
       const ytFiltered =
         q && searchedYtAlbums.length === 0
@@ -521,7 +605,7 @@ const SpotifyHubContent: React.FC = () => {
               (a) => a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
             )
           : ytSource;
-      const ytCards: HubCard[] = ytFiltered.map((a) => ({
+      return ytFiltered.map((a) => ({
         id: `ytal:${a.id}`,
         kind: 'albums',
         title: a.title,
@@ -530,21 +614,16 @@ const SpotifyHubContent: React.FC = () => {
         uri: `youtube:album:${a.id}`,
         editorialTag: 'YOUTUBE',
       }));
-      return [...spCards, ...ytCards];
     }
 
     if (mode === 'charts' || mode === 'moods') {
       const liveItems = mode === 'charts' ? liveCharts : liveMoods;
       const fallbackDefs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
-      // Radar de lanzamientos: artistas presentes en favoritos, álbumes guardados y suscripciones de YouTube
       const knownArtists = new Set<string>();
       if (mode === 'charts') {
         for (const f of favorites) {
+          if (f.sourceType === 'spotify') continue;
           const a = (f.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
-          if (a && a.length >= 2) knownArtists.add(a);
-        }
-        for (const alb of spotifyAlbums) {
-          const a = (alb.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
           if (a && a.length >= 2) knownArtists.add(a);
         }
         for (const yAlb of ytAlbums) {
@@ -623,21 +702,6 @@ const SpotifyHubContent: React.FC = () => {
     }
 
     if (mode === 'playlists') {
-      const source = q.length >= 2 && searchedPlaylists.length > 0 ? searchedPlaylists : spotifyPlaylists;
-      const filtered =
-        q && searchedPlaylists.length === 0
-          ? source.filter((p) => p.name.toLowerCase().includes(q))
-          : source;
-      const spotifyMapped: HubCard[] = filtered.map((p) => ({
-        id: p.id,
-        kind: 'playlists',
-        title: p.name,
-        subtitle: p.hasMixTransitions ? 'Mezclas · MIX' : '',
-        coverUrl: p.coverUrl,
-        uri: p.uri,
-        total: p.total,
-        hasMixTransitions: p.hasMixTransitions,
-      }));
       const ytFiltered = q
         ? ytPlaylists.filter((p) => p.title.toLowerCase().includes(q))
         : ytPlaylists;
@@ -651,13 +715,14 @@ const SpotifyHubContent: React.FC = () => {
         total: p.total,
         editorialTag: 'YOUTUBE',
       }));
-      const mapped: HubCard[] = [...spotifyMapped, ...ytMapped];
-      return mapped.sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
+      return ytMapped.sort(
+        (a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id))
+      );
     }
 
-    // Artistas: búsqueda directa en YouTube Music (FILTER_ARTIST estilo Square) + Spotify
-    if (searchedYtArtists.length > 0 || searchedArtists.length > 0) {
-      const ytSearchedCards: HubCard[] = searchedYtArtists.map((ar) => ({
+    // Artistas de YouTube exclusivamente
+    if (searchedYtArtists.length > 0) {
+      return searchedYtArtists.map((ar) => ({
         id: `ytar:${ar.id}`,
         kind: 'artists',
         title: ar.name,
@@ -666,49 +731,20 @@ const SpotifyHubContent: React.FC = () => {
         uri: `youtube:artist:${ar.id}`,
         editorialTag: 'YOUTUBE',
       }));
-      const spSearchedCards: HubCard[] = searchedArtists.map((ar) => ({
-        id: ar.id,
-        kind: 'artists',
-        title: ar.name,
-        subtitle: ar.genres.length > 0 ? ar.genres.join(' · ') : '',
-        coverUrl: ar.imageUrl,
-        uri: ar.uri,
-      }));
-      return [...ytSearchedCards, ...spSearchedCards];
     }
-    const seen = new Set<string>();
-    const derived: HubCard[] = [];
-    for (const alb of spotifyAlbums) {
-      const mainArtist = alb.artist.split(',')[0]?.trim();
-      if (!mainArtist || seen.has(mainArtist.toLowerCase())) continue;
-      if (q && !mainArtist.toLowerCase().includes(q)) continue;
-      seen.add(mainArtist.toLowerCase());
-      derived.push({
-        id: `artist_${mainArtist}`,
-        kind: 'artists',
-        title: mainArtist,
-        subtitle: '',
-        coverUrl: alb.coverUrl,
-        uri: alb.uri,
-      });
-    }
-    if (ytArtists.length > 0) {
-      const ytArFiltered = q
-        ? ytArtists.filter((ar) => ar.name.toLowerCase().includes(q))
-        : ytArtists;
-      const ytArCards: HubCard[] = ytArFiltered.map((ar) => ({
-        id: `ytar:${ar.id}`,
-        kind: 'artists',
-        title: ar.name,
-        subtitle: 'YouTube',
-        coverUrl: ar.imageUrl,
-        uri: `youtube:artist:${ar.id}`,
-        editorialTag: 'YOUTUBE',
-      }));
-      return [...derived, ...ytArCards];
-    }
-    return derived;
-  }, [mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytAlbums, searchedYtAlbums, ytPlaylists, ytArtists, ytAuth.connected, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+    const ytArFiltered = q
+      ? ytArtists.filter((ar) => ar.name.toLowerCase().includes(q))
+      : ytArtists;
+    return ytArFiltered.map((ar) => ({
+      id: `ytar:${ar.id}`,
+      kind: 'artists',
+      title: ar.name,
+      subtitle: 'YouTube',
+      coverUrl: ar.imageUrl,
+      uri: `youtube:artist:${ar.id}`,
+      editorialTag: 'YOUTUBE',
+    }));
+  }, [hubPlatform, mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytAlbums, searchedYtAlbums, ytPlaylists, ytArtists, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -794,16 +830,11 @@ const SpotifyHubContent: React.FC = () => {
       }
       const ok = await playUri(track.spotifyUri || track.id, contextUri, orderedUris);
       if (!ok) {
-        // Fallback gratuito automático para cuentas Spotify Free: reproduce la misma canción vía YouTube
-        const resolved = await youtubeAuthService.resolveTrackToYouTube(track);
-        if (resolved) {
-          usePlayerStore.getState().setAudioError(null);
-          void loadYouTubeTrack(resolved.videoId, {
-            title: track.title,
-            artist: track.artist,
-            thumbnail: track.coverUrl || resolved.thumbnail,
-          });
-        }
+        usePlayerStore
+          .getState()
+          .setAudioError(
+            'Spotify requiere un dispositivo activo (o Premium) para reproducir esta pista. Si prefieres reproducir gratis sin mezclar colas, cambia a la pestaña YouTube.'
+          );
       }
     },
     [playUri, loadYouTubeTrack, setQueue]
@@ -1109,10 +1140,25 @@ const SpotifyHubContent: React.FC = () => {
 
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Selector Segmentado: Álbumes · Playlists · Artistas · Novedades · Moods */}
-            <div className="w-full sm:w-auto max-w-full">
+            {/* Selector de Plataforma (YouTube | Spotify) + Secciones propias de esa plataforma */}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full">
               <IOSSegmentedControl
-                options={HUB_MODE_OPTIONS}
+                options={HUB_PLATFORM_OPTIONS}
+                value={hubPlatform}
+                onChange={(nextPlatform) => {
+                  setHubPlatform(nextPlatform);
+                  setCenterIdx(0);
+                  setQuery('');
+                  if (nextPlatform === 'spotify' && (mode === 'charts' || mode === 'moods')) {
+                    setMode('albums');
+                  }
+                }}
+                layoutId="hub-platform-pill"
+                ariaLabel="Plataforma del catálogo"
+                className="ios-glass-chrome"
+              />
+              <IOSSegmentedControl
+                options={modeOptions}
                 value={mode}
                 onChange={(nextMode) => {
                   setMode(nextMode);
@@ -1124,7 +1170,7 @@ const SpotifyHubContent: React.FC = () => {
               />
             </div>
 
-            {/* Buscador unificado para todas las secciones */}
+            {/* Buscador aislado para la plataforma activa */}
             <div className="relative flex-1 min-w-[190px] max-w-[340px]">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/50 pointer-events-none" />
               <input
@@ -1135,15 +1181,21 @@ const SpotifyHubContent: React.FC = () => {
                   setCenterIdx(0);
                 }}
                 placeholder={
-                  mode === 'albums'
-                    ? 'Buscar álbumes en YouTube Music...'
-                    : mode === 'playlists'
-                      ? 'Buscar playlists en Spotify...'
-                      : mode === 'artists'
-                        ? 'Buscar artistas en YouTube Music...'
-                        : mode === 'charts'
-                          ? 'Filtrar novedades...'
-                          : 'Filtrar moods...'
+                  hubPlatform === 'spotify'
+                    ? mode === 'albums'
+                      ? 'Buscar álbumes en Spotify...'
+                      : mode === 'playlists'
+                        ? 'Buscar playlists en Spotify...'
+                        : 'Buscar artistas en Spotify...'
+                    : mode === 'albums'
+                      ? 'Buscar álbumes en YouTube Music...'
+                      : mode === 'playlists'
+                        ? 'Filtrar playlists de YouTube...'
+                        : mode === 'artists'
+                          ? 'Buscar artistas en YouTube Music...'
+                          : mode === 'charts'
+                            ? 'Filtrar novedades de YouTube...'
+                            : 'Filtrar moods de YouTube...'
                 }
                 className="w-full h-9 pl-9 pr-8 rounded-full ios-glass-chrome text-xs text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/30"
               />
@@ -1163,7 +1215,7 @@ const SpotifyHubContent: React.FC = () => {
 
             {/* Acciones derecha */}
             <div className="flex items-center gap-2">
-              {isSpotifyConnected && spotifyNeedsReauth && (
+              {hubPlatform === 'spotify' && isSpotifyConnected && spotifyNeedsReauth && (
                 <button
                   type="button"
                   onClick={() => void connectSpotify()}
@@ -1172,7 +1224,7 @@ const SpotifyHubContent: React.FC = () => {
                   Reconectar
                 </button>
               )}
-              {isSpotifyConnected && (
+              {hubPlatform === 'spotify' && isSpotifyConnected && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1180,7 +1232,7 @@ const SpotifyHubContent: React.FC = () => {
                     void refreshSpotifyPlaylists();
                   }}
                   className="w-9 h-9 rounded-full ios-glass-chrome ios-press flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-                  title="Sincronizar biblioteca"
+                  title="Sincronizar biblioteca de Spotify"
                 >
                   <RefreshCw
                     className={`w-4 h-4 ${
@@ -1215,19 +1267,14 @@ const SpotifyHubContent: React.FC = () => {
             </div>
           )}
 
-          {/* Cuerpo principal */}
-          {!isSpotifyConnected &&
-          !(ytAuth.connected && mode === 'playlists') &&
-          mode !== 'albums' &&
-          mode !== 'artists' &&
-          mode !== 'charts' &&
-          mode !== 'moods' ? (
+          {/* Cuerpo principal estrictamente aislado por plataforma */}
+          {hubPlatform === 'spotify' && !isSpotifyConnected ? (
             <div className="relative z-20 flex-1 flex items-center justify-center px-6">
               <div className="ios-glass-sheet rounded-[28px] p-8 max-w-md text-center space-y-4">
                 <Disc3 className="w-11 h-11 text-[#1DB954] mx-auto" />
-                <h2 className="font-aesthetic text-xl text-white">Conecta Spotify o YouTube</h2>
+                <h2 className="font-aesthetic text-xl text-white">Catálogo de Spotify</h2>
                 <p className="font-editorial-serif italic text-sm text-white/65 leading-relaxed">
-                  Vincula tu cuenta gratis para listar tus playlists y álbumes. Incluso con Spotify Free, Auralis reproduce las canciones automáticamente.
+                  Conecta tu cuenta de Spotify para explorar tus álbumes, playlists y artistas en su propia cola independiente sin mezclarse con YouTube.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                   <button
@@ -1239,12 +1286,73 @@ const SpotifyHubContent: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleConnectYouTube()}
+                    onClick={() => {
+                      setHubPlatform('youtube');
+                      setMode('charts');
+                      setCenterIdx(0);
+                    }}
                     className="px-5 py-2.5 rounded-full ios-glass-tile text-white text-xs font-semibold cursor-pointer hover:bg-white/15 transition-all"
+                  >
+                    Ir a YouTube
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : hubPlatform === 'youtube' && mode === 'playlists' && !ytAuth.connected && ytPlaylists.length === 0 ? (
+            <div className="relative z-20 flex-1 flex items-center justify-center px-6">
+              <div className="ios-glass-sheet rounded-[28px] p-8 max-w-md text-center space-y-4">
+                <PlayCircle className="w-11 h-11 text-rose-400 mx-auto" />
+                <h2 className="font-aesthetic text-xl text-white">Playlists de YouTube</h2>
+                <p className="font-editorial-serif italic text-sm text-white/65 leading-relaxed">
+                  Conecta tu cuenta de YouTube o pega el enlace de cualquier playlist para cargarla directamente en tu cola de YouTube.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectYouTube()}
+                    className="px-5 py-2.5 rounded-full ios-pill-active text-xs font-bold cursor-pointer transition-all"
                   >
                     Conectar YouTube
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => openInlineDialog({ kind: 'import_yt' })}
+                    className="px-5 py-2.5 rounded-full ios-glass-tile text-white text-xs font-semibold cursor-pointer hover:bg-white/15 transition-all"
+                  >
+                    Importar por enlace
+                  </button>
                 </div>
+                {inlineDialog?.kind === 'import_yt' && (
+                  <form
+                    onSubmit={(e) => void handleConfirmInlineDialog(e)}
+                    className="pt-2 space-y-2.5 text-left"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={dialogInput}
+                      onChange={(e) => setDialogInput(e.target.value)}
+                      placeholder="https://music.youtube.com/playlist?list=..."
+                      className="w-full h-9 px-3.5 rounded-[16px] bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/35"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInlineDialog(null)}
+                        className="h-8 px-3.5 rounded-full ios-glass-tile text-[11px] text-white/75 hover:text-white cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!dialogInput.trim()}
+                        className="h-8 px-4 rounded-full ios-pill-active text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Importar
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             </div>
           ) : (
@@ -1257,8 +1365,8 @@ const SpotifyHubContent: React.FC = () => {
                 {cards.length === 0 ? (
                   <div className="liquify-card rounded-3xl p-8 text-center text-xs text-white/60 max-w-sm">
                     {isLoadingSpotifyAlbums || isLoadingSpotifyPlaylists || isSearching
-                      ? 'Cargando catálogo de Spotify...'
-                      : 'Sin elementos en esta vista. Prueba buscando un artista o playlist arriba.'}
+                      ? `Cargando catálogo de ${hubPlatform === 'spotify' ? 'Spotify' : 'YouTube'}...`
+                      : `Sin elementos en ${hubPlatform === 'spotify' ? 'Spotify' : 'YouTube'}. Prueba buscando arriba.`}
                   </div>
                 ) : (
                   <>

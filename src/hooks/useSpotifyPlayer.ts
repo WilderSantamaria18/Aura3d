@@ -275,6 +275,10 @@ async function spotifyFetch(
 }
 
 function pauseLocalAndYouTubeForSpotify() {
+  const st = usePlayerStore.getState();
+  if (st.activeMusicPlatform !== 'spotify') {
+    st.switchMusicPlatform('spotify');
+  }
   try {
     audioEngine.pause();
   } catch {
@@ -292,47 +296,53 @@ function installSourceSwitchWatcher() {
   if (sourceSwitchWatcherInstalled) return;
   sourceSwitchWatcherInstalled = true;
   usePlayerStore.subscribe((state, prev) => {
+    const switchedAwayFromSpotify =
+      prev.activeMusicPlatform === 'spotify' && state.activeMusicPlatform !== 'spotify';
     const track = state.currentTrack;
-    if (track === prev.currentTrack) return;
-    if (!state.isSpotifyConnected || !remotePlaying) return;
-    if (!track || track.sourceType === 'spotify') return;
+    const switchedToNonSpotifyTrack =
+      track !== prev.currentTrack && Boolean(track && track.sourceType !== 'spotify');
+
+    if (!switchedAwayFromSpotify && !switchedToNonSpotifyTrack) return;
+    if (!state.isSpotifyConnected) return;
+    if (!remotePlaying && !switchedAwayFromSpotify) return;
+
     remotePlaying = false;
     spotifyFetch('/pause', { method: 'POST' }).catch(() => {});
   });
 }
 
 /**
- * Sincroniza los temas de Spotify dentro de la cola del reproductor cuando no hay
- * pistas locales activas, dando vida a la biblioteca, Cover Flow y los visualizadores.
+ * Sincroniza los temas de Spotify dentro de la sesión aislada de Spotify.
+ * Nunca sobrescribe ni mezcla pistas dentro de la cola de YouTube.
  */
 function syncSpotifyTracksIntoStoreQueue(tracks: Track[]) {
   if (!tracks.length) return;
-  const st = usePlayerStore.getState();
-  const hasNonSpotifyTracks = st.queue.some((t) => t.sourceType && t.sourceType !== 'spotify');
-  const hasNonSpotifyCurrent = Boolean(
-    st.currentTrack?.sourceType && st.currentTrack.sourceType !== 'spotify'
-  );
-  if (hasNonSpotifyTracks || hasNonSpotifyCurrent) return;
+  const pureSpotifyTracks = tracks.filter((t) => t.sourceType === 'spotify');
+  if (!pureSpotifyTracks.length) return;
 
-  // Preservar siempre la canción que está sonando en el cover y alinear queueIndex
-  if (st.currentTrack && st.currentTrack.sourceType === 'spotify') {
-    const activeId = st.currentTrack.id;
-    const activeUri = st.currentTrack.spotifyUri;
-    const existingIndex = tracks.findIndex(
+  const st = usePlayerStore.getState();
+  const activeSpotifyTrack =
+    st.activeMusicPlatform === 'spotify'
+      ? st.currentTrack?.sourceType === 'spotify'
+        ? st.currentTrack
+        : null
+      : st.spotifySession.currentTrack;
+
+  if (activeSpotifyTrack) {
+    const activeId = activeSpotifyTrack.id;
+    const activeUri = activeSpotifyTrack.spotifyUri;
+    const existingIndex = pureSpotifyTracks.findIndex(
       (t) => t.id === activeId || (Boolean(activeUri) && t.spotifyUri === activeUri)
     );
     if (existingIndex >= 0) {
-      usePlayerStore.setState({ queue: tracks, queueIndex: existingIndex });
+      st.setPlatformSessionQueue('spotify', pureSpotifyTracks, existingIndex);
     } else {
-      usePlayerStore.setState({
-        queue: [st.currentTrack, ...tracks],
-        queueIndex: 0,
-      });
+      st.setPlatformSessionQueue('spotify', [activeSpotifyTrack, ...pureSpotifyTracks], 0);
     }
     return;
   }
 
-  st.setQueue(tracks);
+  st.setPlatformSessionQueue('spotify', pureSpotifyTracks, 0);
 }
 
 let isPollingInFlight = false;
@@ -634,15 +644,14 @@ export const useSpotifyPlayer = () => {
   const pollCurrentTrack = useCallback(async (force = false) => {
     const storeState = usePlayerStore.getState();
     if (!storeState.isSpotifyConnected || isPollingInFlight) return;
+    // Aislamiento estricto: cuando el usuario está en YouTube no sondeamos Spotify en segundo plano
+    // para evitar que sobrescriba el estado ni consuma red innecesaria.
+    if (storeState.activeMusicPlatform !== 'spotify' && !force) return;
     if (!force && typeof document !== 'undefined' && document.hidden) return;
     const now = Date.now();
     // Nunca saltar el circuit breaker cuando el backend está caído; `force` solo omite el throttle.
     if (now < backendDownUntil) return;
-    // Si la fuente activa es YouTube o archivo local, reducimos el sondeo de Spotify a cada 10s
-    const nonSpotifyActive =
-      storeState.currentTrack?.sourceType === 'youtube' ||
-      storeState.currentTrack?.sourceType === 'local';
-    const minIntervalMs = nonSpotifyActive ? 10000 : 800;
+    const minIntervalMs = 800;
     if (!force && now - lastPollTimestamp < minIntervalMs) return;
     lastPollTimestamp = now;
     isPollingInFlight = true;
@@ -697,10 +706,12 @@ export const useSpotifyPlayer = () => {
         );
 
         const stBeforeUpdate = usePlayerStore.getState();
+        const isSpotifyPlatformActive = stBeforeUpdate.activeMusicPlatform === 'spotify';
         const otherSourceActive =
-          !!stBeforeUpdate.currentTrack &&
-          stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
-          (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive);
+          !isSpotifyPlatformActive ||
+          (!!stBeforeUpdate.currentTrack &&
+            stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
+            (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive));
         if (!otherSourceActive) {
           feedPlaybackClock(reportedProgressMs / 1000, remotePlaying, true);
         }
@@ -745,6 +756,7 @@ export const useSpotifyPlayer = () => {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('spotify') === 'connected') {
       setSpotifyConnected(true);
+      usePlayerStore.getState().switchMusicPlatform('spotify');
       usePlayerStore.getState().setHasStarted(true);
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (urlParams.get('spotify_error')) {
@@ -801,11 +813,20 @@ export const useSpotifyPlayer = () => {
     }
   }, [isSpotifyConnected, pollCurrentTrack]);
 
+  const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
+
+  useEffect(() => {
+    if (!isSpotifyConnected || activeMusicPlatform !== 'spotify') return;
+    void pollCurrentTrack(true);
+    void fetchSpotifyQueueShared(false);
+  }, [isSpotifyConnected, activeMusicPlatform, pollCurrentTrack]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
       markBackendHealthy();
-      if (usePlayerStore.getState().isSpotifyConnected) {
+      const st = usePlayerStore.getState();
+      if (st.isSpotifyConnected && st.activeMusicPlatform === 'spotify') {
         void pollCurrentTrack(true);
       }
     };

@@ -44,6 +44,13 @@ export interface AutoPalette {
 }
 
 export type CameraPreset = 'front' | 'orbit' | 'top' | 'driver' | 'drone';
+export type MusicPlatform = 'youtube' | 'spotify';
+
+export interface PlatformSession {
+  queue: Track[];
+  queueIndex: number;
+  currentTrack: Track | null;
+}
 /**
  * Estado explícito del reproductor. Sustituye a los booleanos contradictorios:
  *   idle → nada cargado · searching → buscando candidato (letra/vídeo)
@@ -112,7 +119,12 @@ export interface PlayerState {
   // Professional Palettes
   currentPaletteIndex: number;
 
-  // Current track & queue
+  // Current track & queue (strictly isolated per platform)
+  activeMusicPlatform: MusicPlatform;
+  youtubeSession: PlatformSession;
+  spotifySession: PlatformSession;
+  switchMusicPlatform: (platform: MusicPlatform) => void;
+  setPlatformSessionQueue: (platform: MusicPlatform, tracks: Track[], queueIndex?: number) => void;
   currentTrack: Track | null;
   queue: Track[];
   queueIndex: number;

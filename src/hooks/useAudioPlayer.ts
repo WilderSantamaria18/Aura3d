@@ -250,6 +250,10 @@ export const useAudioPlayerActions = () => {
       };
       try {
         setError(null);
+        // Aislar YouTube/Local/Radio de Spotify antes de tocar cola o estado
+        if (track.sourceType !== 'spotify' && usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
+          usePlayerStore.getState().switchMusicPlatform('youtube');
+        }
         setPlaybackStatus('loading', `Preparando ${track.title}…`);
         await unlockAudio();
         assertCurrent();
@@ -344,19 +348,20 @@ export const useAudioPlayerActions = () => {
         // Si mientras cargaba se pidió otra canción, esta ya no debe tocar la cola ni el estado.
         assertCurrent();
 
-        // Sincronizar cola de reproducción automáticamente
-        const currentQ = usePlayerStore.getState().queue;
+        // Sincronizar cola de reproducción automáticamente (estrictamente aislada en la plataforma activa)
+        const latestStore = usePlayerStore.getState();
+        const currentQ = latestStore.queue.filter((t) => t.sourceType !== 'spotify');
         const qIdx = currentQ.findIndex(
           (t) => t.id === track.id || (Boolean(ytId) && (t.youtubeId === ytId || t.id === `yt_${ytId}`))
         );
         if (qIdx >= 0) {
-          usePlayerStore.setState({ queueIndex: qIdx });
+          latestStore.setPlatformSessionQueue('youtube', currentQ, qIdx);
         } else if (currentQ.length > 0) {
-          const curIndex = usePlayerStore.getState().queueIndex;
+          const curIndex = Math.min(latestStore.queueIndex, currentQ.length - 1);
           const updatedQ = [...currentQ.slice(0, curIndex + 1), track, ...currentQ.slice(curIndex + 1)];
-          usePlayerStore.setState({ queue: updatedQ, queueIndex: curIndex + 1 });
+          latestStore.setPlatformSessionQueue('youtube', updatedQ, curIndex + 1);
         } else {
-          usePlayerStore.setState({ queue: [track], queueIndex: 0 });
+          latestStore.setPlatformSessionQueue('youtube', [track], 0);
         }
 
         setCurrentTime(0);
@@ -403,10 +408,14 @@ export const useAudioPlayerActions = () => {
             (Boolean(playedTrack.youtubeId) && favorite.youtubeId === playedTrack.youtubeId)
         );
         if (index < 0) return;
-        const sequence = [...favorites.slice(index), ...favorites.slice(0, index)];
+        const sequence = [...favorites.slice(index), ...favorites.slice(0, index)].filter(
+          (t) => t.sourceType !== 'spotify'
+        );
         const activeTrack = state.currentTrack || playedTrack;
-        sequence[0] = activeTrack;
-        usePlayerStore.setState({ queue: sequence, queueIndex: 0, currentTrack: activeTrack });
+        if (sequence.length > 0) {
+          sequence[0] = activeTrack;
+          usePlayerStore.getState().setQueue(sequence, 0);
+        }
       };
 
       try {
@@ -651,15 +660,14 @@ export const useAudioPlayerActions = () => {
                 : await infiniteRadioService.fetchNextTracks(current, usePlayerStore.getState().queue);
             if (resolved.length > 0) {
               const latest = usePlayerStore.getState();
-              const currentQ = latest.queue;
+              if (latest.activeMusicPlatform !== 'youtube') return;
+              const currentQ = latest.queue.filter((t) => t.sourceType !== 'spotify');
               const existingIds = new Set(currentQ.flatMap((t) => [t.id, t.youtubeId].filter(Boolean)));
               const fresh = resolved.filter(
                 (t) => !existingIds.has(t.id) && !(t.youtubeId && existingIds.has(t.youtubeId))
               );
               if (fresh.length > 0) {
-                usePlayerStore.setState({
-                  queue: [...currentQ, ...fresh],
-                });
+                latest.setPlatformSessionQueue('youtube', [...currentQ, ...fresh]);
               }
             }
           })
@@ -703,6 +711,9 @@ export const useAudioPlayerActions = () => {
     async (file: File, sidecarLrcFile?: File) => {
       try {
         setError(null);
+        if (usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
+          usePlayerStore.getState().switchMusicPlatform('youtube');
+        }
         await unlockAudio();
 
         const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
@@ -795,6 +806,9 @@ export const useAudioPlayerActions = () => {
       const seq = ++youtubeLoadSeq;
       try {
         setError(null);
+        if (usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
+          usePlayerStore.getState().switchMusicPlatform('youtube');
+        }
         setPlaybackStatus('loading', 'Conectando con YouTube…');
 
         // El motor Web Audio se prepara EN SEGUNDO PLANO: el vídeo de YouTube no depende de él

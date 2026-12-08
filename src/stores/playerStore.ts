@@ -19,7 +19,7 @@ import {
 } from '../utils/savedTrackPlayback';
 import { camelotWheelService } from '../services/camelotWheelService';
 
-import type { PlayerState, DjCrossfadeCurve } from './playerStore.types';
+import type { PlayerState, DjCrossfadeCurve, MusicPlatform, PlatformSession } from './playerStore.types';
 import { DEFAULT_KAWARP_SETTINGS, DEFAULT_LENIS_SETTINGS } from './playerStore.types';
 
 // Se reexportan desde aquí: el resto de la app ya importa estos nombres de playerStore
@@ -30,6 +30,49 @@ let lastPrevTrackTimestamp = 0;
 
 // Cola de la sesión anterior (solo pistas reproducibles tras recargar: YouTube y radio)
 const restoredQueue = StorageService.getQueue();
+
+const isSpotifyTrack = (track?: Track | null): boolean => track?.sourceType === 'spotify';
+
+const getPlatformForTrack = (track?: Track | null): MusicPlatform =>
+  isSpotifyTrack(track) ? 'spotify' : 'youtube';
+
+const filterQueueForPlatform = (tracks: Track[], platform: MusicPlatform): Track[] =>
+  tracks.filter((t) => (platform === 'spotify' ? isSpotifyTrack(t) : !isSpotifyTrack(t)));
+
+const buildSessionSnapshot = (
+  tracks: Track[],
+  queueIndex: number,
+  currentTrack: Track | null,
+  platform: MusicPlatform
+): PlatformSession => {
+  const pureQueue = filterQueueForPlatform(tracks, platform);
+  const pureCurrent =
+    currentTrack && getPlatformForTrack(currentTrack) === platform ? currentTrack : null;
+  let safeIndex = 0;
+  if (pureQueue.length > 0) {
+    if (pureCurrent) {
+      const idx = pureQueue.findIndex(
+        (t) =>
+          t.id === pureCurrent.id ||
+          (Boolean(pureCurrent.spotifyUri) && t.spotifyUri === pureCurrent.spotifyUri)
+      );
+      safeIndex = idx >= 0 ? idx : Math.min(Math.max(0, queueIndex), pureQueue.length - 1);
+    } else {
+      safeIndex = Math.min(Math.max(0, queueIndex), pureQueue.length - 1);
+    }
+  }
+  return {
+    queue: pureQueue,
+    queueIndex: safeIndex,
+    currentTrack: pureCurrent,
+  };
+};
+
+const initialYoutubeQueue = filterQueueForPlatform(restoredQueue.tracks, 'youtube');
+const initialYoutubeIndex =
+  initialYoutubeQueue.length > 0
+    ? Math.min(Math.max(0, restoredQueue.index), initialYoutubeQueue.length - 1)
+    : 0;
 
 function getSavedLyricsOffset(trackId?: string): number {
   if (!trackId) return 0;
@@ -90,9 +133,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   currentPaletteIndex: 0,
 
+  activeMusicPlatform: 'youtube' as MusicPlatform,
+  youtubeSession: {
+    queue: initialYoutubeQueue,
+    queueIndex: initialYoutubeIndex,
+    currentTrack: null,
+  },
+  spotifySession: {
+    queue: [],
+    queueIndex: 0,
+    currentTrack: null,
+  },
   currentTrack: null,
-  queue: restoredQueue.tracks,
-  queueIndex: restoredQueue.index,
+  queue: initialYoutubeQueue,
+  queueIndex: initialYoutubeIndex,
   favorites: StorageService.getFavorites(),
   playlists: StorageService.getPlaylists(),
 
@@ -799,10 +853,111 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setAudioUnlocked: (unlocked) => set({ isAudioUnlocked: unlocked }),
 
-  setCurrentTrack: (track) => set({ currentTrack: track, lyricsOffset: getSavedLyricsOffset(track?.id) }),
+  switchMusicPlatform: (platform) => {
+    const state = get();
+    if (state.activeMusicPlatform === platform) return;
+
+    const outgoing = state.activeMusicPlatform;
+    const outgoingSnap = buildSessionSnapshot(
+      state.queue,
+      state.queueIndex,
+      state.currentTrack,
+      outgoing
+    );
+    const incomingRaw = platform === 'spotify' ? state.spotifySession : state.youtubeSession;
+    const incomingSnap = buildSessionSnapshot(
+      incomingRaw.queue,
+      incomingRaw.queueIndex,
+      incomingRaw.currentTrack,
+      platform
+    );
+
+    // Al cambiar hacia Spotify, pausar el motor local y el iframe de YouTube inmediatamente.
+    // (Al cambiar hacia YouTube, el observador en useSpotifyPlayer pausa Spotify de forma remota.)
+    if (platform === 'spotify') {
+      try {
+        audioEngine.pause();
+      } catch {
+        /* ignorar en entorno sin audio */
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+      }
+    }
+
+    set({
+      activeMusicPlatform: platform,
+      youtubeSession: outgoing === 'youtube' ? outgoingSnap : incomingSnap,
+      spotifySession: outgoing === 'spotify' ? outgoingSnap : incomingSnap,
+      queue: incomingSnap.queue,
+      queueIndex: incomingSnap.queueIndex,
+      currentTrack: incomingSnap.currentTrack,
+      isPlaying: false,
+      playbackStatus: 'idle',
+      playbackMessage: null,
+      currentTime: 0,
+      duration: incomingSnap.currentTrack?.duration || 0,
+      lyricsOffset: getSavedLyricsOffset(incomingSnap.currentTrack?.id),
+    });
+  },
+
+  setPlatformSessionQueue: (platform, tracks, queueIndex) => {
+    set((state) => {
+      const pure = filterQueueForPlatform(tracks, platform);
+      const currentSnap = platform === 'spotify' ? state.spotifySession : state.youtubeSession;
+      const requestedIndex = queueIndex !== undefined ? queueIndex : currentSnap.queueIndex;
+      const safeIndex =
+        pure.length > 0 ? Math.min(Math.max(0, requestedIndex), pure.length - 1) : 0;
+      const nextSnap: PlatformSession = {
+        queue: pure,
+        queueIndex: safeIndex,
+        currentTrack: currentSnap.currentTrack,
+      };
+
+      if (state.activeMusicPlatform === platform) {
+        return {
+          queue: pure,
+          queueIndex: safeIndex,
+          ...(platform === 'spotify'
+            ? { spotifySession: { ...nextSnap, currentTrack: state.currentTrack } }
+            : { youtubeSession: { ...nextSnap, currentTrack: state.currentTrack } }),
+        };
+      }
+
+      return platform === 'spotify'
+        ? { spotifySession: nextSnap }
+        : { youtubeSession: nextSnap };
+    });
+  },
+
+  setCurrentTrack: (track) => {
+    if (!track) {
+      set({ currentTrack: null, lyricsOffset: 0 });
+      return;
+    }
+    const targetPlatform = getPlatformForTrack(track);
+    if (get().activeMusicPlatform !== targetPlatform) {
+      get().switchMusicPlatform(targetPlatform);
+    }
+    set((state) => {
+      const snap = buildSessionSnapshot(state.queue, state.queueIndex, track, targetPlatform);
+      return {
+        currentTrack: track,
+        lyricsOffset: getSavedLyricsOffset(track.id),
+        ...(targetPlatform === 'spotify'
+          ? { spotifySession: snap }
+          : { youtubeSession: snap }),
+      };
+    });
+  },
 
   playTrack: (track) => {
+    const targetPlatform = getPlatformForTrack(track);
+    if (get().activeMusicPlatform !== targetPlatform) {
+      get().switchMusicPlatform(targetPlatform);
+    }
     const { queue, autoMode, baseColorHue } = get();
+    const pureQueue = filterQueueForPlatform(queue, targetPlatform);
     if (autoMode) {
       const nextHue = (baseColorHue + 60) % 360;
       set({
@@ -816,73 +971,168 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       });
     }
     const offset = getSavedLyricsOffset(track?.id);
-    const existingIndex = queue.findIndex((t) => t.id === track.id);
-    if (existingIndex >= 0) {
-      set({ currentTrack: track, queueIndex: existingIndex, isPlaying: true, hasStarted: true, lyricsOffset: offset });
-    } else {
-      set({
-        queue: [track, ...queue],
-        queueIndex: 0,
-        currentTrack: track,
-        isPlaying: true,
-        hasStarted: true,
-        lyricsOffset: offset,
-      });
-    }
+    const existingIndex = pureQueue.findIndex(
+      (t) => t.id === track.id || (Boolean(track.spotifyUri) && t.spotifyUri === track.spotifyUri)
+    );
+    const nextQueue = existingIndex >= 0 ? pureQueue : [track, ...pureQueue];
+    const nextIndex = existingIndex >= 0 ? existingIndex : 0;
+    const snap: PlatformSession = { queue: nextQueue, queueIndex: nextIndex, currentTrack: track };
+    set({
+      queue: nextQueue,
+      queueIndex: nextIndex,
+      currentTrack: track,
+      isPlaying: true,
+      hasStarted: true,
+      lyricsOffset: offset,
+      ...(targetPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
   },
 
   setQueue: (tracks, startIndex = 0) => {
-    const current = tracks[startIndex] || null;
+    const state = get();
+    const anchor = tracks[startIndex] || tracks[0] || null;
+    const targetPlatform: MusicPlatform = anchor
+      ? getPlatformForTrack(anchor)
+      : state.activeMusicPlatform;
+
+    if (targetPlatform !== state.activeMusicPlatform) {
+      get().switchMusicPlatform(targetPlatform);
+    }
+
+    const pureTracks = filterQueueForPlatform(tracks, targetPlatform);
+    let safeIndex = 0;
+    if (pureTracks.length > 0) {
+      if (anchor && getPlatformForTrack(anchor) === targetPlatform) {
+        const idx = pureTracks.findIndex(
+          (t) =>
+            t.id === anchor.id ||
+            (Boolean(anchor.spotifyUri) && t.spotifyUri === anchor.spotifyUri)
+        );
+        safeIndex = idx >= 0 ? idx : Math.min(Math.max(0, startIndex), pureTracks.length - 1);
+      } else {
+        safeIndex = Math.min(Math.max(0, startIndex), pureTracks.length - 1);
+      }
+    }
+    const current = pureTracks[safeIndex] || null;
+    const snap: PlatformSession = {
+      queue: pureTracks,
+      queueIndex: safeIndex,
+      currentTrack: current,
+    };
     set({
-      queue: tracks,
-      queueIndex: startIndex,
+      queue: pureTracks,
+      queueIndex: safeIndex,
       currentTrack: current,
       lyricsOffset: getSavedLyricsOffset(current?.id),
+      ...(targetPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
     });
   },
 
   addToQueue: (track) => {
-    const queue = [...get().queue, track];
-    set({ queue });
+    const state = get();
+    const trackPlatform = getPlatformForTrack(track);
+    if (trackPlatform === state.activeMusicPlatform) {
+      const queue = [...filterQueueForPlatform(state.queue, trackPlatform), track];
+      const snap = buildSessionSnapshot(queue, state.queueIndex, state.currentTrack, trackPlatform);
+      set({
+        queue,
+        ...(trackPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+      });
+      return;
+    }
+
+    // Plataforma inactiva: guardar únicamente en la sesión aislada de su propia plataforma sin mezclar la cola activa
+    const targetSession =
+      trackPlatform === 'spotify' ? state.spotifySession : state.youtubeSession;
+    const nextSession: PlatformSession = {
+      ...targetSession,
+      queue: [...filterQueueForPlatform(targetSession.queue, trackPlatform), track],
+    };
+    set(
+      trackPlatform === 'spotify'
+        ? { spotifySession: nextSession }
+        : { youtubeSession: nextSession }
+    );
   },
 
   playNext: (track) => {
-    const { queue, queueIndex } = get();
-    if (queue.length === 0) {
-      set({ queue: [track], queueIndex: 0, currentTrack: track, isPlaying: true, hasStarted: true });
+    const state = get();
+    const trackPlatform = getPlatformForTrack(track);
+
+    if (trackPlatform !== state.activeMusicPlatform) {
+      const targetSession =
+        trackPlatform === 'spotify' ? state.spotifySession : state.youtubeSession;
+      const pure = filterQueueForPlatform(targetSession.queue, trackPlatform);
+      const filtered = pure.filter((t, i) => i <= targetSession.queueIndex || t.id !== track.id);
+      const insertIdx = Math.min(targetSession.queueIndex + 1, filtered.length);
+      const nextSession: PlatformSession = {
+        ...targetSession,
+        queue: [...filtered.slice(0, insertIdx), track, ...filtered.slice(insertIdx)],
+      };
+      set(
+        trackPlatform === 'spotify'
+          ? { spotifySession: nextSession }
+          : { youtubeSession: nextSession }
+      );
+      return;
+    }
+
+    const pureQueue = filterQueueForPlatform(state.queue, trackPlatform);
+    if (pureQueue.length === 0) {
+      const snap: PlatformSession = { queue: [track], queueIndex: 0, currentTrack: track };
+      set({
+        queue: [track],
+        queueIndex: 0,
+        currentTrack: track,
+        isPlaying: true,
+        hasStarted: true,
+        ...(trackPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+      });
       return;
     }
     // Remove duplicates ahead in queue to avoid repetition
-    const filteredQueue = queue.filter((t, i) => i <= queueIndex || t.id !== track.id);
-    const insertIndex = Math.min(queueIndex + 1, filteredQueue.length);
+    const filteredQueue = pureQueue.filter((t, i) => i <= state.queueIndex || t.id !== track.id);
+    const insertIndex = Math.min(state.queueIndex + 1, filteredQueue.length);
     const newQueue = [
       ...filteredQueue.slice(0, insertIndex),
       track,
       ...filteredQueue.slice(insertIndex),
     ];
-    set({ queue: newQueue });
+    const snap = buildSessionSnapshot(newQueue, state.queueIndex, state.currentTrack, trackPlatform);
+    set({
+      queue: newQueue,
+      ...(trackPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
   },
 
   clearQueue: () => {
-    const { currentTrack } = get();
+    const { currentTrack, activeMusicPlatform } = get();
+    const nextQueue = currentTrack ? [currentTrack] : [];
+    const snap = buildSessionSnapshot(nextQueue, 0, currentTrack, activeMusicPlatform);
     set({
-      queue: currentTrack ? [currentTrack] : [],
+      queue: nextQueue,
       queueIndex: 0,
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
     });
   },
 
   removeFromQueue: (index) => {
-    const { queue, queueIndex } = get();
+    const { queue, queueIndex, currentTrack, activeMusicPlatform } = get();
     const newQueue = queue.filter((_, i) => i !== index);
     let newIndex = queueIndex;
     if (index < queueIndex) {
       newIndex = Math.max(0, queueIndex - 1);
     }
-    set({ queue: newQueue, queueIndex: newIndex });
+    const snap = buildSessionSnapshot(newQueue, newIndex, currentTrack, activeMusicPlatform);
+    set({
+      queue: newQueue,
+      queueIndex: newIndex,
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
   },
 
   reorderQueue: (fromIndex: number, toIndex: number) => {
-    const { queue, queueIndex } = get();
+    const { queue, queueIndex, currentTrack, activeMusicPlatform } = get();
     if (
       fromIndex === toIndex ||
       fromIndex < 0 ||
@@ -906,11 +1156,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       newIndex = queueIndex + 1;
     }
 
-    set({ queue: newQueue, queueIndex: newIndex });
+    const snap = buildSessionSnapshot(newQueue, newIndex, currentTrack, activeMusicPlatform);
+    set({
+      queue: newQueue,
+      queueIndex: newIndex,
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
   },
 
   smartDjSortQueue: () => {
-    const { queue, queueIndex } = get();
+    const { queue, queueIndex, currentTrack, activeMusicPlatform } = get();
     if (queue.length <= 1) return;
     const sorted = camelotWheelService.sortQueueHarmonically(queue, queueIndex);
     const current = queue[queueIndex];
@@ -919,7 +1174,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const idx = sorted.findIndex((t) => t.id === current.id);
       if (idx !== -1) newIndex = idx;
     }
-    set({ queue: sorted, queueIndex: newIndex });
+    const snap = buildSessionSnapshot(sorted, newIndex, currentTrack, activeMusicPlatform);
+    set({
+      queue: sorted,
+      queueIndex: newIndex,
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
   },
 
   nextTrack: () => {
@@ -1371,31 +1631,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setAudioError: (audioError) => set({ audioError }),
   updateFromSpotify: (data) => {
     set((state) => {
-      const prevTrack = state.currentTrack;
+      const prevSpotifyTrack =
+        state.activeMusicPlatform === 'spotify'
+          ? state.currentTrack
+          : state.spotifySession.currentTrack;
 
-      // Otra fuente está sonando (archivo, YouTube, radio, mic…): el sondeo de Spotify no debe
-      // pisar la pista ni el estado de reproducción. Si esa fuente está en pausa, Spotify retoma.
-      const otherSourceActive =
-        !!prevTrack && prevTrack.sourceType !== 'spotify' && (state.isPlaying || state.isMicActive);
-      if (otherSourceActive) return state; // mismo objeto: zustand no notifica a nadie
-
-      const isSameTrack = prevTrack?.spotifyUri === data.spotifyUri;
+      const isSameTrack = prevSpotifyTrack?.spotifyUri === data.spotifyUri;
       const reportedBpm = Number(data.bpm ?? data.tempo);
       const fallbackBpm = isSameTrack
-        ? prevTrack?.bpm || state.spotifyBpm || 124
+        ? prevSpotifyTrack?.bpm || state.spotifyBpm || 124
         : 124;
       const bpm = Number.isFinite(reportedBpm) && reportedBpm >= 40 && reportedBpm <= 240
         ? Math.round(reportedBpm)
         : fallbackBpm;
 
-      const track: Track = isSameTrack && prevTrack
+      const track: Track = isSameTrack && prevSpotifyTrack
         ? {
-            ...prevTrack,
-            title: data.title || prevTrack.title,
-            artist: data.artist || prevTrack.artist,
-            album: data.album || prevTrack.album,
-            duration: data.duration || prevTrack.duration,
-            coverUrl: data.coverUrl || prevTrack.coverUrl,
+            ...prevSpotifyTrack,
+            title: data.title || prevSpotifyTrack.title,
+            artist: data.artist || prevSpotifyTrack.artist,
+            album: data.album || prevSpotifyTrack.album,
+            duration: data.duration || prevSpotifyTrack.duration,
+            coverUrl: data.coverUrl || prevSpotifyTrack.coverUrl,
             spotifyUri: data.spotifyUri,
             bpm,
           }
@@ -1412,12 +1669,38 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             addedAt: Date.now(),
           };
 
+      // Aislamiento estricto YouTube ↔ Spotify:
+      // Si el usuario está en la plataforma YouTube, el sondeo de Spotify NUNCA pisa
+      // currentTrack, queue, isPlaying ni el reloj de YouTube (solo actualiza la sesión de Spotify).
+      if (state.activeMusicPlatform !== 'spotify') {
+        if (state.spotifySession.currentTrack?.spotifyUri === track.spotifyUri && state.isSpotifyConnected) {
+          return state;
+        }
+        return {
+          isSpotifyConnected: true,
+          spotifySession: {
+            ...state.spotifySession,
+            currentTrack: track,
+          },
+        };
+      }
+
+      const prevTrack = state.currentTrack;
+      // Otra fuente activa (micrófono o archivo local reproduciéndose): no pisar.
+      const otherSourceActive =
+        !!prevTrack && prevTrack.sourceType !== 'spotify' && (state.isPlaying || state.isMicActive);
+      if (otherSourceActive) return state;
+
       const rawProgressMs = data.progressMs !== undefined ? data.progressMs : data.currentTime * 1000;
       const energy = data.energy !== undefined ? data.energy : (state.spotifyEnergy || 0.85);
       const danceability = data.danceability !== undefined ? data.danceability : (state.spotifyDanceability || 0.75);
 
       return {
         currentTrack: track,
+        spotifySession: {
+          ...state.spotifySession,
+          currentTrack: track,
+        },
         currentTime: data.currentTime,
         duration: data.duration || state.duration,
         isPlaying: data.isPlaying,
@@ -1515,10 +1798,19 @@ if (typeof window !== 'undefined') {
   (window as unknown as { __ZUSTAND_STORE__: typeof usePlayerStore }).__ZUSTAND_STORE__ = usePlayerStore;
 }
 
-// Persistencia de la cola: con debounce, porque se reescribe entera en cada cambio
+// Persistencia de la cola: siempre guarda únicamente la sesión de YouTube/Radio para no perderla al cambiar a Spotify
 let queueSaveTimer: ReturnType<typeof setTimeout> | undefined;
 usePlayerStore.subscribe((state, prev) => {
-  if (state.queue === prev.queue && state.queueIndex === prev.queueIndex) return;
+  const ytQueueChanged =
+    state.activeMusicPlatform === 'youtube'
+      ? state.queue !== prev.queue || state.queueIndex !== prev.queueIndex
+      : state.youtubeSession.queue !== prev.youtubeSession.queue ||
+        state.youtubeSession.queueIndex !== prev.youtubeSession.queueIndex;
+  if (!ytQueueChanged) return;
+  const tracksToSave =
+    state.activeMusicPlatform === 'youtube' ? state.queue : state.youtubeSession.queue;
+  const indexToSave =
+    state.activeMusicPlatform === 'youtube' ? state.queueIndex : state.youtubeSession.queueIndex;
   clearTimeout(queueSaveTimer);
-  queueSaveTimer = setTimeout(() => StorageService.saveQueue(state.queue, state.queueIndex), 500);
+  queueSaveTimer = setTimeout(() => StorageService.saveQueue(tracksToSave, indexToSave), 500);
 });

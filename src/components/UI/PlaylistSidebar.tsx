@@ -23,6 +23,7 @@ import {
   Trash2,
   BookmarkPlus,
   Clock,
+  PlayCircle,
 } from 'lucide-react';
 import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
 import { streamingPrefsService } from '../../services/streamingPrefsService';
@@ -71,6 +72,10 @@ export const PlaylistSidebar: React.FC = () => {
   const {
     isSidebarOpen,
     setSidebarOpen,
+    activeMusicPlatform,
+    youtubeSession,
+    spotifySession,
+    switchMusicPlatform,
     queue,
     favorites,
     playlists,
@@ -93,6 +98,10 @@ export const PlaylistSidebar: React.FC = () => {
     useShallow((s) => ({
       isSidebarOpen: s.isSidebarOpen,
       setSidebarOpen: s.setSidebarOpen,
+      activeMusicPlatform: s.activeMusicPlatform,
+      youtubeSession: s.youtubeSession,
+      spotifySession: s.spotifySession,
+      switchMusicPlatform: s.switchMusicPlatform,
       queue: s.queue,
       favorites: s.favorites,
       playlists: s.playlists,
@@ -131,24 +140,33 @@ export const PlaylistSidebar: React.FC = () => {
   } = useSpotifyPlayer();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
-  const [queueOriginPref, setQueueOriginPref] = useState<'auto' | 'spotify' | 'local'>('auto');
   const [spotifySection, setSpotifySection] = useState<'queue' | 'recent'>('queue');
-  const showSpotifyQueue =
-    isSpotifyConnected &&
-    (queueOriginPref === 'spotify' ||
-      (queueOriginPref === 'auto' && (spotifyActive || queue.length === 0)));
+  const showSpotifyQueue = activeMusicPlatform === 'spotify';
+
+  const youtubeQueue = useMemo(() => {
+    const raw = activeMusicPlatform === 'youtube' ? queue : youtubeSession.queue;
+    return raw.filter((t) => t.sourceType !== 'spotify');
+  }, [activeMusicPlatform, queue, youtubeSession.queue]);
 
   const liveSpotifyTracks = useMemo(() => {
+    if (!isSpotifyConnected) return [];
     if (spotifySection === 'recent') return spotifyRecentTracks;
-    const base = spotifyQueue;
-    if (spotifyActive && currentTrack && !base.some((t) => isSameTrack(t, currentTrack))) {
-      return [currentTrack, ...base];
+    const base = spotifyQueue.length > 0 ? spotifyQueue : spotifySession.queue;
+    const activeSpTrack =
+      spotifyActive && currentTrack
+        ? currentTrack
+        : spotifySession.currentTrack;
+    if (activeSpTrack && !base.some((t) => isSameTrack(t, activeSpTrack))) {
+      return [activeSpTrack, ...base];
     }
     return base;
   }, [
+    isSpotifyConnected,
     spotifySection,
     spotifyRecentTracks,
     spotifyQueue,
+    spotifySession.queue,
+    spotifySession.currentTrack,
     spotifyActive,
     currentTrack,
   ]);
@@ -159,10 +177,10 @@ export const PlaylistSidebar: React.FC = () => {
   const [spotifySearchResults, setSpotifySearchResults] = useState<Track[]>([]);
   const [isSearchingSpotifyCatalog, setIsSearchingSpotifyCatalog] = useState(false);
 
-  // Buscar directamente en el catálogo real de Spotify cuando el usuario escribe en el buscador de la Biblioteca
+  // Buscar directamente en el catálogo de Spotify SOLO cuando el usuario está en la plataforma Spotify
   useEffect(() => {
     const q = debouncedSearch.trim();
-    if (!isSpotifyConnected || q.length < 2 || (activeTab !== 'queue' && activeTab !== 'playlists')) {
+    if (!showSpotifyQueue || !isSpotifyConnected || q.length < 2 || activeTab !== 'queue') {
       setSpotifySearchResults([]);
       setIsSearchingSpotifyCatalog(false);
       return;
@@ -179,7 +197,7 @@ export const PlaylistSidebar: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, isSpotifyConnected, activeTab, searchSpotifyTracks]);
+  }, [debouncedSearch, showSpotifyQueue, isSpotifyConnected, activeTab, searchSpotifyTracks]);
 
   const [energyFilter, setEnergyFilter] = useState<EnergyFilterType>('all');
   const [isDjSorting, setIsDjSorting] = useState(false);
@@ -419,7 +437,7 @@ export const PlaylistSidebar: React.FC = () => {
   };
 
   // Tab Definitions — Biblioteca limpia: Cola · Favoritos · Listas locales · Radio (Álbumes/Playlists Spotify y DJ viven en sus propios apartados)
-  const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : queue.length;
+  const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : youtubeQueue.length;
   const tabs: TabItem<SidebarTab>[] = [
     { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
     { id: 'history', label: 'Recientes', count: historyEntries.length, icon: <Clock className="w-3 h-3" /> },
@@ -433,8 +451,8 @@ export const PlaylistSidebar: React.FC = () => {
   const offlineIdSet = useMemo(() => new Set(offlineTracks.map((o) => o.id)), [offlineTracks]);
 
   const filteredQueue = useMemo(() => {
-    let list = showSpotifyQueue ? liveSpotifyTracks : queue;
-    if (offlineOnly) {
+    let list = showSpotifyQueue ? liveSpotifyTracks : youtubeQueue;
+    if (!showSpotifyQueue && offlineOnly) {
       list = list.filter((t) => Boolean(t.file) || t.sourceType === 'local' || offlineIdSet.has(t.id));
     }
     if (filterQuery) {
@@ -449,7 +467,7 @@ export const PlaylistSidebar: React.FC = () => {
       list = camelotWheelService.filterTracksByEnergy(list, energyFilter, currentTrack);
     }
     return list;
-  }, [showSpotifyQueue, liveSpotifyTracks, queue, offlineOnly, offlineIdSet, filterQuery, energyFilter, currentTrack]);
+  }, [showSpotifyQueue, liveSpotifyTracks, youtubeQueue, offlineOnly, offlineIdSet, filterQuery, energyFilter, currentTrack]);
 
   const [autoplayEnabled, setAutoplayEnabled] = useState(() => infiniteRadioService.isEnabled());
   const [isLoadingRadioMix, setIsLoadingRadioMix] = useState(false);
@@ -463,19 +481,22 @@ export const PlaylistSidebar: React.FC = () => {
     }
     if (!nextEnabled) return;
     const st = usePlayerStore.getState();
+    if (st.activeMusicPlatform !== 'youtube') return;
     const seed = st.currentTrack;
-    if (!seed) return;
+    if (!seed || seed.sourceType === 'spotify') return;
     setIsLoadingRadioMix(true);
     try {
       const mixTracks = await infiniteRadioService.fetchNextTracks(seed, st.queue, 12);
       if (mixTracks.length > 0) {
         const latest = usePlayerStore.getState();
+        if (latest.activeMusicPlatform !== 'youtube') return;
+        const pureQ = latest.queue.filter((t) => t.sourceType !== 'spotify');
         const existingIds = new Set(
-          latest.queue.flatMap((t) => [t.id, t.youtubeId].filter(Boolean))
+          pureQ.flatMap((t) => [t.id, t.youtubeId].filter(Boolean))
         );
         const fresh = mixTracks.filter((t) => !existingIds.has(t.id) && !existingIds.has(t.youtubeId));
         if (fresh.length > 0) {
-          usePlayerStore.setState({ queue: [...latest.queue, ...fresh] });
+          latest.setPlatformSessionQueue('youtube', [...pureQ, ...fresh]);
         }
       }
     } finally {
@@ -568,92 +589,94 @@ export const PlaylistSidebar: React.FC = () => {
             <SearchBar
               value={searchQuery}
               onChange={setSearchQuery}
-              placeholder="Buscar en la cola..."
+              placeholder={showSpotifyQueue ? 'Buscar en Spotify...' : 'Buscar en cola de YouTube / Local...'}
             />
 
-            {/* Barra de acciones compacta en una sola fila limpia */}
-            <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
-              <label className="h-9 rounded-full ios-glass-tile ios-press inline-flex items-center gap-1.5 px-3.5 text-[12px] font-semibold text-white cursor-pointer shrink-0">
-                <Upload className="w-3.5 h-3.5 text-white/85 shrink-0" />
-                <span>Importar</span>
-                <input
-                  type="file"
-                  accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac,.lrc"
-                  multiple
-                  onChange={handleLocalFilePick}
-                  className="hidden"
-                />
-              </label>
+            {/* Barra de acciones compacta (solo YouTube / Local) */}
+            {!showSpotifyQueue && (
+              <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
+                <label className="h-9 rounded-full ios-glass-tile ios-press inline-flex items-center gap-1.5 px-3.5 text-[12px] font-semibold text-white cursor-pointer shrink-0">
+                  <Upload className="w-3.5 h-3.5 text-white/85 shrink-0" />
+                  <span>Importar</span>
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac,.lrc"
+                    multiple
+                    onChange={handleLocalFilePick}
+                    className="hidden"
+                  />
+                </label>
 
-              {activeTab === 'queue' && (
-                <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.04] border border-white/[0.09]">
-                  {queue.length > 1 && (
+                {activeTab === 'queue' && (
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.04] border border-white/[0.09]">
+                    {youtubeQueue.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleDjSmartSort}
+                        disabled={isDjSorting}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                          isDjSorting ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                        }`}
+                        title="DJ Smart Sort: ordenar por BPM y armonía Camelot"
+                        aria-label="DJ Smart Sort"
+                      >
+                        <Disc3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={handleDjSmartSort}
-                      disabled={isDjSorting}
+                      onClick={() => void handleToggleRadioMix()}
+                      aria-pressed={autoplayEnabled || isInfiniteRadioActive}
                       className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                        isDjSorting ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                        autoplayEnabled || isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
                       }`}
-                      title="DJ Smart Sort: ordenar por BPM y armonía Camelot"
-                      aria-label="DJ Smart Sort"
+                      title={autoplayEnabled || isInfiniteRadioActive ? 'Mix de YouTube / Radio Infinita activa' : 'Generar Mix de YouTube basado en esta canción'}
+                      aria-label="Mix de YouTube / Radio Infinita"
                     >
-                      <Disc3 className="w-3.5 h-3.5" />
+                      <Sparkles className="w-3.5 h-3.5" />
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleRadioMix()}
-                    aria-pressed={autoplayEnabled || isInfiniteRadioActive}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                      autoplayEnabled || isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
-                    }`}
-                    title={autoplayEnabled || isInfiniteRadioActive ? 'Mix de YouTube / Radio Infinita activa' : 'Generar Mix de YouTube basado en esta canción'}
-                    aria-label="Mix de YouTube / Radio Infinita"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </button>
+                    {youtubeQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSaveQueueAsPlaylist}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
+                          queueSavedFlash ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                        }`}
+                        title="Guardar cola actual como playlist"
+                        aria-label="Guardar cola como playlist"
+                      >
+                        {queueSavedFlash ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
 
-                  {queue.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleSaveQueueAsPlaylist}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                        queueSavedFlash ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
-                      }`}
-                      title="Guardar cola actual como playlist"
-                      aria-label="Guardar cola como playlist"
-                    >
-                      {queueSavedFlash ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                    </button>
-                  )}
-
-                  {queue.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleClearQueueClick}
-                      className={`h-8 rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer ios-press ${
-                        isConfirmingClear
-                          ? 'px-2.5 bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[11px] font-semibold'
-                          : 'w-8 text-white/70 hover:text-rose-200 hover:bg-white/[0.09]'
-                      }`}
-                      title="Limpiar cola de reproducción"
-                      aria-label="Limpiar cola"
-                    >
-                      {isConfirmingClear ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                          <span>Borrar</span>
-                        </>
-                      ) : (
-                        <Eraser className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+                    {youtubeQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearQueueClick}
+                        className={`h-8 rounded-full flex items-center justify-center gap-1 transition-colors cursor-pointer ios-press ${
+                          isConfirmingClear
+                            ? 'px-2.5 bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[11px] font-semibold'
+                            : 'w-8 text-white/70 hover:text-rose-200 hover:bg-white/[0.09]'
+                        }`}
+                        title="Limpiar cola de YouTube"
+                        aria-label="Limpiar cola"
+                      >
+                        {isConfirmingClear ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                            <span>Borrar</span>
+                          </>
+                        ) : (
+                          <Eraser className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Scrollable Track Content List */}
             <div
@@ -678,76 +701,121 @@ export const PlaylistSidebar: React.FC = () => {
                       </button>
                     </div>
                   )}
-                  {/* Barra de origen Spotify en vivo vs Cola local */}
-                  {isSpotifyConnected && (
-                    <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-2 relative z-10">
-                        <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
-                          <button
-                            type="button"
-                            onClick={() => setQueueOriginPref('spotify')}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
-                              showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                  {/* Selector de plataforma estrictamente separado: YouTube vs Spotify */}
+                  <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 relative z-10">
+                      <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
+                        <button
+                          type="button"
+                          onClick={() => switchMusicPlatform('youtube')}
+                          aria-pressed={!showSpotifyQueue}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            !showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          <PlayCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                          <span>YouTube</span>
+                          <span className="font-mono tabular-nums text-[10px] opacity-75">
+                            ({youtubeQueue.length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchMusicPlatform('spotify')}
+                          aria-pressed={showSpotifyQueue}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isSpotifyConnected ? 'bg-[#1DB954]' : 'bg-white/35'
                             }`}
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
-                            <span>Spotify</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setQueueOriginPref('local')}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
-                              !showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
-                            }`}
-                          >
-                            Local ({queue.length})
-                          </button>
-                        </div>
-
-                        {showSpotifyQueue && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void refreshSpotifyQueue();
-                                void refreshSpotifyRecent();
-                              }}
-                              className="h-7 px-2.5 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
-                              title="Sincronizar cola de Spotify"
-                            >
-                              <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
-                            </button>
-                          </div>
-                        )}
+                          />
+                          <span>Spotify</span>
+                          {isSpotifyConnected && (
+                            <span className="font-mono tabular-nums text-[10px] opacity-75">
+                              ({liveSpotifyTracks.length})
+                            </span>
+                          )}
+                        </button>
                       </div>
 
-                      {showSpotifyQueue && (
-                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
-                          <span className="truncate">
-                            {spotifyQueueSource === 'queue'
-                              ? 'Cola en reproducción de Spotify'
-                              : spotifyQueueSource === 'context'
-                                ? 'Contexto actual (playlist / álbum)'
-                                : 'Sincronizando reproducción de Spotify...'}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {spotifyNeedsReauth && (
-                              <button
-                                type="button"
-                                onClick={() => void connectSpotify()}
-                                className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
-                              >
-                                Reconectar
-                              </button>
-                            )}
-                          </div>
+                      {showSpotifyQueue && isSpotifyConnected && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSpotifySection((prev) => (prev === 'queue' ? 'recent' : 'queue'))
+                            }
+                            className="h-7 px-2.5 rounded-full ios-glass-tile ios-press text-[10.5px] font-semibold text-white/80 hover:text-white cursor-pointer"
+                            title="Alternar entre cola activa y recientes de Spotify"
+                          >
+                            {spotifySection === 'queue' ? 'Cola' : 'Recientes'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void refreshSpotifyQueue();
+                              void refreshSpotifyRecent();
+                            }}
+                            className="h-7 px-2 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                            title="Sincronizar cola de Spotify"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
+                          </button>
                         </div>
                       )}
                     </div>
+
+                    {showSpotifyQueue && isSpotifyConnected && (
+                      <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
+                        <span className="truncate">
+                          {spotifySection === 'recent'
+                            ? 'Escuchadas recientemente en Spotify'
+                            : spotifyQueueSource === 'queue'
+                              ? 'Cola aislada de Spotify'
+                              : spotifyQueueSource === 'context'
+                                ? 'Contexto actual de Spotify'
+                                : 'Sincronizando sesión de Spotify...'}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {spotifyNeedsReauth && (
+                            <button
+                              type="button"
+                              onClick={() => void connectSpotify()}
+                              className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
+                            >
+                              Reconectar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Estado de Spotify no conectado dentro de la pestaña Spotify */}
+                  {showSpotifyQueue && !isSpotifyConnected && (
+                    <div className="liquify-card rounded-2xl p-5 text-center space-y-3 border border-white/[0.08]">
+                      <Disc3 className="w-8 h-8 text-[#1DB954] mx-auto" />
+                      <div className="space-y-1">
+                        <p className="font-aesthetic text-sm text-white">Spotify separado de YouTube</p>
+                        <p className="font-editorial-serif italic text-xs text-white/65">
+                          Conecta tu cuenta para reproducir tu cola de Spotify de forma independiente.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void connectSpotify()}
+                        className="px-4 py-2 rounded-full bg-[#1DB954] text-[#05080f] text-xs font-bold cursor-pointer hover:brightness-110 transition-all"
+                      >
+                        Conectar Spotify
+                      </button>
+                    </div>
                   )}
 
-                  {/* Resultados directos del catálogo global de Spotify cuando el usuario busca en la Biblioteca */}
-                  {isSpotifyConnected && filterQuery.length >= 2 && (
+                  {/* Resultados directos del catálogo global de Spotify (SOLO en modo Spotify) */}
+                  {showSpotifyQueue && isSpotifyConnected && filterQuery.length >= 2 && (
                     <div className="liquify-card rounded-2xl p-2.5 space-y-2 border border-[#1DB954]/20">
                       <div className="flex items-center justify-between px-1">
                         <span className="text-[10.5px] font-mono font-semibold text-[#1DB954] flex items-center gap-1.5">
@@ -787,7 +855,7 @@ export const PlaylistSidebar: React.FC = () => {
                     </div>
                   )}
 
-                  {filteredQueue.length === 0 ? (
+                  {showSpotifyQueue && !isSpotifyConnected ? null : filteredQueue.length === 0 ? (
                     <EmptyState
                       icon={filterQuery ? Music : showSpotifyQueue ? Disc3 : Upload}
                       title={
@@ -887,30 +955,34 @@ export const PlaylistSidebar: React.FC = () => {
               )}
             </div>
 
-            {/* Studio Telemetry Footer + Radio Infinita toggle */}
+            {/* Studio Telemetry Footer + Radio Infinita toggle (solo YouTube) */}
             <div className="px-4 py-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2 font-mono tabular-nums text-[11px] text-white/55">
               <div className="flex items-center gap-2 min-w-0">
+                <span>{showSpotifyQueue ? 'SPOTIFY' : 'YOUTUBE'}</span>
+                <span className="text-white/20">·</span>
                 <span>{currentTabTracks.length} PISTAS</span>
                 <span className="text-white/20">·</span>
                 <span>{formatTotalDuration(currentTabTracks)}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleToggleRadioMix()}
-                aria-pressed={autoplayEnabled}
-                title="Mix de YouTube: agrega recomendaciones basadas en la canción actual y encadena reproducción infinita"
-                className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold tracking-normal transition-colors cursor-pointer shrink-0 ${
-                  autoplayEnabled
-                    ? 'ios-pill-active'
-                    : 'ios-glass-tile text-white/65 hover:text-white'
-                }`}
-              >
-                {isLoadingRadioMix
-                  ? 'Generando Mix…'
-                  : autoplayEnabled
-                    ? 'Mix YT ON'
-                    : 'Mix YT OFF'}
-              </button>
+              {!showSpotifyQueue && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleRadioMix()}
+                  aria-pressed={autoplayEnabled}
+                  title="Mix de YouTube: agrega recomendaciones basadas en la canción actual y encadena reproducción infinita"
+                  className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold tracking-normal transition-colors cursor-pointer shrink-0 ${
+                    autoplayEnabled
+                      ? 'ios-pill-active'
+                      : 'ios-glass-tile text-white/65 hover:text-white'
+                  }`}
+                >
+                  {isLoadingRadioMix
+                    ? 'Generando Mix…'
+                    : autoplayEnabled
+                      ? 'Mix YT ON'
+                      : 'Mix YT OFF'}
+                </button>
+              )}
             </div>
           </motion.aside>
         </>

@@ -109,7 +109,7 @@ describe('imagen del logo: la carátula sigue a la canción', () => {
 
 describe('metadatos de Spotify', () => {
   it('publica el BPM en el medidor global y en la pista activa', () => {
-    usePlayerStore.setState({ bpm: 0, spotifyBpm: 124, currentTrack: null });
+    usePlayerStore.setState({ activeMusicPlatform: 'spotify', bpm: 0, spotifyBpm: 124, currentTrack: null });
     usePlayerStore.getState().updateFromSpotify({
       title: 'Tema',
       artist: 'Artista',
