@@ -374,18 +374,19 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const handleSeek = useCallback(
     (time: number) => {
+      const targetSec = Math.max(0, time - (lyricsOffset || 0));
       setIsUserScrolling(false);
       isSeekingRef.current = true;
       window.setTimeout(() => {
         isSeekingRef.current = false;
-      }, 480);
+      }, 1200);
       if (spotifyActive) {
-        spotifySeek(Math.round(time * 1000));
+        spotifySeek(Math.round(targetSec * 1000));
       } else {
-        engineSeek(time);
+        engineSeek(targetSec);
       }
     },
-    [spotifyActive, spotifySeek, engineSeek]
+    [spotifyActive, spotifySeek, engineSeek, lyricsOffset]
   );
 
   const handleCopyLine = useCallback((e: React.MouseEvent, text: string, idx: number) => {
@@ -825,20 +826,59 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         />
       </div>
       {pillarbox.isPillarboxed && youtubeVideoId && (
-        <button
-          type="button"
-          onClick={() =>
-            setUncropOverrideId((prev) => (prev === youtubeVideoId ? null : youtubeVideoId))
-          }
-          title={
-            isCroppedSquare
-              ? 'Recorte automático 1:1 HD activo (sin bandas oscuras) — clic para ver 16:9'
-              : 'Mostrando 16:9 completo — clic para recortar bandas oscuras a 1:1 HD'
-          }
-          className="absolute top-3 right-3 z-30 h-6 px-2.5 rounded-full ios-glass-chrome border border-white/20 text-[10px] font-mono tabular-nums font-semibold text-white/90 opacity-0 group-hover/video:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-        >
-          {isCroppedSquare ? '1:1 HD' : '16:9'}
-        </button>
+        <div className="mt-1.5 px-2 pb-0.5 flex items-center gap-2.5">
+          {isCroppedSquare && (
+            <div
+              role="slider"
+              aria-label="Adelantar video"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(usePlayerStore.getState().duration || currentTrack?.duration || 0)}
+              aria-valuenow={Math.round(usePlayerStore.getState().currentTime || 0)}
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                const dur = usePlayerStore.getState().duration || currentTrack?.duration || 0;
+                if (!dur) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                engineSeek(ratio * dur);
+              }}
+              className="flex-1 h-4 flex items-center cursor-pointer"
+              title="Haz clic para adelantar o retroceder el video"
+            >
+              <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white/85 transition-[width] duration-150"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(
+                        0,
+                        ((usePlayerStore.getState().currentTime || 0) /
+                          Math.max(1, usePlayerStore.getState().duration || currentTrack?.duration || 1)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              setUncropOverrideId((prev) => (prev === youtubeVideoId ? null : youtubeVideoId))
+            }
+            title={
+              isCroppedSquare
+                ? 'Recorte automático 1:1 HD activo (sin bandas oscuras) — clic para ver 16:9'
+                : 'Mostrando 16:9 completo — clic para recortar bandas oscuras a 1:1 HD'
+            }
+            className="ml-auto h-6 px-2.5 rounded-full ios-glass-tile border border-white/15 text-[10px] font-mono tabular-nums font-semibold text-white/85 hover:text-white transition-colors cursor-pointer shrink-0"
+          >
+            {isCroppedSquare ? '1:1 HD' : '16:9'}
+          </button>
+        </div>
       )}
     </div>
   );

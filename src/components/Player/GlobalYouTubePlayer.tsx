@@ -98,7 +98,7 @@ let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
 const sponsorSegmentsMap = new Map<string, SkipSegment[]>();
 let lastSponsorSkipAt = 0;
 let resumedLongTrackId: string | null = null;
-let seekGraceUntil = 0;
+let pendingSeek: { targetSec: number; setAt: number; until: number; retried: boolean } | null = null;
 
 function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
   if (!player || lastFadeInVideoId === videoId) return;
@@ -490,6 +490,20 @@ function createOrUpdatePlayer(_handlers: {
               e.target.loadVideoById(latest.videoId);
             }
             applyQuality();
+            const readyDur = e.target.getDuration?.();
+            if (readyDur && readyDur > 0) usePlayerStore.getState().setDuration(readyDur);
+            if (pendingStartSeek && pendingStartSeek.videoId === latest.videoId) {
+              const s = pendingStartSeek.seconds;
+              pendingStartSeek = null;
+              try {
+                const now = performance.now();
+                pendingSeek = { targetSec: s, setAt: now, until: now + 2200, retried: false };
+                e.target.seekTo?.(s, true);
+                feedPlaybackClock(s, latest.isPlaying, true);
+              } catch {
+                /* ignorar */
+              }
+            }
             if (latest.isPlaying) e.target.playVideo();
           },
           onStateChange: (e: { data: number; target: any }) => {
@@ -610,6 +624,7 @@ function createOrUpdatePlayer(_handlers: {
       ytCurrentVideoId = videoId;
       lastQuality = "";
       pauseRecoveryAttempts = 0;
+      pendingSeek = null;
       feedPlaybackClock(0, latest.isPlaying, true);
       usePlayerStore.getState().setCurrentTime(0);
       ytPlayer.loadVideoById(videoId);
@@ -904,20 +919,32 @@ export const GlobalYouTubeController: React.FC = () => {
     let seekTimer: ReturnType<typeof setTimeout> | null = null;
 
     const doSeek = (sec: number) => {
-      if (ytPlayer && ytPlayerReady && latest.videoId) {
-        try {
-          seekGraceUntil = performance.now() + 450;
+      const targetId = latest.videoId || ytCurrentVideoId;
+      if (!targetId) return;
+      const now = performance.now();
+      feedPlaybackClock(sec, latest.isPlaying, true);
+      usePlayerStore.getState().setCurrentTime(sec);
+
+      if (!ytPlayer || !ytPlayerReady) {
+        pendingStartSeek = { videoId: targetId, seconds: sec };
+        return;
+      }
+
+      try {
+        pendingSeek = { targetSec: sec, setAt: now, until: now + 2200, retried: false };
+        const st = ytPlayer.getPlayerState?.();
+        const YTS = window.YT?.PlayerState;
+        if (st === YTS?.UNSTARTED || st === YTS?.CUED) {
+          ytPlayer.loadVideoById?.({ videoId: targetId, startSeconds: sec });
+          if (latest.isPlaying) setTimeout(playSafe, 180);
+        } else {
           ytPlayer.seekTo(sec, true);
-          feedPlaybackClock(sec, latest.isPlaying, true);
-          if (latest.isPlaying) {
-            const st = ytPlayer.getPlayerState?.();
-            if (st !== window.YT?.PlayerState?.PLAYING && st !== window.YT?.PlayerState?.BUFFERING) {
-              ytPlayer.playVideo?.();
-            }
+          if (latest.isPlaying && st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {
+            ytPlayer.playVideo?.();
           }
-        } catch {
-          /* ignorar */
         }
+      } catch {
+        /* ignorar */
       }
     };
 
@@ -1094,7 +1121,33 @@ export const GlobalYouTubeController: React.FC = () => {
           fractionChangedAt = now;
         }
 
-        if (typeof t === "number" && !isNaN(t) && now >= seekGraceUntil) {
+        if (typeof t === "number" && !isNaN(t)) {
+          let blockStaleSample = false;
+          if (pendingSeek) {
+            if (Math.abs(t - pendingSeek.targetSec) <= 2.5 || now >= pendingSeek.until) {
+              pendingSeek = null;
+            } else {
+              blockStaleSample = true;
+              if (!pendingSeek.retried && now - pendingSeek.setAt >= 650) {
+                pendingSeek.retried = true;
+                try {
+                  if (state === YTS?.UNSTARTED || state === YTS?.CUED) {
+                    ytPlayer.loadVideoById?.({
+                      videoId: latest.videoId || ytCurrentVideoId,
+                      startSeconds: pendingSeek.targetSec,
+                    });
+                  } else {
+                    ytPlayer.seekTo?.(pendingSeek.targetSec, true);
+                    if (latest.isPlaying) ytPlayer.playVideo?.();
+                  }
+                } catch {
+                  /* ignorar */
+                }
+              }
+            }
+          }
+
+          if (!blockStaleSample) {
           // Reloj rápido para las letras (a 60 fps se interpola entre muestras)
           feedPlaybackClock(t, state === YTS?.PLAYING, true);
           if (Math.abs(t - lastTime) > 0.05) {
@@ -1145,6 +1198,7 @@ export const GlobalYouTubeController: React.FC = () => {
                 }
               }
             }
+          }
           }
         }
         if (typeof d === "number" && d > 0 && !isNaN(d) && Math.abs(d - lastReportedDuration) > 0.5) {

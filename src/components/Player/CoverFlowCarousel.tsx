@@ -1455,20 +1455,22 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 ) : null}
               </div>
               {pillarbox.isPillarboxed && centeredYtId && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setUncropCoverFlowId((prev) => (prev === centeredYtId ? null : centeredYtId))
-                  }
-                  title={
-                    isCroppedSquare
-                      ? 'Recorte automático 1:1 HD activo — clic para ver 16:9'
-                      : 'Mostrando 16:9 — clic para recortar bandas oscuras a 1:1 HD'
-                  }
-                  className="absolute top-3.5 right-3.5 z-[62] h-7 px-2.5 rounded-full ios-glass-chrome border border-white/20 text-[10px] font-mono tabular-nums font-semibold text-white/90 opacity-0 group-hover/cfvideo:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-                >
-                  {isCroppedSquare ? '1:1 HD' : '16:9'}
-                </button>
+                <div className="mt-1.5 px-2 pb-0.5 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUncropCoverFlowId((prev) => (prev === centeredYtId ? null : centeredYtId))
+                    }
+                    title={
+                      isCroppedSquare
+                        ? 'Recorte automático 1:1 HD activo — clic para ver 16:9'
+                        : 'Mostrando 16:9 — clic para recortar bandas oscuras a 1:1 HD'
+                    }
+                    className="h-6 px-2.5 rounded-full ios-glass-tile border border-white/15 text-[10px] font-mono tabular-nums font-semibold text-white/85 hover:text-white transition-colors cursor-pointer"
+                  >
+                    {isCroppedSquare ? '1:1 HD' : '16:9'}
+                  </button>
+                </div>
               )}
             </div>
 

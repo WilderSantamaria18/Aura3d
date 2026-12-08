@@ -494,12 +494,13 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   }, []);
 
   const handleLineSeek = (time: number) => {
+    const targetSec = Math.max(0, time - (lyricsOffset || 0));
     setIsUserScrolling(false);
     isSeekingRef.current = true;
     setTimeout(() => {
       isSeekingRef.current = false;
-    }, 500);
-    if (onSeek) onSeek(time);
+    }, 1200);
+    if (onSeek) onSeek(targetSec);
   };
 
   // ── Romanization & Furigana Cache ────────────────────────────────────────

@@ -50,10 +50,11 @@ export const ProgressBar: React.FC = React.memo(() => {
   const widthRef = useRef(0);
   const dragRef = useRef<{ active: boolean; time: number }>({ active: false, time: 0 });
   const lastSecondRef = useRef(-1);
-  const durationRef = useRef(duration);
+  const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
+  const durationRef = useRef(effectiveDuration);
   useEffect(() => {
-    durationRef.current = duration;
-  }, [duration]);
+    durationRef.current = effectiveDuration;
+  }, [effectiveDuration]);
 
   const activeColor = isLucid ? lucidPrimary || lucidThemePrimary || palette.primary : palette.primary || '#ffffff';
 
@@ -151,16 +152,23 @@ export const ProgressBar: React.FC = React.memo(() => {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!durationRef.current) return;
-    const t = posFromEvent(e) * durationRef.current;
+    e.stopPropagation();
+    const dur = durationRef.current;
+    if (!dur) return;
+    const t = posFromEvent(e) * dur;
     dragRef.current = { active: true, time: t };
-    paintProgress(t, durationRef.current);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    paintProgress(t, dur);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* fallback sin pointer capture */
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const dur = durationRef.current;
     if (!dur) return;
+    if (dragRef.current.active) e.stopPropagation();
     const pos = posFromEvent(e);
     if (hoverRef.current) hoverRef.current.style.transform = `translate3d(${(pos * widthRef.current).toFixed(1)}px,0,0)`;
     if (hoverLabelRef.current) hoverLabelRef.current.textContent = formatClock(pos * dur);
@@ -177,8 +185,10 @@ export const ProgressBar: React.FC = React.memo(() => {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
+    e.stopPropagation();
     const t = dragRef.current.time;
     dragRef.current.active = false;
+    paintProgress(t, durationRef.current);
     commitSeek(t);
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
