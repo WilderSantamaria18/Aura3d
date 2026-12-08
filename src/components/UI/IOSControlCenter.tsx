@@ -278,10 +278,10 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[420px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
     >
           {/* Cabecera */}
-          <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
-            <div>
-              <h3 className="font-aesthetic text-[17px] text-white leading-tight">Estilo y Ajustes</h3>
-              <p className="font-editorial-serif italic text-[13.5px] text-white/60 mt-0.5">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+            <div className="min-w-0">
+              <h3 className="font-aesthetic text-[17px] text-white leading-tight truncate">Estilo y Ajustes</h3>
+              <p className="font-editorial-serif italic text-[13.5px] text-white/60 mt-0.5 truncate">
                 Cada ajuste aplica cambios visibles al instante
               </p>
             </div>
@@ -291,7 +291,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                 setCommandPaletteOpen(true);
                 onClose();
               }}
-              className="h-8 px-3 rounded-full ios-glass-tile ios-press text-[11px] font-mono font-semibold text-white/80 hover:text-white cursor-pointer"
+              className="h-8 px-3 rounded-full ios-glass-tile ios-press text-[11px] font-mono font-semibold text-white/80 hover:text-white cursor-pointer shrink-0"
               title="Búsqueda rápida de comandos (Ctrl+K)"
             >
               ⌘K
@@ -698,9 +698,18 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                   <AppleSwitchRow
                     icon={<Wifi className="w-4 h-4" />}
                     title="Modo Solo Offline"
-                    description="Muestra el aviso de modo sin conexión en la cola"
+                    description="Filtra la cola para mostrar solo pistas locales y guardadas sin conexión"
                     checked={streamingPrefs.offlineOnly}
                     onToggle={() => streamingPrefsService.setOfflineOnly(!streamingPrefs.offlineOnly)}
+                  />
+                  <AppleSwitchRow
+                    icon={<Wifi className="w-4 h-4" />}
+                    title="Solo descargas por Wi-Fi"
+                    description="Evita guardar audio offline cuando estás en datos móviles o ahorro de datos"
+                    checked={streamingPrefs.wifiOnlyDownloads}
+                    onToggle={() =>
+                      streamingPrefsService.setWifiOnlyDownloads(!streamingPrefs.wifiOnlyDownloads)
+                    }
                   />
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Download, Shield, UserCheck, Filter, X, Ban, CheckCircle, Trash2, Eye, Loader2 } from 'lucide-react';
 import { socketService } from '../../services/socketService';
+import { GlassConfirmDialog } from '../UI/GlassConfirmDialog';
 
 export interface AdminUserRecord {
   id: string;
@@ -69,10 +70,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({ users, onExportC
     }
   };
 
-  const handleDeleteUser = async (user: AdminUserRecord) => {
-    if (!window.confirm(`¿Estás seguro de eliminar permanentemente al usuario "${user.username}"?`)) {
-      return;
-    }
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<AdminUserRecord | null>(null);
+
+  const handleDeleteUser = (user: AdminUserRecord) => {
+    setPendingDeleteUser(user);
+  };
+
+  const confirmDeleteUser = async () => {
+    const user = pendingDeleteUser;
+    if (!user) return;
+    setPendingDeleteUser(null);
 
     setActionLoadingId(user.id);
     setActionMessage(null);
@@ -392,6 +399,17 @@ export const UserManagement: React.FC<UserManagementProps> = ({ users, onExportC
           </div>
         </div>
       )}
+
+      <GlassConfirmDialog
+        isOpen={Boolean(pendingDeleteUser)}
+        title="Eliminar usuario"
+        description={`¿Seguro que deseas eliminar permanentemente a "${pendingDeleteUser?.username ?? ''}"? Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        cancelLabel="Cancelar"
+        danger
+        onCancel={() => setPendingDeleteUser(null)}
+        onConfirm={() => void confirmDeleteUser()}
+      />
     </div>
   );
 };

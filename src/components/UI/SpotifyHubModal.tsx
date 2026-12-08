@@ -34,6 +34,7 @@ import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_EASE } from '../../motion/iosSprings';
 import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
+import { VirtualTrackList } from '../Common/VirtualTrackList';
 import { catalogCacheService } from '../../services/catalogCacheService';
 import {
   youtubeAuthService,
@@ -82,7 +83,7 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     subtitle: 'Éxitos mundiales del momento',
     code: 'CHART · 01',
     tag: 'GLOBAL',
-    tint: 'radial-gradient(circle at 22% 18%, rgba(255,244,224,0.22) 0%, rgba(18,22,34,0.72) 62%, rgba(8,10,16,0.92) 100%)',
+    tint: 'radial-gradient(circle at 20% 18%, rgba(255,244,224,0.24) 0%, transparent 56%), radial-gradient(circle at 82% 84%, rgba(186,204,232,0.16) 0%, rgba(12,15,24,0.88) 68%, rgba(7,9,15,0.96) 100%)',
   },
   {
     id: 'latin-top',
@@ -90,7 +91,7 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     subtitle: 'Lo más escuchado en español',
     code: 'CHART · 02',
     tag: 'LATAM',
-    tint: 'radial-gradient(circle at 78% 20%, rgba(244,185,132,0.22) 0%, rgba(24,18,20,0.74) 62%, rgba(10,8,12,0.92) 100%)',
+    tint: 'radial-gradient(circle at 80% 18%, rgba(244,185,132,0.26) 0%, transparent 54%), radial-gradient(circle at 18% 82%, rgba(212,136,112,0.16) 0%, rgba(20,14,16,0.88) 68%, rgba(9,7,10,0.96) 100%)',
   },
   {
     id: 'new-releases',
@@ -98,7 +99,7 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     subtitle: 'Estrenos recién salidos',
     code: 'CHART · 03',
     tag: 'FRESH',
-    tint: 'radial-gradient(circle at 30% 80%, rgba(196,220,242,0.20) 0%, rgba(15,20,30,0.76) 60%, rgba(8,10,16,0.92) 100%)',
+    tint: 'radial-gradient(circle at 26% 78%, rgba(196,224,242,0.23) 0%, transparent 56%), radial-gradient(circle at 78% 22%, rgba(226,236,246,0.14) 0%, rgba(13,18,28,0.88) 66%, rgba(7,10,16,0.96) 100%)',
   },
   {
     id: 'viral-pop',
@@ -106,7 +107,7 @@ const DEFAULT_CHARTS: DiscoverCategory[] = [
     subtitle: 'Tendencias en streaming',
     code: 'CHART · 04',
     tag: 'VIRAL',
-    tint: 'radial-gradient(circle at 74% 76%, rgba(226,204,218,0.20) 0%, rgba(20,18,28,0.76) 62%, rgba(9,9,15,0.92) 100%)',
+    tint: 'radial-gradient(circle at 74% 76%, rgba(232,202,216,0.24) 0%, transparent 54%), radial-gradient(circle at 24% 20%, rgba(198,186,214,0.15) 0%, rgba(18,16,26,0.88) 68%, rgba(8,8,14,0.96) 100%)',
   },
 ];
 
@@ -117,7 +118,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Beats suaves para relajarte',
     code: 'MOOD · 01',
     tag: 'LO-FI',
-    tint: 'radial-gradient(circle at 24% 22%, rgba(214,228,220,0.20) 0%, rgba(16,22,24,0.76) 62%, rgba(8,11,14,0.92) 100%)',
+    tint: 'radial-gradient(circle at 24% 20%, rgba(206,228,218,0.23) 0%, transparent 56%), radial-gradient(circle at 78% 82%, rgba(164,196,188,0.14) 0%, rgba(14,20,22,0.88) 68%, rgba(7,10,13,0.96) 100%)',
   },
   {
     id: 'focus',
@@ -125,7 +126,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Concentración sin distracciones',
     code: 'MOOD · 02',
     tag: 'AMBIENT',
-    tint: 'radial-gradient(circle at 72% 24%, rgba(192,212,232,0.19) 0%, rgba(14,19,28,0.78) 62%, rgba(7,9,15,0.92) 100%)',
+    tint: 'radial-gradient(circle at 74% 22%, rgba(186,210,234,0.22) 0%, transparent 56%), radial-gradient(circle at 22% 80%, rgba(148,176,208,0.14) 0%, rgba(12,17,26,0.88) 68%, rgba(6,8,14,0.96) 100%)',
   },
   {
     id: 'workout',
@@ -133,7 +134,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Ritmo alto para entrenar',
     code: 'MOOD · 03',
     tag: 'HI-NRG',
-    tint: 'radial-gradient(circle at 26% 76%, rgba(236,196,170,0.22) 0%, rgba(24,17,18,0.76) 62%, rgba(10,8,10,0.92) 100%)',
+    tint: 'radial-gradient(circle at 24% 76%, rgba(240,192,162,0.25) 0%, transparent 54%), radial-gradient(circle at 80% 24%, rgba(214,150,132,0.15) 0%, rgba(22,15,16,0.88) 68%, rgba(9,7,9,0.96) 100%)',
   },
   {
     id: 'party',
@@ -141,7 +142,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Electrónica y dancefloor',
     code: 'MOOD · 04',
     tag: 'CLUB',
-    tint: 'radial-gradient(circle at 76% 74%, rgba(218,208,236,0.20) 0%, rgba(19,17,28,0.78) 62%, rgba(9,8,14,0.92) 100%)',
+    tint: 'radial-gradient(circle at 76% 74%, rgba(218,204,236,0.23) 0%, transparent 56%), radial-gradient(circle at 22% 24%, rgba(184,198,228,0.14) 0%, rgba(17,15,26,0.88) 68%, rgba(8,7,13,0.96) 100%)',
   },
   {
     id: 'synthwave',
@@ -149,7 +150,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Retrowave y pulso nocturno',
     code: 'MOOD · 05',
     tag: 'NIGHT',
-    tint: 'radial-gradient(circle at 50% 18%, rgba(202,196,224,0.20) 0%, rgba(15,16,26,0.78) 62%, rgba(7,8,14,0.92) 100%)',
+    tint: 'radial-gradient(circle at 50% 16%, rgba(204,194,226,0.23) 0%, transparent 54%), radial-gradient(circle at 20% 84%, rgba(216,174,186,0.14) 0%, rgba(14,15,24,0.88) 68%, rgba(7,8,13,0.96) 100%)',
   },
   {
     id: 'acoustic',
@@ -157,7 +158,7 @@ const DEFAULT_MOODS: DiscoverCategory[] = [
     subtitle: 'Guitarras y voces íntimas',
     code: 'MOOD · 06',
     tag: 'UNPLUGGED',
-    tint: 'radial-gradient(circle at 22% 26%, rgba(232,216,196,0.21) 0%, rgba(22,19,16,0.76) 62%, rgba(10,9,8,0.92) 100%)',
+    tint: 'radial-gradient(circle at 22% 24%, rgba(234,214,190,0.24) 0%, transparent 54%), radial-gradient(circle at 78% 78%, rgba(196,174,152,0.15) 0%, rgba(20,17,14,0.88) 68%, rgba(9,8,7,0.96) 100%)',
   },
 ];
 
@@ -535,7 +536,7 @@ const SpotifyHubContent: React.FC = () => {
     if (mode === 'charts' || mode === 'moods') {
       const liveItems = mode === 'charts' ? liveCharts : liveMoods;
       const fallbackDefs = mode === 'charts' ? DEFAULT_CHARTS : DEFAULT_MOODS;
-      // Radar de lanzamientos: artistas presentes en tus favoritos o álbumes guardados
+      // Radar de lanzamientos: artistas presentes en favoritos, álbumes guardados y suscripciones de YouTube
       const knownArtists = new Set<string>();
       if (mode === 'charts') {
         for (const f of favorites) {
@@ -544,6 +545,14 @@ const SpotifyHubContent: React.FC = () => {
         }
         for (const alb of spotifyAlbums) {
           const a = (alb.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
+          if (a && a.length >= 2) knownArtists.add(a);
+        }
+        for (const yAlb of ytAlbums) {
+          const a = (yAlb.artist || '').split(/[,&]/)[0]?.trim().toLowerCase();
+          if (a && a.length >= 2) knownArtists.add(a);
+        }
+        for (const yAr of ytArtists) {
+          const a = (yAr.name || '').trim().toLowerCase();
           if (a && a.length >= 2) knownArtists.add(a);
         }
       }
@@ -1673,33 +1682,39 @@ const SpotifyHubContent: React.FC = () => {
                       <span>No hay canciones disponibles para mostrar aquí.</span>
                     </div>
                   ) : (
-                    displayedTracks.map((track, idx) => {
-                      const isActive = currentTrack?.id === track.id;
-                      return (
-                        <div key={`cf_hub_${track.id}_${idx}`} className="cv-track-row py-1 first:pt-0 last:pb-0">
-                          <TrackItem
-                            track={track}
-                            isActive={isActive}
-                            isPlaying={isPlaying && isActive}
-                            isFavorite={isFav(track.id)}
-                            onPlay={() => {
-                              const orderedUris = displayedTracks
-                                .slice(idx)
-                                .map((t) => t.spotifyUri || t.id)
-                                .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-                              void playTrackWithFreeFallback(
-                                track,
-                                idx,
-                                displayedTracks,
-                                centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
-                                orderedUris
-                              );
-                            }}
-                            onToggleFavorite={toggleFavorite}
-                          />
-                        </div>
-                      );
-                    })
+                    <VirtualTrackList
+                      items={displayedTracks}
+                      itemHeight={66}
+                      gapPx={6}
+                      getKey={(track, idx) => `cf_hub_${track.id}_${idx}`}
+                      renderItem={(track, idx) => {
+                        const isActive = currentTrack?.id === track.id;
+                        return (
+                          <div className="cv-track-row py-0.5">
+                            <TrackItem
+                              track={track}
+                              isActive={isActive}
+                              isPlaying={isPlaying && isActive}
+                              isFavorite={isFav(track.id)}
+                              onPlay={() => {
+                                const orderedUris = displayedTracks
+                                  .slice(idx)
+                                  .map((t) => t.spotifyUri || t.id)
+                                  .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                void playTrackWithFreeFallback(
+                                  track,
+                                  idx,
+                                  displayedTracks,
+                                  centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
+                                  orderedUris
+                                );
+                              }}
+                              onToggleFavorite={toggleFavorite}
+                            />
+                          </div>
+                        );
+                      }}
+                    />
                   )}
                 </div>
 

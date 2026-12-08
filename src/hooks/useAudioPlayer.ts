@@ -37,6 +37,7 @@ import {
 } from '../utils/savedTrackPlayback';
 
 import { ensureGlobalEngineSubscription } from '../services/playbackSubscription';
+import { extractEmbeddedLyricsFromFile, pairSidecarLrcFiles } from '../services/lyrics/localAudioLyrics';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { activeBlobUrl as activeBlobUrlRef } from '../services/playbackBlob';
 import { fetchRelatedTracks, ytSearchCache, type YouTubeSearchResult } from '../services/youtubeDiscovery';
@@ -699,7 +700,7 @@ export const useAudioPlayerActions = () => {
 
   // ── 2. Local File Ingestion ─────────────────────────────────────────────────
   const loadAudioFile = useCallback(
-    async (file: File) => {
+    async (file: File, sidecarLrcFile?: File) => {
       try {
         setError(null);
         await unlockAudio();
@@ -708,14 +709,19 @@ export const useAudioPlayerActions = () => {
         const parts = nameWithoutExt.split(' - ');
         const artist = parts.length > 1 ? parts[0].trim() : 'Archivo local';
         const title = parts.length > 1 ? parts[1].trim() : nameWithoutExt.trim();
-        
+
         if (activeBlobUrlRef.current) {
           URL.revokeObjectURL(activeBlobUrlRef.current);
         }
         const blobUrl = URL.createObjectURL(file);
         activeBlobUrlRef.current = blobUrl;
 
-        const durationSecs = await audioEngine.loadFile(file, blobUrl);
+        const [durationSecs, sidecarText, embeddedText] = await Promise.all([
+          audioEngine.loadFile(file, blobUrl),
+          sidecarLrcFile ? sidecarLrcFile.text().catch(() => null) : Promise.resolve(null),
+          sidecarLrcFile ? Promise.resolve(null) : extractEmbeddedLyricsFromFile(file),
+        ]);
+        const localLrcContent = (sidecarText || embeddedText || undefined)?.trim() || undefined;
 
         setDuration(durationSecs);
         setCurrentTime(0);
@@ -730,6 +736,7 @@ export const useAudioPlayerActions = () => {
           sourceType: 'local',
           url: blobUrl,
           file,
+          ...(localLrcContent ? { lrcContent: localLrcContent } : {}),
           addedAt: Date.now(),
         };
         setCurrentTrack(track);
@@ -747,16 +754,22 @@ export const useAudioPlayerActions = () => {
   const loadAudioFiles = useCallback(
     async (files: File[]) => {
       if (!files || files.length === 0) return;
-      await loadAudioFile(files[0]);
+      const { audioFiles } = pairSidecarLrcFiles(files);
+      const list: Array<{ file: File; sidecarLrcFile?: File }> =
+        audioFiles.length > 0 ? audioFiles : files.map((file) => ({ file }));
+      await loadAudioFile(list[0].file, list[0].sidecarLrcFile);
 
-      if (files.length > 1) {
-        for (let i = 1; i < files.length; i++) {
-          const file = files[i];
+      if (list.length > 1) {
+        for (let i = 1; i < list.length; i++) {
+          const { file, sidecarLrcFile } = list[i];
           const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
           const parts = nameWithoutExt.split(' - ');
           const artist = parts.length > 1 ? parts[0].trim() : 'Archivo local';
           const title = parts.length > 1 ? parts[1].trim() : nameWithoutExt.trim();
           const blobUrl = URL.createObjectURL(file);
+          const lrcContent = sidecarLrcFile
+            ? (await sidecarLrcFile.text().catch(() => ''))?.trim() || undefined
+            : undefined;
 
           const queuedTrack: Track = {
             id: `local_${Date.now()}_${i}`,
@@ -766,6 +779,7 @@ export const useAudioPlayerActions = () => {
             sourceType: 'local',
             url: blobUrl,
             file,
+            ...(lrcContent ? { lrcContent } : {}),
             addedAt: Date.now() + i,
           };
           addToQueue(queuedTrack);

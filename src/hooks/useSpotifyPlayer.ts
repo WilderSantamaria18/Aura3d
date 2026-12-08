@@ -567,9 +567,10 @@ export const useSpotifyPlayer = () => {
         const errData = await res.json().catch(() => ({}));
         const rawMsg = errData.error || '';
         if (rawMsg.includes('SPOTIFY_CLIENT_ID')) {
-          alert(
-            'Configuración de Spotify requerida:\n\nPara vincular tu cuenta de Spotify, define SPOTIFY_CLIENT_ID en el archivo .env de tu servidor (o usa YouTube para reproducción directa sin credenciales).'
-          );
+          const msg =
+            'Define SPOTIFY_CLIENT_ID en el archivo .env del servidor para vincular Spotify (o usa YouTube sin credenciales).';
+          setError(msg);
+          usePlayerStore.getState().setAudioError(msg);
           setIsLoading(false);
           return;
         }
@@ -583,7 +584,10 @@ export const useSpotifyPlayer = () => {
       if (authUrl) {
         window.location.href = authUrl;
       } else {
-        alert('El servidor no devolvió una URL de autenticación válida para Spotify.');
+        const msg = 'El servidor no devolvió una URL de autenticación válida para Spotify.';
+        setError(msg);
+        usePlayerStore.getState().setAudioError(msg);
+        setIsLoading(false);
       }
     } catch (err: unknown) {
       let msg = err instanceof Error ? err.message : 'Error al conectar con Spotify';
@@ -592,8 +596,8 @@ export const useSpotifyPlayer = () => {
       }
       console.error('[Spotify Connect]', err);
       setError(msg);
+      usePlayerStore.getState().setAudioError(`Spotify: ${msg}`);
       setIsLoading(false);
-      alert(`No se pudo conectar con Spotify:\n\n${msg}`);
     }
   }, []);
 

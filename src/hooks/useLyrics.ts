@@ -3,8 +3,9 @@ import type { EnhancedLyricsData, EnhancedLyricLine } from '../types/lyrics';
 import { lyricsPipeline, type LyricsStatus } from '../services/lyrics/lyricsPipeline';
 import { fetchYouTubeCaptions } from '../services/lyrics/youtubeCaptions';
 import { CUSTOM_SYNC_EVENT, getCustomSyncForTrack } from '../services/lyrics/customSync';
+import { extractEmbeddedLyricsFromFile } from '../services/lyrics/localAudioLyrics';
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
-import { parseEnhancedLRC } from '../services/lyrics/lyricsParsing';
+import { parseEnhancedLRC, plainTextToLines } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
 import { findActiveLine, getLyricTime } from './useLyricSync';
 import { isAbort } from '../utils/isAbort';
@@ -175,6 +176,9 @@ export const useLyrics = (): UseLyricsResult => {
             if (metadata.album) {
               llParams.set('album', metadata.album);
             }
+            if (currentTrack?.spotifyUri?.startsWith('spotify:track:')) {
+              llParams.set('spotifyId', currentTrack.spotifyUri.split(':')[2] || '');
+            }
             const llRes = await fetch(
               `${backendUrl}/api/lyrics/lossless?${llParams.toString()}`,
               { signal: controller.signal }
@@ -203,6 +207,27 @@ export const useLyrics = (): UseLyricsResult => {
             }
           } catch {
             /* continuar con LRCLIB / YouTube captions */
+          }
+        }
+
+        // Respaldo de letras embebidas en tags locales (ID3 USLT, FLAC/OGG Vorbis, M4A ©lyr)
+        if (
+          currentTrack.file &&
+          (result.status !== 'loaded' || !result.data.synced)
+        ) {
+          const embeddedRaw = await extractEmbeddedLyricsFromFile(currentTrack.file);
+          if (isStale()) return;
+          if (embeddedRaw) {
+            const hasTimestamps = /\[\d{1,2}:\d{2}/.test(embeddedRaw);
+            const parsedEmbedded = hasTimestamps
+              ? parseEnhancedLRC(embeddedRaw)
+              : plainTextToLines(embeddedRaw);
+            if (parsedEmbedded.lines.length > 0) {
+              setLyricsData(parsedEmbedded);
+              setStatus('loaded');
+              setStatusMessage(null);
+              return;
+            }
           }
         }
 

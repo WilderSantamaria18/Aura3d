@@ -1,0 +1,362 @@
+/**
+ * server/routes/lyricsRoutes.js — Rutas modulares de letras sincronizadas y traducción.
+ *
+ * Cascada inspirada en Lelonio/Square:
+ *  1. AMLL TTML DB (búsqueda exacta por Spotify Track ID → palabra-por-palabra)
+ *  2. BetterLyrics TTML (palabra-por-palabra con título + artista + duración)
+ *  3. lossless.wtf (LRC sincronizado / texto plano)
+ *  4. NetEase Cloud Music (LRC con milisegundos, excelente cobertura J-Pop/K-Pop/C-Pop/indie)
+ *  + Endpoint de traducción por bloques `/api/lyrics/translate`.
+ */
+
+import express from 'express';
+
+const router = express.Router();
+
+const losslessLyricsCache = new Map();
+const translateLyricsCache = new Map();
+
+const AMLL_BASE = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/spotify-lyrics';
+const NETEASE_SEARCH_URL = 'https://music.163.com/api/search/pc';
+const NETEASE_LYRIC_URL = 'https://music.163.com/api/song/lyric';
+const NETEASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+const NETEASE_COOKIE = 'os=pc; NMTID=00OAVK3xqDG726ITU6jopU6jF2yMk0AAAGCO8l1BA;';
+
+export function parseTtmlTimestampToSec(raw) {
+  if (!raw || typeof raw !== 'string') return 0;
+  const s = raw.trim();
+  if (s.endsWith('s')) return parseFloat(s.slice(0, -1)) || 0;
+  const parts = s.split(':').map((p) => parseFloat(p));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+
+export function formatLrcTag(sec) {
+  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const m = Math.floor(safe / 60).toString().padStart(2, '0');
+  const s = (safe % 60).toFixed(2).padStart(5, '0');
+  return `${m}:${s}`;
+}
+
+export function convertTtmlToEnhancedLrc(ttml) {
+  if (typeof ttml !== 'string' || !ttml.includes('<p')) return null;
+  const decodeXml = (str) =>
+    str
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;|&#39;/g, "'");
+  const lines = [];
+  const pRegex = /<p\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/p>/gi;
+  let match;
+  while ((match = pRegex.exec(ttml)) !== null) {
+    const lineStart = parseTtmlTimestampToSec(match[1]);
+    const inner = match[2];
+    const spanRegex = /<span\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/span>/gi;
+    const words = [];
+    let sm;
+    while ((sm = spanRegex.exec(inner)) !== null) {
+      const wStart = parseTtmlTimestampToSec(sm[1]);
+      const wText = decodeXml(sm[2].replace(/<[^>]+>/g, '')).trim();
+      if (wText) words.push(`<${formatLrcTag(wStart)}>${wText}`);
+    }
+    if (words.length > 0) {
+      lines.push(`[${formatLrcTag(lineStart)}] ${words.join(' ')}`);
+    } else {
+      const plain = decodeXml(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+      if (plain) lines.push(`[${formatLrcTag(lineStart)}] ${plain}`);
+    }
+  }
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+export function cleanTrackTitleForLyrics(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s.replace(/\s*\((?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|explicit|clean)[^)]*\)/gi, '');
+  s = s.replace(/\s*\[(?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|remaster[^\]]*|explicit|clean)[^\]]*\]/gi, '');
+  s = s.replace(/\s*\((?:feat\.?|ft\.?|featuring|with)\s+[^)]+\)/gi, '');
+  s = s.replace(/\s*[-–—]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live(?:\s+at\s+.*)?|radio\s+edit|deluxe(?:\s+edition)?|single\s+version|album\s+version|explicit|clean).*$/i, '');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function cleanNetEaseLrc(rawLrc) {
+  if (typeof rawLrc !== 'string' || !rawLrc.trim()) return null;
+  const lineRe = /^\[(\d{1,2}):(\d{2})[.:](\d{2,3})\](.*)$/;
+  const out = [];
+  for (const rawLine of rawLrc.split(/\r?\n/)) {
+    const m = rawLine.trim().match(lineRe);
+    if (!m) continue;
+    const text = m[4].trim();
+    if (!text) continue;
+    if (/^(?:作词|作曲|编曲|制作人|混音|母带|录音)\s*[:：]/i.test(text)) continue;
+    const frac = m[3].padEnd(2, '0').slice(0, 2);
+    out.push(`[${m[1].padStart(2, '0')}:${m[2]}.${frac}] ${text}`);
+  }
+  return out.length > 0 ? out.join('\n') : null;
+}
+
+async function fetchAmllTtml(spotifyTrackId, signal) {
+  const cleanId = String(spotifyTrackId || '')
+    .replace(/^spotify:track:/i, '')
+    .trim();
+  if (!/^[A-Za-z0-9]{22}$/.test(cleanId)) return null;
+  try {
+    const res = await fetch(`${AMLL_BASE}/${cleanId}.ttml`, {
+      headers: { Accept: 'application/xml, text/plain', 'User-Agent': 'Aura3D/2.0' },
+      signal,
+    });
+    if (!res.ok) return null;
+    const ttml = await res.text();
+    const enhancedLrc = convertTtmlToEnhancedLrc(ttml);
+    return enhancedLrc
+      ? { syncedLyrics: enhancedLrc, plainLyrics: null, source: 'amll-ttml' }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchNetEaseLyrics(title, artist, durationSec, signal) {
+  try {
+    const q = artist ? `${title} ${artist}` : title;
+    const searchRes = await fetch(
+      `${NETEASE_SEARCH_URL}?s=${encodeURIComponent(q)}&type=1&offset=0&limit=6`,
+      {
+        headers: {
+          'User-Agent': NETEASE_UA,
+          Referer: 'https://music.163.com',
+          Cookie: NETEASE_COOKIE,
+        },
+        signal,
+      }
+    );
+    if (!searchRes.ok) return null;
+    const searchJson = await searchRes.json();
+    const songs = searchJson?.result?.songs;
+    if (!Array.isArray(songs) || songs.length === 0) return null;
+
+    const targetArtistLower = (artist || '').toLowerCase().trim();
+    const durationMs = durationSec > 0 ? durationSec * 1000 : 0;
+
+    let bestId = null;
+    let minDiff = Infinity;
+
+    for (const song of songs.slice(0, 6)) {
+      const id = Number(song?.id);
+      if (!Number.isFinite(id) || id <= 0) continue;
+
+      if (targetArtistLower) {
+        const songArtists = Array.isArray(song.artists)
+          ? song.artists.map((a) => String(a?.name || '').toLowerCase())
+          : [];
+        const matchesArtist = songArtists.some(
+          (a) => a && (a.includes(targetArtistLower) || targetArtistLower.includes(a))
+        );
+        if (!matchesArtist) continue;
+      }
+
+      const songDurMs = Number(song?.duration || 0);
+      const diff = durationMs > 0 && songDurMs > 0 ? Math.abs(songDurMs - durationMs) : 0;
+      if (diff < minDiff) {
+        minDiff = diff;
+        bestId = id;
+      }
+    }
+
+    if (!bestId || (durationMs > 0 && minDiff > 8000)) return null;
+
+    const lyricRes = await fetch(`${NETEASE_LYRIC_URL}?id=${bestId}&lv=1&kv=1&tv=-1`, {
+      headers: {
+        'User-Agent': NETEASE_UA,
+        Referer: 'https://music.163.com',
+      },
+      signal,
+    });
+    if (!lyricRes.ok) return null;
+    const lyricJson = await lyricRes.json();
+    const cleaned = cleanNetEaseLrc(lyricJson?.lrc?.lyric);
+    return cleaned ? { syncedLyrics: cleaned, plainLyrics: null, source: 'netease-lrc' } : null;
+  } catch {
+    return null;
+  }
+}
+
+router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
+  const rawArtist = (req.query.artist || '').toString().trim();
+  const rawTitle = (req.query.title || '').toString().trim();
+  const rawAlbum = (req.query.album || '').toString().trim();
+  const rawSpotifyId = (req.query.spotifyId || '').toString().trim();
+  const durationNum = Number(req.query.duration);
+  const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
+
+  const title = cleanTrackTitleForLyrics(rawTitle) || rawTitle;
+  const artist = rawArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || rawArtist;
+  if (!title && !rawSpotifyId) return res.status(400).json({ error: 'title requerido' });
+
+  const key = `${rawSpotifyId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
+  const cached = losslessLyricsCache.get(key);
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+    return res.json(cached.payload);
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6500);
+    try {
+      let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
+
+      // 1. AMLL TTML DB (exacto por ID de Spotify → evita falsos positivos en remasters/live)
+      if (rawSpotifyId) {
+        const amll = await fetchAmllTtml(rawSpotifyId, ctrl.signal);
+        if (amll) payload = amll;
+      }
+
+      // 2. BetterLyrics TTML palabra-por-palabra
+      if (!payload.syncedLyrics && title) {
+        try {
+          const blParams = new URLSearchParams({ s: title, a: artist });
+          if (durationSec > 0) blParams.set('d', String(durationSec));
+          if (rawAlbum) blParams.set('al', rawAlbum);
+          const blUrl = `https://lyrics-api.boidu.dev/getLyrics?${blParams.toString()}`;
+          const blRes = await fetch(blUrl, {
+            headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+            signal: ctrl.signal,
+          });
+          if (blRes.ok) {
+            const blData = await blRes.json();
+            if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
+              const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
+              if (enhancedLrc) {
+                payload = {
+                  syncedLyrics: enhancedLrc,
+                  plainLyrics: null,
+                  source: 'betterlyrics-ttml',
+                };
+              }
+            }
+          }
+        } catch {
+          /* fallback a lossless.wtf */
+        }
+      }
+
+      // 3. lossless.wtf
+      if (!payload.syncedLyrics && title) {
+        try {
+          const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
+          const r = await fetch(url, {
+            headers: { 'User-Agent': 'Aura3D/2.0' },
+            signal: ctrl.signal,
+          });
+          if (r.ok) {
+            const data = await r.json();
+            const synced =
+              typeof data?.syncedLyrics === 'string'
+                ? data.syncedLyrics
+                : typeof data?.lrc === 'string'
+                  ? data.lrc
+                  : null;
+            const plain =
+              typeof data?.plainLyrics === 'string'
+                ? data.plainLyrics
+                : typeof data?.lyrics === 'string'
+                  ? data.lyrics
+                  : null;
+            if (synced || plain) {
+              payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
+            }
+          }
+        } catch {
+          /* fallback a NetEase */
+        }
+      }
+
+      // 4. NetEase Cloud Music (gran cobertura de J-Pop, K-Pop, C-Pop e indie global)
+      if (!payload.syncedLyrics && title) {
+        const netease = await fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal);
+        if (netease) payload = netease;
+      }
+
+      if (losslessLyricsCache.size >= 250) {
+        const oldest = losslessLyricsCache.keys().next().value;
+        if (oldest) losslessLyricsCache.delete(oldest);
+      }
+      losslessLyricsCache.set(key, { ts: Date.now(), payload });
+      return res.json(payload);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return res.json({ syncedLyrics: null, plainLyrics: null, source: 'none' });
+  }
+});
+
+router.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => {
+  try {
+    const lines = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, 120) : [];
+    const target = ((req.body?.target || 'es').toString().trim().toLowerCase().slice(0, 5)) || 'es';
+    if (lines.length === 0) return res.json({ translations: [] });
+
+    const cleanLines = lines.map((l) => (typeof l === 'string' ? l.trim() : ''));
+    const cacheKey = `${target}::${cleanLines.join('\n').slice(0, 500)}::${cleanLines.length}`;
+    const cached = translateLyricsCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
+      return res.json({ translations: cached.translations });
+    }
+
+    const chunkSize = 25;
+    const translatedAll = [];
+    for (let i = 0; i < cleanLines.length; i += chunkSize) {
+      const chunk = cleanLines.slice(i, i + chunkSize);
+      const joined = chunk.map((line) => (line ? line : '·')).join('\n');
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(joined)}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        if (!r.ok) {
+          translatedAll.push(...chunk.map(() => ''));
+          continue;
+        }
+        const raw = await r.json();
+        const combined = Array.isArray(raw?.[0])
+          ? raw[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('')
+          : '';
+        const parts = combined.split('\n');
+        for (let j = 0; j < chunk.length; j++) {
+          const tLine = (parts[j] || '').trim();
+          translatedAll.push(tLine === '·' ? '' : tLine);
+        }
+      } catch {
+        translatedAll.push(...chunk.map(() => ''));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (translateLyricsCache.size >= 150) {
+      const oldest = translateLyricsCache.keys().next().value;
+      if (oldest) translateLyricsCache.delete(oldest);
+    }
+    translateLyricsCache.set(cacheKey, { ts: Date.now(), translations: translatedAll });
+    return res.json({ translations: translatedAll });
+  } catch {
+    return res.status(500).json({ translations: [] });
+  }
+});
+
+export function pruneLyricsCaches() {
+  const now = Date.now();
+  for (const [k, v] of losslessLyricsCache.entries()) {
+    if (!v || now - (v.ts || 0) > 30 * 60 * 1000) losslessLyricsCache.delete(k);
+  }
+  for (const [k, v] of translateLyricsCache.entries()) {
+    if (!v || now - (v.ts || 0) > 60 * 60 * 1000) translateLyricsCache.delete(k);
+  }
+}
+
+export default router;

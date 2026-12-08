@@ -19,6 +19,7 @@ import {
   type CustomEqPreset,
 } from '../../services/audioOutputProfiles';
 import { skipSilenceService } from '../../services/skipSilenceService';
+import type { LoudnessNormMode } from '../../services/loudnessNormalizationService';
 import { useShallow } from 'zustand/react/shallow';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { LoudnessMeterCard } from './LoudnessMeterCard';
@@ -711,6 +712,22 @@ const EqualizerModalContent: React.FC = () => {
   };
 
 
+  const [loudnessNormMode, setLoudnessNormMode] = useState<LoudnessNormMode>(() =>
+    AudioEngine.getInstance().getLoudnessNormMode()
+  );
+  const loudnessStats = AudioEngine.getInstance().getLoudnessStats();
+
+  const handleLoudnessNormChange = (mode: LoudnessNormMode) => {
+    setLoudnessNormMode(mode);
+    AudioEngine.getInstance().setLoudnessNormMode(mode);
+  };
+
+  const isExternalRemoteSource = Boolean(
+    currentTrack &&
+      (currentTrack.sourceType === 'spotify' ||
+        (currentTrack.sourceType === 'youtube' && currentTrack.isIframePlayback))
+  );
+
   if (!isEqualizerOpen) return null;
 
   return (
@@ -802,6 +819,25 @@ const EqualizerModalContent: React.FC = () => {
 
         {/* ── Contenido de la pestaña activa ── */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 liquid-glass-scrollbar">
+          {/* Indicador claro de alcance DSP según la fuente activa (visible en EQ y Efectos) */}
+          {isExternalRemoteSource && (
+            <div className="rounded-[18px] bg-white/[0.04] border border-white/[0.09] px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[12px] font-medium text-white/90">
+                  {currentTrack?.sourceType === 'spotify'
+                    ? 'Reproduciendo mediante Spotify Connect'
+                    : 'Reproduciendo en reproductor oficial de YouTube'}
+                </p>
+                <p className="font-editorial-serif italic text-[12.5px] text-white/60 mt-0.5">
+                  El EQ de 10 bandas, Reverb, Karaoke y Normalización LUFS se aplican al audio local, radio y streams directos Web Audio.
+                </p>
+              </div>
+              <span className="font-mono tabular-nums text-[10px] px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.1] text-white/75 shrink-0">
+                {currentTrack?.sourceType === 'spotify' ? 'REMOTE' : 'IFRAME'}
+              </span>
+            </div>
+          )}
+
           {/* ── TAB 1: ECUALIZADOR (Curva + Presets + 10 Faders limpios) ── */}
           {activeTab === 'eq' && (
             <>
@@ -1222,6 +1258,43 @@ const EqualizerModalContent: React.FC = () => {
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* Normalización Perceptual EBU R128 / LUFS por pista (estilo Square) */}
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-semibold text-white block">
+                      Normalización LUFS (EBU R128)
+                    </span>
+                    <span className="font-editorial-serif italic text-[12.5px] text-white/60">
+                      Iguala el volumen percibido entre canciones locales y caché offline
+                    </span>
+                  </div>
+                  <span className="font-mono tabular-nums text-[11px] text-white/75 shrink-0">
+                    {loudnessStats.measuredLufs != null
+                      ? `${loudnessStats.measuredLufs.toFixed(1)} LUFS · ${loudnessStats.appliedGainDb >= 0 ? '+' : ''}${loudnessStats.appliedGainDb.toFixed(1)} dB`
+                      : loudnessNormMode === 'off'
+                        ? 'Bypass'
+                        : loudnessNormMode === 'quiet'
+                          ? '−16 LUFS'
+                          : loudnessNormMode === 'loud'
+                            ? '−11 LUFS'
+                            : '−14 LUFS'}
+                  </span>
+                </div>
+                <IOSSegmentedControl
+                  options={[
+                    { id: 'off', label: 'Off' },
+                    { id: 'quiet', label: 'Suave −16' },
+                    { id: 'normal', label: 'Normal −14' },
+                    { id: 'loud', label: 'Fuerte −11' },
+                  ]}
+                  value={loudnessNormMode}
+                  onChange={(v) => handleLoudnessNormChange(v as LoudnessNormMode)}
+                  layoutId="eq-loudness-norm-mode"
+                  ariaLabel="Nivel de normalización LUFS"
+                />
               </div>
 
               {/* Medidor ReplayGain / LUFS en tiempo real + AutoMix DJ */}

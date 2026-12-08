@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { IOSControlCenter } from './IOSControlCenter';
@@ -21,8 +21,11 @@ import {
   Users,
   FolderHeart,
 } from 'lucide-react';
-import { JamRoomModal } from './JamRoomModal';
 import { jamRoomService } from '../../services/jamRoomService';
+
+const JamRoomModal = lazy(() =>
+  import('./JamRoomModal').then((m) => ({ default: m.JamRoomModal }))
+);
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, getStudioMood } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -195,7 +198,7 @@ export const HeaderBar: React.FC = React.memo(() => {
 
   // Estilo unificado de botones Liquify + Editorial iOS Liquid Glass
   // Cuando el texto está oculto en un breakpoint, el botón mantiene forma circular w-9 h-9 en lugar de un óvalo vacío.
-  const navPillClass = (active: boolean, expandAt: 'always' | 'min440' | 'sm' | 'md' | 'xl' | '2xl' = 'always') => {
+  const navPillClass = (active: boolean, expandAt: 'always' | 'min440' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' = 'always') => {
     const sizeByBreakpoint =
       expandAt === 'always'
         ? 'h-9 px-3 sm:px-3.5'
@@ -205,9 +208,11 @@ export const HeaderBar: React.FC = React.memo(() => {
             ? 'w-9 h-9 sm:w-auto sm:px-3.5'
             : expandAt === 'md'
               ? 'w-9 h-9 md:w-auto md:px-3.5'
-              : expandAt === 'xl'
-                ? 'w-9 h-9 xl:w-auto xl:px-3.5'
-                : 'w-9 h-9 2xl:w-auto 2xl:px-3.5';
+              : expandAt === 'lg'
+                ? 'w-9 h-9 lg:w-auto lg:px-3.5'
+                : expandAt === 'xl'
+                  ? 'w-9 h-9 xl:w-auto xl:px-3.5'
+                  : 'w-9 h-9 2xl:w-auto 2xl:px-3.5';
     return `${sizeByBreakpoint} rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-all cursor-pointer ios-press whitespace-nowrap shrink-0 ${
       active
         ? 'ios-pill-active'
@@ -218,7 +223,7 @@ export const HeaderBar: React.FC = React.memo(() => {
   return (
     <header
       ref={menuRef}
-      className="w-full px-2 sm:px-5 lg:px-7 pt-2 sm:pt-3 pointer-events-none select-none font-sans"
+      className="w-full px-2 sm:px-5 lg:px-7 pt-2 sm:pt-3 pointer-events-none select-none font-sans overflow-x-clip"
     >
       <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
         {/* ── 1. IZQUIERDA: Marca + Música ── */}
@@ -319,7 +324,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               aria-pressed={Boolean(jamSnap.code)}
               aria-label="Abrir sala de escucha compartida Jam"
               title={jamSnap.code ? `En Sala Jam ${jamSnap.code} (${jamSnap.membersCount})` : 'Crear o unirse a una Sala Jam'}
-              className={`${navPillClass(Boolean(jamSnap.code), 'md')} relative`}
+              className={`${navPillClass(Boolean(jamSnap.code), 'lg')} relative`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden lg:inline">{jamSnap.code ? `Jam · ${jamSnap.membersCount}` : 'Jam'}</span>
@@ -800,7 +805,11 @@ export const HeaderBar: React.FC = React.memo(() => {
           </button>
         </div>
       </div>
-      <JamRoomModal isOpen={isJamOpen} onClose={() => setIsJamOpen(false)} />
+      {isJamOpen && (
+        <Suspense fallback={null}>
+          <JamRoomModal isOpen={isJamOpen} onClose={() => setIsJamOpen(false)} />
+        </Suspense>
+      )}
     </header>
   );
 });

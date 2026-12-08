@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
+import { GlassConfirmDialog } from './GlassConfirmDialog';
 import { usePlayerStore } from '../../stores/playerStore';
 import { StorageService } from '../../services/storageService';
 import { useShallow } from 'zustand/react/shallow';
@@ -62,6 +63,7 @@ export const UserProfileModal: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'profile' | 'performance' | 'auth'>('profile');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [isConfirmingAccountDelete, setIsConfirmingAccountDelete] = useState(false);
 
   // Form states for login/register
   const [usernameInput, setUsernameInput] = useState('');
@@ -210,8 +212,12 @@ export const UserProfileModal: React.FC = () => {
     }
   };
 
-  const handleDeleteAccount = async () => {
-    if (!window.confirm('¿Estás seguro de que deseas eliminar tu cuenta permanentemente?')) return;
+  const handleDeleteAccount = () => {
+    setIsConfirmingAccountDelete(true);
+  };
+
+  const confirmDeleteAccount = async () => {
+    setIsConfirmingAccountDelete(false);
 
     const token = StorageService.getUserToken();
     if (!token) return;
@@ -724,6 +730,17 @@ export const UserProfileModal: React.FC = () => {
           </form>
         )}
       </div>
+
+      <GlassConfirmDialog
+        isOpen={isConfirmingAccountDelete}
+        title="Eliminar cuenta"
+        description="¿Seguro que deseas eliminar tu cuenta permanentemente? Volverás al modo invitado."
+        confirmLabel="Eliminar cuenta"
+        cancelLabel="Cancelar"
+        danger
+        onCancel={() => setIsConfirmingAccountDelete(false)}
+        onConfirm={() => void confirmDeleteAccount()}
+      />
     </StudioModal>
   );
 };

@@ -1,5 +1,15 @@
 import type { EqualizerBand, FrequencyData, ReverbPreset, MasteringLimiterPreset, VocalMode } from '../types/audio';
 import { usePlayerStore } from '../stores/playerStore';
+import {
+  cacheLoudness,
+  computeNormalizationGain,
+  getCachedLoudness,
+  getStoredLoudnessMode,
+  measureBufferLoudnessLufs,
+  setStoredLoudnessMode,
+  type LoudnessMeasurement,
+  type LoudnessNormMode,
+} from './loudnessNormalizationService';
 import { proceduralAudio } from '../config/demoTracks';
 
 export const DEFAULT_EQ_BANDS: EqualizerBand[] = [
@@ -20,6 +30,10 @@ export class AudioEngine {
 
   public audioContext: AudioContext | null = null;
   public masterGain: GainNode | null = null;
+  private loudnessGain: GainNode | null = null;
+  private loudnessMode: LoudnessNormMode = getStoredLoudnessMode();
+  private lastLoudnessMeasurement: LoudnessMeasurement | null = null;
+  private lastAppliedLoudnessDb = 0;
   public analyser: AnalyserNode | null = null;
   /** Analizadores L y R dedicados para Vector-Scope / Goniómetro Lissajous */
   public analyserL: AnalyserNode | null = null;
@@ -438,9 +452,12 @@ export class AudioEngine {
           this.wetGain.connect(this.masterGain);
         }
 
-        // Master Limiting Dynamics Compressor -> Destination
+        // Loudness Normalization Gain (EBU R128 / LUFS) -> Master Limiting Dynamics Compressor -> Destination
+        this.loudnessGain = this.audioContext.createGain();
+        this.loudnessGain.gain.setValueAtTime(1, this.audioContext.currentTime);
         this.masteringCompressor = this.audioContext.createDynamicsCompressor();
-        this.masterGain.connect(this.masteringCompressor);
+        this.masterGain.connect(this.loudnessGain);
+        this.loudnessGain.connect(this.masteringCompressor);
         this.masteringCompressor.connect(this.audioContext.destination);
         this.setMasteringPreset(this.currentMasteringPreset);
 
@@ -659,8 +676,59 @@ export class AudioEngine {
 
     this.listeners.stateChange.forEach((cb) => cb(true));
 
+    // Normalización perceptual LUFS por pista (sin bloquear arranque)
+    try {
+      const key = `${fileName}::${Math.round(decoded.duration)}`;
+      const measurement = getCachedLoudness(key) ?? measureBufferLoudnessLufs(decoded);
+      cacheLoudness(key, measurement);
+      this.lastLoudnessMeasurement = measurement;
+      this.applyLoudnessGain();
+    } catch {
+      // ignorar si falla el análisis
+    }
+
     console.log(`[AudioEngine] Loaded buffer: "${fileName}", duration=${decoded.duration.toFixed(2)}s`);
     return decoded.duration;
+  }
+
+  public getLoudnessNormMode(): LoudnessNormMode {
+    return this.loudnessMode;
+  }
+
+  public setLoudnessNormMode(mode: LoudnessNormMode): void {
+    this.loudnessMode = mode;
+    setStoredLoudnessMode(mode);
+    this.applyLoudnessGain();
+  }
+
+  public getLoudnessStats(): {
+    mode: LoudnessNormMode;
+    measuredLufs: number | null;
+    appliedGainDb: number;
+  } {
+    return {
+      mode: this.loudnessMode,
+      measuredLufs: this.lastLoudnessMeasurement?.integratedLufs ?? null,
+      appliedGainDb: this.lastAppliedLoudnessDb,
+    };
+  }
+
+  private applyLoudnessGain(): void {
+    if (!this.loudnessGain || !this.audioContext) return;
+    const now = this.audioContext.currentTime;
+    if (this.loudnessMode === 'off' || !this.lastLoudnessMeasurement) {
+      this.lastAppliedLoudnessDb = 0;
+      this.loudnessGain.gain.cancelScheduledValues(now);
+      this.loudnessGain.gain.setTargetAtTime(1, now, 0.08);
+      return;
+    }
+    const { gainLinear, gainDb } = computeNormalizationGain(
+      this.lastLoudnessMeasurement,
+      this.loudnessMode
+    );
+    this.lastAppliedLoudnessDb = gainDb;
+    this.loudnessGain.gain.cancelScheduledValues(now);
+    this.loudnessGain.gain.setTargetAtTime(gainLinear, now, 0.08);
   }
 
   private _startBufferFrom(offset: number): void {
@@ -892,6 +960,8 @@ export class AudioEngine {
     }
     this._stopProcedural();
     this.unloadBuffer();
+    this.lastLoudnessMeasurement = null;
+    this.applyLoudnessGain();
     this.disableMicrophone();
     this.disableSystemCapture();
 

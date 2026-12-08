@@ -76,7 +76,7 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
             onDragEnd={handleDockDragEnd}
             onMouseEnter={() => setIsDockHovered(true)}
             onMouseLeave={() => setIsDockHovered(false)}
-            className="w-[clamp(304px,86vw,720px)] px-4 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome liquify-refract rounded-[26px] group/capsule select-none relative overflow-visible touch-pan-x"
+            className="w-[min(94vw,720px)] max-w-full px-3 sm:px-4 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome liquify-refract rounded-[26px] group/capsule select-none relative overflow-visible touch-pan-x"
             style={{
               borderTopColor: 'rgba(255, 255, 255, 0.30)',
               borderRightColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',

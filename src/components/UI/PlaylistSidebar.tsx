@@ -114,7 +114,7 @@ export const PlaylistSidebar: React.FC = () => {
     }))
   );
 
-  const { loadFile, loadYouTubeTrack, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
+  const { loadFile, loadAudioFiles, loadYouTubeTrack, playRadioStation, playTrack, playSavedTrack, error: playbackError } = useAudioPlayerActions();
   const {
     isSpotifyConnected,
     spotifyQueue,
@@ -414,11 +414,7 @@ export const PlaylistSidebar: React.FC = () => {
     dragCounterRef.current = 0;
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      Array.from(files).forEach((file) => {
-        if (file.type.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(file.name)) {
-          loadFile(file);
-        }
-      });
+      void loadAudioFiles(Array.from(files));
     }
   };
 
@@ -434,8 +430,13 @@ export const PlaylistSidebar: React.FC = () => {
   // Search Filtering
   const filterQuery = debouncedSearch.trim().toLowerCase();
 
+  const offlineIdSet = useMemo(() => new Set(offlineTracks.map((o) => o.id)), [offlineTracks]);
+
   const filteredQueue = useMemo(() => {
     let list = showSpotifyQueue ? liveSpotifyTracks : queue;
+    if (offlineOnly) {
+      list = list.filter((t) => Boolean(t.file) || t.sourceType === 'local' || offlineIdSet.has(t.id));
+    }
     if (filterQuery) {
       list = list.filter(
         (t) =>
@@ -448,7 +449,7 @@ export const PlaylistSidebar: React.FC = () => {
       list = camelotWheelService.filterTracksByEnergy(list, energyFilter, currentTrack);
     }
     return list;
-  }, [showSpotifyQueue, liveSpotifyTracks, queue, filterQuery, energyFilter, currentTrack]);
+  }, [showSpotifyQueue, liveSpotifyTracks, queue, offlineOnly, offlineIdSet, filterQuery, energyFilter, currentTrack]);
 
   const [autoplayEnabled, setAutoplayEnabled] = useState(() => infiniteRadioService.isEnabled());
   const [isLoadingRadioMix, setIsLoadingRadioMix] = useState(false);
@@ -577,7 +578,7 @@ export const PlaylistSidebar: React.FC = () => {
                 <span>Importar</span>
                 <input
                   type="file"
-                  accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac"
+                  accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac,.lrc"
                   multiple
                   onChange={handleLocalFilePick}
                   className="hidden"

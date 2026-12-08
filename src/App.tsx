@@ -21,6 +21,7 @@ import { useChameleonPalette } from './hooks/useChameleonPalette';
 import { installAdaptiveQuality } from './services/adaptiveQualityService';
 import { installAdGuard } from './services/adGuardService';
 import { ambientLightsService } from './services/ambientLightsService';
+import { readPendingDeepLinkFromLocation } from './services/deepLinkService';
 import { WebGLContextHandler } from './components/3D/WebGLContextHandler';
 import { AmbientGlowLayer } from './components/Effects/AmbientGlowLayer';
 import { CausticsOverlay } from './components/Effects/CausticsOverlay';
@@ -98,9 +99,9 @@ const NextSongGlassCard = safeLazy(() => import('./components/Player/NextSongGla
 const StandbyClockOverlay = safeLazy(() => import('./components/Player/StandbyClockOverlay'), 'StandbyClockOverlay');
 
 export const App: React.FC = () => {
-  const { loadAudioFiles } = useAudioPlayerActions();
+  const { loadAudioFiles, loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
   const error = usePlayerStore((s) => s.audioError);
-  useSpotifyPlayer();
+  const { playUri: spotifyPlayUri, isSpotifyConnected: isSpotifyLinked } = useSpotifyPlayer();
   useAnalytics();
   useAutoPalette();
   const chameleonPalette = useChameleonPalette();
@@ -175,7 +176,26 @@ export const App: React.FC = () => {
     !isSidebarOpen;
   const activeMood = getStudioMood(studioMood);
 
-  // Paleta de comandos global (Ctrl+K / Cmd+K)
+  // Paleta de comandos global (Ctrl+K / Cmd+K) y deep links de arranque (?open=, ?v=, ?spotify_uri=)
+  const deepLinkHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || typeof window === 'undefined') return;
+    const link = readPendingDeepLinkFromLocation(window.location.search);
+    if (!link) return;
+    deepLinkHandledRef.current = true;
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    if (link.source === 'youtube' && link.kind === 'video') {
+      void loadYouTubeTrack(link.id);
+    } else if (link.source === 'youtube' && link.kind === 'playlist') {
+      void loadYouTubePlaylist(link.id, 'Playlist de YouTube', 'YouTube');
+    } else if (link.source === 'spotify' && isSpotifyLinked) {
+      if (link.kind === 'track') void spotifyPlayUri(link.uri);
+      else void spotifyPlayUri(link.uri, link.uri);
+    }
+  }, [loadYouTubeTrack, loadYouTubePlaylist, spotifyPlayUri, isSpotifyLinked]);
+
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;

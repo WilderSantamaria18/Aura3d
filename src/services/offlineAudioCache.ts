@@ -1,4 +1,5 @@
 import type { Track } from '../types/audio';
+import { streamingPrefsService } from './streamingPrefsService';
 
 const DB_NAME = 'aura3d_offline_audio_v1';
 const STORE_NAME = 'tracks';
@@ -79,6 +80,99 @@ export const offlineAudioCache = {
     } catch {
       return false;
     }
+  },
+
+  async hasTrack(id: string): Promise<boolean> {
+    if (!id) return false;
+    try {
+      const db = await openDb();
+      const exists = await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getKey(id);
+        req.onsuccess = () => resolve(Boolean(req.result));
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return exists;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Descarga/cachea en lote pistas locales o streams directos deduplicando por ID
+   * (una canción en dos playlists nunca se guarda dos veces) y respetando Solo Wi-Fi.
+   */
+  async cacheTracksBatch(
+    tracks: Track[],
+    options: {
+      ignoreWifiCheck?: boolean;
+      onProgress?: (done: number, total: number, skipped: number) => void;
+      signal?: AbortSignal;
+    } = {}
+  ): Promise<{ saved: number; skipped: number; failed: number; blockedReason?: string }> {
+    if (!options.ignoreWifiCheck) {
+      const check = streamingPrefsService.canDownloadNow();
+      if (!check.allowed) {
+        return { saved: 0, skipped: 0, failed: 0, blockedReason: check.reason };
+      }
+    }
+
+    const seen = new Set<string>();
+    const unique: Track[] = [];
+    for (const t of tracks) {
+      const key = t.youtubeId ? `yt_${t.youtubeId}` : t.id;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      unique.push(t);
+    }
+
+    let saved = 0;
+    let skipped = 0;
+    let failed = 0;
+    const total = unique.length;
+
+    for (let i = 0; i < unique.length; i++) {
+      if (options.signal?.aborted) break;
+      const track = unique[i];
+      const already = await this.hasTrack(track.id);
+      if (already) {
+        skipped += 1;
+        options.onProgress?.(i + 1, total, skipped);
+        continue;
+      }
+
+      if (track.file) {
+        const ok = await this.saveTrackFile(track, track.file);
+        if (ok) saved += 1;
+        else failed += 1;
+      } else if (track.youtubeId) {
+        try {
+          const res = await fetch(`/api/youtube/stream?v=${encodeURIComponent(track.youtubeId)}`, {
+            signal: options.signal,
+          });
+          if (res.ok) {
+            const blob = await res.blob();
+            const file = new File([blob], `${track.title}.webm`, {
+              type: blob.type || 'audio/webm',
+            });
+            const ok = await this.saveTrackFile(track, file);
+            if (ok) saved += 1;
+            else failed += 1;
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      } else {
+        skipped += 1;
+      }
+
+      options.onProgress?.(i + 1, total, skipped);
+    }
+
+    return { saved, skipped, failed };
   },
 
   async listTracks(): Promise<OfflineTrackMeta[]> {

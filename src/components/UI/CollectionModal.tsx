@@ -30,6 +30,8 @@ import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offline
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
 import { EmptyState } from '../Common/EmptyState';
+import { VirtualTrackList } from '../Common/VirtualTrackList';
+import { streamingPrefsService } from '../../services/streamingPrefsService';
 import type { Track } from '../../types/audio';
 
 type CollectionTab = 'history' | 'favorites' | 'playlists' | 'radio';
@@ -89,7 +91,14 @@ const CollectionModalContent: React.FC = () => {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [batchOfflineState, setBatchOfflineState] = useState<{
+    running: boolean;
+    done: number;
+    total: number;
+    note: string | null;
+  }>({ running: false, done: 0, total: 0, note: null });
   const importInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const unsubHist = playbackHistoryService.subscribe(() => {
@@ -234,6 +243,45 @@ const CollectionModalContent: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleBatchCachePlaylist = async (tracks: Track[]) => {
+    if (batchOfflineState.running || tracks.length === 0) return;
+    const guard = streamingPrefsService.canDownloadNow();
+    if (!guard.allowed) {
+      setBatchOfflineState({
+        running: false,
+        done: 0,
+        total: tracks.length,
+        note: guard.reason || 'Descarga bloqueada por política de red.',
+      });
+      return;
+    }
+    const cacheable = tracks.filter((t) => Boolean(t.file || t.youtubeId));
+    if (cacheable.length === 0) {
+      setBatchOfflineState({
+        running: false,
+        done: 0,
+        total: 0,
+        note: 'Esta lista no contiene pistas locales ni de YouTube descargables.',
+      });
+      return;
+    }
+    setBatchOfflineState({ running: true, done: 0, total: cacheable.length, note: null });
+    const summary = await offlineAudioCache.cacheTracksBatch(cacheable, {
+      onProgress: (done, total) => {
+        setBatchOfflineState((prev) => ({ ...prev, done, total }));
+      },
+    });
+    const note = summary.blockedReason
+      ? summary.blockedReason
+      : `Guardadas ${summary.saved}, omitidas ${summary.skipped}${summary.failed > 0 ? `, fallidas ${summary.failed}` : ''}.`;
+    setBatchOfflineState({
+      running: false,
+      done: summary.saved + summary.skipped,
+      total: cacheable.length,
+      note,
+    });
+  };
+
   const isFav = (id: string) => favorites.some((f) => f.id === id);
 
   if (!isCollectionOpen) return null;
@@ -321,7 +369,10 @@ const CollectionModalContent: React.FC = () => {
         </div>
 
         {/* Contenido */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 liquid-glass-scrollbar">
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 liquid-glass-scrollbar"
+        >
           {/* TAB 1: RECIENTES (50) */}
           {activeTab === 'history' && (
             <>
@@ -380,20 +431,24 @@ const CollectionModalContent: React.FC = () => {
                   description="Pulsa el corazón en cualquier canción para guardarla aquí."
                 />
               ) : (
-                filteredFavorites.map((track) => {
-                  const active = currentTrack?.id === track.id;
-                  return (
-                    <TrackItem
-                      key={`col_fav_${track.id}`}
-                      track={track}
-                      isActive={active}
-                      isPlaying={isPlaying && active}
-                      isFavorite={true}
-                      onPlay={() => handleSmartPlayTrack(track)}
-                      onToggleFavorite={toggleFavorite}
-                    />
-                  );
-                })
+                <VirtualTrackList
+                  items={filteredFavorites}
+                  scrollContainerRef={scrollContainerRef}
+                  getKey={(track) => `col_fav_${track.id}`}
+                  renderItem={(track) => {
+                    const active = currentTrack?.id === track.id;
+                    return (
+                      <TrackItem
+                        track={track}
+                        isActive={active}
+                        isPlaying={isPlaying && active}
+                        isFavorite={true}
+                        onPlay={() => handleSmartPlayTrack(track)}
+                        onToggleFavorite={toggleFavorite}
+                      />
+                    );
+                  }}
+                />
               )}
             </>
           )}
@@ -548,16 +603,43 @@ const CollectionModalContent: React.FC = () => {
                 </>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedPlaylistId(null)}
-                      className="text-xs text-white/75 hover:text-white flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        setSelectedPlaylistId(null);
+                        setBatchOfflineState({ running: false, done: 0, total: 0, note: null });
+                      }}
+                      className="text-xs text-white/75 hover:text-white flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <ChevronLeft className="w-4 h-4" /> Volver a listas
                     </button>
-                    <span className="text-sm font-aesthetic text-white truncate">{activePlaylist?.name}</span>
+                    <span className="text-sm font-aesthetic text-white truncate min-w-0">
+                      {activePlaylist?.name}
+                    </span>
+                    {activePlaylist && activePlaylist.tracks.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={batchOfflineState.running}
+                        onClick={() => void handleBatchCachePlaylist(activePlaylist.tracks)}
+                        className="h-7 px-2.5 rounded-full ios-glass-tile border border-white/[0.12] text-[10.5px] font-medium text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                        title="Guardar todas las pistas compatibles para escuchar sin conexión"
+                      >
+                        <HardDrive className="w-3 h-3" />
+                        <span className="font-mono tabular-nums">
+                          {batchOfflineState.running
+                            ? `${batchOfflineState.done}/${batchOfflineState.total}`
+                            : 'Offline'}
+                        </span>
+                      </button>
+                    )}
                   </div>
+
+                  {batchOfflineState.note && (
+                    <p className="font-editorial-serif italic text-[12.5px] text-white/70 px-3 py-1.5 rounded-[14px] bg-white/[0.04] border border-white/[0.08]">
+                      {batchOfflineState.note}
+                    </p>
+                  )}
 
                   {currentTrack && activePlaylist && (
                     <button
@@ -570,24 +652,28 @@ const CollectionModalContent: React.FC = () => {
                   )}
 
                   {activePlaylist && activePlaylist.tracks.length > 0 ? (
-                    activePlaylist.tracks.map((t, idx) => {
-                      const active = currentTrack?.id === t.id;
-                      return (
-                        <TrackItem
-                          key={`pl_item_${t.id}_${idx}`}
-                          track={t}
-                          isActive={active}
-                          isPlaying={isPlaying && active}
-                          isFavorite={isFav(t.id)}
-                          onPlay={() => {
-                            activePlaylist.tracks.forEach((tr) => addToQueue(tr));
-                            handleSmartPlayTrack(t);
-                          }}
-                          onToggleFavorite={toggleFavorite}
-                          onRemove={() => removeFromPlaylist(activePlaylist.id, t.id)}
-                        />
-                      );
-                    })
+                    <VirtualTrackList
+                      items={activePlaylist.tracks}
+                      scrollContainerRef={scrollContainerRef}
+                      getKey={(t, idx) => `pl_item_${t.id}_${idx}`}
+                      renderItem={(t) => {
+                        const active = currentTrack?.id === t.id;
+                        return (
+                          <TrackItem
+                            track={t}
+                            isActive={active}
+                            isPlaying={isPlaying && active}
+                            isFavorite={isFav(t.id)}
+                            onPlay={() => {
+                              activePlaylist.tracks.forEach((tr) => addToQueue(tr));
+                              handleSmartPlayTrack(t);
+                            }}
+                            onToggleFavorite={toggleFavorite}
+                            onRemove={() => removeFromPlaylist(activePlaylist.id, t.id)}
+                          />
+                        );
+                      }}
+                    />
                   ) : (
                     <p className="text-center py-8 text-xs text-white/45">Esta lista está vacía.</p>
                   )}

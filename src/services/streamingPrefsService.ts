@@ -3,23 +3,27 @@ export type StreamingQualityMode = 'auto' | 'high' | 'saver';
 export interface StreamingPrefs {
   qualityMode: StreamingQualityMode;
   offlineOnly: boolean;
+  wifiOnlyDownloads: boolean;
 }
 
 const STORAGE_KEY = 'aura3d_streaming_prefs_v1';
 
 function loadPrefs(): StreamingPrefs {
-  if (typeof window === 'undefined') return { qualityMode: 'auto', offlineOnly: false };
+  if (typeof window === 'undefined') {
+    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { qualityMode: 'auto', offlineOnly: false };
+    if (!raw) return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
     const parsed = JSON.parse(raw) as Partial<StreamingPrefs>;
     const q = parsed.qualityMode;
     return {
       qualityMode: q === 'high' || q === 'saver' || q === 'auto' ? q : 'auto',
       offlineOnly: Boolean(parsed.offlineOnly),
+      wifiOnlyDownloads: parsed.wifiOnlyDownloads !== false,
     };
   } catch {
-    return { qualityMode: 'auto', offlineOnly: false };
+    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
   }
 }
 
@@ -51,6 +55,30 @@ export const streamingPrefsService = {
   setOfflineOnly(offlineOnly: boolean): StreamingPrefs {
     save({ ...current, offlineOnly });
     return { ...current };
+  },
+
+  setWifiOnlyDownloads(wifiOnlyDownloads: boolean): StreamingPrefs {
+    save({ ...current, wifiOnlyDownloads });
+    return { ...current };
+  },
+
+  /** Comprueba si las descargas offline están permitidas según red / ahorro de datos (estilo Square). */
+  canDownloadNow(): { allowed: boolean; reason?: string } {
+    if (typeof navigator === 'undefined') return { allowed: true };
+    if (navigator.onLine === false) {
+      return { allowed: false, reason: 'Sin conexión a internet.' };
+    }
+    if (!current.wifiOnlyDownloads) return { allowed: true };
+    const conn = (navigator as Navigator & {
+      connection?: { type?: string; effectiveType?: string; saveData?: boolean };
+    }).connection;
+    if (conn?.saveData) {
+      return { allowed: false, reason: 'Ahorro de datos activo en el dispositivo.' };
+    }
+    if (conn?.type === 'cellular') {
+      return { allowed: false, reason: 'Solo descargas por Wi-Fi activado.' };
+    }
+    return { allowed: true };
   },
 
   subscribe(fn: () => void): () => void {

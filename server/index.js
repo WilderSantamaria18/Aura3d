@@ -12,6 +12,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import ytdl from '@distube/ytdl-core';
 import wallpapersRouter from './routes/wallpapers.js';
+import lyricsRouter, { pruneLyricsCaches } from './routes/lyricsRoutes.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -546,221 +547,8 @@ app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) =
   res.json({ suggestions });
 });
 
-// ── Lyrics: lossless.wtf word-synced + Live Translation (estilo Lelonio/Square) ──
-const losslessLyricsCache = new Map();
-const translateLyricsCache = new Map();
-
-function parseTtmlTimestampToSec(raw) {
-  if (!raw || typeof raw !== 'string') return 0;
-  const s = raw.trim();
-  if (s.endsWith('s')) return parseFloat(s.slice(0, -1)) || 0;
-  const parts = s.split(':').map((p) => parseFloat(p));
-  if (parts.some((n) => Number.isNaN(n))) return 0;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 0;
-}
-
-function formatLrcTag(sec) {
-  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const m = Math.floor(safe / 60).toString().padStart(2, '0');
-  const s = (safe % 60).toFixed(2).padStart(5, '0');
-  return `${m}:${s}`;
-}
-
-function convertTtmlToEnhancedLrc(ttml) {
-  if (typeof ttml !== 'string' || !ttml.includes('<p')) return null;
-  const decodeXml = (str) =>
-    str
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&apos;|&#39;/g, "'");
-  const lines = [];
-  const pRegex = /<p\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/p>/gi;
-  let match;
-  while ((match = pRegex.exec(ttml)) !== null) {
-    const lineStart = parseTtmlTimestampToSec(match[1]);
-    const inner = match[2];
-    const spanRegex = /<span\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)<\/span>/gi;
-    const words = [];
-    let sm;
-    while ((sm = spanRegex.exec(inner)) !== null) {
-      const wStart = parseTtmlTimestampToSec(sm[1]);
-      const wText = decodeXml(sm[2].replace(/<[^>]+>/g, '')).trim();
-      if (wText) words.push(`<${formatLrcTag(wStart)}>${wText}`);
-    }
-    if (words.length > 0) {
-      lines.push(`[${formatLrcTag(lineStart)}] ${words.join(' ')}`);
-    } else {
-      const plain = decodeXml(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
-      if (plain) lines.push(`[${formatLrcTag(lineStart)}] ${plain}`);
-    }
-  }
-  return lines.length > 0 ? lines.join('\n') : null;
-}
-
-function cleanTrackTitleForLyrics(raw) {
-  let s = String(raw || '').trim();
-  if (!s) return '';
-  // Portado de Lelonio/Square TrackTitle.kt: limpia ruido de vídeo, remasters, feat y ediciones
-  s = s.replace(/\s*\((?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|explicit|clean)[^)]*\)/gi, '');
-  s = s.replace(/\s*\[(?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|remaster[^\]]*|explicit|clean)[^\]]*\]/gi, '');
-  s = s.replace(/\s*\((?:feat\.?|ft\.?|featuring|with)\s+[^)]+\)/gi, '');
-  s = s.replace(/\s*[-–—]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live(?:\s+at\s+.*)?|radio\s+edit|deluxe(?:\s+edition)?|single\s+version|album\s+version|explicit|clean).*$/i, '');
-  return s.replace(/\s+/g, ' ').trim();
-}
-
-app.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
-  const rawArtist = (req.query.artist || '').toString().trim();
-  const rawTitle = (req.query.title || '').toString().trim();
-  const rawAlbum = (req.query.album || '').toString().trim();
-  const durationNum = Number(req.query.duration);
-  const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
-
-  const title = cleanTrackTitleForLyrics(rawTitle) || rawTitle;
-  const artist = rawArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || rawArtist;
-  if (!title) return res.status(400).json({ error: 'title requerido' });
-
-  const key = `${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
-  const cached = losslessLyricsCache.get(key);
-  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
-    return res.json(cached.payload);
-  }
-
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
-    try {
-      let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
-
-      // 1. BetterLyrics TTML primero cuando tenemos duración fiable (palabra-por-palabra estilo Lelonio/Square)
-      try {
-        const blParams = new URLSearchParams({ s: title, a: artist });
-        if (durationSec > 0) blParams.set('d', String(durationSec));
-        if (rawAlbum) blParams.set('al', rawAlbum);
-        const blUrl = `https://lyrics-api.boidu.dev/getLyrics?${blParams.toString()}`;
-        const blRes = await fetch(blUrl, {
-          headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
-          signal: ctrl.signal,
-        });
-        if (blRes.ok) {
-          const blData = await blRes.json();
-          if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
-            const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
-            if (enhancedLrc) {
-              payload = {
-                syncedLyrics: enhancedLrc,
-                plainLyrics: null,
-                source: 'betterlyrics-ttml',
-              };
-            }
-          }
-        }
-      } catch {
-        /* fallback a lossless.wtf */
-      }
-
-      // 2. Respaldo lossless.wtf si BetterLyrics no devolvió TTML sincronizado
-      if (!payload.syncedLyrics) {
-        try {
-          const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
-          const r = await fetch(url, {
-            headers: { 'User-Agent': 'Aura3D/2.0' },
-            signal: ctrl.signal,
-          });
-          if (r.ok) {
-            const data = await r.json();
-            const synced =
-              typeof data?.syncedLyrics === 'string'
-                ? data.syncedLyrics
-                : typeof data?.lrc === 'string'
-                  ? data.lrc
-                  : null;
-            const plain =
-              typeof data?.plainLyrics === 'string'
-                ? data.plainLyrics
-                : typeof data?.lyrics === 'string'
-                  ? data.lyrics
-                  : null;
-            if (synced || plain) {
-              payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
-            }
-          }
-        } catch {
-          /* ignorar */
-        }
-      }
-
-      if (losslessLyricsCache.size >= 200) {
-        const oldest = losslessLyricsCache.keys().next().value;
-        if (oldest) losslessLyricsCache.delete(oldest);
-      }
-      losslessLyricsCache.set(key, { ts: Date.now(), payload });
-      return res.json(payload);
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return res.json({ syncedLyrics: null, plainLyrics: null, source: 'none' });
-  }
-});
-
-app.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => {
-  try {
-    const lines = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, 120) : [];
-    const target = ((req.body?.target || 'es').toString().trim().toLowerCase().slice(0, 5)) || 'es';
-    if (lines.length === 0) return res.json({ translations: [] });
-
-    const cleanLines = lines.map((l) => (typeof l === 'string' ? l.trim() : ''));
-    const cacheKey = `${target}::${cleanLines.join('\n').slice(0, 500)}::${cleanLines.length}`;
-    const cached = translateLyricsCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
-      return res.json({ translations: cached.translations });
-    }
-
-    // Batch en bloques de ~25 líneas separados por marcador seguro para mantener alineación 1:1
-    const chunkSize = 25;
-    const translatedAll = [];
-    for (let i = 0; i < cleanLines.length; i += chunkSize) {
-      const chunk = cleanLines.slice(i, i + chunkSize);
-      const joined = chunk.map((line) => (line ? line : '·')).join('\n');
-      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(joined)}`;
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5000);
-      try {
-        const r = await fetch(url, { signal: ctrl.signal });
-        if (!r.ok) {
-          translatedAll.push(...chunk.map(() => ''));
-          continue;
-        }
-        const raw = await r.json();
-        const combined = Array.isArray(raw?.[0])
-          ? raw[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('')
-          : '';
-        const parts = combined.split('\n');
-        for (let j = 0; j < chunk.length; j++) {
-          const tLine = (parts[j] || '').trim();
-          translatedAll.push(tLine === '·' ? '' : tLine);
-        }
-      } catch {
-        translatedAll.push(...chunk.map(() => ''));
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    if (translateLyricsCache.size >= 150) {
-      const oldest = translateLyricsCache.keys().next().value;
-      if (oldest) translateLyricsCache.delete(oldest);
-    }
-    translateLyricsCache.set(cacheKey, { ts: Date.now(), translations: translatedAll });
-    return res.json({ translations: translatedAll });
-  } catch {
-    return res.status(500).json({ translations: [] });
-  }
-});
+// ── Lyrics: AMLL TTML + BetterLyrics TTML + lossless.wtf + NetEase + Live Translation ──
+app.use(lyricsRouter);
 
 // ── Descubrimiento real vía YouTube Music InnerTube WEB_REMIX (arquitectura Lelonio/Square) ──
 const ytDiscoverCache = new Map();
@@ -4694,7 +4482,7 @@ setInterval(() => {
   pruneMap(ytArtistBrowseCache, 15 * 60 * 1000);
   pruneMap(ytAlbumSearchCache, 15 * 60 * 1000);
   pruneMap(ytDiscoverCache, 30 * 60 * 1000);
-  pruneMap(losslessLyricsCache, 30 * 60 * 1000);
+  pruneLyricsCaches();
 }, 10 * 60 * 1000).unref();
 
 // Start Server

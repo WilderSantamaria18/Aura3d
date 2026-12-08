@@ -3,7 +3,20 @@ import { initReactI18next } from 'react-i18next';
 import es from './locales/es.json';
 import en from './locales/en.json';
 
-export type SupportedLocale = 'es' | 'en' | 'pt' | 'fr' | 'de' | 'it' | 'ja' | 'ko';
+export type SupportedLocale =
+  | 'es'
+  | 'en'
+  | 'pt'
+  | 'fr'
+  | 'de'
+  | 'it'
+  | 'ja'
+  | 'ko'
+  | 'ru'
+  | 'tr'
+  | 'hi'
+  | 'vi'
+  | 'zh';
 
 export const SUPPORTED_LANGUAGES: ReadonlyArray<{ id: SupportedLocale; label: string; native: string }> = [
   { id: 'es', label: 'ES', native: 'Español' },
@@ -14,6 +27,11 @@ export const SUPPORTED_LANGUAGES: ReadonlyArray<{ id: SupportedLocale; label: st
   { id: 'it', label: 'IT', native: 'Italiano' },
   { id: 'ja', label: 'JA', native: '日本語' },
   { id: 'ko', label: 'KO', native: '한국어' },
+  { id: 'ru', label: 'RU', native: 'Русский' },
+  { id: 'tr', label: 'TR', native: 'Türkçe' },
+  { id: 'hi', label: 'HI', native: 'हिन्दी' },
+  { id: 'vi', label: 'VI', native: 'Tiếng Việt' },
+  { id: 'zh', label: 'ZH', native: '简体中文' },
 ];
 
 const STORAGE_KEY = 'aura3d_locale';
@@ -40,6 +58,11 @@ i18n.use(initReactI18next).init({
     it: { translation: { ...es, controls: { ...es.controls, play: 'Riproduci', pause: 'Pausa' } } },
     ja: { translation: { ...en, controls: { ...en.controls, play: '再生', pause: '一時停止' } } },
     ko: { translation: { ...en, controls: { ...en.controls, play: '재생', pause: '일시정지' } } },
+    ru: { translation: { ...en, controls: { ...en.controls, play: 'Воспроизвести', pause: 'Пауза' } } },
+    tr: { translation: { ...en, controls: { ...en.controls, play: 'Oynat', pause: 'Duraklat' } } },
+    hi: { translation: { ...en, controls: { ...en.controls, play: 'चलाएँ', pause: 'रोकें' } } },
+    vi: { translation: { ...en, controls: { ...en.controls, play: 'Phát', pause: 'Tạm dừng' } } },
+    zh: { translation: { ...en, controls: { ...en.controls, play: '播放', pause: '暂停' } } },
   },
   lng: getInitialLanguage(),
   fallbackLng: 'es',

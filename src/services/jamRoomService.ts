@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import { usePlayerStore } from '../stores/playerStore';
 
 export interface JamSyncState {
@@ -47,9 +47,10 @@ function getBackendUrl(): string {
   );
 }
 
-function ensureSocket(): Socket {
+async function ensureSocket(): Promise<Socket> {
   if (socket && socket.connected) return socket;
   if (!socket) {
+    const { io } = await import('socket.io-client');
     socket = io(getBackendUrl(), {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
@@ -170,9 +171,9 @@ export const jamRoomService = {
     return () => listeners.delete(fn);
   },
 
-  createRoom(): Promise<JamRoomSnapshot> {
+  async createRoom(): Promise<JamRoomSnapshot> {
+    const s = await ensureSocket();
     return new Promise((resolve) => {
-      const s = ensureSocket();
       const initial = buildLocalState();
       s.emit(
         'jam:create',
@@ -197,16 +198,15 @@ export const jamRoomService = {
     });
   },
 
-  joinRoom(code: string): Promise<JamRoomSnapshot> {
+  async joinRoom(code: string): Promise<JamRoomSnapshot> {
+    const clean = code.trim().toUpperCase();
+    if (!clean) {
+      snapshot = { ...snapshot, error: 'Ingresa un código de sala' };
+      notify();
+      return this.getSnapshot();
+    }
+    const s = await ensureSocket();
     return new Promise((resolve) => {
-      const clean = code.trim().toUpperCase();
-      if (!clean) {
-        snapshot = { ...snapshot, error: 'Ingresa un código de sala' };
-        notify();
-        resolve(this.getSnapshot());
-        return;
-      }
-      const s = ensureSocket();
       s.emit(
         'jam:join',
         clean,

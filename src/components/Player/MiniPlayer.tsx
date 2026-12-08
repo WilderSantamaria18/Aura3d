@@ -8,6 +8,7 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { fetchRelatedTracks, type YouTubeSearchResult } from '../../services/youtubeDiscovery';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_SPRING } from '../../motion/iosSprings';
+import { parseMediaDeepLink } from '../../services/deepLinkService';
 import type { Track } from '../../types/audio';
 
 const YouTubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -146,35 +147,27 @@ export const MiniPlayer: React.FC = () => {
     const q = searchQuery.trim();
 
     // Detección instantánea de enlaces directos (YouTube / YouTube Music / Spotify) estilo Square
-    if (/^https?:\/\//i.test(q) || q.startsWith('spotify:')) {
-      const ytVideoMatch = q.match(/(?:youtube\.com\/watch\?.*v=|youtu\.be\/|music\.youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/);
-      const ytPlaylistMatch = q.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-      const spTrackMatch = q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/|spotify:track:)([a-zA-Z0-9]{22})/);
-      const spContextMatch = q.match(/(?:open\.spotify\.com\/(?:intl-[a-z]+\/)?(album|playlist)\/|spotify:(album|playlist):)([a-zA-Z0-9]{22})/);
-
-      if (ytVideoMatch?.[1]) {
-        const videoId = ytVideoMatch[1];
+    const deepLink = parseMediaDeepLink(q);
+    if (deepLink) {
+      if (deepLink.source === 'youtube' && deepLink.kind === 'video') {
         setSearchQuery('');
-        void loadYouTubeTrack(videoId).then(() => setMiniPlayerOpen(false));
+        void loadYouTubeTrack(deepLink.id).then(() => setMiniPlayerOpen(false));
         return;
       }
-      if (ytPlaylistMatch?.[1]) {
-        const listId = ytPlaylistMatch[1];
+      if (deepLink.source === 'youtube' && deepLink.kind === 'playlist') {
         setSearchQuery('');
-        void loadYouTubePlaylist(listId, 'Playlist de YouTube', 'YouTube').then(() => setMiniPlayerOpen(false));
+        void loadYouTubePlaylist(deepLink.id, 'Playlist de YouTube', 'YouTube').then(() =>
+          setMiniPlayerOpen(false)
+        );
         return;
       }
-      if (spTrackMatch?.[1] && isSpotifyConnected) {
-        const uri = `spotify:track:${spTrackMatch[1]}`;
+      if (deepLink.source === 'spotify' && isSpotifyConnected) {
         setSearchQuery('');
-        void playUri(uri).then(() => setMiniPlayerOpen(false));
-        return;
-      }
-      if (spContextMatch?.[3] && isSpotifyConnected) {
-        const kind = spContextMatch[1] || spContextMatch[2];
-        const uri = `spotify:${kind}:${spContextMatch[3]}`;
-        setSearchQuery('');
-        void playUri(uri, uri).then(() => setMiniPlayerOpen(false));
+        if (deepLink.kind === 'track') {
+          void playUri(deepLink.uri).then(() => setMiniPlayerOpen(false));
+        } else {
+          void playUri(deepLink.uri, deepLink.uri).then(() => setMiniPlayerOpen(false));
+        }
         return;
       }
     }
