@@ -16,6 +16,8 @@ const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'no
  *  música sin un bucle de 60 fps: setState solo ocurre cuando cambia el índice. */
 const ACTIVE_LINE_INTERVAL_MS = 60;
 
+export type LyricsProviderPreference = 'auto' | 'betterlyrics' | 'kugou' | 'netease' | 'lrclib';
+
 export interface UseLyricsResult {
   lyricsData: EnhancedLyricsData;
   status: LyricsStatus;
@@ -29,6 +31,12 @@ export interface UseLyricsResult {
   hasCustomLyrics: boolean;
   /** Crédito opcional («Sincronizado por…») si la letra es personalizada. */
   customCredit: string | null;
+  /** Etiqueta del proveedor que entregó la letra actual (AMLL, BetterLyrics, KuGou, NetEase, LRCLIB, Local). */
+  lyricsSource: string | null;
+  /** Proveedor preferido seleccionado por el usuario (por defecto `auto`). */
+  preferredProvider: LyricsProviderPreference;
+  /** Cambia al siguiente proveedor de letras y vuelve a consultar al instante. */
+  cycleLyricsProvider: () => void;
   loadLrcFile: (file: File) => void;
   setLyricsData: (data: EnhancedLyricsData) => void;
   /** Vuelve a consultar ignorando la caché (y el estado negativo). */
@@ -42,6 +50,8 @@ export const useLyrics = (): UseLyricsResult => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [hasCustomLyrics, setHasCustomLyrics] = useState(false);
   const [customCredit, setCustomCredit] = useState<string | null>(null);
+  const [lyricsSource, setLyricsSource] = useState<string | null>(null);
+  const [preferredProvider, setPreferredProvider] = useState<LyricsProviderPreference>('auto');
   const [reloadToken, setReloadToken] = useState(0);
   const [customSyncVersion, setCustomSyncVersion] = useState(0);
   const requestIdRef = useRef(0);
@@ -99,6 +109,7 @@ export const useLyrics = (): UseLyricsResult => {
       setStatusMessage(null);
       setHasCustomLyrics(true);
       setCustomCredit(customSync.credit ?? null);
+      setLyricsSource('Personalizada');
       return;
     }
 
@@ -110,6 +121,7 @@ export const useLyrics = (): UseLyricsResult => {
       setLyricsData(parseEnhancedLRC(lrcContent));
       setStatus('loaded');
       setStatusMessage(null);
+      setLyricsSource('Local');
       return;
     }
 
@@ -136,10 +148,11 @@ export const useLyrics = (): UseLyricsResult => {
 
     // 2. Caché en memoria: la misma canción no vuelve a consultar LRCLIB en la sesión.
     const cached = lyricsPipeline.cached(metadata);
-    if (cached && reloadToken === 0) {
+    if (cached && reloadToken === 0 && preferredProvider === 'auto') {
       setLyricsData(cached);
       setStatus('loaded');
       setStatusMessage(null);
+      setLyricsSource('LRCLIB');
       return;
     }
 
@@ -155,9 +168,10 @@ export const useLyrics = (): UseLyricsResult => {
       .then(async (result) => {
         if (isStale()) return; // respuesta de una canción anterior: se descarta
 
-        // Mejora estilo Lelonio/Square: consultar lossless.wtf para letras palabra-por-palabra
+        // Mejora estilo Lelonio/Square: consultar backend modular (AMLL / BetterLyrics / lossless / NetEase / KuGou)
         if (
-          (result.status !== 'loaded' || !result.data.isWordSynced) &&
+          preferredProvider !== 'lrclib' &&
+          (preferredProvider !== 'auto' || result.status !== 'loaded' || !result.data.isWordSynced) &&
           metadata.title
         ) {
           try {
@@ -170,6 +184,9 @@ export const useLyrics = (): UseLyricsResult => {
               artist: metadata.artist || '',
               title: metadata.title,
             });
+            if (preferredProvider !== 'auto') {
+              llParams.set('provider', preferredProvider);
+            }
             if (metadata.durationTrusted && metadata.duration && metadata.duration > 10) {
               llParams.set('duration', String(Math.round(metadata.duration)));
             }
@@ -184,7 +201,7 @@ export const useLyrics = (): UseLyricsResult => {
               { signal: controller.signal }
             );
             if (llRes.ok && !isStale()) {
-              const llData = (await llRes.json()) as { syncedLyrics?: string | null };
+              const llData = (await llRes.json()) as { syncedLyrics?: string | null; source?: string };
               if (llData?.syncedLyrics) {
                 const parsed = parseEnhancedLRC(llData.syncedLyrics);
                 const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
@@ -196,11 +213,22 @@ export const useLyrics = (): UseLyricsResult => {
                 if (
                   parsed.lines.length > 0 &&
                   durationCompatible &&
-                  (parsed.isWordSynced || !result.data.synced || result.status !== 'loaded')
+                  (preferredProvider !== 'auto' || parsed.isWordSynced || !result.data.synced || result.status !== 'loaded')
                 ) {
+                  const srcLabel =
+                    llData.source === 'amll-ttml'
+                      ? 'AMLL'
+                      : llData.source === 'betterlyrics-ttml'
+                        ? 'BetterLyrics'
+                        : llData.source === 'kugou-krc'
+                          ? 'KuGou'
+                          : llData.source === 'netease-lrc'
+                            ? 'NetEase'
+                            : 'Lossless';
                   setLyricsData(parsed);
                   setStatus('loaded');
                   setStatusMessage(null);
+                  setLyricsSource(srcLabel);
                   return;
                 }
               }
@@ -226,6 +254,7 @@ export const useLyrics = (): UseLyricsResult => {
               setLyricsData(parsedEmbedded);
               setStatus('loaded');
               setStatusMessage(null);
+              setLyricsSource('Local');
               return;
             }
           }
@@ -246,6 +275,7 @@ export const useLyrics = (): UseLyricsResult => {
             setLyricsData(ytCaptions);
             setStatus('loaded');
             setStatusMessage(null);
+            setLyricsSource('YouTube');
             return;
           }
         }
@@ -253,6 +283,7 @@ export const useLyrics = (): UseLyricsResult => {
         setLyricsData(result.data);
         setStatus(result.status);
         setStatusMessage(result.message ?? null);
+        setLyricsSource(result.status === 'loaded' ? 'LRCLIB' : null);
       })
       .catch((error: unknown) => {
         if (isAbort(error) || isStale()) return; // cancelada por cambio de canción
@@ -264,7 +295,13 @@ export const useLyrics = (): UseLyricsResult => {
     return () => {
       controller.abort();
     };
-  }, [lookupKey, reloadToken, customSyncVersion]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
+  }, [lookupKey, reloadToken, customSyncVersion, preferredProvider]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
+
+  const cycleLyricsProvider = useCallback(() => {
+    const order: LyricsProviderPreference[] = ['auto', 'betterlyrics', 'kugou', 'netease', 'lrclib'];
+    setPreferredProvider((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+    setReloadToken((token) => token + 1);
+  }, []);
 
   const retry = useCallback(() => {
     // `reloadToken > 0` fuerza la consulta en el efecto (ignora caché positiva y negativa).
@@ -322,6 +359,9 @@ export const useLyrics = (): UseLyricsResult => {
     metadata,
     hasCustomLyrics,
     customCredit,
+    lyricsSource,
+    preferredProvider,
+    cycleLyricsProvider,
     loadLrcFile,
     setLyricsData,
     retry,

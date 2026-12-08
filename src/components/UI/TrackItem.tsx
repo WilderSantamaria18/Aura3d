@@ -1,7 +1,9 @@
 import React from 'react';
-import { Heart, ListPlus, Trash2, Music, Loader2 } from 'lucide-react';
+import { Heart, ListPlus, MoreHorizontal, Trash2, Music, Loader2 } from 'lucide-react';
 import type { Track } from '../../types/audio';
 import { triggerVisualShockwave } from './VisualFeedbackRipple';
+import { openTrackActionSheet } from '../../services/trackCreditsService';
+import { episodeProgressService } from '../../services/episodeProgressService';
 
 interface TrackItemProps {
   track: Track;
@@ -44,6 +46,11 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       ? 'RADIO'
       : 'FLAC');
 
+  const resumeRatio =
+    !isActive && episodeProgressService.isLongTrack(track.duration)
+      ? episodeProgressService.getProgressRatio(track.id)
+      : 0;
+
   return (
     <div
       className={`track-item-glass cv-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
@@ -51,6 +58,10 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       }`}
       onClick={() => {
         if (!isLoading) onPlay();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openTrackActionSheet(track);
       }}
       role="button"
       tabIndex={0}
@@ -141,6 +152,18 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
             {formatDuration(track.duration)}
           </span>
         </div>
+
+        {resumeRatio > 0 && (
+          <div
+            className="mt-1.5 h-[3px] w-full max-w-[140px] rounded-full bg-white/[0.1] overflow-hidden"
+            title={`Progreso guardado: ${Math.round(resumeRatio * 100)}%`}
+          >
+            <div
+              className="h-full rounded-full bg-white/80"
+              style={{ width: `${Math.max(4, Math.round(resumeRatio * 100))}%` }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Quick Action Buttons (always softly visible on touch/mobile, full on hover) */}
@@ -195,6 +218,20 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
             <ListPlus className="w-4 h-4" />
           </button>
         )}
+
+        {/* Menú unificado de pista (Reproducir siguiente, Radio, Créditos, Video/Audio, Offline) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            openTrackActionSheet(track);
+          }}
+          className="p-2 rounded-full hover:bg-white/15 text-white/60 hover:text-white transition-colors cursor-pointer"
+          title="Más opciones de pista"
+          aria-label={`Más opciones para ${track.title}`}
+        >
+          <MoreHorizontal className="w-4 h-4" />
+        </button>
 
         {/* Remove from Queue / Playlist */}
         {onRemove && (

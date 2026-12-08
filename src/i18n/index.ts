@@ -2,6 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import es from './locales/es.json';
 import en from './locales/en.json';
+import { EXTRA_LOCALE_RESOURCES } from './locales/extraLocales';
 
 export type SupportedLocale =
   | 'es'
@@ -52,17 +53,17 @@ i18n.use(initReactI18next).init({
   resources: {
     es: { translation: es },
     en: { translation: en },
-    pt: { translation: { ...es, controls: { ...es.controls, play: 'Iniciar reprodução', pause: 'Pausar' } } },
-    fr: { translation: { ...en, controls: { ...en.controls, play: 'Lire', pause: 'Pause' } } },
-    de: { translation: { ...en, controls: { ...en.controls, play: 'Abspielen', pause: 'Pause' } } },
-    it: { translation: { ...es, controls: { ...es.controls, play: 'Riproduci', pause: 'Pausa' } } },
-    ja: { translation: { ...en, controls: { ...en.controls, play: '再生', pause: '一時停止' } } },
-    ko: { translation: { ...en, controls: { ...en.controls, play: '재생', pause: '일시정지' } } },
-    ru: { translation: { ...en, controls: { ...en.controls, play: 'Воспроизвести', pause: 'Пауза' } } },
-    tr: { translation: { ...en, controls: { ...en.controls, play: 'Oynat', pause: 'Duraklat' } } },
-    hi: { translation: { ...en, controls: { ...en.controls, play: 'चलाएँ', pause: 'रोकें' } } },
-    vi: { translation: { ...en, controls: { ...en.controls, play: 'Phát', pause: 'Tạm dừng' } } },
-    zh: { translation: { ...en, controls: { ...en.controls, play: '播放', pause: '暂停' } } },
+    pt: { translation: EXTRA_LOCALE_RESOURCES.pt },
+    fr: { translation: EXTRA_LOCALE_RESOURCES.fr },
+    de: { translation: EXTRA_LOCALE_RESOURCES.de },
+    it: { translation: EXTRA_LOCALE_RESOURCES.it },
+    ja: { translation: EXTRA_LOCALE_RESOURCES.ja },
+    ko: { translation: EXTRA_LOCALE_RESOURCES.ko },
+    ru: { translation: EXTRA_LOCALE_RESOURCES.ru },
+    tr: { translation: EXTRA_LOCALE_RESOURCES.tr },
+    hi: { translation: EXTRA_LOCALE_RESOURCES.hi },
+    vi: { translation: EXTRA_LOCALE_RESOURCES.vi },
+    zh: { translation: EXTRA_LOCALE_RESOURCES.zh },
   },
   lng: getInitialLanguage(),
   fallbackLng: 'es',
@@ -70,6 +71,11 @@ i18n.use(initReactI18next).init({
     escapeValue: false, // React already escapes XSS
   },
 });
+
+export const getCurrentLocale = (): SupportedLocale => {
+  const cur = (i18n.language || 'es').slice(0, 2).toLowerCase();
+  return VALID_LOCALES.has(cur) ? (cur as SupportedLocale) : 'es';
+};
 
 export const changeLanguage = (lang: SupportedLocale) => {
   i18n.changeLanguage(lang);

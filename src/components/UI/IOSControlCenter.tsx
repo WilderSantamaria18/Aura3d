@@ -40,6 +40,10 @@ import {
   getAppCacheStats,
   type AppCacheStats,
 } from '../../services/appCleanupService';
+import {
+  collectDiagnosticsSnapshot,
+  formatDiagnosticsReport,
+} from '../../services/diagnosticsReportService';
 import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
@@ -131,6 +135,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [cacheStats, setCacheStats] = useState<AppCacheStats | null>(null);
   const [isCleaningCache, setIsCleaningCache] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
+  const [diagNotice, setDiagNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (tab !== 'system') return;
@@ -950,6 +955,62 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                 {cleanupNotice && (
                   <p className="text-[11px] font-medium text-white/75 text-center pt-0.5">
                     {cleanupNotice}
+                  </p>
+                )}
+              </div>
+
+              {/* Diagnóstico técnico exportable (sin secretos ni tokens) */}
+              <div className="liquify-card rounded-[20px] p-3.5 border border-white/[0.09] space-y-2.5">
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Gauge className="w-3.5 h-3.5 text-white/75" />
+                    Reporte de Diagnóstico
+                  </span>
+                  <p className="text-[11px] text-white/50 mt-0.5">
+                    Estado de audio, latencia, caché offline y red (sin datos privados)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const snap = await collectDiagnosticsSnapshot();
+                      const text = formatDiagnosticsReport(snap);
+                      try {
+                        await navigator.clipboard.writeText(text);
+                        setDiagNotice('Reporte copiado al portapapeles.');
+                      } catch {
+                        setDiagNotice('No se pudo copiar; usa Descargar .txt.');
+                      }
+                    }}
+                    className="flex-1 h-9 rounded-full ios-glass-tile text-xs font-semibold text-white/90 hover:text-white transition-all cursor-pointer"
+                  >
+                    Copiar reporte
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const snap = await collectDiagnosticsSnapshot();
+                      const text = formatDiagnosticsReport(snap);
+                      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `Aura3D_Diagnostics_${new Date().toISOString().slice(0, 10)}.txt`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      URL.revokeObjectURL(url);
+                      setDiagNotice('Archivo .txt descargado.');
+                    }}
+                    className="h-9 px-3.5 rounded-full bg-white/[0.06] border border-white/[0.10] text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/[0.12] transition-all cursor-pointer shrink-0"
+                  >
+                    Descargar .txt
+                  </button>
+                </div>
+                {diagNotice && (
+                  <p className="text-[11px] font-editorial-serif italic text-white/70 text-center">
+                    {diagNotice}
                   </p>
                 )}
               </div>

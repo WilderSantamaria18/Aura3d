@@ -7,6 +7,8 @@ import {
   FolderPlus,
   HardDrive,
   Heart,
+  LayoutGrid,
+  List,
   ListMusic,
   Play,
   Plus,
@@ -67,6 +69,7 @@ const CollectionModalContent: React.FC = () => {
     addToPlaylist,
     removeFromPlaylist,
     addToQueue,
+    playNext,
   } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
@@ -78,6 +81,7 @@ const CollectionModalContent: React.FC = () => {
       addToPlaylist: s.addToPlaylist,
       removeFromPlaylist: s.removeFromPlaylist,
       addToQueue: s.addToQueue,
+      playNext: s.playNext,
     }))
   );
 
@@ -89,6 +93,8 @@ const CollectionModalContent: React.FC = () => {
   const [historyEntries, setHistoryEntries] = useState<PlaybackHistoryEntry[]>(() => playbackHistoryService.getAll());
   const [offlineTracks, setOfflineTracks] = useState<OfflineTrackMeta[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [playlistSort, setPlaylistSort] = useState<'recent' | 'alpha' | 'tracks'>('recent');
+  const [playlistView, setPlaylistView] = useState<'grid' | 'list'>('grid');
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [batchOfflineState, setBatchOfflineState] = useState<{
@@ -171,6 +177,23 @@ const CollectionModalContent: React.FC = () => {
     () => playlists.find((p) => p.id === selectedPlaylistId) || null,
     [playlists, selectedPlaylistId]
   );
+
+  const sortedPlaylists = useMemo(() => {
+    const filtered = !q
+      ? playlists
+      : playlists.filter(
+          (pl) =>
+            pl.name.toLowerCase().includes(q) ||
+            pl.tracks.some((t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q))
+        );
+    const copy = [...filtered];
+    if (playlistSort === 'alpha') {
+      copy.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    } else if (playlistSort === 'tracks') {
+      copy.sort((a, b) => b.tracks.length - a.tracks.length);
+    }
+    return copy;
+  }, [playlists, playlistSort, q]);
 
   const handlePlayOfflineTrack = async (id: string) => {
     const cached = await offlineAudioCache.getTrackFile(id);
@@ -410,6 +433,7 @@ const CollectionModalContent: React.FC = () => {
                         isFavorite={isFav(t.id)}
                         onPlay={() => handleSmartPlayTrack(t)}
                         onToggleFavorite={toggleFavorite}
+                        onPlayNext={playNext}
                       />
                       <span className="absolute top-2 right-11 text-[9.5px] font-mono text-white/40 pointer-events-none">
                         {formatRelativeTime(entry.playedAt)}
@@ -445,6 +469,7 @@ const CollectionModalContent: React.FC = () => {
                         isFavorite={true}
                         onPlay={() => handleSmartPlayTrack(track)}
                         onToggleFavorite={toggleFavorite}
+                        onPlayNext={playNext}
                       />
                     );
                   }}
@@ -462,7 +487,36 @@ const CollectionModalContent: React.FC = () => {
                     <span className="text-[11px] font-mono uppercase tracking-wider text-white/50">
                       Listas Locales ({playlists.length})
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {playlists.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlaylistSort((prev) =>
+                              prev === 'recent' ? 'alpha' : prev === 'alpha' ? 'tracks' : 'recent'
+                            )
+                          }
+                          className="h-7 px-2.5 rounded-full ios-glass-tile border border-white/[0.1] text-[10px] font-mono uppercase text-white/75 hover:text-white cursor-pointer"
+                          title="Cambiar orden de listas"
+                        >
+                          {playlistSort === 'recent' ? 'Recientes' : playlistSort === 'alpha' ? 'A–Z' : '+ Pistas'}
+                        </button>
+                      )}
+                      {playlists.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPlaylistView((v) => (v === 'grid' ? 'list' : 'grid'))}
+                          className="p-1.5 rounded-full text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                          title={playlistView === 'grid' ? 'Cambiar a vista lista' : 'Cambiar a cuadrícula'}
+                          aria-label={playlistView === 'grid' ? 'Vista lista' : 'Vista cuadrícula'}
+                        >
+                          {playlistView === 'grid' ? (
+                            <List className="w-3.5 h-3.5" />
+                          ) : (
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
                       {playlists.length > 0 && (
                         <button
                           type="button"
@@ -531,28 +585,62 @@ const CollectionModalContent: React.FC = () => {
                       description="Guarda mezclas de YouTube, Spotify y archivos locales en un solo lugar."
                     />
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          onClick={() => setSelectedPlaylistId(pl.id)}
-                          className="track-item-glass p-3.5 flex items-center justify-between text-left cursor-pointer group"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-xl bg-white/[0.08] flex items-center justify-center text-white/70 shrink-0">
-                              <ListMusic className="w-4 h-4" />
+                    <div
+                      className={
+                        playlistView === 'grid'
+                          ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                          : 'flex flex-col gap-1.5'
+                      }
+                    >
+                      {sortedPlaylists.map((pl) => {
+                        const covers = Array.from(
+                          new Set(pl.tracks.map((t) => t.coverUrl).filter((u): u is string => Boolean(u)))
+                        ).slice(0, 4);
+                        return (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            onClick={() => setSelectedPlaylistId(pl.id)}
+                            className="track-item-glass p-3 flex items-center justify-between text-left cursor-pointer group gap-2"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-xl overflow-hidden bg-white/[0.08] border border-white/[0.1] flex items-center justify-center text-white/70 shrink-0">
+                                {covers.length >= 4 ? (
+                                  <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
+                                    {covers.map((src, i) => (
+                                      <img
+                                        key={`${pl.id}_cov_${i}`}
+                                        src={src}
+                                        alt=""
+                                        loading="lazy"
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ))}
+                                  </div>
+                                ) : covers.length >= 1 ? (
+                                  <img
+                                    src={covers[0]}
+                                    alt=""
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ListMusic className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-white truncate">{pl.name}</p>
+                                <p className="text-[11px] font-mono tabular-nums text-white/50">
+                                  {pl.tracks.length} {pl.tracks.length === 1 ? 'pista' : 'pistas'}
+                                </p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-white truncate">{pl.name}</p>
-                              <p className="text-[11px] font-mono text-white/50">
-                                {pl.tracks.length} {pl.tracks.length === 1 ? 'pista' : 'pistas'}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="text-[10px] font-mono text-white/45 group-hover:text-white">Abrir →</span>
-                        </button>
-                      ))}
+                            <span className="text-[10px] font-mono text-white/45 group-hover:text-white shrink-0">
+                              Abrir →
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -669,6 +757,7 @@ const CollectionModalContent: React.FC = () => {
                               handleSmartPlayTrack(t);
                             }}
                             onToggleFavorite={toggleFavorite}
+                            onPlayNext={playNext}
                             onRemove={() => removeFromPlaylist(activePlaylist.id, t.id)}
                           />
                         );

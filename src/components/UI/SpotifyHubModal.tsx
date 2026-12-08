@@ -1710,6 +1710,7 @@ const SpotifyHubContent: React.FC = () => {
                                 );
                               }}
                               onToggleFavorite={toggleFavorite}
+                              onPlayNext={(t) => usePlayerStore.getState().playNext(t)}
                             />
                           </div>
                         );

@@ -131,6 +131,9 @@ export interface PlayerState {
   isAudioUnlocked: boolean;
   repeatMode: 'off' | 'all' | 'one';
   isShuffled: boolean;
+  shuffleMode: 'off' | 'on' | 'smart';
+  setShuffleMode: (mode: 'off' | 'on' | 'smart') => void;
+  interleaveSmartPicks: (picks: Track[]) => number;
   shuffleHistory: number[];
   crossfadeDuration: number;
   isCrossfadeActive: boolean;

@@ -9,6 +9,7 @@ import { fetchRelatedTracks, type YouTubeSearchResult } from '../../services/you
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { parseMediaDeepLink } from '../../services/deepLinkService';
+import { searchHistoryService } from '../../services/searchHistoryService';
 import type { Track } from '../../types/audio';
 
 const YouTubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -16,28 +17,6 @@ const YouTubeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }
     <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
   </svg>
 );
-
-const RECENT_SEARCHES_KEY = 'aura3d_recent_searches_v1';
-
-function readRecentSearches(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string').slice(0, 10) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecentSearches(items: string[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(items.slice(0, 10)));
-  } catch {
-    /* ignorar */
-  }
-}
 
 const formatTime = (secs: number) => {
   if (!secs || Number.isNaN(secs) || !Number.isFinite(secs)) return '0:00';
@@ -100,7 +79,8 @@ export const MiniPlayer: React.FC = () => {
   const [searchSource, setSearchSource] = useState<'youtube' | 'spotify' | 'lyrics'>('youtube');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<'video' | 'playlist'>('video');
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => searchHistoryService.getAll());
+  useEffect(() => searchHistoryService.subscribe(() => setRecentSearches(searchHistoryService.getAll())), []);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [spotifyResults, setSpotifyResults] = useState<Track[]>([]);
   const [isSearchingSpotify, setIsSearchingSpotify] = useState(false);
@@ -111,26 +91,15 @@ export const MiniPlayer: React.FC = () => {
   const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
 
   const pushRecentSearch = useCallback((term: string) => {
-    const clean = term.trim();
-    if (clean.length < 2) return;
-    setRecentSearches((prev) => {
-      const next = [clean, ...prev.filter((s) => s.toLowerCase() !== clean.toLowerCase())].slice(0, 10);
-      saveRecentSearches(next);
-      return next;
-    });
+    searchHistoryService.add(term);
   }, []);
 
   const removeRecentSearch = useCallback((term: string) => {
-    setRecentSearches((prev) => {
-      const next = prev.filter((s) => s !== term);
-      saveRecentSearches(next);
-      return next;
-    });
+    searchHistoryService.remove(term);
   }, []);
 
   const clearRecentSearches = useCallback(() => {
-    setRecentSearches([]);
-    saveRecentSearches([]);
+    searchHistoryService.clear();
   }, []);
 
   const searchInputRef = useRef<HTMLInputElement>(null);

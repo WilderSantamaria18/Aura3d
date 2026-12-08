@@ -715,11 +715,37 @@ const EqualizerModalContent: React.FC = () => {
   const [loudnessNormMode, setLoudnessNormMode] = useState<LoudnessNormMode>(() =>
     AudioEngine.getInstance().getLoudnessNormMode()
   );
+  const [karaokeDial, setKaraokeDial] = useState<number>(() =>
+    Math.round(AudioEngine.getInstance().getVocalSuppression() * 100)
+  );
+  const [reverbMixPct, setReverbMixPct] = useState<number>(() =>
+    Math.round(AudioEngine.getInstance().getReverbMix() * 100)
+  );
   const loudnessStats = AudioEngine.getInstance().getLoudnessStats();
 
   const handleLoudnessNormChange = (mode: LoudnessNormMode) => {
     setLoudnessNormMode(mode);
     AudioEngine.getInstance().setLoudnessNormMode(mode);
+  };
+
+  const handleKaraokeDialChange = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    setKaraokeDial(clamped);
+    AudioEngine.getInstance().setVocalSuppression(clamped / 100);
+    if (clamped === 0 && vocalMode === 'karaoke') {
+      setVocalMode('off');
+    } else if (clamped > 4 && vocalMode !== 'karaoke') {
+      setVocalMode('karaoke');
+    }
+  };
+
+  const handleReverbMixChange = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    setReverbMixPct(clamped);
+    if (reverbPreset === 'off' && clamped > 0) {
+      setReverbPreset('studio');
+    }
+    AudioEngine.getInstance().setReverbMix(clamped / 100);
   };
 
   const isExternalRemoteSource = Boolean(
@@ -1144,6 +1170,23 @@ const EqualizerModalContent: React.FC = () => {
                   </button>
                 </div>
 
+                <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-white/65">
+                    <span>Dial Karaoke (reducción vocal continua)</span>
+                    <span className="font-mono tabular-nums text-white">{karaokeDial}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={karaokeDial}
+                    onChange={(e) => handleKaraokeDialChange(Number(e.target.value))}
+                    aria-label="Nivel continuo de reducción vocal Karaoke"
+                    className="w-full h-1.5 cursor-pointer"
+                  />
+                </div>
+
                 {is8DAudioActive && (
                   <div className="pt-2 border-t border-white/[0.06] space-y-1">
                     <div className="flex justify-between text-[11px] text-white/65">
@@ -1226,7 +1269,20 @@ const EqualizerModalContent: React.FC = () => {
                       <button
                         key={space.id}
                         type="button"
-                        onClick={() => setReverbPreset(space.id)}
+                        onClick={() => {
+                          setReverbPreset(space.id);
+                          setReverbMixPct(
+                            space.id === 'off'
+                              ? 0
+                              : space.id === 'studio'
+                                ? 28
+                                : space.id === 'club'
+                                  ? 46
+                                  : space.id === 'concert'
+                                    ? 62
+                                    : 78
+                          );
+                        }}
                         className={`h-8 px-3 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
                           reverbPreset === space.id
                             ? 'ios-pill-active text-[#05080f] font-bold border-transparent'
@@ -1237,6 +1293,24 @@ const EqualizerModalContent: React.FC = () => {
                       </button>
                     ))}
                   </div>
+                  {reverbPreset !== 'off' && (
+                    <div className="pt-1.5 border-t border-white/[0.06] space-y-1">
+                      <div className="flex items-center justify-between text-[10.5px] text-white/60">
+                        <span>Mezcla Wet / Dry</span>
+                        <span className="font-mono tabular-nums text-white">{reverbMixPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={2}
+                        value={reverbMixPct}
+                        onChange={(e) => handleReverbMixChange(Number(e.target.value))}
+                        aria-label="Mezcla Wet/Dry de Reverb"
+                        className="w-full h-1.5 cursor-pointer"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">

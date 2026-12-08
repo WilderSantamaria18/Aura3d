@@ -72,6 +72,8 @@ export class AudioEngine {
   private wetGain: GainNode | null = null;
   private convolver: ConvolverNode | null = null;
   private currentReverb: ReverbPreset = 'off';
+  private reverbMix = 0.45;
+  private vocalSuppression = 0;
   private reverbBuffers: Map<string, AudioBuffer> = new Map();
 
   private loadedAudioBuffer: AudioBuffer | null = null;
@@ -1496,6 +1498,27 @@ export class AudioEngine {
     return impulse;
   }
 
+  private getDefaultReverbMixForPreset(preset: ReverbPreset): number {
+    if (preset === 'studio') return 0.28;
+    if (preset === 'club') return 0.46;
+    if (preset === 'concert') return 0.62;
+    if (preset === 'cathedral') return 0.78;
+    return 0;
+  }
+
+  public setReverbMix(mix: number): void {
+    const safe = Math.max(0, Math.min(1, mix));
+    this.reverbMix = safe;
+    if (!this.dryGain || !this.wetGain || !this.audioContext || this.currentReverb === 'off') return;
+    const now = this.audioContext.currentTime;
+    this.dryGain.gain.setTargetAtTime(1.0 - safe * 0.42, now, 0.04);
+    this.wetGain.gain.setTargetAtTime(safe * 0.92, now, 0.04);
+  }
+
+  public getReverbMix(): number {
+    return this.reverbMix;
+  }
+
   public setReverbPreset(preset: ReverbPreset): void {
     this.currentReverb = preset;
     if (!this.convolver || !this.dryGain || !this.wetGain || !this.audioContext) return;
@@ -1503,32 +1526,21 @@ export class AudioEngine {
     const now = this.audioContext.currentTime;
 
     if (preset === 'off') {
-      this.dryGain.gain.setValueAtTime(1.0, now);
-      this.wetGain.gain.setValueAtTime(0.0, now);
+      this.dryGain.gain.setTargetAtTime(1.0, now, 0.04);
+      this.wetGain.gain.setTargetAtTime(0.0, now, 0.04);
       return;
     }
 
     let buffer = this.reverbBuffers.get(preset);
-    let dryLevel = 0.85;
-    let wetLevel = 0.35;
-
     if (!buffer) {
       if (preset === 'studio') {
         buffer = this.createImpulseResponse(0.5, 3.4, 0.35);
-        dryLevel = 0.94;
-        wetLevel = 0.24;
       } else if (preset === 'club') {
         buffer = this.createImpulseResponse(1.1, 2.4, 0.55);
-        dryLevel = 0.86;
-        wetLevel = 0.42;
       } else if (preset === 'concert') {
         buffer = this.createImpulseResponse(2.3, 1.8, 0.75);
-        dryLevel = 0.76;
-        wetLevel = 0.60;
       } else if (preset === 'cathedral') {
         buffer = this.createImpulseResponse(4.6, 1.2, 0.90);
-        dryLevel = 0.65;
-        wetLevel = 0.78;
       }
       if (buffer) {
         this.reverbBuffers.set(preset, buffer);
@@ -1537,8 +1549,9 @@ export class AudioEngine {
 
     if (buffer) {
       this.convolver.buffer = buffer;
-      this.dryGain.gain.setValueAtTime(dryLevel, now);
-      this.wetGain.gain.setValueAtTime(wetLevel, now);
+      this.reverbMix = this.getDefaultReverbMixForPreset(preset);
+      this.dryGain.gain.setTargetAtTime(1.0 - this.reverbMix * 0.42, now, 0.04);
+      this.wetGain.gain.setTargetAtTime(this.reverbMix * 0.92, now, 0.04);
     }
   }
 
@@ -1708,12 +1721,33 @@ export class AudioEngine {
   // ── Vocal Remover & Karaoke / Instrumental DSP ───────────────────────────
   public setVocalMode(mode: VocalMode): void {
     this.vocalMode = mode;
+    this.vocalSuppression = mode === 'karaoke' ? 1 : 0;
     if (!this.audioContext || !this.vocalBypassGain || !this.vocalKaraokeGain || !this.vocalAcappellaGain) return;
     const now = this.audioContext.currentTime;
     const tau = 0.05; // 50ms smooth crossfade
     this.vocalBypassGain.gain.setTargetAtTime(mode === 'off' ? 1.0 : 0.0, now, tau);
     this.vocalKaraokeGain.gain.setTargetAtTime(mode === 'karaoke' ? 1.0 : 0.0, now, tau);
     this.vocalAcappellaGain.gain.setTargetAtTime(mode === 'acappella' ? 1.25 : 0.0, now, tau);
+  }
+
+  /**
+   * Dial continuo de Karaoke (0 = voz original, 1 = supresión máxima de canal central).
+   * Inspirado en `KaraokeDial` / `CentreExtractor` de Square.
+   */
+  public setVocalSuppression(amount: number): void {
+    const safe = Math.max(0, Math.min(1, amount));
+    this.vocalSuppression = safe;
+    this.vocalMode = safe > 0.04 ? 'karaoke' : 'off';
+    if (!this.audioContext || !this.vocalBypassGain || !this.vocalKaraokeGain || !this.vocalAcappellaGain) return;
+    const now = this.audioContext.currentTime;
+    const tau = 0.04;
+    this.vocalBypassGain.gain.setTargetAtTime(1 - safe, now, tau);
+    this.vocalKaraokeGain.gain.setTargetAtTime(safe, now, tau);
+    this.vocalAcappellaGain.gain.setTargetAtTime(0, now, tau);
+  }
+
+  public getVocalSuppression(): number {
+    return this.vocalSuppression;
   }
 
   public getVocalMode(): VocalMode {

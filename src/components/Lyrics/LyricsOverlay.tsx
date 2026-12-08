@@ -48,7 +48,17 @@ export const LyricsOverlay: React.FC = () => {
   );
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
-  const { lyricsData, loadLrcFile, isLoading, status: lyricsStatus, statusMessage: lyricsStatusMessage, retry: retryLyrics } = useLyrics();
+  const {
+    lyricsData,
+    loadLrcFile,
+    isLoading,
+    status: lyricsStatus,
+    statusMessage: lyricsStatusMessage,
+    lyricsSource,
+    preferredProvider,
+    cycleLyricsProvider,
+    retry: retryLyrics,
+  } = useLyrics();
   const {
     seek,
     togglePlayPause: engineTogglePlayPause,
@@ -380,6 +390,9 @@ export const LyricsOverlay: React.FC = () => {
               isLoading={isLoading}
               lyricsStatus={lyricsStatus}
               lyricsStatusMessage={lyricsStatusMessage}
+              lyricsSource={lyricsSource}
+              preferredProvider={preferredProvider}
+              onCycleLyricsProvider={cycleLyricsProvider}
               onRetryLyrics={retryLyrics}
             />
           </motion.div>

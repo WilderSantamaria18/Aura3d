@@ -10,6 +10,7 @@
  */
 
 import express from 'express';
+import zlib from 'node:zlib';
 
 const router = express.Router();
 
@@ -185,11 +186,127 @@ async function fetchNetEaseLyrics(title, artist, durationSec, signal) {
   }
 }
 
+const KUGOU_XOR_KEY = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+
+/** Descifra un buffer KRC de KuGou (cabecera `krc1` + XOR 16 bytes + zlib). */
+export function decryptKugouKrc(rawBuf) {
+  if (!rawBuf || rawBuf.length <= 4) return null;
+  if (rawBuf.subarray(0, 4).toString('ascii') !== 'krc1') return null;
+  const xored = Buffer.allocUnsafe(rawBuf.length - 4);
+  for (let i = 0; i < xored.length; i++) {
+    xored[i] = rawBuf[i + 4] ^ KUGOU_XOR_KEY[i % KUGOU_XOR_KEY.length];
+  }
+  try {
+    return zlib.inflateSync(xored).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Convierte KRC de KuGou (`[start,len]<offset,len,0>text`) a Enhanced LRC palabra-por-palabra. */
+export function convertKrcToEnhancedLrc(krcText, title = '') {
+  if (!krcText || typeof krcText !== 'string') return null;
+  const parsedLines = [];
+  const lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  const wordRe = /<(\d+),(\d+),\d+>([^<]*)/g;
+
+  for (const rawLine of krcText.split(/\r?\n/)) {
+    const m = rawLine.trim().match(lineRe);
+    if (!m) continue;
+    const startMs = Number(m[1]);
+    const rest = m[3] || '';
+    const pieces = [];
+    let fullText = '';
+    for (const wm of rest.matchAll(wordRe)) {
+      const offsetMs = Number(wm[1]);
+      const chunk = wm[3] || '';
+      fullText += chunk;
+      if (chunk.trim()) {
+        pieces.push({ timeMs: startMs + offsetMs, text: chunk });
+      }
+    }
+    const cleanText = fullText.trim();
+    if (!cleanText) continue;
+    parsedLines.push({ startMs, text: cleanText, pieces });
+  }
+
+  const titleLower = (title || '').trim().toLowerCase();
+  const firstSungIdx = parsedLines.findIndex((line) => {
+    const t = line.text;
+    if (t.includes('：') || t.includes(':')) return false;
+    if (titleLower && t.toLowerCase().startsWith(titleLower) && t.includes(' - ')) return false;
+    return true;
+  });
+  const sung = firstSungIdx >= 0 ? parsedLines.slice(firstSungIdx) : [];
+  if (sung.length === 0) return null;
+
+  const out = sung.map((line) => {
+    const head = `[${formatLrcTag(line.startMs / 1000)}]`;
+    if (line.pieces.length > 1) {
+      const wordsStr = line.pieces
+        .map((p) => `<${formatLrcTag(p.timeMs / 1000)}>${p.text}`)
+        .join('');
+      return `${head}${wordsStr}`;
+    }
+    return `${head}${line.text}`;
+  });
+  return out.join('\n');
+}
+
+/** Consulta KuGou (letras KRC sincronizadas por palabra — portado de Square `KuGou.kt`). */
+async function fetchKuGouLyrics(title, artist, durationSec, signal) {
+  try {
+    const durationMs = durationSec > 10 ? durationSec * 1000 : 0;
+    const keyword = `${artist} - ${title}`.trim();
+    const searchUrl =
+      `https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=&keyword=${encodeURIComponent(keyword)}` +
+      (durationMs > 0 ? `&duration=${durationMs}` : '');
+    const searchRes = await fetch(searchUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+      signal,
+    });
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json();
+    const candidates = Array.isArray(searchData?.candidates) ? searchData.candidates : [];
+    const valid = candidates.filter((c) => {
+      if (!c?.id || !c?.accesskey) return false;
+      if (durationMs > 0 && Number.isFinite(Number(c.duration))) {
+        return Math.abs(Number(c.duration) - durationMs) <= 4500;
+      }
+      return true;
+    });
+    if (valid.length === 0) return null;
+    valid.sort((a, b) => {
+      if (durationMs <= 0) return 0;
+      return Math.abs(Number(a.duration || 0) - durationMs) - Math.abs(Number(b.duration || 0) - durationMs);
+    });
+    const best = valid[0];
+    const dlUrl = `https://lyrics.kugou.com/download?ver=1&client=pc&fmt=krc&charset=utf8&id=${encodeURIComponent(best.id)}&accesskey=${encodeURIComponent(best.accesskey)}`;
+    const dlRes = await fetch(dlUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+      signal,
+    });
+    if (!dlRes.ok) return null;
+    const dlJson = await dlRes.json();
+    if (!dlJson?.content) return null;
+    const decrypted = decryptKugouKrc(Buffer.from(dlJson.content, 'base64'));
+    const enhancedLrc = convertKrcToEnhancedLrc(decrypted, title);
+    return enhancedLrc ? { syncedLyrics: enhancedLrc, plainLyrics: null, source: 'kugou-krc' } : null;
+  } catch {
+    return null;
+  }
+}
+
 router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const rawArtist = (req.query.artist || '').toString().trim();
   const rawTitle = (req.query.title || '').toString().trim();
   const rawAlbum = (req.query.album || '').toString().trim();
   const rawSpotifyId = (req.query.spotifyId || '').toString().trim();
+  const rawProvider = (req.query.provider || 'auto').toString().trim().toLowerCase();
   const durationNum = Number(req.query.duration);
   const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
 
@@ -197,7 +314,7 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const artist = rawArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || rawArtist;
   if (!title && !rawSpotifyId) return res.status(400).json({ error: 'title requerido' });
 
-  const key = `${rawSpotifyId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
+  const key = `${rawProvider}::${rawSpotifyId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
   const cached = losslessLyricsCache.get(key);
   if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
     return res.json(cached.payload);
@@ -205,18 +322,19 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 6500);
+    const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
       let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
+      const allow = (name) => rawProvider === 'auto' || rawProvider === name;
 
       // 1. AMLL TTML DB (exacto por ID de Spotify → evita falsos positivos en remasters/live)
-      if (rawSpotifyId) {
+      if (allow('amll') && rawSpotifyId) {
         const amll = await fetchAmllTtml(rawSpotifyId, ctrl.signal);
         if (amll) payload = amll;
       }
 
       // 2. BetterLyrics TTML palabra-por-palabra
-      if (!payload.syncedLyrics && title) {
+      if (!payload.syncedLyrics && allow('betterlyrics') && title) {
         try {
           const blParams = new URLSearchParams({ s: title, a: artist });
           if (durationSec > 0) blParams.set('d', String(durationSec));
@@ -245,7 +363,7 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
       }
 
       // 3. lossless.wtf
-      if (!payload.syncedLyrics && title) {
+      if (!payload.syncedLyrics && allow('lossless') && title) {
         try {
           const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
           const r = await fetch(url, {
@@ -276,9 +394,15 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
       }
 
       // 4. NetEase Cloud Music (gran cobertura de J-Pop, K-Pop, C-Pop e indie global)
-      if (!payload.syncedLyrics && title) {
+      if (!payload.syncedLyrics && allow('netease') && title) {
         const netease = await fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal);
         if (netease) payload = netease;
+      }
+
+      // 5. KuGou KRC palabra-por-palabra (fuerte en música asiática y electrónica)
+      if (!payload.syncedLyrics && allow('kugou') && title) {
+        const kugou = await fetchKuGouLyrics(title, artist, durationSec, ctrl.signal);
+        if (kugou) payload = kugou;
       }
 
       if (losslessLyricsCache.size >= 250) {

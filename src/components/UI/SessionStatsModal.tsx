@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { RotateCcw, BarChart2, Download, Sparkles } from 'lucide-react';
+import React, { useMemo, useState, useEffect } from 'react';
+import { RotateCcw, BarChart2, Download, Sparkles, Calendar } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { sessionStatsService } from '../../services/sessionStatsService';
+import { playbackHistoryService } from '../../services/playbackHistoryService';
 import type { SessionStatsData } from '../../types/audio';
+import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
 
@@ -28,10 +30,68 @@ export const SessionStatsModal: React.FC = () => {
   );
   const [stats, setStats] = useState<SessionStatsData>(sessionStatsService.getStats());
   const [isExporting, setIsExporting] = useState(false);
+  const [activeTab, setActiveTab] = useState<'session' | 'monthly'>('session');
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   useEffect(() => {
-    return sessionStatsService.subscribe((s) => setStats(s));
+    const unsubStats = sessionStatsService.subscribe((s) => setStats(s));
+    const unsubHist = playbackHistoryService.subscribe(() => setHistoryVersion((v) => v + 1));
+    return () => {
+      unsubStats();
+      unsubHist();
+    };
   }, []);
+
+  const monthlyRecaps = useMemo(() => {
+    void historyVersion;
+    const all = playbackHistoryService.getAll();
+    const byMonth = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        plays: number;
+        totalSec: number;
+        artists: Map<string, number>;
+        tracks: Map<string, { title: string; artist: string; count: number }>;
+      }
+    >();
+
+    for (const entry of all) {
+      const dt = new Date(entry.playedAt || Date.now());
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      let bucket = byMonth.get(key);
+      if (!bucket) {
+        const label = dt.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+        bucket = {
+          key,
+          label: label.charAt(0).toUpperCase() + label.slice(1),
+          plays: 0,
+          totalSec: 0,
+          artists: new Map(),
+          tracks: new Map(),
+        };
+        byMonth.set(key, bucket);
+      }
+      bucket.plays += 1;
+      bucket.totalSec += entry.track.duration > 10 ? entry.track.duration : 210;
+      const mainArtist = (entry.track.artist || 'Desconocido').split(/[,&]/)[0]?.trim() || 'Desconocido';
+      bucket.artists.set(mainArtist, (bucket.artists.get(mainArtist) || 0) + 1);
+      const tKey = `${entry.track.title.toLowerCase()}::${mainArtist.toLowerCase()}`;
+      const existing = bucket.tracks.get(tKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        bucket.tracks.set(tKey, { title: entry.track.title, artist: mainArtist, count: 1 });
+      }
+    }
+
+    return Array.from(byMonth.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [historyVersion]);
+
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>('');
+  const activeMonthRecap =
+    monthlyRecaps.find((m) => m.key === selectedMonthKey) || monthlyRecaps[0] || null;
 
   if (!isSessionStatsOpen) return null;
 
@@ -168,6 +228,133 @@ export const SessionStatsModal: React.FC = () => {
       maxWidth="md"
     >
       <div className="space-y-5 text-white">
+        <IOSSegmentedControl
+          options={[
+            { id: 'session', label: 'Sesión actual' },
+            { id: 'monthly', label: 'Resumen mensual' },
+          ]}
+          value={activeTab}
+          onChange={setActiveTab}
+          layoutId="session-stats-tabs"
+          ariaLabel="Tipo de estadísticas de escucha"
+          className="w-full"
+        />
+
+        {activeTab === 'monthly' ? (
+          <div className="space-y-4">
+            {monthlyRecaps.length === 0 ? (
+              <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-6 text-center space-y-2">
+                <Calendar className="w-6 h-6 text-white/35 mx-auto" />
+                <p className="font-aesthetic text-sm text-white">Sin historial mensual todavía</p>
+                <p className="font-editorial-serif italic text-[13px] text-white/55">
+                  Escucha algunas canciones para construir tu resumen mensual de artistas y pistas.
+                </p>
+              </div>
+            ) : (
+              <>
+                {monthlyRecaps.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {monthlyRecaps.slice(0, 6).map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => setSelectedMonthKey(m.key)}
+                        className={`h-7 px-3 rounded-full text-[11px] font-medium cursor-pointer border transition-colors ${
+                          activeMonthRecap?.key === m.key
+                            ? 'ios-pill-active border-transparent font-bold'
+                            : 'ios-glass-tile text-white/75 border-white/[0.09] hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeMonthRecap && (
+                  <>
+                    <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.09] p-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-mono uppercase tracking-wider text-white/50">
+                          {activeMonthRecap.label}
+                        </span>
+                        <div className="font-aesthetic text-2xl font-bold tabular-nums text-white mt-0.5">
+                          {formatHoursMinutes(Math.round(activeMonthRecap.totalSec))}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-[10.5px] font-mono uppercase tracking-wider text-white/50">
+                          Reproducciones
+                        </span>
+                        <div className="font-mono text-xl font-semibold tabular-nums text-white mt-0.5">
+                          {activeMonthRecap.plays}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-[11px] uppercase tracking-[0.14em] text-white/45 font-semibold">
+                        Top Artistas del Mes
+                      </div>
+                      <div className="rounded-[18px] bg-white/[0.04] border border-white/[0.08] divide-y divide-white/[0.06]">
+                        {Array.from(activeMonthRecap.artists.entries())
+                          .sort((a, b) => b[1] - a[1])
+                          .slice(0, 5)
+                          .map(([artist, count], idx) => (
+                            <div key={artist} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span className="font-mono tabular-nums text-white/45 w-5">
+                                  0{idx + 1}
+                                </span>
+                                <span className="font-medium text-white truncate">{artist}</span>
+                              </span>
+                              <span className="font-mono tabular-nums text-[11px] text-white/55 shrink-0">
+                                {count}×
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="text-[11px] uppercase tracking-[0.14em] text-white/45 font-semibold">
+                        Pistas Más Escuchadas
+                      </div>
+                      <div className="rounded-[18px] bg-white/[0.04] border border-white/[0.08] divide-y divide-white/[0.06]">
+                        {Array.from(activeMonthRecap.tracks.values())
+                          .sort((a, b) => b.count - a.count)
+                          .slice(0, 5)
+                          .map((item, idx) => (
+                            <div
+                              key={`${item.title}_${idx}`}
+                              className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-white truncate">{item.title}</p>
+                                <p className="font-editorial-serif italic text-[12px] text-white/55 truncate">
+                                  {item.artist}
+                                </p>
+                              </div>
+                              <span className="font-mono tabular-nums text-[11px] text-white/55 shrink-0">
+                                {item.count}×
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-white/[0.08]">
+              <StudioButton variant="primary" size="sm" onClick={() => setSessionStatsOpen(false)}>
+                Listo
+              </StudioButton>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Cifra protagonista + barra de enfoque */}
         <div className="space-y-2.5">
           <div className="flex items-baseline justify-between gap-4">
@@ -288,6 +475,8 @@ export const SessionStatsModal: React.FC = () => {
             Listo
           </StudioButton>
         </div>
+        </>
+        )}
       </div>
     </StudioModal>
   );

@@ -86,6 +86,12 @@ interface LyricsPanelProps {
   lyricsStatus?: string | null;
   /** Mensaje asociado al estado (para explicar por qué no hay letra). */
   lyricsStatusMessage?: string | null;
+  /** Proveedor activo que entregó la letra (AMLL, BetterLyrics, KuGou, NetEase, LRCLIB, Local). */
+  lyricsSource?: string | null;
+  /** Proveedor preferido seleccionado por el usuario. */
+  preferredProvider?: string;
+  /** Cambia al siguiente proveedor de letras y recarga. */
+  onCycleLyricsProvider?: () => void;
   /** Reintenta la búsqueda de letra (sólo se ofrece cuando el fallo es temporal). */
   onRetryLyrics?: () => void;
 }
@@ -155,6 +161,9 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   isLoading = false,
   lyricsStatus = null,
   lyricsStatusMessage = null,
+  lyricsSource = null,
+  preferredProvider = 'auto',
+  onCycleLyricsProvider,
   onRetryLyrics,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1610,6 +1619,18 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <footer className="relative z-20 px-3.5 sm:px-4 py-2 bg-white/[0.03] border-t border-white/[0.08] flex items-center justify-between gap-2 text-[11px] text-white/65 font-medium">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-white/65 font-mono tabular-nums truncate">{lyrics.length} versos</span>
+            {onCycleLyricsProvider && (
+              <button
+                type="button"
+                onClick={onCycleLyricsProvider}
+                title={`Fuente de letra: ${lyricsSource || preferredProvider} — clic para probar otro proveedor`}
+                className="px-2 py-0.5 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.1] text-[9.5px] font-mono uppercase tracking-wider text-white/75 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                {preferredProvider === 'auto'
+                  ? lyricsSource || 'AUTO'
+                  : preferredProvider.toUpperCase()}
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">

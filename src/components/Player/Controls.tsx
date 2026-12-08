@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2, Radio } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2, Radio, Sparkles, MoreHorizontal, RotateCcw, RotateCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -11,7 +11,9 @@ import { LiquifyCoverArt } from './LiquifyCoverArt';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
+import { episodeProgressService } from '../../services/episodeProgressService';
 import { TrackDetailsModal, type TrackDetailsTab } from '../UI/TrackDetailsModal';
+import { openTrackActionSheet } from '../../services/trackCreditsService';
 
 /**
  * Controles de la cápsula inferior.
@@ -24,7 +26,10 @@ export const Controls: React.FC = React.memo(() => {
     isPlaying,
     repeatMode,
     isShuffled,
+    shuffleMode,
     toggleShuffle,
+    interleaveSmartPicks,
+    duration,
     setRepeatMode,
     toggleFavorite,
     autoMode,
@@ -41,7 +46,10 @@ export const Controls: React.FC = React.memo(() => {
       isPlaying: s.isPlaying,
       repeatMode: s.repeatMode,
       isShuffled: s.isShuffled,
+      shuffleMode: s.shuffleMode,
       toggleShuffle: s.toggleShuffle,
+      interleaveSmartPicks: s.interleaveSmartPicks,
+      duration: s.duration,
       setRepeatMode: s.setRepeatMode,
       toggleFavorite: s.toggleFavorite,
       autoMode: s.autoMode,
@@ -64,6 +72,7 @@ export const Controls: React.FC = React.memo(() => {
     playNext: enginePlayNext,
     playPrevious: enginePlayPrevious,
     loadYouTubeTrack,
+    seek,
   } = useAudioPlayerActions();
   const {
     isSpotifyPremium,
@@ -201,12 +210,40 @@ export const Controls: React.FC = React.memo(() => {
   }, [currentTrack, toggleFavorite, spotifyActive, toggleSpotifySaved]);
 
   const handleToggleShuffle = useCallback(() => {
-    const nextState = !isShuffled;
+    const nextMode: 'off' | 'on' | 'smart' =
+      shuffleMode === 'off' ? 'on' : shuffleMode === 'on' ? 'smart' : 'off';
     toggleShuffle();
     if (spotifyActive) {
-      void setSpotifyShuffle(nextState);
+      void setSpotifyShuffle(nextMode !== 'off');
     }
-  }, [isShuffled, toggleShuffle, spotifyActive, setSpotifyShuffle]);
+    if (nextMode === 'smart' && currentTrack) {
+      void (async () => {
+        try {
+          const seedId = currentTrack.youtubeId;
+          if (!seedId) return;
+          const related = await fetchRelatedTracks(seedId, currentTrack.title, currentTrack.artist);
+          if (related && related.length > 0) {
+            interleaveSmartPicks(related);
+          }
+        } catch {
+          // silencio en fallo de red para Smart Shuffle
+        }
+      })();
+    }
+  }, [shuffleMode, toggleShuffle, spotifyActive, setSpotifyShuffle, currentTrack, interleaveSmartPicks]);
+
+  const isLongTrack = episodeProgressService.isLongTrack(duration);
+  const handleJumpSeconds = useCallback(
+    (deltaSec: number) => {
+      const st = usePlayerStore.getState();
+      const next = Math.max(0, Math.min(st.duration || 0, (st.currentTime || 0) + deltaSec));
+      seek(next);
+      if (st.currentTrack?.sourceType === 'youtube') {
+        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: next } }));
+      }
+    },
+    [seek]
+  );
 
   const handlePlayPause = useCallback(() => {
     if (spotifyActive) spotifyTogglePlayPause();
@@ -294,15 +331,26 @@ export const Controls: React.FC = React.memo(() => {
         </div>
 
         {currentTrack && (
-          <button
-            onClick={handleToggleHeart}
-            className={`dock-btn w-8 h-8 flex-shrink-0 ${isHeartActive ? 'text-rose-400' : 'text-white/55 hover:text-white'}`}
-            title={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-            aria-label={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-            aria-pressed={isHeartActive}
-          >
-            <Heart className={`w-3.5 h-3.5 ${isHeartActive ? 'fill-rose-400' : ''}`} />
-          </button>
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <button
+              onClick={handleToggleHeart}
+              className={`dock-btn w-8 h-8 flex-shrink-0 ${isHeartActive ? 'text-rose-400' : 'text-white/55 hover:text-white'}`}
+              title={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              aria-label={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              aria-pressed={isHeartActive}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isHeartActive ? 'fill-rose-400' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => openTrackActionSheet(currentTrack)}
+              className="dock-btn w-8 h-8 flex-shrink-0 text-white/55 hover:text-white"
+              title="Más opciones de pista (Radio, Créditos, Video/Audio, Offline)"
+              aria-label="Más opciones de la pista actual"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
 
         {/* Móvil: volumen y buscador (Cover Flow vive en la barra de visualizadores) */}
@@ -329,17 +377,47 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handleToggleShuffle}
-            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all ${
+            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all relative ${
               isShuffled
                 ? 'is-active bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : 'text-white/60 hover:text-white hover:bg-white/[0.08]'
             }`}
-            title={isShuffled ? 'Desactivar Aleatorio (S)' : 'Activar Aleatorio (S)'}
-            aria-label={isShuffled ? 'Desactivar modo aleatorio' : 'Activar modo aleatorio'}
+            title={
+              shuffleMode === 'smart'
+                ? 'Smart Shuffle activo (intercala recomendaciones) — clic para desactivar'
+                : shuffleMode === 'on'
+                  ? 'Aleatorio activo — clic para activar Smart Shuffle'
+                  : 'Activar Aleatorio (S)'
+            }
+            aria-label={
+              shuffleMode === 'smart'
+                ? 'Desactivar Smart Shuffle'
+                : shuffleMode === 'on'
+                  ? 'Cambiar a Smart Shuffle'
+                  : 'Activar modo aleatorio'
+            }
             aria-pressed={isShuffled}
           >
             <Shuffle className="w-3.5 h-3.5" />
+            {shuffleMode === 'smart' && (
+              <Sparkles
+                className="w-2.5 h-2.5 absolute -top-0.5 -right-0.5 text-emerald-300"
+                aria-hidden="true"
+              />
+            )}
           </button>
+
+          {isLongTrack && (
+            <button
+              type="button"
+              onClick={() => handleJumpSeconds(-15)}
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all relative"
+              title="Retroceder 15 segundos"
+              aria-label="Retroceder 15 segundos"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -375,6 +453,18 @@ export const Controls: React.FC = React.memo(() => {
           >
             <SkipForward className="w-4 h-4 fill-current" />
           </button>
+
+          {isLongTrack && (
+            <button
+              type="button"
+              onClick={() => handleJumpSeconds(15)}
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all relative"
+              title="Adelantar 15 segundos"
+              aria-label="Adelantar 15 segundos"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           <button
             type="button"

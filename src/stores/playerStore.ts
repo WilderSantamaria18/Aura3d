@@ -107,6 +107,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isAudioUnlocked: false,
   repeatMode: 'off',
   isShuffled: false,
+  shuffleMode: 'off',
   shuffleHistory: [],
   crossfadeDuration: 3,
   isCrossfadeActive: true,
@@ -1209,7 +1210,50 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   setRepeatMode: (repeatMode) => set({ repeatMode }),
-  toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
+  setShuffleMode: (shuffleMode) =>
+    set({
+      shuffleMode,
+      isShuffled: shuffleMode !== 'off',
+    }),
+  toggleShuffle: () =>
+    set((state) => {
+      const nextMode: 'off' | 'on' | 'smart' =
+        state.shuffleMode === 'off' ? 'on' : state.shuffleMode === 'on' ? 'smart' : 'off';
+      return {
+        shuffleMode: nextMode,
+        isShuffled: nextMode !== 'off',
+      };
+    }),
+  interleaveSmartPicks: (picks) => {
+    const { queue, queueIndex } = get();
+    if (!picks || picks.length === 0) return 0;
+    const seenIds = new Set(queue.map((t) => t.id));
+    const seenYt = new Set(queue.map((t) => t.youtubeId).filter(Boolean));
+    const fresh = picks
+      .filter((p) => !seenIds.has(p.id) && (!p.youtubeId || !seenYt.has(p.youtubeId)))
+      .slice(0, 3);
+    if (fresh.length === 0) return 0;
+
+    const head = queue.slice(0, queueIndex + 1);
+    const tail = [...queue.slice(queueIndex + 1)];
+    const mergedTail: Track[] = [];
+    let pickIdx = 0;
+    if (tail.length === 0) {
+      mergedTail.push(...fresh);
+    } else {
+      for (let i = 0; i < tail.length; i++) {
+        mergedTail.push(tail[i]);
+        if ((i + 1) % 2 === 0 && pickIdx < fresh.length) {
+          mergedTail.push(fresh[pickIdx++]);
+        }
+      }
+      while (pickIdx < fresh.length) {
+        mergedTail.push(fresh[pickIdx++]);
+      }
+    }
+    set({ queue: [...head, ...mergedTail] });
+    return fresh.length;
+  },
   setCrossfadeDuration: (crossfadeDuration) => set({ crossfadeDuration }),
   toggleCrossfade: () => set((state) => ({ isCrossfadeActive: !state.isCrossfadeActive })),
   setDjCrossfadeCurve: (djCrossfadeCurve) => set({ djCrossfadeCurve }),

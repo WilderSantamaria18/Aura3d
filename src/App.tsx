@@ -29,6 +29,8 @@ import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { LivingAlbumBackdrop } from './components/Effects/LivingAlbumBackdrop';
 import { LiquifyGlassFilterHost } from './components/Effects/LiquifyGlassFilterHost';
+import { TrackActionSheet } from './components/UI/TrackActionSheet';
+import { NetworkStatusBanner } from './components/UI/NetworkStatusBanner';
 
 /**
  * Envoltorio seguro para React.lazy: garantiza siempre un objeto plano `{ default }`
@@ -470,6 +472,10 @@ export const App: React.FC = () => {
           <span>{error}</span>
         </div>
       )}
+
+      {/* Aviso reactivo de conectividad + Menú contextual unificado Liquid Glass */}
+      <NetworkStatusBanner />
+      <TrackActionSheet />
 
       {/* Paneles y Modales Activos */}
       {((isLyricsOpen && visualizerMode !== 'lyrics_stage') || isKaraokeFullscreen) && (
