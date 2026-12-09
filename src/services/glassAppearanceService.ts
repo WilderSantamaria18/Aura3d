@@ -1,4 +1,7 @@
+export type GlassGpuProfile = 'performance' | 'balanced' | 'quality';
+
 export interface GlassAppearanceSettings {
+  profile: GlassGpuProfile;
   blurPx: number;      // 12..40 (default 24)
   tintOpacity: number; // 0.04..0.28 (default 0.10)
   frostLevel: number;  // 0.8..2.0 saturate (default 1.4)
@@ -7,9 +10,19 @@ export interface GlassAppearanceSettings {
   canvasBackdrop: boolean; // Spotify Canvas-style ambient muted video loop
 }
 
+export const GLASS_PROFILE_PRESETS: Record<
+  GlassGpuProfile,
+  Pick<GlassAppearanceSettings, 'blurPx' | 'tintOpacity' | 'frostLevel' | 'liteMode'>
+> = {
+  performance: { blurPx: 8, tintOpacity: 0.22, frostLevel: 1.0, liteMode: true },
+  balanced: { blurPx: 24, tintOpacity: 0.1, frostLevel: 1.4, liteMode: false },
+  quality: { blurPx: 36, tintOpacity: 0.12, frostLevel: 1.8, liteMode: false },
+};
+
 const STORAGE_KEY = 'aura3d_glass_appearance_v1';
 
 export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
+  profile: 'balanced',
   blurPx: 24,
   tintOpacity: 0.1,
   frostLevel: 1.4,
@@ -24,7 +37,14 @@ function loadSettings(): GlassAppearanceSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_GLASS_APPEARANCE };
     const parsed = JSON.parse(raw) as Partial<GlassAppearanceSettings>;
+    const inferredProfile: GlassGpuProfile =
+      parsed.profile === 'performance' || parsed.profile === 'balanced' || parsed.profile === 'quality'
+        ? parsed.profile
+        : parsed.liteMode
+          ? 'performance'
+          : 'balanced';
     return {
+      profile: inferredProfile,
       blurPx: typeof parsed.blurPx === 'number' ? Math.max(8, Math.min(44, parsed.blurPx)) : DEFAULT_GLASS_APPEARANCE.blurPx,
       tintOpacity:
         typeof parsed.tintOpacity === 'number'
@@ -77,6 +97,20 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
   } else {
     root.removeAttribute('data-oled-black');
   }
+  root.setAttribute('data-glass-profile', settings.profile);
+}
+
+let scrollFreezeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Reduce temporalmente el coste de blur del vidrio durante scrolls rápidos (estilo Square ScrollActivity). */
+export function notifyGlassScrollActivity(holdMs = 140): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.setAttribute('data-glass-scrolling', '1');
+  if (scrollFreezeTimer) clearTimeout(scrollFreezeTimer);
+  scrollFreezeTimer = setTimeout(() => {
+    document.documentElement.removeAttribute('data-glass-scrolling');
+    scrollFreezeTimer = null;
+  }, holdMs);
 }
 
 // Aplicar configuración guardada al iniciar la app
@@ -100,6 +134,16 @@ export const glassAppearanceService = {
     applyGlassAppearanceToDom(current);
     listeners.forEach((fn) => fn());
     return { ...current };
+  },
+  setProfile(profile: GlassGpuProfile): GlassAppearanceSettings {
+    const preset = GLASS_PROFILE_PRESETS[profile];
+    return this.update({
+      profile,
+      blurPx: preset.blurPx,
+      tintOpacity: preset.tintOpacity,
+      frostLevel: preset.frostLevel,
+      liteMode: preset.liteMode,
+    });
   },
   reset(): GlassAppearanceSettings {
     return this.update({ ...DEFAULT_GLASS_APPEARANCE });

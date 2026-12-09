@@ -419,9 +419,26 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   }
 });
 
+function chunkIndexedLinesByChars(indexedLines, maxChars = 1200) {
+  const batches = [];
+  let batch = [];
+  let length = 0;
+  for (const entry of indexedLines) {
+    if (batch.length > 0 && length + entry.text.length > maxChars) {
+      batches.push(batch);
+      batch = [];
+      length = 0;
+    }
+    batch.push(entry);
+    length += entry.text.length;
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
 router.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => {
   try {
-    const lines = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, 120) : [];
+    const lines = Array.isArray(req.body?.lines) ? req.body.lines.slice(0, 160) : [];
     const target = ((req.body?.target || 'es').toString().trim().toLowerCase().slice(0, 5)) || 'es';
     if (lines.length === 0) return res.json({ translations: [] });
 
@@ -432,33 +449,81 @@ router.post(['/api/lyrics/translate', '/lyrics/translate'], async (req, res) => 
       return res.json({ translations: cached.translations });
     }
 
-    const chunkSize = 25;
-    const translatedAll = [];
-    for (let i = 0; i < cleanLines.length; i += chunkSize) {
-      const chunk = cleanLines.slice(i, i + chunkSize);
-      const joined = chunk.map((line) => (line ? line : '·')).join('\n');
-      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(joined)}`;
+    // Estilo Square Translate.kt: enviar únicamente líneas no vacías con parámetros `q` repetidos
+    // (1:1 por línea) para que el traductor jamás fusione ni desplace líneas posteriores.
+    const indexedWanted = [];
+    for (let idx = 0; idx < cleanLines.length; idx++) {
+      if (cleanLines[idx]) indexedWanted.push({ idx, text: cleanLines[idx] });
+    }
+    if (indexedWanted.length === 0) {
+      return res.json({ translations: cleanLines.map(() => '') });
+    }
+
+    const translatedAll = new Array(cleanLines.length).fill('');
+    const batches = chunkIndexedLinesByChars(indexedWanted, 1200);
+
+    for (const batch of batches) {
+      const params = new URLSearchParams({ client: 'dict-chrome-ex', sl: 'auto', tl: target });
+      for (const item of batch) params.append('q', item.text);
+      const url = `https://clients5.google.com/translate_a/t?${params.toString()}`;
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const timer = setTimeout(() => ctrl.abort(), 5500);
       try {
-        const r = await fetch(url, { signal: ctrl.signal });
-        if (!r.ok) {
-          translatedAll.push(...chunk.map(() => ''));
-          continue;
-        }
-        const raw = await r.json();
-        const combined = Array.isArray(raw?.[0])
-          ? raw[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('')
-          : '';
-        const parts = combined.split('\n');
-        for (let j = 0; j < chunk.length; j++) {
-          const tLine = (parts[j] || '').trim();
-          translatedAll.push(tLine === '·' ? '' : tLine);
+        const r = await fetch(url, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36',
+          },
+          signal: ctrl.signal,
+        });
+        if (r.ok) {
+          const raw = await r.json();
+          if (Array.isArray(raw)) {
+            for (let j = 0; j < batch.length; j++) {
+              const entry = raw[j];
+              const answer = Array.isArray(entry)
+                ? String(entry[0] || '').trim()
+                : typeof entry === 'string'
+                  ? entry.trim()
+                  : '';
+              // Suprimir traducciones idénticas al original (ya está en el idioma destino)
+              if (answer && answer.toLowerCase() !== batch[j].text.toLowerCase()) {
+                translatedAll[batch[j].idx] = answer;
+              }
+            }
+            continue;
+          }
         }
       } catch {
-        translatedAll.push(...chunk.map(() => ''));
+        /* fallback al endpoint clásico */
       } finally {
         clearTimeout(timer);
+      }
+
+      // Fallback seguro si clients5 no respondió
+      const joined = batch.map((b) => b.text).join('\n');
+      const fallbackUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(joined)}`;
+      const fbCtrl = new AbortController();
+      const fbTimer = setTimeout(() => fbCtrl.abort(), 5000);
+      try {
+        const r = await fetch(fallbackUrl, { signal: fbCtrl.signal });
+        if (r.ok) {
+          const raw = await r.json();
+          const combined = Array.isArray(raw?.[0])
+            ? raw[0].map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '')).join('')
+            : '';
+          const parts = combined.split('\n');
+          for (let j = 0; j < batch.length; j++) {
+            const answer = (parts[j] || '').trim();
+            if (answer && answer.toLowerCase() !== batch[j].text.toLowerCase()) {
+              translatedAll[batch[j].idx] = answer;
+            }
+          }
+        }
+      } catch {
+        /* ignorar fallo de lote */
+      } finally {
+        clearTimeout(fbTimer);
       }
     }
 

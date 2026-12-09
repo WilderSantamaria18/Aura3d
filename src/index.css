@@ -3053,3 +3053,10 @@ input.studio-range::-moz-range-thumb {
   background: rgba(0, 0, 0, 0.86) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
+
+/* Congelamiento ligero del blur durante scroll rápido (estilo Square ScrollActivity) */
+:root[data-glass-scrolling="1"] .liquify-card,
+:root[data-glass-scrolling="1"] .ios-glass-tile {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}

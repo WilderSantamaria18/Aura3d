@@ -18,6 +18,7 @@ import {
   resolveSavedTrackCandidate,
 } from '../utils/savedTrackPlayback';
 import { camelotWheelService } from '../services/camelotWheelService';
+import { offlineAudioCache } from '../services/offlineAudioCache';
 
 import type { PlayerState, DjCrossfadeCurve, MusicPlatform, PlatformSession } from './playerStore.types';
 import { DEFAULT_KAWARP_SETTINGS, DEFAULT_LENIS_SETTINGS } from './playerStore.types';
@@ -1318,6 +1319,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     StorageService.saveFavorites(updatedFavorites);
     set({ favorites: updatedFavorites });
+
+    if (!isFav) {
+      void offlineAudioCache.autoCacheFavoriteIfEnabled(track).catch(() => undefined);
+    }
 
     const shouldResolveInBackground =
       !isFav &&

@@ -1,29 +1,35 @@
+import { bandwidthWatchService } from './bandwidthWatchService';
+
 export type StreamingQualityMode = 'auto' | 'high' | 'saver';
 
 export interface StreamingPrefs {
   qualityMode: StreamingQualityMode;
   offlineOnly: boolean;
   wifiOnlyDownloads: boolean;
+  autoCacheFavorites: boolean;
 }
 
 const STORAGE_KEY = 'aura3d_streaming_prefs_v1';
 
 function loadPrefs(): StreamingPrefs {
   if (typeof window === 'undefined') {
-    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
+    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
+    if (!raw) {
+      return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
+    }
     const parsed = JSON.parse(raw) as Partial<StreamingPrefs>;
     const q = parsed.qualityMode;
     return {
       qualityMode: q === 'high' || q === 'saver' || q === 'auto' ? q : 'auto',
       offlineOnly: Boolean(parsed.offlineOnly),
       wifiOnlyDownloads: parsed.wifiOnlyDownloads !== false,
+      autoCacheFavorites: Boolean(parsed.autoCacheFavorites),
     };
   } catch {
-    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true };
+    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
   }
 }
 
@@ -62,6 +68,11 @@ export const streamingPrefsService = {
     return { ...current };
   },
 
+  setAutoCacheFavorites(autoCacheFavorites: boolean): StreamingPrefs {
+    save({ ...current, autoCacheFavorites });
+    return { ...current };
+  },
+
   /** Comprueba si las descargas offline están permitidas según red / ahorro de datos (estilo Square). */
   canDownloadNow(): { allowed: boolean; reason?: string } {
     if (typeof navigator === 'undefined') return { allowed: true };
@@ -86,11 +97,13 @@ export const streamingPrefsService = {
     return () => listeners.delete(fn);
   },
 
-  /** Resuelve la calidad sugerida de YouTube según el modo y la red actual */
+  /** Resuelve la calidad sugerida de YouTube según modo, red y BandwidthWatch real (como Square). */
   getSuggestedYouTubeQuality(videoVisible: boolean): string {
     if (current.qualityMode === 'saver') return videoVisible ? 'medium' : 'small';
     if (current.qualityMode === 'high') return videoVisible ? 'hd1080' : 'large';
-    // Modo automático adaptable a la conexión (como Square)
+    const observed = bandwidthWatchService.getCurrentTier();
+    if (observed === 'low') return 'small';
+    if (observed === 'medium') return videoVisible ? 'medium' : 'small';
     const conn = (navigator as Navigator & {
       connection?: { effectiveType?: string; saveData?: boolean };
     }).connection;

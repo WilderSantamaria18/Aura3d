@@ -145,6 +145,25 @@ export const sleepTimerService = {
     notify();
   },
 
+  isEndOfTrackActive(): boolean {
+    return mode === 'end_of_track';
+  },
+
+  /**
+   * Consume el temporizador "Al final de esta canción" cuando la pista acaba naturalmente
+   * (sin disparar crossfade ni avanzar a la siguiente canción, como Square YouTubeFadeController).
+   */
+  consumeEndOfTrack(): boolean {
+    if (mode !== 'end_of_track') return false;
+    mode = 'off';
+    requestedMinutes = null;
+    endsAtMs = null;
+    clearInternal();
+    stopPlaybackNow();
+    notify();
+    return true;
+  },
+
   cancel(): void {
     mode = 'off';
     requestedMinutes = null;

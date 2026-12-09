@@ -1,9 +1,10 @@
 import React from 'react';
-import { Heart, ListPlus, MoreHorizontal, Trash2, Music, Loader2 } from 'lucide-react';
+import { Check, Heart, ListPlus, MoreHorizontal, Trash2, Music, Loader2 } from 'lucide-react';
 import type { Track } from '../../types/audio';
 import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
 import { episodeProgressService } from '../../services/episodeProgressService';
+import { persistentContextCache } from '../../services/persistentContextCache';
 
 interface TrackItemProps {
   track: Track;
@@ -50,6 +51,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
     !isActive && episodeProgressService.isLongTrack(track.duration)
       ? episodeProgressService.getProgressRatio(track.id)
       : 0;
+  const inSavedPlaylist = persistentContextCache.isTrackInAnyPlaylist(track);
 
   return (
     <div
@@ -132,6 +134,26 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           >
             {track.title}
           </span>
+
+          {track.explicit && (
+            <span
+              className="inline-flex items-center justify-center w-4 h-4 rounded-[4px] bg-white/[0.14] border border-white/[0.2] text-[9px] font-mono font-bold text-white/80 shrink-0"
+              title="Contenido explícito"
+              aria-label="Explícito"
+            >
+              E
+            </span>
+          )}
+
+          {inSavedPlaylist && (
+            <span
+              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/[0.12] text-white/80 shrink-0"
+              title="Ya está en una de tus playlists"
+              aria-label="En tus playlists"
+            >
+              <Check className="w-2.5 h-2.5" />
+            </span>
+          )}
 
           {/* Audio Format Chip */}
           <span

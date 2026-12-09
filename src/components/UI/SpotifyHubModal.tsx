@@ -35,8 +35,11 @@ import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_EASE } from '../../motion/iosSprings';
 import { IOSSegmentedControl, type IOSSegmentOption } from './IOSSegmentedControl';
 import { TrackItem } from './TrackItem';
+import { SwipeableTrackRow } from './SwipeableTrackRow';
 import { VirtualTrackList } from '../Common/VirtualTrackList';
 import { catalogCacheService } from '../../services/catalogCacheService';
+import { persistentContextCache } from '../../services/persistentContextCache';
+import { notifyGlassScrollActivity } from '../../services/glassAppearanceService';
 import {
   youtubeAuthService,
   type YouTubeAlbumSummary,
@@ -182,6 +185,7 @@ interface HubCard {
   coverUrl: string;
   uri: string;
   total?: number;
+  releaseDate?: string;
   hasMixTransitions?: boolean;
   editorialCode?: string;
   editorialTag?: string;
@@ -542,6 +546,7 @@ const SpotifyHubContent: React.FC = () => {
           coverUrl: a.coverUrl,
           uri: a.uri,
           total: a.total,
+          releaseDate: a.releaseDate,
         }));
       }
 
@@ -844,10 +849,11 @@ const SpotifyHubContent: React.FC = () => {
   useEffect(() => {
     if (!isSpotifyHubOpen || !centeredCard) return;
 
-    // Álbum de YouTube Music (FILTER_ALBUM / New Releases estilo Square) con cancelación + settle 160ms
+    // Álbum de YouTube Music (FILTER_ALBUM / New Releases estilo Square) con caché L1/L2 IndexedDB
     if (centeredCard.id.startsWith('ytal:')) {
       const ytAlbumId = centeredCard.id.slice(5);
       const cacheKey = `yt:al:${ytAlbumId}`;
+      const uriKey = `youtube:album:${ytAlbumId}`;
       const cached = catalogCacheService.get<Track[]>(cacheKey);
       if (cached) {
         setYtAlbumTracks(cached);
@@ -858,12 +864,23 @@ const SpotifyHubContent: React.FC = () => {
       const ctrl = new AbortController();
       setIsLoadingYtAlbumTracks(true);
       const timer = window.setTimeout(() => {
-        void youtubeAuthService.getAlbumTracks(ytAlbumId, centeredCard.title, ctrl.signal).then((tracks) => {
+        void (async () => {
+          const persisted = await persistentContextCache.read(uriKey);
+          if (!cancelled && persisted && persisted.tracks.length > 0) {
+            catalogCacheService.set(cacheKey, persisted.tracks, 15 * 60 * 1000);
+            setYtAlbumTracks(persisted.tracks);
+            setIsLoadingYtAlbumTracks(false);
+            return;
+          }
+          const tracks = await youtubeAuthService.getAlbumTracks(ytAlbumId, centeredCard.title, ctrl.signal);
           if (cancelled) return;
-          if (tracks.length > 0) catalogCacheService.set(cacheKey, tracks, 15 * 60 * 1000);
+          if (tracks.length > 0) {
+            catalogCacheService.set(cacheKey, tracks, 15 * 60 * 1000);
+            void persistentContextCache.write(uriKey, tracks, null);
+          }
           setYtAlbumTracks(tracks);
           setIsLoadingYtAlbumTracks(false);
-        });
+        })();
       }, 160);
       return () => {
         cancelled = true;
@@ -872,10 +889,11 @@ const SpotifyHubContent: React.FC = () => {
       };
     }
 
-    // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito) con cancelación + settle 160ms
+    // Playlist personal de YouTube / YouTube Music (OAuth 2.0 gratuito) con caché L1/L2 IndexedDB
     if (centeredCard.id.startsWith('ytpl:')) {
       const ytPlId = centeredCard.id.slice(5);
       const cacheKey = `yt:pl:${ytPlId}`;
+      const uriKey = `youtube:playlist:${ytPlId}`;
       const cached = catalogCacheService.get<Track[]>(cacheKey);
       if (cached) {
         setYtPlaylistTracks(cached);
@@ -886,12 +904,23 @@ const SpotifyHubContent: React.FC = () => {
       const ctrl = new AbortController();
       setIsLoadingYtTracks(true);
       const timer = window.setTimeout(() => {
-        void youtubeAuthService.getPlaylistTracks(ytPlId, ctrl.signal).then((tracks) => {
+        void (async () => {
+          const persisted = await persistentContextCache.read(uriKey);
+          if (!cancelled && persisted && persisted.tracks.length > 0) {
+            catalogCacheService.set(cacheKey, persisted.tracks, 5 * 60 * 1000);
+            setYtPlaylistTracks(persisted.tracks);
+            setIsLoadingYtTracks(false);
+            return;
+          }
+          const tracks = await youtubeAuthService.getPlaylistTracks(ytPlId, ctrl.signal);
           if (cancelled) return;
-          if (tracks.length > 0) catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+          if (tracks.length > 0) {
+            catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+            void persistentContextCache.write(uriKey, tracks, null);
+          }
           setYtPlaylistTracks(tracks);
           setIsLoadingYtTracks(false);
-        });
+        })();
       }, 160);
       return () => {
         cancelled = true;
@@ -1758,6 +1787,7 @@ const SpotifyHubContent: React.FC = () => {
                     {centeredCard?.subtitle && (
                       <p className="font-editorial-serif italic text-[12px] text-white/55 truncate mt-0.5">
                         {centeredCard.subtitle}
+                        {centeredCard.releaseDate ? ` · ${centeredCard.releaseDate.slice(0, 4)}` : ''}
                       </p>
                     )}
                   </div>
@@ -1766,7 +1796,10 @@ const SpotifyHubContent: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto liquid-glass-scrollbar px-3.5 py-2.5 divide-y divide-white/[0.06]">
+                <div
+                  onScroll={() => notifyGlassScrollActivity(140)}
+                  className="flex-1 overflow-y-auto liquid-glass-scrollbar px-3.5 py-2.5 divide-y divide-white/[0.06]"
+                >
                   {isLoadingTracks ? (
                     <div className="space-y-2 py-1" aria-label="Cargando pistas">
                       {[0, 1, 2, 3, 4, 5].map((n) => (
@@ -1799,27 +1832,31 @@ const SpotifyHubContent: React.FC = () => {
                         const isActive = currentTrack?.id === track.id;
                         return (
                           <div className="cv-track-row py-0.5">
-                            <TrackItem
-                              track={track}
-                              isActive={isActive}
-                              isPlaying={isPlaying && isActive}
-                              isFavorite={isFav(track.id)}
-                              onPlay={() => {
-                                const orderedUris = displayedTracks
-                                  .slice(idx)
-                                  .map((t) => t.spotifyUri || t.id)
-                                  .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-                                void playTrackWithFreeFallback(
-                                  track,
-                                  idx,
-                                  displayedTracks,
-                                  centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
-                                  orderedUris
-                                );
-                              }}
-                              onToggleFavorite={toggleFavorite}
-                              onPlayNext={(t) => usePlayerStore.getState().playNext(t)}
-                            />
+                            <SwipeableTrackRow
+                              onQueue={() => usePlayerStore.getState().playNext(track)}
+                            >
+                              <TrackItem
+                                track={track}
+                                isActive={isActive}
+                                isPlaying={isPlaying && isActive}
+                                isFavorite={isFav(track.id)}
+                                onPlay={() => {
+                                  const orderedUris = displayedTracks
+                                    .slice(idx)
+                                    .map((t) => t.spotifyUri || t.id)
+                                    .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+                                  void playTrackWithFreeFallback(
+                                    track,
+                                    idx,
+                                    displayedTracks,
+                                    centeredCard && centeredCard.kind !== 'artists' ? centeredCard.uri : null,
+                                    orderedUris
+                                  );
+                                }}
+                                onToggleFavorite={toggleFavorite}
+                                onPlayNext={(t) => usePlayerStore.getState().playNext(t)}
+                              />
+                            </SwipeableTrackRow>
                           </div>
                         );
                       }}
@@ -1827,28 +1864,46 @@ const SpotifyHubContent: React.FC = () => {
                   )}
                 </div>
 
-                {/* Navegación rápida discreta al pie del panel */}
-                {cards.length > 1 && (
-                  <div className="px-4 py-2.5 border-t border-white/[0.08] flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
-                    {cards.slice(0, 8).map((card, idx) => {
-                      const active = idx === safeIdx;
-                      return (
+                {/* Navegación rápida / Playlists similares al pie del panel (misma plataforma) */}
+                {cards.length > 1 && (() => {
+                  const seedTokens = new Set(
+                    `${centeredCard?.title || ''} ${centeredCard?.subtitle || ''} ${displayedTracks[0]?.artist || ''}`
+                      .toLowerCase()
+                      .split(/[^a-z0-9áéíóúñ]+/)
+                      .filter((w) => w.length >= 3)
+                  );
+                  const rankedSimilar = cards
+                    .map((card, idx) => {
+                      if (idx === safeIdx) return { card, idx, score: -1 };
+                      const hay = `${card.title} ${card.subtitle}`.toLowerCase();
+                      let score = 0;
+                      seedTokens.forEach((tok) => {
+                        if (hay.includes(tok)) score += 2;
+                      });
+                      return { card, idx, score };
+                    })
+                    .filter((item) => item.idx !== safeIdx)
+                    .sort((a, b) => b.score - a.score)
+                    .slice(0, 6);
+
+                  return (
+                    <div className="px-4 py-2.5 border-t border-white/[0.08] flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-white/45 shrink-0 mr-1">
+                        Similares
+                      </span>
+                      {rankedSimilar.map(({ card, idx }) => (
                         <button
                           key={`chip_${card.id}`}
                           type="button"
                           onClick={() => goTo(idx)}
-                          className={`h-7 px-3 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ${
-                            active
-                              ? 'ios-pill-active font-semibold'
-                              : 'ios-glass-tile text-white/65 hover:text-white'
-                          }`}
+                          className="h-7 px-3 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ios-glass-tile text-white/70 hover:text-white"
                         >
                           {card.title}
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

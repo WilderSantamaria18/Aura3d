@@ -317,58 +317,43 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
             className="w-full"
           />
 
-          {/* ── TAB 1: APARIENCIA (Modo de renderizado · Ajuste fino de Cristal · Escena) ── */}
+          {/* ── TAB 1: APARIENCIA (Perfil GPU de Cristal · Ajuste fino · Escena) ── */}
           {tab === 'glass' && (() => {
-            const renderMode: 'normal' | 'lite' | 'oled' = glassSettings.oledBlack
-              ? 'oled'
-              : glassSettings.liteMode
-                ? 'lite'
-                : 'normal';
-
-            const applyRenderMode = (mode: 'normal' | 'lite' | 'oled') => {
-              if (mode === 'normal') {
-                glassAppearanceService.update({ liteMode: false, oledBlack: false });
-              } else if (mode === 'lite') {
-                glassAppearanceService.update({ liteMode: true, oledBlack: false });
-              } else {
-                glassAppearanceService.update({ oledBlack: true, liteMode: false });
-              }
-            };
-
-            const renderModeDesc =
-              renderMode === 'oled'
-                ? 'Fondo #000000 puro para AMOLED; las letras sobre el cover mantienen su transparencia.'
-                : renderMode === 'lite'
-                  ? 'Reduce el blur a 6px para priorizar fluidez y menor carga de GPU.'
-                  : 'Cristal Liquid Glass completo con desenfoque y refracción adaptativa.';
+            const glassProfile = glassSettings.profile;
+            const profileDesc =
+              glassProfile === 'performance'
+                ? 'Sin blur pesado: vidrio tintado ligero para mantener 60+ fps en GPU integrada.'
+                : glassProfile === 'quality'
+                  ? 'Refracción profunda, escarcha 1.8x y mayor contraste especular Liquid Glass.'
+                  : 'Diseño equilibrado de Aura3D: cristal líquido fluido con desenfoque adaptativo.';
 
             return (
               <div className="space-y-3">
-                {/* A. Modo de renderizado */}
+                {/* A. Perfil GPU de Cristal (estilo Square: Rendimiento | Equilibrado | Calidad) */}
                 <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-aesthetic text-[13.5px] text-white leading-tight">
-                      Modo de renderizado
+                      Perfil de Cristal GPU
                     </span>
                     <span className="font-mono tabular-nums text-[10px] uppercase tracking-wider text-white/50">
-                      {renderMode === 'oled' ? 'AMOLED' : renderMode === 'lite' ? 'GPU LITE' : 'FULL GLASS'}
+                      {glassProfile === 'performance' ? 'GPU LITE' : glassProfile === 'quality' ? 'ULTRA GLASS' : 'BALANCED'}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        ['normal', 'Normal', SlidersHorizontal],
-                        ['lite', 'Ligero GPU', Zap],
-                        ['oled', 'Negro OLED', Moon],
+                        ['performance', 'Rendimiento', Zap],
+                        ['balanced', 'Equilibrado', SlidersHorizontal],
+                        ['quality', 'Calidad', Sparkles],
                       ] as const
                     ).map(([id, label, Icon]) => {
-                      const active = renderMode === id;
+                      const active = glassProfile === id;
                       return (
                         <button
                           key={id}
                           type="button"
-                          onClick={() => applyRenderMode(id)}
+                          onClick={() => glassAppearanceService.setProfile(id)}
                           aria-pressed={active}
                           className={`h-9 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ios-press ${
                             active
@@ -384,8 +369,18 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                   </div>
 
                   <p className="font-editorial-serif italic text-[12.5px] text-white/60 leading-snug">
-                    {renderModeDesc}
+                    {profileDesc}
                   </p>
+
+                  <div className="pt-1 border-t border-white/[0.08]">
+                    <AppleSwitchRow
+                      icon={<Moon className="w-4 h-4" />}
+                      title="Negro Puro OLED"
+                      description="Fondo #000000 para pantallas AMOLED"
+                      checked={glassSettings.oledBlack}
+                      onToggle={() => glassAppearanceService.update({ oledBlack: !glassSettings.oledBlack })}
+                    />
+                  </div>
                 </div>
 
                 {/* B. Ajuste fino de Cristal */}
@@ -714,6 +709,15 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     checked={streamingPrefs.wifiOnlyDownloads}
                     onToggle={() =>
                       streamingPrefsService.setWifiOnlyDownloads(!streamingPrefs.wifiOnlyDownloads)
+                    }
+                  />
+                  <AppleSwitchRow
+                    icon={<Sparkles className="w-4 h-4" />}
+                    title="Auto-cachear favoritos (Wi-Fi)"
+                    description="Guarda automáticamente tus canciones con corazón sin duplicar espacio"
+                    checked={streamingPrefs.autoCacheFavorites}
+                    onToggle={() =>
+                      streamingPrefsService.setAutoCacheFavorites(!streamingPrefs.autoCacheFavorites)
                     }
                   />
                 </div>

@@ -21,6 +21,12 @@ export interface OfflineCachedTrack {
 
 export type OfflineTrackMeta = Omit<OfflineCachedTrack, 'blob'>;
 
+/** Clave canónica estable para deduplicar descargas de la misma canción entre varias playlists. */
+export function getOfflineCanonicalId(track: Pick<Track, 'id' | 'youtubeId'>): string {
+  if (track.youtubeId) return `yt_${track.youtubeId}`;
+  return track.id;
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -55,8 +61,9 @@ export const offlineAudioCache = {
     if (!file || file.size > 80 * 1024 * 1024) return false;
     try {
       const db = await openDb();
+      const canonicalId = getOfflineCanonicalId(track);
       const record: OfflineCachedTrack = {
-        id: track.id,
+        id: canonicalId,
         title: track.title,
         artist: track.artist,
         album: track.album,
@@ -80,6 +87,15 @@ export const offlineAudioCache = {
     } catch {
       return false;
     }
+  },
+
+  /** Auto-cachea una canción favorita en segundo plano si está habilitado y hay Wi-Fi (estilo Square). */
+  async autoCacheFavoriteIfEnabled(track: Track): Promise<boolean> {
+    const prefs = streamingPrefsService.get();
+    if (!prefs.autoCacheFavorites) return false;
+    if (!track.file && !track.youtubeId) return false;
+    const res = await this.cacheTracksBatch([track]);
+    return res.saved > 0;
   },
 
   async hasTrack(id: string): Promise<boolean> {
@@ -135,7 +151,8 @@ export const offlineAudioCache = {
     for (let i = 0; i < unique.length; i++) {
       if (options.signal?.aborted) break;
       const track = unique[i];
-      const already = await this.hasTrack(track.id);
+      const canonicalId = getOfflineCanonicalId(track);
+      const already = (await this.hasTrack(canonicalId)) || (canonicalId !== track.id && (await this.hasTrack(track.id)));
       if (already) {
         skipped += 1;
         options.onProgress?.(i + 1, total, skipped);

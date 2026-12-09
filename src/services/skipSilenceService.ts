@@ -1,5 +1,6 @@
 import { AudioEngine } from './audioEngine';
 import { usePlayerStore } from '../stores/playerStore';
+import { sleepTimerService } from './sleepTimerService';
 
 const STORAGE_KEY = 'aura3d_skip_trailing_silence_v1';
 
@@ -57,6 +58,10 @@ function startWatcher() {
       if (silentStreakMs >= 1800 && lastSkippedTrackId !== track.id) {
         lastSkippedTrackId = track.id;
         silentStreakMs = 0;
+        if (sleepTimerService.consumeEndOfTrack()) return;
+        if (st.isCrossfadeActive) {
+          void engine.crossfade(Math.min(1.6, st.crossfadeDuration || 1.2));
+        }
         st.nextTrack();
       }
     } else {

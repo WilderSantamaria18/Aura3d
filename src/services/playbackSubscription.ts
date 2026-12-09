@@ -11,6 +11,7 @@ import { STREAM_START_TIMEOUT_MS, startWithTimeout } from './youtubeLoad';
 import { activeBlobUrl as activeBlobUrlRef } from './playbackBlob';
 import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
+import { sleepTimerService } from './sleepTimerService';
 
 // ── Global Singleton Subscription (Ensures exactly ONE listener) ───────────
 export function ensureGlobalEngineSubscription() {
@@ -66,6 +67,9 @@ export function ensureGlobalEngineSubscription() {
   audioEngine.onEnded(async () => {
     const state = usePlayerStore.getState();
 
+    // 0. Sleep Timer "Al final de esta canción": detiene limpiamente sin crossfade ni salto
+    if (sleepTimerService.consumeEndOfTrack()) return;
+
     // 1. Repeat ONE: replay current track from start
     if (state.repeatMode === 'one' && state.currentTrack) {
       audioEngine.seek(0);
@@ -89,11 +93,13 @@ export function ensureGlobalEngineSubscription() {
       )
         .then((more) => {
           if (more && more.length > 0) {
-            const currentQ = usePlayerStore.getState().queue;
+            const latest = usePlayerStore.getState();
+            if (latest.activeMusicPlatform !== 'youtube') return;
+            const currentQ = latest.queue.filter((t) => t.sourceType !== 'spotify');
             const existingIds = new Set(currentQ.map((t) => t.id || t.youtubeId));
             const fresh = more.filter((t) => !existingIds.has(t.id || t.youtubeId));
             if (fresh.length > 0) {
-              usePlayerStore.setState({ queue: [...currentQ, ...fresh] });
+              latest.setPlatformSessionQueue('youtube', [...currentQ, ...fresh]);
             }
           }
         })

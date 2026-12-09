@@ -19,6 +19,11 @@ import {
   type CustomEqPreset,
 } from '../../services/audioOutputProfiles';
 import { skipSilenceService } from '../../services/skipSilenceService';
+import {
+  effectPresetsService,
+  matchesEffectPreset,
+  type DspEffectPreset,
+} from '../../services/effectPresetsService';
 import type { LoudnessNormMode } from '../../services/loudnessNormalizationService';
 import { useShallow } from 'zustand/react/shallow';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
@@ -245,13 +250,24 @@ const EqualizerModalContent: React.FC = () => {
   const [preservePitch, setPreservePitch] = useState<boolean>(true);
   const [activeFxPreset, setActiveFxPreset] = useState<'normal' | 'slowed' | 'nightcore' | 'vaporwave'>('normal');
   const [skipSilenceEnabled, setSkipSilenceEnabled] = useState<boolean>(() => skipSilenceService.isEnabled());
+  const [customFxPresets, setCustomFxPresets] = useState<DspEffectPreset[]>(() =>
+    effectPresetsService.getCustom()
+  );
+  const [newFxPresetName, setNewFxPresetName] = useState<string>('');
   const previousGainsRef = useRef<number[]>(eqBands.map((b) => b.gain));
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    return skipSilenceService.subscribe(() => {
+    const u1 = skipSilenceService.subscribe(() => {
       setSkipSilenceEnabled(skipSilenceService.isEnabled());
     });
+    const u2 = effectPresetsService.subscribe(() => {
+      setCustomFxPresets(effectPresetsService.getCustom());
+    });
+    return () => {
+      u1();
+      u2();
+    };
   }, []);
 
   const applySquareFxPreset = (preset: 'normal' | 'slowed' | 'nightcore' | 'vaporwave') => {
@@ -1085,14 +1101,102 @@ const EqualizerModalContent: React.FC = () => {
                   </div>
                   <input
                     type="range"
-                    min={0.65}
-                    max={1.5}
+                    min={0.5}
+                    max={1.75}
                     step={0.01}
                     value={playbackSpeed}
                     onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
                     aria-label="Velocidad de reproducción"
                     className="w-full h-1.5 cursor-pointer"
                   />
+                </div>
+
+                {/* Presets de Efectos DSP guardados por el usuario (estilo Square EffectPresets) */}
+                {customFxPresets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/[0.06]">
+                    {customFxPresets.map((fx) => {
+                      const isMatched = matchesEffectPreset(fx, {
+                        speed: playbackSpeed,
+                        preservePitch,
+                        reverbMix: reverbMixPct,
+                        karaokeDial,
+                      });
+                      return (
+                        <div
+                          key={fx.id}
+                          className={`inline-flex items-center rounded-full border text-[11px] transition-all ${
+                            isMatched
+                              ? 'ios-pill-active border-transparent font-bold'
+                              : 'bg-white/[0.05] text-white/80 border-white/[0.10]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPlaybackSpeed(fx.speed);
+                              setPreservePitch(fx.preservePitch);
+                              AudioEngine.getInstance().setSpeedAndPitch(fx.speed, fx.preservePitch);
+                              handleReverbMixChange(fx.reverbMix);
+                              handleKaraokeDialChange(fx.karaokeDial);
+                            }}
+                            className="h-7 pl-3 pr-2 cursor-pointer"
+                          >
+                            {fx.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => effectPresetsService.delete(fx.id)}
+                            aria-label={`Eliminar preset ${fx.name}`}
+                            className="h-7 pr-2.5 pl-1 opacity-65 hover:opacity-100 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={newFxPresetName}
+                    onChange={(e) => setNewFxPresetName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newFxPresetName.trim()) {
+                        effectPresetsService.save({
+                          name: newFxPresetName,
+                          speed: playbackSpeed,
+                          preservePitch,
+                          reverbMix: reverbMixPct,
+                          karaokeDial,
+                        });
+                        setNewFxPresetName('');
+                      }
+                    }}
+                    placeholder="Guardar efecto (velocidad + tono + reverb)..."
+                    maxLength={28}
+                    className="flex-1 h-8 rounded-full bg-white/[0.05] border border-white/[0.10] px-3 text-[11px] text-white placeholder:text-white/40 focus:outline-none focus:border-white/30"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newFxPresetName.trim()}
+                    onClick={() => {
+                      if (!newFxPresetName.trim()) return;
+                      effectPresetsService.save({
+                        name: newFxPresetName,
+                        speed: playbackSpeed,
+                        preservePitch,
+                        reverbMix: reverbMixPct,
+                        karaokeDial,
+                      });
+                      setNewFxPresetName('');
+                    }}
+                    className="h-8 px-3 rounded-full ios-glass-tile text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-35 cursor-pointer ios-press"
+                  >
+                    <Save className="w-3 h-3" />
+                    Guardar
+                  </button>
                 </div>
               </div>
 

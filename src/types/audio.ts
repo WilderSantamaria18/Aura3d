@@ -562,6 +562,8 @@ export interface Track {
   bpm?: number;
   camelotKey?: string;
   genre?: string;
+  explicit?: boolean;
+  releaseDate?: string;
 }
 
 export interface Playlist {

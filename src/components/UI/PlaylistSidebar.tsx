@@ -42,7 +42,9 @@ import { SearchBar } from './SearchBar';
 import { SegmentedTabs } from './SegmentedTabs';
 import type { TabItem } from './SegmentedTabs';
 import { TrackItem } from './TrackItem';
+import { SwipeableTrackRow } from './SwipeableTrackRow';
 import { HarmonicTrackConnector } from './HarmonicTrackConnector';
+import { notifyGlassScrollActivity } from '../../services/glassAppearanceService';
 import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { camelotWheelService, type EnergyFilterType } from '../../services/camelotWheelService';
 import type { Track } from '../../types/audio';
@@ -684,6 +686,7 @@ export const PlaylistSidebar: React.FC = () => {
               id={`tabpanel-${activeTab}`}
               role="tabpanel"
               aria-labelledby={`tab-${activeTab}`}
+              onScroll={() => notifyGlassScrollActivity(140)}
               className="flex-1 overflow-y-auto liquid-glass-scrollbar px-4 py-3 space-y-2"
             >
               {/* TAB 1: QUEUE */}
@@ -922,6 +925,11 @@ export const PlaylistSidebar: React.FC = () => {
                               isDragOver ? 'ring-2 ring-white/60 bg-white/10 scale-[1.01]' : ''
                             } ${isBeingDragged ? 'opacity-35 scale-95' : 'opacity-100'}`}
                           >
+                          <SwipeableTrackRow
+                            disabled={showSpotifyQueue}
+                            onQueue={() => playNext(track)}
+                            onRemove={() => removeFromQueue(idx)}
+                          >
                             <TrackItem
                               track={track}
                               isActive={isTrackActive}
@@ -946,6 +954,7 @@ export const PlaylistSidebar: React.FC = () => {
                               onPlayNext={showSpotifyQueue ? undefined : playNext}
                               onRemove={showSpotifyQueue ? undefined : () => removeFromQueue(idx)}
                             />
+                          </SwipeableTrackRow>
                           </div>
                         </React.Fragment>
                       );

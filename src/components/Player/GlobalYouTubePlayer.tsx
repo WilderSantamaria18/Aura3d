@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
+import { bandwidthWatchService } from "../../services/bandwidthWatchService";
+import { sleepTimerService } from "../../services/sleepTimerService";
 import { episodeProgressService } from "../../services/episodeProgressService";
 import { infiniteRadioService } from "../../services/infiniteRadioService";
 import { useAestheticStore } from "../../stores/aestheticStore";
@@ -515,6 +517,7 @@ function createOrUpdatePlayer(_handlers: {
             if (e.data === YTS.PLAYING) {
               if (!isCurrent) return; // evento tardío de un vídeo ya reemplazado
               pauseRecoveryAttempts = 0;
+              if (eventVideoId) bandwidthWatchService.playing(eventVideoId);
               if (pendingStartSeek && pendingStartSeek.videoId === eventVideoId) {
                 const seekSec = pendingStartSeek.seconds;
                 pendingStartSeek = null;
@@ -700,6 +703,7 @@ export const GlobalYouTubeController: React.FC = () => {
   const handleEnded = useCallback(async (endedVideoId?: string) => {
     // Un «ended» tardío de una pista que ya no suena no debe saltar de canción.
     if (endedVideoId && latest.videoId && endedVideoId !== latest.videoId) return;
+    if (sleepTimerService.consumeEndOfTrack()) return;
     const store = usePlayerStore.getState();
     if (store.activeMusicPlatform !== "youtube") return;
     let next = store.nextTrack();
@@ -760,6 +764,7 @@ export const GlobalYouTubeController: React.FC = () => {
       if (!track) return;
 
       const clean = unavailableVideoId.replace(/^yt_/, '');
+      bandwidthWatchService.loadFailed(clean || undefined);
       if (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE') {
         if (clean) markYouTubeVideoUnplayable(clean);
         invalidateCachedYouTubeCandidate(track);
@@ -836,6 +841,7 @@ export const GlobalYouTubeController: React.FC = () => {
       return;
     }
     errorRetries = {};
+    bandwidthWatchService.loading(videoId);
     if (window.YT?.Player) {
       createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
     } else {

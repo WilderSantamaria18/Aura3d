@@ -2,6 +2,7 @@ import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
 import { adGuardService } from '../services/adGuardService';
 import { catalogCacheService } from '../services/catalogCacheService';
+import { persistentContextCache } from '../services/persistentContextCache';
 import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
@@ -40,6 +41,7 @@ export interface SpotifyPlaylistSummary {
   coverUrl: string;
   total: number;
   hasMixTransitions?: boolean;
+  snapshotId?: string | null;
 }
 
 export interface SpotifyAlbumSummary {
@@ -163,6 +165,8 @@ function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null
     duration: typeof raw.duration === 'number' ? raw.duration : 0,
     coverUrl: typeof raw.coverUrl === 'string' ? raw.coverUrl : '',
     sourceType: 'spotify',
+    explicit: Boolean(raw.explicit),
+    releaseDate: typeof raw.releaseDate === 'string' ? raw.releaseDate : undefined,
     addedAt: Date.now(),
   };
   if (adGuardService.isAdTrack(normalized)) return null;
@@ -851,16 +855,21 @@ export const useSpotifyPlayer = () => {
     }
 
     const meta = catalogSnapshot.playlists.find((p) => p.id === playlistId);
+    const playlistUri = meta?.uri || `spotify:playlist:${playlistId}`;
     const cacheKey = `spotify:playlist:${playlistId}`;
-    const cached = catalogCacheService.get<Track[]>(cacheKey);
-    if (cached) {
+    const cached =
+      catalogCacheService.get<Track[]>(cacheKey) ||
+      (await persistentContextCache.read(playlistUri, meta?.snapshotId))?.tracks ||
+      null;
+    if (cached && cached.length > 0) {
+      catalogCacheService.set(cacheKey, cached, 3 * 60 * 1000);
       emitCatalogUpdate({
         activeAlbumId: null,
         activeAlbumName: null,
         activeAlbumUri: null,
         activePlaylistId: playlistId,
         activePlaylistName: meta?.name || '',
-        activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
+        activePlaylistUri: playlistUri,
         activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
         playlistTracks: cached,
         isLoadingPlaylistTracks: false,
@@ -891,6 +900,11 @@ export const useSpotifyPlayer = () => {
         .filter((t): t is Track => Boolean(t));
       if (tracks.length > 0) {
         catalogCacheService.set(cacheKey, tracks, 3 * 60 * 1000);
+        void persistentContextCache.write(
+          playlistUri,
+          tracks,
+          (typeof data?.snapshotId === 'string' ? data.snapshotId : meta?.snapshotId) ?? null
+        );
       }
       const updatedPlaylists =
         tracks.length > 0 && meta && meta.total === 0
@@ -1185,9 +1199,14 @@ export const useSpotifyPlayer = () => {
       return;
     }
     const meta = catalogSnapshot.albums.find((a) => a.id === albumId);
+    const albumUri = meta?.uri || `spotify:album:${albumId}`;
     const cacheKey = `spotify:album:${albumId}`;
-    const cached = catalogCacheService.get<Track[]>(cacheKey);
-    if (cached) {
+    const cached =
+      catalogCacheService.get<Track[]>(cacheKey) ||
+      (await persistentContextCache.read(albumUri))?.tracks ||
+      null;
+    if (cached && cached.length > 0) {
+      catalogCacheService.set(cacheKey, cached, 5 * 60 * 1000);
       emitCatalogUpdate({
         activePlaylistId: null,
         activePlaylistName: null,
@@ -1195,7 +1214,7 @@ export const useSpotifyPlayer = () => {
         activePlaylistHasMix: false,
         activeAlbumId: albumId,
         activeAlbumName: meta?.name || '',
-        activeAlbumUri: meta?.uri || `spotify:album:${albumId}`,
+        activeAlbumUri: albumUri,
         albumTracks: cached,
         isLoadingAlbumTracks: false,
       });
@@ -1225,6 +1244,7 @@ export const useSpotifyPlayer = () => {
         .filter((t): t is Track => Boolean(t));
       if (tracks.length > 0) {
         catalogCacheService.set(cacheKey, tracks, 5 * 60 * 1000);
+        void persistentContextCache.write(albumUri, tracks, null);
       }
       emitCatalogUpdate({
         activeAlbumId: albumId,
