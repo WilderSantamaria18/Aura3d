@@ -19,6 +19,7 @@ import {
 } from '../utils/savedTrackPlayback';
 import { camelotWheelService } from '../services/camelotWheelService';
 import { offlineAudioCache } from '../services/offlineAudioCache';
+import { buildSessionSnapshotFromState, sessionRestoreService } from '../services/sessionRestoreService';
 
 import type { PlayerState, DjCrossfadeCurve, MusicPlatform, PlatformSession } from './playerStore.types';
 import { DEFAULT_KAWARP_SETTINGS, DEFAULT_LENIS_SETTINGS } from './playerStore.types';
@@ -1801,6 +1802,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 // Expose store globally for QA console tests
 if (typeof window !== 'undefined') {
   (window as unknown as { __ZUSTAND_STORE__: typeof usePlayerStore }).__ZUSTAND_STORE__ = usePlayerStore;
+  const persistSessionSnapshot = () => {
+    const st = usePlayerStore.getState();
+    const snap = buildSessionSnapshotFromState({
+      activeMusicPlatform: st.activeMusicPlatform,
+      currentTrack: st.currentTrack,
+      currentTime: st.currentTime,
+      duration: st.duration,
+      volume: st.volume,
+    });
+    if (snap) sessionRestoreService.save(snap);
+  };
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', persistSessionSnapshot);
+    window.addEventListener('beforeunload', persistSessionSnapshot);
+  }
 }
 
 // Persistencia de la cola: siempre guarda únicamente la sesión de YouTube/Radio para no perderla al cambiar a Spotify

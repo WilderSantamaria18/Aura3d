@@ -12,6 +12,7 @@ import { activeBlobUrl as activeBlobUrlRef } from './playbackBlob';
 import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
 import { sleepTimerService } from './sleepTimerService';
+import { installDesktopRuntimeSync } from './desktopRuntimeSync';
 
 // ── Global Singleton Subscription (Ensures exactly ONE listener) ───────────
 export function ensureGlobalEngineSubscription() {
@@ -21,6 +22,7 @@ export function ensureGlobalEngineSubscription() {
 
   installCrossTabPlayback();
   installConnectivityNotice();
+  installDesktopRuntimeSync();
 
   // Volumen: una sola suscripción global (antes cada instancia del hook tenía su propio efecto)
   const applyVolume = () => {

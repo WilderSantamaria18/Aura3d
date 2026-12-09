@@ -32,13 +32,20 @@ if (typeof process.loadEnvFile === 'function') {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.join(__dirname, 'data');
+// En modo app de escritorio Electron, AURA_DATA_DIR y AURA_CACHE_DIR apuntan a `%APPDATA%/Aura3D`
+// para que tokens, usuarios y caché sobrevivan intactos entre actualizaciones OTA.
+const DATA_DIR = process.env.AURA_DATA_DIR
+  ? path.resolve(process.env.AURA_DATA_DIR)
+  : path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const SPOTIFY_TOKENS_FILE = path.join(DATA_DIR, 'spotify_tokens.json');
 
 // High-speed native audio caching directories
-const YTDLP_BIN = path.resolve(__dirname, '..', '.cache', 'bin', 'yt-dlp.exe');
-const AUDIO_CACHE_DIR = path.resolve(__dirname, '..', '.cache', 'audio');
+const CACHE_ROOT = process.env.AURA_CACHE_DIR
+  ? path.resolve(process.env.AURA_CACHE_DIR)
+  : path.resolve(__dirname, '..', '.cache');
+const YTDLP_BIN = path.join(CACHE_ROOT, 'bin', 'yt-dlp.exe');
+const AUDIO_CACHE_DIR = path.join(CACHE_ROOT, 'audio');
 if (!fs.existsSync(AUDIO_CACHE_DIR)) {
   fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true });
 }

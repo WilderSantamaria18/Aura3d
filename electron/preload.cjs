@@ -1,0 +1,58 @@
+'use strict';
+
+/**
+ * electron/preload.cjs — Puente aislado y seguro (`contextIsolation: true`, `sandbox: true`).
+ * Expone únicamente las capacidades controladas bajo `window.auraDesktop`.
+ */
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+function readArg(prefix, fallback) {
+  const match = process.argv.find((arg) => arg.startsWith(prefix));
+  return match ? match.slice(prefix.length) : fallback;
+}
+
+function subscribe(channel, cb) {
+  const listener = (_event, payload) => cb(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+const backendUrl = readArg('--aura-backend-url=', 'http://127.0.0.1:4000');
+const appVersion = readArg('--aura-app-version=', '1.0.0');
+
+contextBridge.exposeInMainWorld('auraDesktop', {
+  isDesktop: true,
+  platform: process.platform,
+  appVersion,
+  backendUrl,
+  windowControls: {
+    minimize: () => ipcRenderer.send('aura:window-minimize'),
+    toggleMaximize: () => ipcRenderer.send('aura:window-toggle-maximize'),
+    close: () => ipcRenderer.send('aura:window-close'),
+    isMaximized: () => ipcRenderer.invoke('aura:window-is-maximized'),
+    onVisibilityChange: (cb) => subscribe('aura:window-visibility', cb),
+  },
+  updater: {
+    check: (channel) => ipcRenderer.invoke('aura:updater-check', channel),
+    download: () => ipcRenderer.invoke('aura:updater-download'),
+    quitAndInstall: () => ipcRenderer.invoke('aura:updater-install'),
+    setChannel: (channel) => ipcRenderer.invoke('aura:updater-set-channel', channel),
+    onEvent: (cb) => subscribe('aura:updater-event', cb),
+  },
+  media: {
+    onCommand: (cb) => subscribe('aura:media-command', cb),
+    updatePlaybackState: (state) => ipcRenderer.send('aura:playback-state', state),
+  },
+  localLibrary: {
+    pickFolders: () => ipcRenderer.invoke('aura:local-pick-folders'),
+    scanFolders: (folders) => ipcRenderer.invoke('aura:local-scan-folders', folders),
+  },
+  discord: {
+    setEnabled: (enabled) => ipcRenderer.invoke('aura:discord-set-enabled', enabled),
+  },
+  deepLinks: {
+    onOpenUrl: (cb) => subscribe('aura:deep-link', cb),
+    onOpenFiles: (cb) => subscribe('aura:open-files', cb),
+  },
+});

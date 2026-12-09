@@ -1,13 +1,17 @@
 {
-  "name": "music",
+  "name": "aura3d-studio",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n \"frontend,backend\" -c \"cyan,magenta\" \"vite\" \"node --watch server/index.js\"",
     "dev:client": "vite",
     "build": "tsc -b && vite build",
     "server": "node server/index.js",
+    "desktop:dev": "concurrently -n \"web,desktop\" -c \"cyan,yellow\" \"npm run dev\" \"electron .\"",
+    "desktop:pack": "npm run build && electron-builder --dir",
+    "desktop:build": "npm run build && electron-builder --publish never",
     "lint": "oxlint",
     "test:e2e": "playwright test",
     "preview": "vite preview"

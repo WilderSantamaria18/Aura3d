@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AudioEngine } from '../../services/audioEngine';
+import { backgroundPowerService } from '../../services/backgroundPowerService';
 
 interface MixAuroraRingProps {
   active: boolean;
@@ -45,6 +46,11 @@ export const MixAuroraRing: React.FC<MixAuroraRingProps> = React.memo(
       const colors = [primaryColor, secondaryColor, '#5fe3a1'];
 
       const tick = (now: number) => {
+        if (backgroundPowerService.isSuspended()) {
+          lastTs = 0;
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
         const dt = lastTs === 0 ? 0.016 : Math.min(0.05, (now - lastTs) / 1000);
         lastTs = now;
         elapsed += dt;

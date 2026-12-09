@@ -3061,6 +3061,13 @@ input.studio-range::-moz-range-thumb {
   -webkit-backdrop-filter: blur(8px) !important;
 }
 
+/* Suspensión de animaciones CSS cuando la app de escritorio está minimizada en bandeja (GPU ~0%) */
+:root[data-power-suspended="1"] *,
+:root[data-power-suspended="1"] *::before,
+:root[data-power-suspended="1"] *::after {
+  animation-play-state: paused !important;
+}
+
 /* Destello especular interactivo siguiendo el puntero/dedo (estilo Square InteractiveHighlight) */
 .ios-specular-track {
   position: relative;

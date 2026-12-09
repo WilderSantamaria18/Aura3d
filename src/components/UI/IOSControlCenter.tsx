@@ -33,6 +33,8 @@ import {
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
+import { getAppVersion, isDesktopApp } from '../../services/desktopBridge';
+import { UpdateSheetModal } from './UpdateSheetModal';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
 import {
   clearAppCache,
@@ -136,6 +138,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [isCleaningCache, setIsCleaningCache] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
+  const [isUpdateSheetOpen, setIsUpdateSheetOpen] = useState(false);
 
   useEffect(() => {
     if (tab !== 'system') return;
@@ -963,6 +966,26 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                 )}
               </div>
 
+              {/* Actualizaciones OTA y versión */}
+              <div className="liquify-card rounded-[20px] p-3.5 border border-white/[0.09] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Sparkles className="w-3.5 h-3.5 text-white/75" />
+                    Actualizaciones de Aura3D
+                  </span>
+                  <p className="text-[11px] font-mono tabular-nums text-white/50 mt-0.5 truncate">
+                    v{getAppVersion()} · {isDesktopApp() ? 'Escritorio OTA' : 'Web / PWA'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsUpdateSheetOpen(true)}
+                  className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-xs font-semibold text-white/90 hover:text-white shrink-0 cursor-pointer"
+                >
+                  Buscar
+                </button>
+              </div>
+
               {/* Diagnóstico técnico exportable (sin secretos ni tokens) */}
               <div className="liquify-card rounded-[20px] p-3.5 border border-white/[0.09] space-y-2.5">
                 <div>
@@ -1020,6 +1043,10 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
               </div>
             </div>
           )}
+          <UpdateSheetModal
+            isOpen={isUpdateSheetOpen}
+            onClose={() => setIsUpdateSheetOpen(false)}
+          />
         </motion.div>
   );
 };

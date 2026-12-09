@@ -1,0 +1,83 @@
+appId: com.auralis.aura3d
+productName: Aura3D Studio
+copyright: Copyright © 2026 Auralis Studio
+
+directories:
+  output: release
+  buildResources: public
+
+files:
+  - dist/**/*
+  - server/**/*
+  - electron/**/*
+  - public/worklets/**/*
+  - public/icon-192.png
+  - public/icon-512.png
+  - package.json
+  - "!server/data/**"
+  - "!server/youtube_tokens.json"
+  - "!.cache/**"
+
+extraMetadata:
+  main: electron/main.cjs
+
+publish:
+  provider: github
+  owner: WilderSantamaria18
+  repo: Aura3d
+  releaseType: release
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  icon: public/icon-512.png
+  artifactName: Aura3D-Studio-${version}-${os}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  differentialPackage: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Aura3D Studio
+
+mac:
+  category: public.app-category.music
+  target:
+    - dmg
+    - zip
+  icon: public/icon-512.png
+
+linux:
+  category: Audio
+  target:
+    - AppImage
+  icon: public/icon-512.png
+
+protocols:
+  - name: Aura3D Studio Link
+    schemes:
+      - aura3d
+
+fileAssociations:
+  - ext: mp3
+    name: MP3 Audio
+    role: Viewer
+  - ext: flac
+    name: FLAC Lossless Audio
+    role: Viewer
+  - ext: wav
+    name: WAV Audio
+    role: Viewer
+  - ext: m4a
+    name: M4A Audio
+    role: Viewer
+  - ext: ogg
+    name: OGG Audio
+    role: Viewer

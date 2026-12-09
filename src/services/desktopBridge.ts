@@ -1,0 +1,112 @@
+/**
+ * desktopBridge — Puente tipado y seguro entre React y el shell de escritorio Electron
+ * (`window.auraDesktop` expuesto vía `electron/preload.cjs` con contextIsolation).
+ *
+ * En navegador/PWA todas las llamadas degradan limpiamente a no-ops seguros para que
+ * la misma base de código corra 100 % igual en Web y Desktop.
+ */
+
+export type DesktopUpdateChannel = 'stable' | 'beta';
+
+export interface DesktopUpdateEvent {
+  type: 'checking' | 'available' | 'not-available' | 'progress' | 'downloaded' | 'error';
+  version?: string;
+  notes?: string;
+  sizeBytes?: number;
+  downloadUrl?: string;
+  percent?: number;
+  bytesPerSecond?: number;
+  message?: string;
+}
+
+export interface DesktopLocalTrack {
+  path: string;
+  fileUrl: string;
+  title: string;
+  artist: string;
+  album?: string;
+  format: string;
+  sizeBytes: number;
+  lrcText?: string;
+}
+
+export interface AuraDesktopApi {
+  isDesktop: true;
+  platform: 'win32' | 'darwin' | 'linux' | string;
+  appVersion: string;
+  backendUrl: string;
+  windowControls: {
+    minimize: () => void;
+    toggleMaximize: () => void;
+    close: () => void;
+    isMaximized: () => Promise<boolean>;
+    onVisibilityChange: (cb: (visible: boolean) => void) => () => void;
+  };
+  updater: {
+    check: (channel?: DesktopUpdateChannel) => Promise<void>;
+    download: () => Promise<void>;
+    quitAndInstall: () => Promise<void>;
+    setChannel: (channel: DesktopUpdateChannel) => Promise<void>;
+    onEvent: (cb: (ev: DesktopUpdateEvent) => void) => () => void;
+  };
+  media: {
+    onCommand: (cb: (cmd: 'play-pause' | 'next' | 'previous' | 'stop') => void) => () => void;
+    updatePlaybackState: (state: {
+      isPlaying: boolean;
+      title?: string;
+      artist?: string;
+      album?: string;
+      coverUrl?: string;
+      currentTime?: number;
+      duration?: number;
+    }) => void;
+  };
+  localLibrary: {
+    pickFolders: () => Promise<string[]>;
+    scanFolders: (folders: string[]) => Promise<DesktopLocalTrack[]>;
+  };
+  discord: {
+    setEnabled: (enabled: boolean) => Promise<void>;
+  };
+  deepLinks: {
+    onOpenUrl: (cb: (url: string) => void) => () => void;
+    onOpenFiles: (cb: (paths: string[]) => void) => () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    auraDesktop?: AuraDesktopApi;
+  }
+}
+
+export function getDesktopApi(): AuraDesktopApi | null {
+  if (typeof window === 'undefined') return null;
+  return window.auraDesktop && window.auraDesktop.isDesktop ? window.auraDesktop : null;
+}
+
+export function isDesktopApp(): boolean {
+  return getDesktopApi() !== null;
+}
+
+export function getAppVersion(): string {
+  const desktop = getDesktopApi();
+  if (desktop?.appVersion) return desktop.appVersion;
+  return typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
+}
+
+export function getAppBuildDate(): string {
+  return typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : '';
+}
+
+/** Resuelve la URL del backend (puerto dinámico en Desktop, env o localhost:4000 en Web). */
+export function resolveBackendBaseUrl(): string {
+  const desktop = getDesktopApi();
+  if (desktop?.backendUrl) return desktop.backendUrl;
+  const fromEnv = import.meta.env?.VITE_BACKEND_URL as string | undefined;
+  if (fromEnv) return fromEnv;
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`;
+  }
+  return 'http://localhost:4000';
+}

@@ -1,0 +1,95 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { compareSemver, isNewerVersion } from '../services/appUpdaterService';
+import { backgroundPowerService } from '../services/backgroundPowerService';
+import {
+  buildSessionSnapshotFromState,
+  sessionRestoreService,
+} from '../services/sessionRestoreService';
+import { selectEvictionsForBudget } from '../services/cacheBudgetService';
+import { getAppVersion, isDesktopApp } from '../services/desktopBridge';
+import type { Track } from '../types/audio';
+
+const sampleYtTrack: Track = {
+  id: 'yt_abc12345678',
+  youtubeId: 'abc12345678',
+  title: 'Midnight City',
+  artist: 'M83',
+  duration: 243,
+  sourceType: 'youtube',
+  addedAt: 1,
+};
+
+describe('appUpdaterService — Comparación Semver OTA', () => {
+  it('compara versiones estándar, prefijo v y canales prerelease (beta vs estable)', () => {
+    expect(compareSemver('1.0.1', '1.0.0')).toBeGreaterThan(0);
+    expect(compareSemver('v2.0.0', '1.9.9')).toBeGreaterThan(0);
+    expect(compareSemver('1.1.0', '1.1.0-beta.1')).toBeGreaterThan(0);
+    expect(compareSemver('v1.0.0', '1.0.0')).toBe(0);
+    expect(isNewerVersion('1.2.0', '1.1.9')).toBe(true);
+    expect(isNewerVersion('1.0.0', '1.0.0')).toBe(false);
+    expect(isNewerVersion('0.9.5', '1.0.0')).toBe(false);
+  });
+});
+
+describe('backgroundPowerService — Suspensión GPU en segundo plano', () => {
+  it('notifica correctamente al minimizar/restaurar la ventana', () => {
+    const events: boolean[] = [];
+    const unsub = backgroundPowerService.subscribe((s) => events.push(s));
+    backgroundPowerService.setSuspendedForTest(true);
+    expect(backgroundPowerService.isSuspended()).toBe(true);
+    backgroundPowerService.setSuspendedForTest(false);
+    expect(backgroundPowerService.isSuspended()).toBe(false);
+    unsub();
+    expect(events).toEqual([true, false]);
+  });
+});
+
+describe('sessionRestoreService — Restauración exacta tras actualización/cierre', () => {
+  beforeEach(() => {
+    sessionRestoreService.clear();
+  });
+
+  it('construye snapshots válidos para YouTube/Spotify y omite fuentes efímeras (mic/local)', () => {
+    const valid = buildSessionSnapshotFromState({
+      activeMusicPlatform: 'youtube',
+      currentTrack: sampleYtTrack,
+      currentTime: 84.7,
+      duration: 243,
+      volume: 0.72,
+    });
+    expect(valid).not.toBeNull();
+    expect(valid?.platform).toBe('youtube');
+    expect(valid?.currentTime).toBe(84);
+
+    const ephemeral = buildSessionSnapshotFromState({
+      activeMusicPlatform: 'youtube',
+      currentTrack: { ...sampleYtTrack, sourceType: 'mic', youtubeId: undefined },
+      currentTime: 10,
+      duration: 0,
+      volume: 0.8,
+    });
+    expect(ephemeral).toBeNull();
+  });
+});
+
+describe('cacheBudgetService — Purga LRU por cuota de disco', () => {
+  it('selecciona primero las pistas más antiguas hasta volver por debajo del límite', () => {
+    const tracks = [
+      { id: 'newest', sizeBytes: 400, savedAt: 300 },
+      { id: 'oldest', sizeBytes: 350, savedAt: 100 },
+      { id: 'middle', sizeBytes: 300, savedAt: 200 },
+    ];
+    // Total = 1050, presupuesto = 600 -> debe purgar oldest (350) y middle (300) para quedar en 400
+    expect(selectEvictionsForBudget(tracks, 600)).toEqual(['oldest', 'middle']);
+    // Si ya está dentro del límite, no purga nada
+    expect(selectEvictionsForBudget(tracks, 2000)).toEqual([]);
+  });
+});
+
+describe('desktopBridge — Detección de entorno seguro', () => {
+  it('degrada limpiamente fuera de Electron y devuelve versión válida', () => {
+    expect(isDesktopApp()).toBe(false);
+    expect(typeof getAppVersion()).toBe('string');
+    expect(getAppVersion().length).toBeGreaterThan(0);
+  });
+});
