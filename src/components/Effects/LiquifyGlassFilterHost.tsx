@@ -60,7 +60,34 @@ export const LiquifyGlassFilterHost: React.FC = React.memo(() => {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle(PERF_CLASS, !enabled);
+    if (!enabled) return () => document.documentElement.classList.remove(PERF_CLASS);
+
+    // Glass WarmUp (estilo Square GlassWarmUp.kt): pre-calienta los filtros SVG en tiempo ocioso
+    // para eliminar el micro-tirón en la primera apertura de modales Liquid Glass.
+    const schedule =
+      typeof window !== 'undefined' && 'requestIdleCallback' in window
+        ? (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback
+        : (cb: () => void) => window.setTimeout(cb, 120);
+    const cancel =
+      typeof window !== 'undefined' && 'cancelIdleCallback' in window
+        ? (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback
+        : (id: number) => window.clearTimeout(id);
+
+    const id = schedule(() => {
+      try {
+        const probe = document.createElement('div');
+        probe.style.cssText =
+          'position:fixed;top:-10px;left:-10px;width:4px;height:4px;opacity:0.01;pointer-events:none;backdrop-filter:url(#liquify-glass-lens) blur(12px);';
+        document.body.appendChild(probe);
+        void probe.offsetHeight;
+        requestAnimationFrame(() => probe.remove());
+      } catch {
+        /* ignorar */
+      }
+    });
+
     return () => {
+      cancel(id);
       document.documentElement.classList.remove(PERF_CLASS);
     };
   }, [enabled]);

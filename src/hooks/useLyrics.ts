@@ -4,6 +4,12 @@ import { lyricsPipeline, type LyricsStatus } from '../services/lyrics/lyricsPipe
 import { fetchYouTubeCaptions } from '../services/lyrics/youtubeCaptions';
 import { CUSTOM_SYNC_EVENT, getCustomSyncForTrack } from '../services/lyrics/customSync';
 import { extractEmbeddedLyricsFromFile } from '../services/lyrics/localAudioLyrics';
+import {
+  getSavedLyricsProviderForTrack,
+  saveLyricsProviderForTrack,
+  probeAllLyricsSources,
+  type LyricsSourceCandidate,
+} from '../services/lyrics/lyricsSourceComparator';
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
 import { parseEnhancedLRC, plainTextToLines } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
@@ -37,6 +43,10 @@ export interface UseLyricsResult {
   preferredProvider: LyricsProviderPreference;
   /** Cambia al siguiente proveedor de letras y vuelve a consultar al instante. */
   cycleLyricsProvider: () => void;
+  /** Consulta en paralelo todas las fuentes disponibles para comparar y elegir. */
+  probeSources: () => Promise<LyricsSourceCandidate[]>;
+  /** Aplica y recuerda una fuente elegida por el usuario para esta canción. */
+  selectLyricsCandidate: (candidate: LyricsSourceCandidate) => void;
   loadLrcFile: (file: File) => void;
   setLyricsData: (data: EnhancedLyricsData) => void;
   /** Vuelve a consultar ignorando la caché (y el estado negativo). */
@@ -299,9 +309,57 @@ export const useLyrics = (): UseLyricsResult => {
 
   const cycleLyricsProvider = useCallback(() => {
     const order: LyricsProviderPreference[] = ['auto', 'betterlyrics', 'kugou', 'netease', 'lrclib'];
-    setPreferredProvider((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+    setPreferredProvider((prev) => {
+      const next = order[(order.indexOf(prev) + 1) % order.length];
+      if (metadata?.cacheKey) saveLyricsProviderForTrack(metadata.cacheKey, next);
+      return next;
+    });
     setReloadToken((token) => token + 1);
-  }, []);
+  }, [metadata?.cacheKey]);
+
+  // Recuperar preferencia de proveedor recordada por canción (estilo Square LyricsLibrary)
+  useEffect(() => {
+    if (!metadata?.cacheKey) return;
+    const remembered = getSavedLyricsProviderForTrack(metadata.cacheKey);
+    if (
+      remembered === 'betterlyrics' ||
+      remembered === 'kugou' ||
+      remembered === 'netease' ||
+      remembered === 'lrclib'
+    ) {
+      setPreferredProvider(remembered);
+    } else {
+      setPreferredProvider('auto');
+    }
+  }, [metadata?.cacheKey]);
+
+  const probeSources = useCallback(async (): Promise<LyricsSourceCandidate[]> => {
+    if (!metadata) return [];
+    const spotifyId =
+      currentTrack?.spotifyUri?.startsWith('spotify:track:')
+        ? currentTrack.spotifyUri.slice('spotify:track:'.length)
+        : undefined;
+    return probeAllLyricsSources({
+      title: metadata.title || currentTrack?.title || '',
+      artist: metadata.artist || currentTrack?.artist || '',
+      album: metadata.album,
+      duration: metadata.duration,
+      spotifyId,
+    });
+  }, [metadata, currentTrack?.spotifyUri, currentTrack?.title, currentTrack?.artist]);
+
+  const selectLyricsCandidate = useCallback(
+    (candidate: LyricsSourceCandidate) => {
+      setLyricsData(candidate.data);
+      setLyricsSource(candidate.label);
+      setStatus('loaded');
+      setStatusMessage(null);
+      if (metadata?.cacheKey) {
+        saveLyricsProviderForTrack(metadata.cacheKey, candidate.provider);
+      }
+    },
+    [metadata?.cacheKey]
+  );
 
   const retry = useCallback(() => {
     // `reloadToken > 0` fuerza la consulta en el efecto (ignora caché positiva y negativa).
@@ -362,6 +420,8 @@ export const useLyrics = (): UseLyricsResult => {
     lyricsSource,
     preferredProvider,
     cycleLyricsProvider,
+    probeSources,
+    selectLyricsCandidate,
     loadLrcFile,
     setLyricsData,
     retry,

@@ -3060,3 +3060,23 @@ input.studio-range::-moz-range-thumb {
   backdrop-filter: blur(8px) !important;
   -webkit-backdrop-filter: blur(8px) !important;
 }
+
+/* Destello especular interactivo siguiendo el puntero/dedo (estilo Square InteractiveHighlight) */
+.ios-specular-track {
+  position: relative;
+  overflow: hidden;
+}
+.ios-specular-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: var(--hl-a, 0);
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    96px circle at var(--hl-x, 50%) var(--hl-y, 50%),
+    rgba(255, 255, 255, 0.22),
+    transparent 70%
+  );
+}

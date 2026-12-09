@@ -11,6 +11,7 @@ import {
   type LoudnessNormMode,
 } from './loudnessNormalizationService';
 import { proceduralAudio } from '../config/demoTracks';
+import { computePerceptualReverbSend } from '../utils/dspTuning';
 
 export const DEFAULT_EQ_BANDS: EqualizerBand[] = [
   { id: 0, frequency: 32, label: '32Hz', gain: 0, type: 'lowshelf' },
@@ -110,6 +111,9 @@ export class AudioEngine {
 
   // Vocal Remover & Karaoke / Instrumental DSP
   private vocalMode: VocalMode = 'off';
+  private duetWorkletNode: AudioWorkletNode | null = null;
+  private duetGain: GainNode | null = null;
+  private duetLoadPromise: Promise<boolean> | null = null;
   private vocalInGain: GainNode | null = null;
   private vocalOutGain: GainNode | null = null;
   private vocalBypassGain: GainNode | null = null;
@@ -1511,8 +1515,9 @@ export class AudioEngine {
     this.reverbMix = safe;
     if (!this.dryGain || !this.wetGain || !this.audioContext || this.currentReverb === 'off') return;
     const now = this.audioContext.currentTime;
-    this.dryGain.gain.setTargetAtTime(1.0 - safe * 0.42, now, 0.04);
-    this.wetGain.gain.setTargetAtTime(safe * 0.92, now, 0.04);
+    const perceptualSend = computePerceptualReverbSend(safe);
+    this.dryGain.gain.setTargetAtTime(1.0 - perceptualSend * 0.38, now, 0.04);
+    this.wetGain.gain.setTargetAtTime(perceptualSend * 0.96, now, 0.04);
   }
 
   public getReverbMix(): number {
@@ -1550,8 +1555,9 @@ export class AudioEngine {
     if (buffer) {
       this.convolver.buffer = buffer;
       this.reverbMix = this.getDefaultReverbMixForPreset(preset);
-      this.dryGain.gain.setTargetAtTime(1.0 - this.reverbMix * 0.42, now, 0.04);
-      this.wetGain.gain.setTargetAtTime(this.reverbMix * 0.92, now, 0.04);
+      const perceptualSend = computePerceptualReverbSend(this.reverbMix);
+      this.dryGain.gain.setTargetAtTime(1.0 - perceptualSend * 0.38, now, 0.04);
+      this.wetGain.gain.setTargetAtTime(perceptualSend * 0.96, now, 0.04);
     }
   }
 
@@ -1718,13 +1724,68 @@ export class AudioEngine {
     return this.masteringCompressor ? this.masteringCompressor.reduction : 0;
   }
 
-  // ── Vocal Remover & Karaoke / Instrumental DSP ───────────────────────────
+  // ── Vocal Remover & Karaoke / Instrumental DSP (DUET STFT AudioWorklet + fallback M/S) ──
+  private ensureDuetWorklet(): Promise<boolean> {
+    if (this.duetWorkletNode) return Promise.resolve(true);
+    if (this.duetLoadPromise) return this.duetLoadPromise;
+    if (
+      !this.audioContext ||
+      !this.vocalInGain ||
+      !this.vocalOutGain ||
+      typeof AudioWorkletNode === 'undefined' ||
+      !this.audioContext.audioWorklet
+    ) {
+      return Promise.resolve(false);
+    }
+    this.duetLoadPromise = this.audioContext.audioWorklet
+      .addModule('/worklets/duetVocalProcessor.js')
+      .then(() => {
+        if (!this.audioContext || !this.vocalInGain || !this.vocalOutGain) return false;
+        const node = new AudioWorkletNode(this.audioContext, 'duet-vocal-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+        });
+        const gain = this.audioContext.createGain();
+        gain.gain.setValueAtTime(0, this.audioContext.currentTime);
+        this.vocalInGain.connect(node);
+        node.connect(gain);
+        gain.connect(this.vocalOutGain);
+        this.duetWorkletNode = node;
+        this.duetGain = gain;
+        // Reaplicar nivel actual en el worklet recién cargado
+        if (this.vocalMode === 'karaoke' && this.vocalSuppression > 0) {
+          this.setVocalSuppression(this.vocalSuppression);
+        }
+        return true;
+      })
+      .catch(() => false);
+    return this.duetLoadPromise;
+  }
+
   public setVocalMode(mode: VocalMode): void {
     this.vocalMode = mode;
     this.vocalSuppression = mode === 'karaoke' ? 1 : 0;
+    if (mode === 'karaoke') {
+      void this.ensureDuetWorklet();
+    }
     if (!this.audioContext || !this.vocalBypassGain || !this.vocalKaraokeGain || !this.vocalAcappellaGain) return;
     const now = this.audioContext.currentTime;
     const tau = 0.05; // 50ms smooth crossfade
+    const useDuet = mode === 'karaoke' && Boolean(this.duetWorkletNode && this.duetGain);
+    if (useDuet && this.duetWorkletNode && this.duetGain) {
+      const param = this.duetWorkletNode.parameters.get('suppression');
+      param?.setTargetAtTime(1.0, now, tau);
+      this.duetGain.gain.setTargetAtTime(1.0, now, tau);
+      this.vocalBypassGain.gain.setTargetAtTime(0.0, now, tau);
+      this.vocalKaraokeGain.gain.setTargetAtTime(0.0, now, tau);
+      this.vocalAcappellaGain.gain.setTargetAtTime(0.0, now, tau);
+      return;
+    }
+    if (this.duetGain && this.duetWorkletNode) {
+      this.duetWorkletNode.parameters.get('suppression')?.setTargetAtTime(0, now, tau);
+      this.duetGain.gain.setTargetAtTime(0, now, tau);
+    }
     this.vocalBypassGain.gain.setTargetAtTime(mode === 'off' ? 1.0 : 0.0, now, tau);
     this.vocalKaraokeGain.gain.setTargetAtTime(mode === 'karaoke' ? 1.0 : 0.0, now, tau);
     this.vocalAcappellaGain.gain.setTargetAtTime(mode === 'acappella' ? 1.25 : 0.0, now, tau);
@@ -1732,15 +1793,27 @@ export class AudioEngine {
 
   /**
    * Dial continuo de Karaoke (0 = voz original, 1 = supresión máxima de canal central).
-   * Inspirado en `KaraokeDial` / `CentreExtractor` de Square.
+   * Usa separación tiempo-frecuencia DUET STFT cuando AudioWorklet está disponible, con fallback M/S.
    */
   public setVocalSuppression(amount: number): void {
     const safe = Math.max(0, Math.min(1, amount));
     this.vocalSuppression = safe;
     this.vocalMode = safe > 0.04 ? 'karaoke' : 'off';
+    if (safe > 0.04) {
+      void this.ensureDuetWorklet();
+    }
     if (!this.audioContext || !this.vocalBypassGain || !this.vocalKaraokeGain || !this.vocalAcappellaGain) return;
     const now = this.audioContext.currentTime;
     const tau = 0.04;
+    if (this.duetWorkletNode && this.duetGain) {
+      const param = this.duetWorkletNode.parameters.get('suppression');
+      param?.setTargetAtTime(safe, now, tau);
+      this.duetGain.gain.setTargetAtTime(safe > 0.005 ? 1.0 : 0.0, now, tau);
+      this.vocalBypassGain.gain.setTargetAtTime(safe > 0.005 ? 0.0 : 1.0, now, tau);
+      this.vocalKaraokeGain.gain.setTargetAtTime(0, now, tau);
+      this.vocalAcappellaGain.gain.setTargetAtTime(0, now, tau);
+      return;
+    }
     this.vocalBypassGain.gain.setTargetAtTime(1 - safe, now, tau);
     this.vocalKaraokeGain.gain.setTargetAtTime(safe, now, tau);
     this.vocalAcappellaGain.gain.setTargetAtTime(0, now, tau);

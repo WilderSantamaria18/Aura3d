@@ -3,6 +3,7 @@
  */
 import type { Track } from '../types/audio';
 import { isVercelDeployment } from '../utils/backendCapabilities';
+import { upgradeCoverUrl } from '../utils/coverUrlUpgrade';
 
 // ── YouTube Search & Mix Caches ───────────────────────────────────────────────
 export interface YouTubeSearchResult {
@@ -67,7 +68,7 @@ export const fetchRelatedTracks = async (
           youtubeId: r.id,
           isIframePlayback: isVercel,
           url: isVercel ? undefined : `/api/youtube/stream?v=${r.id}`,
-          coverUrl: r.thumbnail || `https://img.youtube.com/vi/${r.id}/hqdefault.jpg`,
+          coverUrl: upgradeCoverUrl(r.thumbnail || `https://i.ytimg.com/vi/${r.id}/sddefault.jpg`),
           addedAt: Date.now(),
         });
       }

@@ -8,6 +8,9 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { VolumeControl } from './VolumeControl';
 import { LiquifyCoverArt } from './LiquifyCoverArt';
+import { MixAuroraRing } from './MixAuroraRing';
+import { SwipeableCover } from './SwipeableCover';
+import { useSpecularHighlight } from '../../hooks/useSpecularHighlight';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
@@ -89,6 +92,7 @@ export const Controls: React.FC = React.memo(() => {
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
   const [detailsTab, setDetailsTab] = useState<TrackDetailsTab | null>(null);
+  const playSpecular = useSpecularHighlight();
 
   // Insignia de calidad en vivo estilo Square
   const qualityBadge = (() => {
@@ -282,17 +286,25 @@ export const Controls: React.FC = React.memo(() => {
     <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 w-full select-none">
       {/* Pista actual */}
       <div className="flex items-center gap-2.5 min-w-0">
-        <LiquifyCoverArt
-          trackKey={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
-          coverUrl={currentTrack?.coverUrl}
-          alt={currentTrack?.title || 'Sin pista seleccionada'}
-          isPlaying={isPlaying}
-          allowVinyl={true}
-          showTonearm={false}
-          roundedClass="rounded-[12px]"
-          className="w-10 h-10 dock-cover"
-          iconSizeClass="w-4 h-4"
-        />
+        <SwipeableCover
+          onNext={handleNext}
+          onPrevious={handlePrevious}
+          canGoNext={Boolean(currentTrack)}
+          canGoPrevious={Boolean(currentTrack)}
+          className="shrink-0"
+        >
+          <LiquifyCoverArt
+            trackKey={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
+            coverUrl={currentTrack?.coverUrl}
+            alt={currentTrack?.title || 'Sin pista seleccionada'}
+            isPlaying={isPlaying}
+            allowVinyl={true}
+            showTonearm={false}
+            roundedClass="rounded-[12px]"
+            className="w-10 h-10 dock-cover"
+            iconSizeClass="w-4 h-4"
+          />
+        </SwipeableCover>
 
         <div className="flex-1 min-w-0">
           <button
@@ -432,15 +444,22 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handlePlayPause}
-            className="dock-play w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-gradient-to-b from-white to-white/90 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.6),0_0_20px_-4px_var(--dock-play-glow),inset_0_1.5px_1px_rgba(255,255,255,0.95)] hover:scale-[1.05] active:scale-[0.93] transition-transform"
+            onPointerMove={playSpecular.onPointerMove}
+            onPointerLeave={playSpecular.onPointerLeave}
+            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-gradient-to-b from-white to-white/90 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.6),0_0_20px_-4px_var(--dock-play-glow),inset_0_1.5px_1px_rgba(255,255,255,0.95)] hover:scale-[1.05] active:scale-[0.93] transition-transform"
             style={{ ['--dock-play-glow' as string]: `${playGlow}72` }}
             title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
             aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
           >
+            <MixAuroraRing
+              active={isPlaying}
+              primaryColor={palette.primary}
+              secondaryColor={palette.secondary}
+            />
             {isPlaying ? (
-              <Pause className="w-4.5 h-4.5 fill-current text-[#05080f]" />
+              <Pause className="relative z-10 w-4.5 h-4.5 fill-current text-[#05080f]" />
             ) : (
-              <Play className="w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />
+              <Play className="relative z-10 w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />
             )}
           </button>
 

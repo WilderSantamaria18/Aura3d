@@ -117,6 +117,43 @@ const SEPARATOR_PATTERN = /\s+(?:[-–—|·•/]|\/\/)\s+/;
 
 const normalizeSpaces = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
+/**
+ * Extrae todos los artistas distintos de una cadena de colaboración (estilo Square TrackTitle.kt):
+ * "Artist A, Artist B feat. Artist C" -> ["Artist A, Artist B feat. Artist C", "Artist A", "Artist B", "Artist C"].
+ */
+export function extractAllArtists(rawArtist?: string | null): string[] {
+  const raw = (rawArtist || '').trim();
+  if (!raw) return [];
+  const candidates: string[] = [raw];
+  const parts = raw
+    .split(/[,&/;]/)
+    .flatMap((part) => part.split(/\s+(?:feat|ft|featuring|with|con)\.?\s+/i))
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !isGenericArtist(part));
+
+  for (const artist of parts) {
+    if (!candidates.some((c) => c.toLowerCase() === artist.toLowerCase())) {
+      candidates.push(artist);
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Elimina sufijos de edición ("- 2011 Remaster", "- Deluxe Edition", "- Live at ...", "- Radio Edit")
+ * conservando el título real para búsquedas de letras (estilo Square TrackTitle.kt).
+ */
+export function stripEditionNoise(title: string): string {
+  return normalizeSpaces(
+    (title || '')
+      .replace(
+        /\s*[-–—]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?|live(?:\s+at\s+[^-–—]+)?|anniversary(?:\s+edition)?|deluxe(?:\s+edition)?|radio\s+edit|mono|stereo|bonus\s+track|single\s+version).*$/i,
+        ''
+      )
+      .replace(/\s*[([](?:feat|ft)\.?\s+[^\])]+[\])]/gi, '')
+  );
+}
+
 /** Quita acentos, signos y mayúsculas: sólo para comparar y para construir claves. */
 export function normalizeKeyPart(value: string): string {
   return normalizeSpaces(

@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -60,6 +61,33 @@ if (!JWT_SECRET) {
 const app = express();
 app.use(cors({ origin: '*' }));
 app.use(express.json());
+
+// Compresión gzip ligera nativa (node:zlib) para respuestas JSON de catálogo/letras (ahorra ~75% de ancho de banda)
+app.use((req, res, next) => {
+  if (req.path.includes('/stream') || req.path.includes('/socket.io')) return next();
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!/\bgzip\b/i.test(acceptEncoding)) return next();
+
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      const payload = JSON.stringify(body);
+      if (payload.length < 1024) {
+        return originalJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(payload, 'utf8'), { level: 5 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return res.send(compressed);
+    } catch {
+      return originalJson(body);
+    }
+  };
+  return next();
+});
+
 app.use('/api/wallpapers', wallpapersRouter);
 
 const server = http.createServer(app);

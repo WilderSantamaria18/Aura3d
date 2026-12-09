@@ -5,6 +5,7 @@ import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
 import { episodeProgressService } from '../../services/episodeProgressService';
 import { persistentContextCache } from '../../services/persistentContextCache';
+import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
 
 interface TrackItemProps {
   track: Track;
@@ -86,7 +87,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       >
         {track.coverUrl ? (
           <img
-            src={track.coverUrl}
+            src={upgradeCoverUrl(track.coverUrl, 240)}
             alt={track.title}
             className="w-full h-full object-cover"
             loading="lazy"
