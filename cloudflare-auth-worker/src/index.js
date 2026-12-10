@@ -54,6 +54,14 @@ export default {
       });
     }
 
+    // Client IDs públicos (nunca secretos) para que el .exe funcione con cero .env local
+    if (pathname === '/config') {
+      return json({
+        spotifyClientId: env.SPOTIFY_CLIENT_ID || '',
+        googleClientId: env.GOOGLE_CLIENT_ID || '',
+      });
+    }
+
     // Callbacks OAuth → Deep Link `aura3d://auth?provider=...&code=...&state=...`
     if (pathname === '/callback/spotify' || pathname === '/callback/youtube') {
       const provider = pathname.endsWith('/spotify') ? 'spotify' : 'youtube';

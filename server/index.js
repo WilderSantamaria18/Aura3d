@@ -4046,13 +4046,32 @@ io.on('connection', (socket) => {
 // YOUTUBE / GOOGLE OAUTH 2.0 GRATUITO (Playlists personales de YouTube & YT Music)
 // ═════════════════════════════════════════════════════════════════════════════
 
+const OAUTH_WORKER_URL = (
+  process.env.OAUTH_WORKER_URL || 'https://auralis-auth-worker.auralis-wilder.workers.dev'
+).replace(/\/+$/, '');
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 const GOOGLE_REDIRECT_URI =
   process.env.GOOGLE_REDIRECT_URI || 'http://127.0.0.1:4000/api/youtube/callback';
-const YOUTUBE_TOKENS_FILE = path.join(__dirname, 'youtube_tokens.json');
+const YOUTUBE_TOKENS_FILE = path.join(process.env.AURA_DATA_DIR || __dirname, 'youtube_tokens.json');
 const youtubeAuthSessions = new Map(); // state -> { userId, frontendUrl, createdAt }
 let youtubeTokenStore = {};
+let cachedWorkerPublicConfig = null;
+
+async function getWorkerPublicConfig() {
+  if (cachedWorkerPublicConfig && Date.now() - cachedWorkerPublicConfig.ts < 10 * 60 * 1000) {
+    return cachedWorkerPublicConfig.data;
+  }
+  try {
+    const r = await fetch(`${OAUTH_WORKER_URL}/config`);
+    if (!r.ok) return { spotifyClientId: '', googleClientId: '' };
+    const data = await r.json();
+    cachedWorkerPublicConfig = { ts: Date.now(), data };
+    return data;
+  } catch {
+    return { spotifyClientId: '', googleClientId: '' };
+  }
+}
 
 try {
   if (fs.existsSync(YOUTUBE_TOKENS_FILE)) {
@@ -4126,12 +4145,24 @@ app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {
   });
 });
 
-app.post('/api/youtube/auth', authMiddleware, (req, res) => {
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+app.post('/api/youtube/auth', authMiddleware, async (req, res) => {
+  const useWorker = Boolean(req.body?.desktop) || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET;
+  let clientId = GOOGLE_CLIENT_ID;
+  let redirectUri = GOOGLE_REDIRECT_URI;
+
+  if (useWorker) {
+    const cfg = await getWorkerPublicConfig();
+    if (cfg.googleClientId) {
+      clientId = cfg.googleClientId;
+      redirectUri = `${OAUTH_WORKER_URL}/callback/youtube`;
+    }
+  }
+
+  if (!clientId) {
     return res.status(503).json({
       needsSetup: true,
       error:
-        'Falta configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET gratis en .env (Google Cloud Console → YouTube Data API v3).',
+        'Falta configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET gratis en Cloudflare Worker o .env.',
     });
   }
 
@@ -4148,7 +4179,7 @@ app.post('/api/youtube/auth', authMiddleware, (req, res) => {
     }
   }
 
-  youtubeAuthSessions.set(state, { userId, frontendUrl: clientFrontendUrl, createdAt: Date.now() });
+  youtubeAuthSessions.set(state, { userId, frontendUrl: clientFrontendUrl, redirectUri, createdAt: Date.now() });
   // Limpiar estados expirados (> 15 min)
   const cutoff = Date.now() - 15 * 60 * 1000;
   for (const [k, v] of youtubeAuthSessions.entries()) {
@@ -4158,8 +4189,8 @@ app.post('/api/youtube/auth', authMiddleware, (req, res) => {
   const authUrl =
     'https://accounts.google.com/o/oauth2/v2/auth?' +
     new URLSearchParams({
-      client_id: GOOGLE_CLIENT_ID,
-      redirect_uri: GOOGLE_REDIRECT_URI,
+      client_id: clientId,
+      redirect_uri: redirectUri,
       response_type: 'code',
       scope: 'https://www.googleapis.com/auth/youtube.readonly openid profile',
       access_type: 'offline',
@@ -4169,6 +4200,84 @@ app.post('/api/youtube/auth', authMiddleware, (req, res) => {
     }).toString();
 
   res.json({ authUrl, state });
+});
+
+// Intercambio de código OAuth recibido vía deep link `aura3d://auth` (Cloudflare Worker gratuito)
+app.post('/api/auth/oauth-complete', authMiddleware, async (req, res) => {
+  const provider = String(req.body?.provider || '').trim();
+  const code = String(req.body?.code || '').trim();
+  const state = String(req.body?.state || '').trim();
+  const userId = req.user.userId || req.user.id;
+  if (!code || (provider !== 'youtube' && provider !== 'spotify')) {
+    return res.status(400).json({ error: 'Parámetros OAuth incompletos.' });
+  }
+
+  try {
+    if (provider === 'youtube') {
+      const session = state ? youtubeAuthSessions.get(state) : null;
+      if (state) youtubeAuthSessions.delete(state);
+      const r = await fetch(`${OAUTH_WORKER_URL}/youtube/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          redirect_uri: session?.redirectUri || `${OAUTH_WORKER_URL}/callback/youtube`,
+        }),
+      });
+      const tokenData = await r.json();
+      if (!r.ok || !tokenData.access_token) {
+        return res.status(400).json({ error: tokenData.error_description || tokenData.error || 'Error OAuth YouTube' });
+      }
+      let userInfo = null;
+      try {
+        const profileRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        });
+        if (profileRes.ok) {
+          const p = await profileRes.json();
+          userInfo = { name: p.name || p.email || 'YouTube', picture: p.picture || '' };
+        }
+      } catch {
+        /* perfil opcional */
+      }
+      const targetUserId = session?.userId || userId;
+      youtubeTokenStore[targetUserId] = {
+        accessToken: tokenData.access_token,
+        refreshToken: tokenData.refresh_token || youtubeTokenStore[targetUserId]?.refreshToken || '',
+        expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
+        user: userInfo,
+      };
+      persistYoutubeTokens();
+      return res.json({ ok: true, provider: 'youtube', user: userInfo });
+    }
+
+    // Spotify exchange vía Worker
+    const session = state ? spotifyAuthSessions.get(state) : null;
+    if (state) spotifyAuthSessions.delete(state);
+    const r = await fetch(`${OAUTH_WORKER_URL}/spotify/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        code_verifier: session?.codeVerifier || '',
+        redirect_uri: `${OAUTH_WORKER_URL}/callback/spotify`,
+      }),
+    });
+    const tokenData = await r.json();
+    if (!r.ok || !tokenData.access_token) {
+      return res.status(400).json({ error: tokenData.error_description || tokenData.error || 'Error OAuth Spotify' });
+    }
+    const targetUserId = session?.userId || userId;
+    await saveSpotifyTokens(targetUserId, {
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token || '',
+      expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
+      scope: tokenData.scope || '',
+    });
+    return res.json({ ok: true, provider: 'spotify' });
+  } catch (err) {
+    return res.status(500).json({ error: String(err?.message || 'Error completando OAuth') });
+  }
 });
 
 app.get('/api/youtube/callback', async (req, res) => {

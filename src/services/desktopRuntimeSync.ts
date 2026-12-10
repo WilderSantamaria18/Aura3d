@@ -4,9 +4,10 @@
  * reproducción hacia el System Tray y Discord Rich Presence.
  */
 
-import { getDesktopApi } from './desktopBridge';
+import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 import { usePlayerStore } from '../stores/playerStore';
 import { audioEngine } from './audioEngine';
+import { youtubeAuthService } from './youtubeAuthService';
 
 let installed = false;
 
@@ -64,6 +65,38 @@ export function installDesktopRuntimeSync(): void {
       state.currentTrack?.title !== prev.currentTrack?.title
     ) {
       pushState();
+    }
+  });
+
+  // 3. Recibir deep link `aura3d://auth?provider=youtube|spotify&code=...&state=...` desde Cloudflare Worker
+  api.deepLinks.onOpenUrl((rawUrl) => {
+    if (!rawUrl || !rawUrl.startsWith('aura3d://auth')) return;
+    try {
+      const parsed = new URL(rawUrl);
+      const provider = parsed.searchParams.get('provider') || '';
+      const code = parsed.searchParams.get('code') || '';
+      const state = parsed.searchParams.get('state') || '';
+      const error = parsed.searchParams.get('error') || '';
+      if (error) {
+        usePlayerStore.getState().setAudioError(`Error al conectar ${provider}: ${error}`);
+        return;
+      }
+      if (!code || (provider !== 'youtube' && provider !== 'spotify')) return;
+      const token = localStorage.getItem('aura3d_auth_token') || '';
+      void fetch(`${resolveBackendBaseUrl()}/api/auth/oauth-complete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ provider, code, state }),
+      }).then((res) => {
+        if (!res.ok) return;
+        youtubeAuthService.clearMemoryCache();
+        window.dispatchEvent(new CustomEvent('aura:oauth-completed', { detail: { provider } }));
+      });
+    } catch {
+      /* ignorar deep link malformado */
     }
   });
 }
