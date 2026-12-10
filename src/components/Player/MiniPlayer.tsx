@@ -130,7 +130,11 @@ export const MiniPlayer: React.FC = () => {
     if (deepLink) {
       if (deepLink.source === 'youtube' && deepLink.kind === 'video') {
         setSearchQuery('');
-        void loadYouTubeTrack(deepLink.id).then(() => setMiniPlayerOpen(false));
+        void loadYouTubeTrack(deepLink.id).then((track) => {
+          setQueue([track], 0);
+          populateYouTubeMixBehindTrack(track, deepLink.id);
+          setMiniPlayerOpen(false);
+        });
         return;
       }
       if (deepLink.source === 'youtube' && deepLink.kind === 'playlist') {
@@ -324,6 +328,29 @@ export const MiniPlayer: React.FC = () => {
     };
   }, [isMiniPlayerOpen, searchSource, searchQuery]);
 
+  const populateYouTubeMixBehindTrack = (seedTrack: Track, seedVideoId: string) => {
+    void fetchRelatedTracks(
+      seedVideoId,
+      seedTrack.title,
+      seedTrack.artist,
+      seedTrack.duration
+    ).then((mixTracks) => {
+      if (!mixTracks || mixTracks.length === 0) return;
+      const latest = usePlayerStore.getState();
+      if (latest.activeMusicPlatform !== 'youtube') return;
+      const active = latest.currentTrack;
+      if (!active || (active.id !== seedTrack.id && active.youtubeId !== seedVideoId)) return;
+
+      const existingIds = new Set([active.id, active.youtubeId, seedVideoId].filter(Boolean));
+      const freshMix = mixTracks.filter(
+        (r) => !existingIds.has(r.id) && !(r.youtubeId && existingIds.has(r.youtubeId))
+      );
+      if (freshMix.length > 0) {
+        latest.setPlatformSessionQueue('youtube', [active, ...freshMix], 0);
+      }
+    });
+  };
+
   const handleSelectLyricsMatch = async (item: {
     id: string;
     youtubeId?: string;
@@ -341,6 +368,7 @@ export const MiniPlayer: React.FC = () => {
           thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.youtubeId}/hqdefault.jpg`,
         });
         setQueue([track], 0);
+        populateYouTubeMixBehindTrack(track, item.youtubeId);
         setMiniPlayerOpen(false);
         return;
       }
@@ -359,6 +387,7 @@ export const MiniPlayer: React.FC = () => {
           thumbnail: first.thumbnail || `https://i.ytimg.com/vi/${first.id}/hqdefault.jpg`,
         });
         setQueue([track], 0);
+        populateYouTubeMixBehindTrack(track, first.id);
         setMiniPlayerOpen(false);
       }
     } finally {

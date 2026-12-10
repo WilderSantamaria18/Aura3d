@@ -75,18 +75,59 @@ export const fetchRelatedTracks = async (
     }
   };
 
+  const backendBase =
+    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+    (typeof window !== 'undefined' && window.location.hostname
+      ? `${window.location.protocol}//${window.location.hostname}:4000`
+      : '');
+
+  // 1. Mix oficial de YouTube Music estilo Lelonio/Square (`RDAMVM<videoId>` + continuación)
   try {
-    const res = await fetch(
-      `/api/youtube/related?v=${encodeURIComponent(cleanVideoId)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&duration=${Math.round(duration)}`
-    );
-    if (res.ok) {
-      const data = await res.json();
-      if (data.results && Array.isArray(data.results)) {
-        addResultsToMap(data.results);
+    const radioUrl = `${backendBase}/api/youtube/radio?v=${encodeURIComponent(cleanVideoId)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&limit=25`;
+    const radioRes = await fetch(radioUrl);
+    if (radioRes.ok) {
+      const radioData = (await radioRes.json()) as {
+        tracks?: Array<{
+          id?: string;
+          youtubeId?: string;
+          title?: string;
+          artist?: string;
+          duration?: number;
+          coverUrl?: string;
+        }>;
+      };
+      if (Array.isArray(radioData.tracks) && radioData.tracks.length > 0) {
+        addResultsToMap(
+          radioData.tracks.map((t) => ({
+            id: t.youtubeId || (t.id ? t.id.replace(/^yt_/, '') : ''),
+            title: t.title || '',
+            artist: t.artist || 'YouTube Music',
+            duration: Number(t.duration) || 0,
+            thumbnail: t.coverUrl || '',
+            url: '',
+          }))
+        );
       }
     }
   } catch (e) {
-    console.debug('[fetchRelatedTracks] YouTube Mix fetch error:', e);
+    console.debug('[fetchRelatedTracks] Square RDAMVM radio error:', e);
+  }
+
+  // 2. Respaldo /api/youtube/related si RDAMVM devolvió vacío
+  if (tracksMap.size === 0) {
+    try {
+      const res = await fetch(
+        `/api/youtube/related?v=${encodeURIComponent(cleanVideoId)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&duration=${Math.round(duration)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.results && Array.isArray(data.results)) {
+          addResultsToMap(data.results);
+        }
+      }
+    } catch (e) {
+      console.debug('[fetchRelatedTracks] YouTube Mix fetch error:', e);
+    }
   }
 
   // Solo si el Mix RD devolvió pocas pistas (< 15), complementar con búsqueda ligera del artista

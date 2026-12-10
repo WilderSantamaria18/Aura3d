@@ -4469,41 +4469,92 @@ app.get('/api/youtube/radio', async (req, res) => {
     const data = await nextRes.json();
     const seen = new Set([videoId]);
     const tracks = [];
+    const maxTracks = Math.min(35, Math.max(limit, 25));
 
-    const walk = (node) => {
-      if (!node || typeof node !== 'object' || tracks.length >= limit) return;
-      if (node.playlistPanelVideoRenderer) {
-        const v = node.playlistPanelVideoRenderer;
-        const vid = v.videoId;
-        const t = (v.title?.runs || []).map((r) => r.text).join('').trim();
-        const byline = (v.longBylineText?.runs || v.shortBylineText?.runs || [])
-          .map((r) => r.text)
-          .join('');
-        const ar = byline.split('•')[0]?.trim() || artist || 'YouTube Music';
-        const durText = (v.lengthText?.runs || []).map((r) => r.text).join('');
-        const thumbs = v.thumbnail?.thumbnails || [];
-        const cover =
-          thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-        if (vid && t && !seen.has(vid)) {
-          seen.add(vid);
-          tracks.push({
-            id: `yt_${vid}`,
-            youtubeId: vid,
-            title: t,
-            artist: ar,
-            album: 'Mix de YouTube',
-            duration: parseDurationTextToSec(durText),
-            coverUrl: cover,
-            sourceType: 'youtube',
-          });
+    const extractFromNextPayload = (payloadObj) => {
+      let continuationToken = '';
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (
+          !continuationToken &&
+          (node.nextRadioContinuationData?.continuation || node.nextContinuationData?.continuation)
+        ) {
+          continuationToken =
+            node.nextRadioContinuationData?.continuation || node.nextContinuationData?.continuation;
         }
-      }
-      for (const k of Object.keys(node)) {
-        walk(node[k]);
-        if (tracks.length >= limit) return;
-      }
+        if (node.playlistPanelVideoRenderer && tracks.length < maxTracks) {
+          const v = node.playlistPanelVideoRenderer;
+          const vid = v.videoId;
+          const t = (v.title?.runs || []).map((r) => r.text).join('').trim();
+          const byline = (v.longBylineText?.runs || v.shortBylineText?.runs || [])
+            .map((r) => r.text)
+            .join('');
+          const ar = byline.split('•')[0]?.trim() || artist || 'YouTube Music';
+          const durText = (v.lengthText?.runs || []).map((r) => r.text).join('');
+          const thumbs = v.thumbnail?.thumbnails || [];
+          const rawCover = thumbs[thumbs.length - 1]?.url || '';
+          const cover = rawCover
+            ? rawCover.replace(/=w\d+-h\d+/i, '=w544-h544')
+            : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+          if (vid && t && !seen.has(vid)) {
+            seen.add(vid);
+            tracks.push({
+              id: `yt_${vid}`,
+              youtubeId: vid,
+              title: t,
+              artist: ar,
+              album: 'Mix de YouTube',
+              duration: parseDurationTextToSec(durText),
+              coverUrl: cover,
+              sourceType: 'youtube',
+            });
+          }
+        }
+        for (const k of Object.keys(node)) {
+          walk(node[k]);
+        }
+      };
+      walk(payloadObj);
+      return continuationToken;
     };
-    walk(data);
+
+    const nextCont = extractFromNextPayload(data);
+
+    // Portado de Lelonio/Square YouTubeBackend.radio(): si hay token de continuación y faltan
+    // pistas, pedir la segunda página del Mix RDAMVM para obtener una cola rica (25-35 temas).
+    if (nextCont && tracks.length < maxTracks) {
+      try {
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), 5000);
+        const page2Res = await fetch('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0',
+            Origin: 'https://music.youtube.com',
+          },
+          body: JSON.stringify({
+            continuation: nextCont,
+            isAudioOnly: true,
+            context: {
+              client: {
+                clientName: 'WEB_REMIX',
+                clientVersion: '1.20250401.01.00',
+                hl: 'es',
+                gl: 'US',
+              },
+            },
+          }),
+          signal: ctrl2.signal,
+        }).finally(() => clearTimeout(timer2));
+        if (page2Res.ok) {
+          const data2 = await page2Res.json();
+          extractFromNextPayload(data2);
+        }
+      } catch {
+        /* primera página ya disponible */
+      }
+    }
 
     const payload = { tracks, seedVideoId: videoId, source: 'ytmusic-mix' };
     if (tracks.length > 0) {
