@@ -8,17 +8,13 @@
  * - `clearMemoryCache()` integrado con el limpiador de RAM en Ajustes → Sistema.
  */
 import type { Track } from '../types/audio';
+import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 
 const AUTH_TOKEN_KEY = 'aura3d_auth_token';
 const STATUS_TTL_MS = 60_000;
 
 function getBackendUrl(): string {
-  return (
-    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-    (typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-      : 'http://localhost:4000')
-  );
+  return resolveBackendBaseUrl();
 }
 
 let inFlightTokenPromise: Promise<string | null> | null = null;
@@ -154,7 +150,12 @@ export const youtubeAuthService = {
           error: data.error || 'No se pudo iniciar sesión con YouTube.',
         };
       }
-      window.location.assign(data.authUrl);
+      const desktop = getDesktopApi();
+      if (desktop?.auth?.openExternal) {
+        await desktop.auth.openExternal(data.authUrl);
+      } else {
+        window.location.assign(data.authUrl);
+      }
       return { ok: true };
     } catch {
       return {

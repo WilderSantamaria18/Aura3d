@@ -6,6 +6,9 @@ directories:
   output: release
   buildResources: public
 
+asar: true
+compression: maximum
+
 files:
   - dist/**/*
   - server/**/*
@@ -14,9 +17,15 @@ files:
   - public/icon-192.png
   - public/icon-512.png
   - package.json
+  - "!dist/**/*.map"
   - "!server/data/**"
   - "!server/youtube_tokens.json"
   - "!.cache/**"
+  - "!node_modules/@mediapipe/**"
+  - "!node_modules/**/test/**"
+  - "!node_modules/**/tests/**"
+  - "!node_modules/**/*.md"
+  - "!node_modules/**/*.d.ts"
 
 extraMetadata:
   main: electron/main.cjs

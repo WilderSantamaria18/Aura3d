@@ -21,6 +21,7 @@ import { useChameleonPalette } from './hooks/useChameleonPalette';
 import { installAdaptiveQuality } from './services/adaptiveQualityService';
 import { installAdGuard } from './services/adGuardService';
 import { ambientLightsService } from './services/ambientLightsService';
+import { backgroundPowerService } from './services/backgroundPowerService';
 import { readPendingDeepLinkFromLocation } from './services/deepLinkService';
 import { WebGLContextHandler } from './components/3D/WebGLContextHandler';
 import { AmbientGlowLayer } from './components/Effects/AmbientGlowLayer';
@@ -163,9 +164,13 @@ export const App: React.FC = () => {
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
   const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
   const edgeLightMode = useAestheticStore((s) => s.edgeLightMode);
+  const [isPowerSuspended, setIsPowerSuspended] = useState(() => backgroundPowerService.isSuspended());
+  useEffect(() => backgroundPowerService.subscribe(setIsPowerSuspended), []);
+
   const isFullscreenOverlayOpen = isVideoTheaterOpen || isCoverFlowOpen || isSpotifyHubOpen;
+  const shouldPauseGpuScene = isFullscreenOverlayOpen || isPowerSuspended;
   const hasActiveBackdropEffect =
-    !isFullscreenOverlayOpen &&
+    !shouldPauseGpuScene &&
     (livingAlbumBackdrop ||
       edgeLightMode !== 'off' ||
       (Boolean(blobSettings?.backgroundAtmosphere) && blobSettings?.backgroundAtmosphere !== 'none'));
@@ -344,8 +349,8 @@ export const App: React.FC = () => {
     >
       {/* 0. Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
       <LiquifyGlassFilterHost />
-      {!isFullscreenOverlayOpen && <LivingAlbumBackdrop />}
-      {hasStarted && !isFullscreenOverlayOpen && (
+      {!shouldPauseGpuScene && <LivingAlbumBackdrop />}
+      {hasStarted && !shouldPauseGpuScene && (
         <Suspense fallback={null}>
           <AtmosphereBackground />
           <CanvasBackdropLayer />
@@ -391,7 +396,7 @@ export const App: React.FC = () => {
           hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
-        {hasStarted && !isFullscreenOverlayOpen && (
+        {hasStarted && !shouldPauseGpuScene && (
           <Suspense fallback={<div className="w-full h-full" />}>
             <AnimatePresence mode="wait">
               <motion.div
@@ -423,7 +428,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Post-procesado óptico y Ambilight 25 nodos */}
-      {hasStarted && !isFullscreenOverlayOpen && (
+      {hasStarted && !shouldPauseGpuScene && (
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />

@@ -27,6 +27,7 @@ const {
   dialog,
   globalShortcut,
   nativeImage,
+  safeStorage,
   shell,
 } = require('electron');
 
@@ -61,10 +62,11 @@ if (!gotLock) {
 
 app.setAsDefaultProtocolClient(PROTOCOL);
 
-// Optimizaciones Chromium para WebGL 2 + Liquid Glass en Windows/macOS/Linux
+// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (512 MB V8)
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 function getWindowStatePath() {
@@ -463,6 +465,60 @@ function registerIpcHandlers() {
 
   ipcMain.handle('aura:discord-set-enabled', async (_ev, enabled) => {
     discordRpc.setEnabled(Boolean(enabled));
+  });
+
+  // Abrir OAuth (Google / Spotify) en el navegador del sistema (Chrome/Edge) — requerido por Google
+  ipcMain.handle('aura:auth-open-external', async (_ev, rawUrl) => {
+    if (typeof rawUrl !== 'string' || !/^https:\/\//i.test(rawUrl)) return false;
+    await shell.openExternal(rawUrl);
+    return true;
+  });
+
+  // Bóveda cifrada nativa del SO (Windows DPAPI / macOS Keychain) para tokens OAuth
+  const getVaultFile = (key) => {
+    const safeKey = String(key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    if (!safeKey) return null;
+    const dir = path.join(app.getPath('userData'), 'vault');
+    fs.mkdirSync(dir, { recursive: true });
+    return path.join(dir, `${safeKey}.bin`);
+  };
+
+  ipcMain.handle('aura:vault-set', async (_ev, key, value) => {
+    const file = getVaultFile(key);
+    if (!file || typeof value !== 'string') return false;
+    try {
+      const data = safeStorage.isEncryptionAvailable()
+        ? safeStorage.encryptString(value)
+        : Buffer.from(value, 'utf8');
+      fs.writeFileSync(file, data);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('aura:vault-get', async (_ev, key) => {
+    const file = getVaultFile(key);
+    if (!file || !fs.existsSync(file)) return null;
+    try {
+      const buf = fs.readFileSync(file);
+      return safeStorage.isEncryptionAvailable()
+        ? safeStorage.decryptString(buf)
+        : buf.toString('utf8');
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('aura:vault-delete', async (_ev, key) => {
+    const file = getVaultFile(key);
+    if (!file) return false;
+    try {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 

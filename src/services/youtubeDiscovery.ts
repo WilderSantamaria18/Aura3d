@@ -19,6 +19,16 @@ export interface YouTubeSearchResult {
 
 export const ytSearchCache = new Map<string, YouTubeSearchResult[]>();
 const ytMixCache = new Map<string, Track[]>();
+const MAX_YT_CACHE_ENTRIES = 40;
+
+export function setBoundedMapEntry<V>(map: Map<string, V>, key: string, value: V): void {
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= MAX_YT_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 
 const LONG_MIX_TITLE_RE =
   /\b(1 hora|2 horas|1 hour|2 hours|full album|album completo|compilation|non stop|megamix|dj set|live set)\b/i;

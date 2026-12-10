@@ -72,6 +72,14 @@ export interface AuraDesktopApi {
     onOpenUrl: (cb: (url: string) => void) => () => void;
     onOpenFiles: (cb: (paths: string[]) => void) => () => void;
   };
+  auth?: {
+    openExternal: (url: string) => Promise<boolean>;
+  };
+  vault?: {
+    get: (key: string) => Promise<string | null>;
+    set: (key: string, value: string) => Promise<boolean>;
+    delete: (key: string) => Promise<boolean>;
+  };
 }
 
 declare global {

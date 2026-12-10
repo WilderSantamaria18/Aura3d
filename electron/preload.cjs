@@ -55,4 +55,12 @@ contextBridge.exposeInMainWorld('auraDesktop', {
     onOpenUrl: (cb) => subscribe('aura:deep-link', cb),
     onOpenFiles: (cb) => subscribe('aura:open-files', cb),
   },
+  auth: {
+    openExternal: (url) => ipcRenderer.invoke('aura:auth-open-external', url),
+  },
+  vault: {
+    get: (key) => ipcRenderer.invoke('aura:vault-get', key),
+    set: (key, value) => ipcRenderer.invoke('aura:vault-set', key, value),
+    delete: (key) => ipcRenderer.invoke('aura:vault-delete', key),
+  },
 });
