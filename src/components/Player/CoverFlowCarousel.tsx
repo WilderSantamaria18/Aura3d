@@ -1187,7 +1187,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Cover Flow Visualizer"
-        className="fixed inset-0 z-[55] flex flex-col justify-between overflow-hidden select-none pointer-events-auto"
+        className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden select-none pointer-events-auto"
       >
         {/* Fondo Kawarp líquido fundiendo la portada del álbum seleccionado */}
         <CoverFlowKawarpBackdrop

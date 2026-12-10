@@ -433,7 +433,7 @@ export const App: React.FC = () => {
       )}
 
       {/* 3. Barra de Navegación Superior iOS Liquid Glass (Auto-ocultación Cinemática Zero-Chrome) */}
-      {hasStarted && (
+      {hasStarted && !isFullscreenOverlayOpen && (
         <motion.div
           className="fixed top-0 left-0 right-0 z-[62] pointer-events-none"
           initial={false}
@@ -448,7 +448,7 @@ export const App: React.FC = () => {
       )}
 
       {/* 4. Dock de Reproducción Líquido + Tarjeta Flotante «Siguiente» estilo Liquify */}
-      {hasStarted && (
+      {hasStarted && !isFullscreenOverlayOpen && (
         <Suspense fallback={null}>
           <LiquidPlaybackDock
             shouldHideUI={shouldHideUI}
