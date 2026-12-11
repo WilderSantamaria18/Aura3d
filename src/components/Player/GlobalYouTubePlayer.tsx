@@ -750,6 +750,10 @@ export const GlobalYouTubeController: React.FC = () => {
     if (endedVideoId && latest.videoId && endedVideoId !== latest.videoId) return;
     if (sleepTimerService.consumeEndOfTrack()) return;
     const store = usePlayerStore.getState();
+    if (store.activeMusicPlatform === "spotify") {
+      window.dispatchEvent(new CustomEvent("aura:spotify-local-ended"));
+      return;
+    }
     if (store.activeMusicPlatform !== "youtube") return;
     let next = store.nextTrack();
 

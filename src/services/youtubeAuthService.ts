@@ -362,35 +362,50 @@ export const youtubeAuthService = {
     artist: string;
     thumbnail?: string;
   } | null> {
-    const base = getBackendUrl();
     const query = `${track.artist || ''} ${track.title || ''} audio`.trim();
     if (!query) return null;
-    try {
-      const res = await fetch(`${base}/api/youtube/search?q=${encodeURIComponent(query)}`);
-      if (!res.ok) return null;
-      type SearchHit = {
-        id?: string;
-        videoId?: string;
-        title?: string;
-        artist?: string;
-        channelTitle?: string;
-        thumbnail?: string;
-      };
-      const data = (await res.json()) as {
-        items?: SearchHit[];
-        results?: SearchHit[];
-      };
-      const first = (data.results || data.items || [])[0];
-      const videoId = first?.videoId || first?.id || '';
-      if (!videoId) return null;
-      return {
-        videoId,
-        title: track.title || first?.title || 'Pista',
-        artist: track.artist || first?.artist || first?.channelTitle || 'YouTube',
-        thumbnail: first?.thumbnail,
-      };
-    } catch {
-      return null;
+
+    const isVercel =
+      typeof window !== 'undefined' &&
+      (window.location.hostname.endsWith('.vercel.app') ||
+        (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost')));
+    const candidates = isVercel
+      ? [`/api/youtube/search?q=${encodeURIComponent(query)}`]
+      : [
+          `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(query)}`,
+          `/api/youtube/search?q=${encodeURIComponent(query)}`,
+        ];
+
+    type SearchHit = {
+      id?: string;
+      videoId?: string;
+      title?: string;
+      artist?: string;
+      channelTitle?: string;
+      thumbnail?: string;
+    };
+
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          items?: SearchHit[];
+          results?: SearchHit[];
+        };
+        const first = (data.results || data.items || [])[0];
+        const videoId = first?.videoId || first?.id || '';
+        if (!videoId) continue;
+        return {
+          videoId,
+          title: track.title || first?.title || 'Pista',
+          artist: track.artist || first?.artist || first?.channelTitle || 'YouTube',
+          thumbnail: first?.thumbnail,
+        };
+      } catch {
+        /* intentar siguiente endpoint */
+      }
     }
+    return null;
   },
 };

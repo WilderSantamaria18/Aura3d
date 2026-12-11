@@ -331,6 +331,7 @@ export const useAudioPlayerActions = () => {
               cleanTrack.isIframePlayback = true;
               cleanTrack.url = undefined;
               audioEngine.releaseSources();
+              usePlayerStore.getState().setAudioError(null);
               setDuration(cleanTrack.duration || 210);
               setCurrentTrack(cleanTrack);
             }
@@ -856,6 +857,7 @@ export const useAudioPlayerActions = () => {
           } catch (streamErr) {
             if (isAbort(streamErr)) throw streamErr;
             console.warn('[useAudioPlayer] Stream directo no disponible, cambiando al reproductor oficial de YouTube:', streamErr);
+            usePlayerStore.getState().setAudioError(null);
             useIframe = true;
           }
         } else {

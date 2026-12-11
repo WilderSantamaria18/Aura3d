@@ -7,6 +7,7 @@ import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
 import { getDesktopApi, isDesktopApp, resolveBackendBaseUrl } from '../services/desktopBridge';
+import { hasNativeStreamBackend, isVercelDeployment } from '../utils/backendCapabilities';
 import { youtubeAuthService } from '../services/youtubeAuthService';
 import type { Track } from '../types/audio';
 
@@ -217,22 +218,41 @@ async function playSpotifyTrackLocally(
       window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
     }
 
-    try {
-      audioEngine.setIframeMode(false);
-      await Promise.race([
-        audioEngine.loadTrack(streamUrl, true),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('stream_timeout')), 7500)
-        ),
-      ]);
-      realDuration = audioEngine.getDuration() || track.duration || 210;
-    } catch (streamErr) {
-      // Fallback transparente al reproductor embebido de YouTube dentro de Auralis (100 % in-app)
-      if (!videoId) throw streamErr;
-      console.warn('[Spotify Direct Playback] Stream nativo falló, usando audio embebido in-app:', streamErr);
+    const isVercel = isVercelDeployment();
+    const canStreamNatively =
+      !isVercel &&
+      Boolean(streamUrl) &&
+      (await Promise.race([
+        hasNativeStreamBackend(),
+        new Promise<boolean>((r) => setTimeout(() => r(false), 1200)),
+      ]));
+
+    if (canStreamNatively) {
+      try {
+        audioEngine.setIframeMode(false);
+        await Promise.race([
+          audioEngine.loadTrack(streamUrl, true),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('stream_timeout')), 7500)
+          ),
+        ]);
+        realDuration = audioEngine.getDuration() || track.duration || 210;
+      } catch (streamErr) {
+        // Fallback transparente al reproductor embebido in-app (limpiando cualquier Format error previo)
+        if (!videoId) throw streamErr;
+        console.warn('[Spotify Direct Playback] Stream nativo falló, usando audio embebido in-app:', streamErr);
+        audioEngine.releaseSources();
+        audioEngine.setIframeMode(true);
+        usePlayerStore.getState().setAudioError(null);
+        usedIframeFallback = true;
+      }
+    } else if (videoId) {
       audioEngine.releaseSources();
       audioEngine.setIframeMode(true);
+      usePlayerStore.getState().setAudioError(null);
       usedIframeFallback = true;
+    } else {
+      throw new Error('No hay fuente de audio disponible para esta pista.');
     }
 
     const playableTrack: Track = {
@@ -298,6 +318,20 @@ async function playSpotifyTrackLocally(
       .setPlaybackStatus('error', `No se pudo reproducir «${track.title}» dentro de Auralis.`);
     return false;
   }
+}
+
+// Auto-avance continuo para pistas de Spotify reproducidas directamente dentro de Auralis
+let spotifyLocalEndedBound = false;
+if (typeof window !== 'undefined' && !spotifyLocalEndedBound) {
+  spotifyLocalEndedBound = true;
+  window.addEventListener('aura:spotify-local-ended', () => {
+    const st = usePlayerStore.getState();
+    if (st.activeMusicPlatform !== 'spotify' || !isLocalSpotifyAudioMode()) return;
+    const nextTrack = st.nextTrack();
+    if (nextTrack) {
+      void playSpotifyTrackLocally(nextTrack, st.queue);
+    }
+  });
 }
 
 function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {

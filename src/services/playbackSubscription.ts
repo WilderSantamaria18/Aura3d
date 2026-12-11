@@ -74,6 +74,12 @@ export function ensureGlobalEngineSubscription() {
     // 0. Sleep Timer "Al final de esta canción": detiene limpiamente sin crossfade ni salto
     if (sleepTimerService.consumeEndOfTrack()) return;
 
+    // 0.5. Si la pista que terminó es de Spotify reproduciéndose in-app, delegar al controlador Spotify local
+    if (state.activeMusicPlatform === 'spotify') {
+      window.dispatchEvent(new CustomEvent('aura:spotify-local-ended'));
+      return;
+    }
+
     // 1. Repeat ONE: replay current track from start
     if (state.repeatMode === 'one' && state.currentTrack) {
       audioEngine.seek(0);
