@@ -33,6 +33,7 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
+import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
 import { LyricsSyncEditorModal } from '../Lyrics/LyricsSyncEditorModal';
 import { IOS_EASE } from '../../motion/iosSprings';
@@ -192,6 +193,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
       ? Math.max(0, Math.min(1.5, blobSettings.lyricsStageBlur))
       : 1.0;
   const showSleeve = blobSettings.lyricsStageShowSleeve !== false;
+  const backdropMode: 'kawarp' | 'ambient' =
+    blobSettings.lyricsBackdropMode === 'ambient' ? 'ambient' : 'kawarp';
 
   const fontClass = STAGE_FONTS.find((f) => f.id === stageFont)?.className || 'll-font-editorial';
 
@@ -212,7 +215,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const title = currentTrack?.title || 'Sin pista en reproducción';
   const artist = currentTrack?.artist || '';
-  const coverUrl = currentTrack?.coverUrl;
+  const coverUrl = upgradeCoverUrl(currentTrack?.coverUrl, 640) || currentTrack?.coverUrl;
   const activeColor = palette.primary || '#e2e8f0';
   const secondaryColor = palette.secondary || '#334155';
   const isVideoTrack = Boolean(
@@ -717,6 +720,32 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                     </button>
                   </div>
 
+                  {/* Fondo: Portada Kawarp difuminada o Color ambiental dinámico */}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.08]">
+                    <span className="text-[11px] text-white/60">Fondo</span>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full liquify-segment-track">
+                      {(
+                        [
+                          ['kawarp', 'Kawarp'],
+                          ['ambient', 'Ambiental'],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => updateBlobSettings({ lyricsBackdropMode: id })}
+                          className={`h-7 px-2.5 rounded-full text-[10.5px] transition-colors cursor-pointer ${
+                            backdropMode === id
+                              ? 'ios-pill-active font-semibold'
+                              : 'text-white/65 hover:text-white font-medium'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* Disposición de video cuando está activo con letras */}
                   {isInlineVideoActive && !noLyricsAvailable && (
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
@@ -1219,7 +1248,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         className="hidden"
       />
 
-      {/* ── Capa 0: Fondo Kawarp vivo de la portada + viñeta editorial de alto contraste ── */}
+      {/* ── Capa 0: Fondo Kawarp vivo de la portada o Color ambiental dinámico ── */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <CoverFlowKawarpBackdrop
           coverUrl={coverUrl}
@@ -1227,6 +1256,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           primaryColor={activeColor}
           secondaryColor={secondaryColor}
           isPlaying={isPlaying && !isInlineVideoActive}
+          mode={backdropMode}
         />
         <div
           className="absolute inset-0"
@@ -1266,7 +1296,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none ${
                   isInlineVideoActive
                     ? 'w-[420px] lg:w-[540px] xl:w-[640px] 2xl:w-[720px]'
-                    : 'w-[290px] lg:w-[350px] xl:w-[400px]'
+                    : 'w-[clamp(270px,29vw,430px)]'
                 }`}
               >
                 {isInlineVideoActive ? (
@@ -1290,7 +1320,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                       palette={palette}
                       isVideoTrack={isVideoTrack}
                       onShowVideo={() => handleToggleInlineVideo(true)}
-                      size="large"
+                      size="stage"
                     />
                     <div
                       className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"

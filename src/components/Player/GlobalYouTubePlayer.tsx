@@ -412,11 +412,33 @@ function isCurrentVideoEvent(): boolean {
  * arrancado.
  */
 /**
- * Calidad adaptativa (ABR): se delega al motor nativo de YouTube para no vaciar el buffer ni
- * provocar micro-pausas al cambiar de tamaño de vista (MiniPlayer ↔ Lyrics ↔ Modo Cine).
+ * Solicita la máxima calidad HD disponible (4K/1440p/1080p/720p) UNA sola vez por video
+ * cuando el reproductor es visible, evitando re-buffering repetido y garantizando máxima
+ * nitidez tanto en 16:9 completo como en recorte cuadrado 1:1 sin pérdida de resolución.
  */
 function applyQuality() {
-  /* intencionalmente delegada al ABR nativo de YouTube */
+  if (!ytPlayer || !ytPlayerReady || !ytCurrentVideoId) return;
+  if (lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive") return;
+  if (lastQuality === ytCurrentVideoId) return;
+  try {
+    const levels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
+      ? ytPlayer.getAvailableQualityLevels()
+      : [];
+    const preferredOrder = ["highres", "hd2160", "hd1440", "hd1080", "hd720"];
+    const best =
+      preferredOrder.find((q) => levels.includes(q)) ||
+      levels[0] ||
+      "hd1080";
+    if (typeof ytPlayer.setPlaybackQualityRange === "function") {
+      ytPlayer.setPlaybackQualityRange(best, best);
+    }
+    if (typeof ytPlayer.setPlaybackQuality === "function") {
+      ytPlayer.setPlaybackQuality(best);
+    }
+    lastQuality = ytCurrentVideoId;
+  } catch {
+    /* YouTube gestionará automáticamente el ABR si el nivel no está listo aún */
+  }
 }
 
 function playSafe() {
@@ -528,6 +550,7 @@ function createOrUpdatePlayer(_handlers: {
               if (!isCurrent) return; // evento tardío de un vídeo ya reemplazado
               pauseRecoveryAttempts = 0;
               if (eventVideoId) bandwidthWatchService.playing(eventVideoId);
+              applyQuality();
               if (pendingStartSeek && pendingStartSeek.videoId === eventVideoId) {
                 const seekSec = pendingStartSeek.seconds;
                 pendingStartSeek = null;

@@ -72,8 +72,9 @@ export function analyzePillarboxRgba(
     colSpread[x] = Math.max(Math.sqrt(variance), maxLuma - mean);
   }
 
-  // Una columna se considera banda lateral oscura si es muy oscura y uniforme
-  const isDarkBorderCol = (x: number) => colMean[x] <= 22 && colSpread[x] <= 18;
+  // Una columna se considera banda lateral si es muy oscura y uniforme, o un margen monocromático plano
+  const isDarkBorderCol = (x: number) =>
+    (colMean[x] <= 24 && colSpread[x] <= 18) || (colMean[x] <= 34 && colSpread[x] <= 10);
 
   let leftCols = 0;
   while (leftCols < width * 0.34 && isDarkBorderCol(leftCols)) {
@@ -91,7 +92,7 @@ export function analyzePillarboxRgba(
 
   // Confirmamos que ambos costados tienen bandas reales, simétricas y un centro con contenido visible
   const hasBothSides = leftMarginFrac >= 0.14 && rightMarginFrac >= 0.14;
-  const isSymmetric = Math.abs(leftMarginFrac - rightMarginFrac) <= 0.08;
+  const isSymmetric = Math.abs(leftMarginFrac - rightMarginFrac) <= 0.09;
   const isSquareBand = contentWidthFrac >= 0.38 && contentWidthFrac <= 0.72;
 
   if (!hasBothSides || !isSymmetric || !isSquareBand) {

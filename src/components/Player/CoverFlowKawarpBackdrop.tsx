@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AudioEngine } from '../../services/audioEngine';
+import { backgroundPowerService } from '../../services/backgroundPowerService';
 
 export interface CoverFlowKawarpBackdropProps {
   /** URL de la portada del álbum centrado (se funde y difumina en 2 capas líquidas) */
@@ -13,6 +14,8 @@ export interface CoverFlowKawarpBackdropProps {
   secondaryColor: string;
   /** Si el audio está sonando; cuando es false aplica Pause-on-Idle tras completar la transición */
   isPlaying: boolean;
+  /** Modo visual: 'kawarp' (portada difuminada animada) o 'ambient' (color ambiental reactivo a la portada, ~0% GPU) */
+  mode?: 'kawarp' | 'ambient';
   /** Señal externa opcional (para el sintetizador demo del Landing) */
   getSignal?: () => { bass: number; mids: number; energy: number };
 }
@@ -30,6 +33,7 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = R
   primaryColor,
   secondaryColor,
   isPlaying,
+  mode = 'kawarp',
   getSignal,
 }) => {
   const layerARef = useRef<HTMLDivElement>(null);
@@ -63,7 +67,7 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = R
 
     const loop = (now: number) => {
       rafId = 0;
-      if (document.hidden) {
+      if (document.hidden || backgroundPowerService.isSuspended()) {
         isRunning = false;
         return;
       }
@@ -152,17 +156,66 @@ export const CoverFlowKawarpBackdrop: React.FC<CoverFlowKawarpBackdropProps> = R
       }
     };
 
+    const unsubPower = backgroundPowerService.subscribe(() => {
+      if (backgroundPowerService.isSuspended()) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+        isRunning = false;
+      } else if (stateRef.current.isPlaying || transitionBoostRef.current > 0.01) {
+        start();
+      }
+    });
+
     document.addEventListener('visibilitychange', onVisibility);
     if (isPlaying || transitionBoostRef.current > 0.01) start();
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
+      unsubPower();
     };
-  }, [isPlaying, coverKey]);
+  }, [isPlaying, coverKey, mode]);
 
   const fallbackGradientA = `radial-gradient(circle at 28% 30%, ${primaryColor} 0%, transparent 58%), radial-gradient(circle at 74% 68%, ${secondaryColor} 0%, transparent 62%), radial-gradient(circle at 60% 25%, ${primaryColor}bb 0%, #060811 76%)`;
   const fallbackGradientB = `radial-gradient(circle at 72% 28%, ${primaryColor}cc 0%, transparent 55%), radial-gradient(circle at 24% 74%, ${secondaryColor}dd 0%, transparent 60%)`;
+
+  if (mode === 'ambient') {
+    return (
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-[#05070e]"
+      >
+        <div
+          ref={layerARef}
+          className="absolute inset-[-18%] will-change-transform transition-[background] duration-1000 ease-out"
+          style={{
+            background: `radial-gradient(circle at 26% 32%, ${primaryColor}cc 0%, transparent 56%), radial-gradient(circle at 76% 68%, ${secondaryColor}b8 0%, transparent 60%), linear-gradient(145deg, ${primaryColor}38 0%, #05070e 58%, ${secondaryColor}30 100%)`,
+          }}
+        />
+        <div
+          ref={layerBRef}
+          className="absolute inset-[-18%] opacity-65 will-change-transform transition-[background] duration-1000 ease-out"
+          style={{
+            background: `radial-gradient(circle at 72% 28%, ${primaryColor}90 0%, transparent 52%), radial-gradient(circle at 28% 76%, ${secondaryColor}95 0%, transparent 56%)`,
+          }}
+        />
+        <div
+          ref={orbRef}
+          className="absolute inset-0 opacity-60 will-change-transform transition-[background] duration-700"
+          style={{
+            background: `radial-gradient(ellipse 68% 58% at 50% 44%, ${primaryColor}48 0%, ${secondaryColor}26 42%, transparent 74%)`,
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 88% 80% at 50% 46%, rgba(5, 7, 13, 0.14) 0%, rgba(4, 6, 12, 0.52) 66%, rgba(3, 5, 10, 0.84) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

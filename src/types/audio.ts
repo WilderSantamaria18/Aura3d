@@ -499,6 +499,8 @@ export interface BlobCustomSettings {
   lyricsStageScale?: number;
   lyricsStageBlur?: number;
   lyricsStageShowSleeve?: boolean;
+  /** Fondo del escenario de letras: portada difuminada Kawarp o color ambiental dinámico */
+  lyricsBackdropMode?: 'kawarp' | 'ambient';
   // ── Warp Tunnel Visualizer Settings ──
   warpGeometry?: 'octagon' | 'hexagon' | 'triangle' | 'circle' | 'star';
   warpRingCount?: number;

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, Music } from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
+import { backgroundPowerService } from '../../services/backgroundPowerService';
 import type { ChameleonPalette } from '../../services/chameleonPaletteService';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
@@ -14,7 +15,7 @@ interface HolographicAlbumSleeveProps {
   palette: ChameleonPalette;
   isVideoTrack?: boolean;
   onShowVideo?: () => void;
-  size?: 'normal' | 'large';
+  size?: 'normal' | 'large' | 'stage';
 }
 
 export function computeTiltCoordinates(
@@ -90,7 +91,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     let isRunning = false;
 
     const applyTransforms = (playing: boolean) => {
-      const tx = playing ? (size === 'large' ? 44 : 36) : 0;
+      const tx = playing ? (size === 'stage' ? 62 : size === 'large' ? 44 : 36) : 0;
       const scale = bassScaleRef.current;
       if (auraRef.current) {
         auraRef.current.style.transform = `scale(${scale.toFixed(4)})`;
@@ -102,7 +103,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 
     const loop = (now: number) => {
       rafId = 0;
-      if (document.hidden) {
+      if (document.hidden || backgroundPowerService.isSuspended()) {
         isRunning = false;
         return;
       }
@@ -151,6 +152,16 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
       }
     };
 
+    const unsubPower = backgroundPowerService.subscribe(() => {
+      if (backgroundPowerService.isSuspended()) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+        isRunning = false;
+      } else if (isPlayingRef.current) {
+        start();
+      }
+    });
+
     applyTransforms(isPlaying);
     document.addEventListener('visibilitychange', onVisibility);
     if (isPlaying || Math.abs(bassScaleRef.current - 1) > 0.001) start();
@@ -158,6 +169,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
+      unsubPower();
     };
   }, [isPlaying, size]);
 
@@ -189,9 +201,19 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     }
   };
 
-  const sleeveSizeClass = size === 'large' ? 'w-36 h-36 sm:w-40 sm:h-40' : 'w-28 h-28 sm:w-32 sm:h-32';
-  const vinylSizeClass = size === 'large' ? 'w-36 h-36 sm:w-40 sm:h-40' : 'w-28 h-28 sm:w-32 sm:h-32';
-  const vinylSlideOffset = isPlaying ? 'translate-x-9 sm:translate-x-11 opacity-100' : 'translate-x-0 opacity-0';
+  const sleeveSizeClass =
+    size === 'stage'
+      ? 'w-[min(360px,26vw,44dvh)] h-[min(360px,26vw,44dvh)] min-w-[216px] min-h-[216px]'
+      : size === 'large'
+        ? 'w-44 h-44 sm:w-52 sm:h-52'
+        : 'w-28 h-28 sm:w-32 sm:h-32';
+  const vinylSizeClass = sleeveSizeClass;
+  const vinylSlideOffset = isPlaying
+    ? size === 'stage'
+      ? 'translate-x-12 sm:translate-x-16 opacity-100'
+      : 'translate-x-9 sm:translate-x-11 opacity-100'
+    : 'translate-x-0 opacity-0';
+  const centerLabelSize = size === 'stage' ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-10 h-10 sm:w-11 sm:h-11';
 
   return (
     <div
@@ -242,7 +264,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
         />
 
         {/* Center Circular Artwork Label (Miniature Album Disc Label) */}
-        <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border border-white/30 flex items-center justify-center shadow-lg bg-black/80">
+        <div className={`relative ${centerLabelSize} rounded-full overflow-hidden border border-white/30 flex items-center justify-center shadow-lg bg-black/80`}>
           {coverUrl ? (
             <img src={coverUrl} alt="" className="w-full h-full object-cover select-none pointer-events-none" />
           ) : (
@@ -271,8 +293,8 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
           `,
         }}
       >
-        {/* Cover Artwork Image with smooth track change animation */}
-        <AnimatePresence mode="wait" initial={false}>
+        {/* Cover Artwork Image with smooth non-blocking track change animation */}
+        <AnimatePresence initial={false}>
           <motion.div
             key={coverUrl || title || 'empty-sleeve'}
             initial={{ opacity: 0.25, rotateY: -28, scale: 0.94 }}

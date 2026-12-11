@@ -26,6 +26,12 @@ files:
   - "!node_modules/**/tests/**"
   - "!node_modules/**/*.md"
   - "!node_modules/**/*.d.ts"
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/.github/**"
+  - "!node_modules/**/CHANGELOG*"
+  - "!node_modules/**/LICENSE*"
+  - "!cloudflare-auth-worker/**"
+  - "!docs/**"
 
 extraMetadata:
   main: electron/main.cjs
