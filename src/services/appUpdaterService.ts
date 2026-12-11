@@ -35,10 +35,12 @@ export interface UpdaterSnapshot {
   bytesPerSecond: number;
   errorMessage: string | null;
   lastCheckedAt: number | null;
+  isSheetOpen: boolean;
 }
 
 const CHANNEL_KEY = 'aura3d_update_channel_v1';
-const GITHUB_RELEASES_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest';
+const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest';
+const GITHUB_RELEASES_LIST_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10';
 
 function parseSemverParts(raw: string): { core: [number, number, number]; pre: string } {
   const clean = (raw || '').trim().replace(/^v/i, '');
@@ -93,11 +95,24 @@ class AppUpdaterService {
     bytesPerSecond: 0,
     errorMessage: null,
     lastCheckedAt: null,
+    isSheetOpen: false,
   };
 
   private readonly listeners = new Set<() => void>();
   private desktopBound = false;
   private autoCheckStarted = false;
+  private isCheckingInFlight = false;
+
+  openSheet(autoCheck = true): void {
+    this.emit({ isSheetOpen: true });
+    if (autoCheck && (this.snapshot.status === 'idle' || this.snapshot.status === 'failed')) {
+      void this.checkForUpdates();
+    }
+  }
+
+  closeSheet(): void {
+    this.emit({ isSheetOpen: false });
+  }
 
   private emit(patch: Partial<UpdaterSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
@@ -213,47 +228,76 @@ class AppUpdaterService {
   private async checkGithubReleasesDirect(): Promise<UpdaterSnapshot> {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 7000);
+      const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const res = await fetch(GITHUB_RELEASES_API, {
-          headers: { Accept: 'application/vnd.github+json' },
-          signal: ctrl.signal,
-        });
-        if (res.status === 404) {
-          this.emit({
-            status: 'up_to_date',
-            latestVersion: this.snapshot.currentVersion,
-            lastCheckedAt: Date.now(),
-          });
-          return this.getSnapshot();
-        }
-        if (!res.ok) {
-          throw new Error(`GitHub respondió ${res.status}`);
-        }
-        const data = (await res.json()) as {
+        type GhRelease = {
           tag_name?: string;
           body?: string;
           html_url?: string;
+          draft?: boolean;
+          prerelease?: boolean;
           assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
         };
-        const latest = (data.tag_name || '').replace(/^v/i, '').trim();
+
+        const isBeta = this.snapshot.channel === 'beta';
+        const url = isBeta ? GITHUB_RELEASES_LIST_API : GITHUB_RELEASES_LATEST_API;
+        const res = await fetch(url, {
+          headers: { Accept: 'application/vnd.github+json' },
+          signal: ctrl.signal,
+        });
+
+        let data: GhRelease | null = null;
+        if (res.status === 404) {
+          // Si no hay release estable en /latest, intentar listar releases para evitar error falso
+          const listRes = await fetch(GITHUB_RELEASES_LIST_API, {
+            headers: { Accept: 'application/vnd.github+json' },
+            signal: ctrl.signal,
+          });
+          if (listRes.ok) {
+            const list = (await listRes.json()) as GhRelease[];
+            data =
+              (Array.isArray(list)
+                ? list.find((r) => !r.draft && (isBeta || !r.prerelease))
+                : null) || null;
+          }
+          if (!data) {
+            this.emit({
+              status: 'up_to_date',
+              latestVersion: this.snapshot.currentVersion,
+              errorMessage: null,
+              lastCheckedAt: Date.now(),
+            });
+            return this.getSnapshot();
+          }
+        } else if (!res.ok) {
+          throw new Error(`GitHub respondió ${res.status}`);
+        } else if (isBeta) {
+          const list = (await res.json()) as GhRelease[];
+          data = Array.isArray(list) ? list.find((r) => !r.draft) || null : null;
+        } else {
+          data = (await res.json()) as GhRelease;
+        }
+
+        const latest = (data?.tag_name || '').replace(/^v/i, '').trim();
         if (!latest || !isNewerVersion(latest, this.snapshot.currentVersion)) {
           this.emit({
             status: 'up_to_date',
             latestVersion: latest || this.snapshot.currentVersion,
+            errorMessage: null,
             lastCheckedAt: Date.now(),
           });
           return this.getSnapshot();
         }
-        const exeAsset = (data.assets || []).find((a) =>
+        const exeAsset = (data?.assets || []).find((a) =>
           /\.(?:exe|msi|dmg|appimage|zip)$/i.test(a.name || '')
         );
         this.emit({
           status: 'available',
           latestVersion: latest,
-          releaseNotes: (data.body || '').trim(),
-          downloadUrl: exeAsset?.browser_download_url || data.html_url || null,
+          releaseNotes: (data?.body || '').trim(),
+          downloadUrl: exeAsset?.browser_download_url || data?.html_url || null,
           sizeBytes: exeAsset?.size || 0,
+          errorMessage: null,
           lastCheckedAt: Date.now(),
         });
       } finally {
@@ -263,7 +307,11 @@ class AppUpdaterService {
       this.emit({
         status: 'failed',
         errorMessage:
-          err instanceof Error ? err.message : 'No se pudo conectar con GitHub Releases.',
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Tiempo de espera agotado al consultar GitHub Releases.'
+            : err instanceof Error
+              ? err.message
+              : 'No se pudo conectar con GitHub Releases.',
         downloadUrl:
           this.snapshot.downloadUrl ||
           'https://github.com/WilderSantamaria18/Aura3d/releases/latest',
@@ -274,29 +322,35 @@ class AppUpdaterService {
   }
 
   async checkForUpdates(): Promise<UpdaterSnapshot> {
-    this.bindDesktopEvents();
-    const api = getDesktopApi();
-    this.emit({ status: 'checking', errorMessage: null, currentVersion: getAppVersion() });
+    if (this.isCheckingInFlight) return this.getSnapshot();
+    this.isCheckingInFlight = true;
+    try {
+      this.bindDesktopEvents();
+      const api = getDesktopApi();
+      this.emit({ status: 'checking', errorMessage: null, currentVersion: getAppVersion() });
 
-    if (api) {
-      try {
-        await api.updater.check(this.snapshot.channel);
-      } catch {
-        // Fallback inmediato a GitHub Releases si electron-updater falló
-        return this.checkGithubReleasesDirect();
-      }
-      // Si electron-updater no respondió en 3.5 s (o quedó en checking), verificar directo contra GitHub Releases
-      if (this.snapshot.status === 'checking') {
-        await new Promise((r) => setTimeout(r, 3500));
-        if (this.snapshot.status === 'checking') {
-          return this.checkGithubReleasesDirect();
+      if (api) {
+        try {
+          await api.updater.check(this.snapshot.channel);
+        } catch {
+          // Fallback inmediato a GitHub Releases si electron-updater falló
+          return await this.checkGithubReleasesDirect();
         }
+        // Si electron-updater no respondió en 3.5 s (o quedó en checking), verificar directo contra GitHub Releases
+        if (this.snapshot.status === 'checking') {
+          await new Promise((r) => setTimeout(r, 3500));
+          if (this.snapshot.status === 'checking') {
+            return await this.checkGithubReleasesDirect();
+          }
+        }
+        return this.getSnapshot();
       }
-      return this.getSnapshot();
-    }
 
-    // Modo Web / PWA: consulta directa a GitHub Releases (sin credenciales, 60 req/h)
-    return this.checkGithubReleasesDirect();
+      // Modo Web / PWA: consulta directa a GitHub Releases (sin credenciales, 60 req/h)
+      return await this.checkGithubReleasesDirect();
+    } finally {
+      this.isCheckingInFlight = false;
+    }
   }
 
   async openManualDownload(): Promise<void> {

@@ -395,32 +395,63 @@ function updateWindowsTaskbarIntegration() {
   }
 }
 
-function pushMiniIslandState() {
-  if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.webContents) {
-    miniIslandWindow.webContents.send('aura:island-state', playbackState);
+let miniIslandConfig = {
+  enabled: true,
+  preset: 'island',
+  position: 'top-center',
+};
+let miniIslandPreviewTimer = null;
+
+function getMiniIslandDimensions(preset) {
+  switch (preset) {
+    case 'compact':
+      return { width: 356, height: 60 };
+    case 'editorial':
+      return { width: 352, height: 112 };
+    case 'minimal':
+      return { width: 244, height: 60 };
+    case 'island':
+    default:
+      return { width: 408, height: 74 };
   }
 }
 
-function positionMiniIslandTopCenter(win) {
+function pushMiniIslandState() {
+  if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.webContents) {
+    miniIslandWindow.webContents.send('aura:island-state', {
+      ...playbackState,
+      preset: miniIslandConfig.preset,
+    });
+  }
+}
+
+function positionMiniIsland(win) {
   if (!win || win.isDestroyed()) return;
   try {
     const { workArea } = screen.getPrimaryDisplay();
-    const width = 408;
-    const height = 74;
-    const x = Math.round(workArea.x + (workArea.width - width) / 2);
-    const y = Math.round(workArea.y + 6);
+    const { width, height } = getMiniIslandDimensions(miniIslandConfig.preset);
+    let x = Math.round(workArea.x + (workArea.width - width) / 2);
+    let y = Math.round(workArea.y + 6);
+    if (miniIslandConfig.position === 'bottom-center') {
+      y = Math.round(workArea.y + workArea.height - height - 10);
+    } else if (miniIslandConfig.position === 'bottom-right') {
+      x = Math.round(workArea.x + workArea.width - width - 14);
+      y = Math.round(workArea.y + workArea.height - height - 12);
+    }
     win.setBounds({ x, y, width, height });
   } catch {
     /* ignorar */
   }
 }
 
-function showMiniIsland() {
+function showMiniIsland(forcePreview = false) {
   if (isQuitting) return;
+  if (!forcePreview && miniIslandConfig.enabled === false) return;
+  const dims = getMiniIslandDimensions(miniIslandConfig.preset);
   if (!miniIslandWindow || miniIslandWindow.isDestroyed()) {
     miniIslandWindow = new BrowserWindow({
-      width: 408,
-      height: 74,
+      width: dims.width,
+      height: dims.height,
       frame: false,
       transparent: true,
       resizable: false,
@@ -441,11 +472,11 @@ function showMiniIsland() {
     });
     miniIslandWindow.setAlwaysOnTop(true, 'screen-saver');
     miniIslandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    positionMiniIslandTopCenter(miniIslandWindow);
+    positionMiniIsland(miniIslandWindow);
 
     miniIslandWindow.webContents.on('did-finish-load', () => {
       pushMiniIslandState();
-      if (!isQuitting && mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()) {
+      if (!isQuitting && (forcePreview || (mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()))) {
         miniIslandWindow?.showInactive();
       }
     });
@@ -455,7 +486,7 @@ function showMiniIsland() {
     return;
   }
 
-  positionMiniIslandTopCenter(miniIslandWindow);
+  positionMiniIsland(miniIslandWindow);
   pushMiniIslandState();
   miniIslandWindow.showInactive();
 }
@@ -579,22 +610,39 @@ function createTray() {
 }
 
 let lastUpdaterEvent = null;
+let isElectronUpdaterChecking = false;
 
 function emitUpdaterEvent(payload) {
   lastUpdaterEvent = payload;
   sendToRenderer('aura:updater-event', payload);
 }
 
-async function checkGithubReleaseFallback() {
+async function checkGithubReleaseFallback(channel = 'stable') {
   try {
-    const res = await fetch('https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest', {
+    const isBeta = channel === 'beta';
+    const url = isBeta
+      ? 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10'
+      : 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest';
+    const res = await fetch(url, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Aura3D-Studio' },
     });
-    if (!res.ok) {
+    let data = null;
+    if (res.status === 404) {
+      const listRes = await fetch('https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10', {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Aura3D-Studio' },
+      });
+      if (listRes.ok) {
+        const list = await listRes.json();
+        data = Array.isArray(list) ? list.find((r) => !r.draft && (isBeta || !r.prerelease)) : null;
+      }
+    } else if (res.ok) {
+      const raw = await res.json();
+      data = isBeta ? (Array.isArray(raw) ? raw.find((r) => !r.draft) : null) : raw;
+    } else {
       emitUpdaterEvent({ type: 'not-available', version: app.getVersion() });
       return;
     }
-    const data = await res.json();
+
     const latest = String(data?.tag_name || '').replace(/^v/i, '').trim();
     const current = app.getVersion();
     const parse = (s) => s.split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
@@ -616,7 +664,10 @@ async function checkGithubReleaseFallback() {
         version: latest,
         notes: String(data?.body || '').trim(),
         sizeBytes: Number(exeAsset?.size || 0),
-        downloadUrl: exeAsset?.browser_download_url || data?.html_url || `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${latest}`,
+        downloadUrl:
+          exeAsset?.browser_download_url ||
+          data?.html_url ||
+          `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${latest}`,
       });
     } else {
       emitUpdaterEvent({ type: 'not-available', version: current });
@@ -674,6 +725,11 @@ function setupAutoUpdater() {
     });
   });
   autoUpdater.on('error', (err) => {
+    // Si falló durante checkForUpdates (p. ej. 404 en latest.yml), el catch hará fallback limpio a GitHub Releases
+    if (isElectronUpdaterChecking) {
+      logDesktopError('updater-auto-fallback', err);
+      return;
+    }
     emitUpdaterEvent({
       type: 'error',
       message: err?.message || 'Error en el actualizador automático.',
@@ -683,13 +739,18 @@ function setupAutoUpdater() {
   // Comprobación automática 5 s después del arranque y cada 30 min (con fallback directo a GitHub Releases)
   const runAutoCheck = () => {
     if (isQuitting) return;
+    const ch = autoUpdater.allowPrerelease ? 'beta' : 'stable';
     if (!autoUpdater || IS_DEV) {
-      void checkGithubReleaseFallback();
+      void checkGithubReleaseFallback(ch);
       return;
     }
-    void autoUpdater.checkForUpdates().catch(() => {
-      void checkGithubReleaseFallback();
-    });
+    isElectronUpdaterChecking = true;
+    void autoUpdater
+      .checkForUpdates()
+      .catch(() => checkGithubReleaseFallback(ch))
+      .finally(() => {
+        isElectronUpdaterChecking = false;
+      });
   };
   setTimeout(runAutoCheck, 5000);
   setInterval(runAutoCheck, 30 * 60 * 1000).unref?.();
@@ -849,18 +910,21 @@ function registerIpcHandlers() {
   ipcMain.handle('aura:window-get-zoom', () => currentZoomFactor);
 
   ipcMain.handle('aura:updater-check', async (_ev, channel) => {
+    const ch = channel === 'beta' ? 'beta' : 'stable';
+    emitUpdaterEvent({ type: 'checking' });
     if (!autoUpdater || IS_DEV) {
-      await checkGithubReleaseFallback();
+      await checkGithubReleaseFallback(ch);
       return;
     }
-    if (channel === 'beta' || channel === 'stable') {
-      autoUpdater.allowPrerelease = channel === 'beta';
-    }
+    autoUpdater.allowPrerelease = ch === 'beta';
+    isElectronUpdaterChecking = true;
     try {
       await autoUpdater.checkForUpdates();
     } catch (err) {
       logDesktopError('updater-check', err);
-      await checkGithubReleaseFallback();
+      await checkGithubReleaseFallback(ch);
+    } finally {
+      isElectronUpdaterChecking = false;
     }
   });
 
@@ -951,6 +1015,48 @@ function registerIpcHandlers() {
 
   ipcMain.on('aura:island-dismiss', () => {
     hideMiniIsland();
+  });
+
+  ipcMain.on('aura:mini-island-config', (_ev, nextCfg) => {
+    if (!nextCfg || typeof nextCfg !== 'object') return;
+    const validPresets = new Set(['island', 'compact', 'editorial', 'minimal']);
+    const validPositions = new Set(['top-center', 'bottom-center', 'bottom-right']);
+    miniIslandConfig = {
+      enabled: nextCfg.enabled !== false,
+      preset: validPresets.has(nextCfg.preset) ? nextCfg.preset : miniIslandConfig.preset,
+      position: validPositions.has(nextCfg.position) ? nextCfg.position : miniIslandConfig.position,
+    };
+    if (!miniIslandConfig.enabled) {
+      hideMiniIsland();
+      return;
+    }
+    if (miniIslandWindow && !miniIslandWindow.isDestroyed()) {
+      positionMiniIsland(miniIslandWindow);
+      pushMiniIslandState();
+    }
+  });
+
+  ipcMain.on('aura:mini-island-preview', (_ev, nextCfg) => {
+    if (nextCfg && typeof nextCfg === 'object') {
+      const validPresets = new Set(['island', 'compact', 'editorial', 'minimal']);
+      const validPositions = new Set(['top-center', 'bottom-center', 'bottom-right']);
+      miniIslandConfig = {
+        enabled: nextCfg.enabled !== false,
+        preset: validPresets.has(nextCfg.preset) ? nextCfg.preset : miniIslandConfig.preset,
+        position: validPositions.has(nextCfg.position) ? nextCfg.position : miniIslandConfig.position,
+      };
+    }
+    if (miniIslandPreviewTimer) {
+      clearTimeout(miniIslandPreviewTimer);
+      miniIslandPreviewTimer = null;
+    }
+    showMiniIsland(true);
+    miniIslandPreviewTimer = setTimeout(() => {
+      miniIslandPreviewTimer = null;
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized()) {
+        hideMiniIsland();
+      }
+    }, 3800);
   });
 
   ipcMain.handle('aura:local-pick-folders', async () => {

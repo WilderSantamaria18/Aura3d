@@ -65,4 +65,8 @@ contextBridge.exposeInMainWorld('auraDesktop', {
     set: (key, value) => ipcRenderer.invoke('aura:vault-set', key, value),
     delete: (key) => ipcRenderer.invoke('aura:vault-delete', key),
   },
+  miniIsland: {
+    setConfig: (config) => ipcRenderer.send('aura:mini-island-config', config),
+    preview: (config) => ipcRenderer.send('aura:mini-island-preview', config),
+  },
 });

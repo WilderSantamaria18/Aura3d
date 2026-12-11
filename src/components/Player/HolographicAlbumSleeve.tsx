@@ -54,10 +54,10 @@ export function advanceVinylAngle(currentAngle: number, deltaMs: number, rpm = 3
 }
 
 /**
- * HolographicAlbumSleeve — Funda de Álbum 3D Holográfica & Vinilo Conic Glare
+ * HolographicAlbumSleeve — Funda de Álbum 3D Holográfica Liquid Glass
  *
  * Implements physical 3D perspective tilt with mouse physics, dynamic polarized
- * specular sheen, and high-definition grooved vinyl disc with anisotropic light cones.
+ * specular sheen, and bass-reactive chameleon ambient aura (clean cover without vinyl).
  */
 export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   coverUrl,
@@ -71,14 +71,12 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const auraRef = useRef<HTMLDivElement>(null);
-  const vinylRef = useRef<HTMLDivElement>(null);
   const sleeveRef = useRef<HTMLDivElement>(null);
   const sheenRef = useRef<HTMLDivElement>(null);
 
   const [isHovered, setIsHovered] = useState(false);
 
-  // Rotación y pulso de bajos aplicados directo al DOM (0 re-renders de React por frame + Pause-on-Idle)
-  const vinylAngleRef = useRef<number>(0);
+  // Pulso de bajos aplicado directo al DOM (0 re-renders de React por frame + Pause-on-Idle)
   const bassScaleRef = useRef<number>(1);
   const isPlayingRef = useRef(isPlaying);
   useEffect(() => {
@@ -86,48 +84,39 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   }, [isPlaying]);
 
   useEffect(() => {
-    let lastTime = performance.now();
     let rafId = 0;
     let isRunning = false;
 
-    const applyTransforms = (playing: boolean) => {
-      const tx = playing ? (size === 'stage' ? 62 : size === 'large' ? 44 : 36) : 0;
+    const applyTransforms = () => {
       const scale = bassScaleRef.current;
       if (auraRef.current) {
         auraRef.current.style.transform = `scale(${scale.toFixed(4)})`;
       }
-      if (vinylRef.current) {
-        vinylRef.current.style.transform = `translate3d(${tx}px, 0, 0) scale(${scale.toFixed(4)}) rotate(${vinylAngleRef.current.toFixed(2)}deg)`;
-      }
     };
 
-    const loop = (now: number) => {
+    const loop = () => {
       rafId = 0;
       if (document.hidden || backgroundPowerService.isSuspended()) {
         isRunning = false;
         return;
       }
 
-      const dt = Math.min(64, Math.max(0, now - lastTime));
-      lastTime = now;
-
       const playing = isPlayingRef.current;
       if (playing) {
-        vinylAngleRef.current = advanceVinylAngle(vinylAngleRef.current, dt);
         const freq = AudioEngine.getInstance().getFrequencyData();
         const rawBass = freq.bass || 0;
-        const target = 1 + rawBass * 0.035;
+        const target = 1 + rawBass * 0.04;
         bassScaleRef.current += (target - bassScaleRef.current) * 0.25;
       } else {
         bassScaleRef.current += (1 - bassScaleRef.current) * 0.14;
       }
 
-      applyTransforms(playing);
+      applyTransforms();
 
       // Pause-on-Idle real: al detener reproducción y volver la escala a 1, cancela RAF
       if (!playing && Math.abs(bassScaleRef.current - 1) < 0.001) {
         bassScaleRef.current = 1;
-        applyTransforms(false);
+        applyTransforms();
         isRunning = false;
         return;
       }
@@ -138,7 +127,6 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
     const start = () => {
       if (isRunning || document.hidden) return;
       isRunning = true;
-      lastTime = performance.now();
       rafId = requestAnimationFrame(loop);
     };
 
@@ -162,7 +150,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
       }
     });
 
-    applyTransforms(isPlaying);
+    applyTransforms();
     document.addEventListener('visibilitychange', onVisibility);
     if (isPlaying || Math.abs(bassScaleRef.current - 1) > 0.001) start();
 
@@ -203,17 +191,10 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
 
   const sleeveSizeClass =
     size === 'stage'
-      ? 'w-[min(360px,26vw,44dvh)] h-[min(360px,26vw,44dvh)] min-w-[216px] min-h-[216px]'
+      ? 'w-[min(360px,28vw,45dvh)] h-[min(360px,28vw,45dvh)] min-w-[220px] min-h-[220px]'
       : size === 'large'
         ? 'w-44 h-44 sm:w-52 sm:h-52'
         : 'w-28 h-28 sm:w-32 sm:h-32';
-  const vinylSizeClass = sleeveSizeClass;
-  const vinylSlideOffset = isPlaying
-    ? size === 'stage'
-      ? 'translate-x-12 sm:translate-x-16 opacity-100'
-      : 'translate-x-9 sm:translate-x-11 opacity-100'
-    : 'translate-x-0 opacity-0';
-  const centerLabelSize = size === 'stage' ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-10 h-10 sm:w-11 sm:h-11';
 
   return (
     <div
@@ -227,61 +208,16 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
       {/* ── 0. Ambient Chameleon Aura & Rhythm Glow ── */}
       <div
         ref={auraRef}
-        className="absolute -inset-3 rounded-3xl opacity-65 blur-2xl pointer-events-none transition-opacity duration-500 will-change-transform"
+        className="absolute -inset-4 rounded-[32px] opacity-60 blur-2xl pointer-events-none transition-opacity duration-500 will-change-transform"
         style={{
           background: `radial-gradient(circle, ${accentColor} 0%, ${palette.secondary} 45%, transparent 75%)`,
         }}
       />
 
-      {/* ── 1. Grooved Acetate Vinyl Disc with Conic Glare Cones ── */}
-      <div
-        ref={vinylRef}
-        className={`absolute top-2 bottom-2 left-2 ${vinylSizeClass} rounded-full transition-opacity duration-500 pointer-events-none flex items-center justify-center will-change-transform ${vinylSlideOffset}`}
-        style={{
-          boxShadow: `0 14px 34px -4px rgba(0, 0, 0, 0.9), inset 0 0 12px rgba(0, 0, 0, 0.95), 0 0 18px ${palette.glow}`,
-          background: `
-            radial-gradient(circle at 50% 50%, transparent 0%, transparent 22%, rgba(0, 0, 0, 0.75) 24%),
-            repeating-radial-gradient(circle at 50% 50%, #08090d 0px, #141822 1.5px, #06070a 3px, #1a202d 4.5px)
-          `,
-          zIndex: 1,
-        }}
-      >
-        {/* Anisotropic Light Cones (Dual Conic Highlights) */}
-        <div
-          className="absolute inset-0 rounded-full pointer-events-none mix-blend-screen opacity-50"
-          style={{
-            background: `conic-gradient(
-              from 45deg,
-              rgba(255, 255, 255, 0.22) 0deg,
-              transparent 45deg,
-              transparent 135deg,
-              rgba(255, 255, 255, 0.25) 180deg,
-              transparent 225deg,
-              transparent 315deg,
-              rgba(255, 255, 255, 0.22) 360deg
-            )`,
-          }}
-        />
-
-        {/* Center Circular Artwork Label (Miniature Album Disc Label) */}
-        <div className={`relative ${centerLabelSize} rounded-full overflow-hidden border border-white/30 flex items-center justify-center shadow-lg bg-black/80`}>
-          {coverUrl ? (
-            <img src={coverUrl} alt="" className="w-full h-full object-cover select-none pointer-events-none" />
-          ) : (
-            <Music className="w-4 h-4 text-white/60" />
-          )}
-
-          {/* Center Spindle Hole with Chrome Bevel */}
-          <div
-            className="absolute w-2.5 h-2.5 rounded-full bg-[#05080f] border border-white/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8),0_0_2px_rgba(255,255,255,0.6)]"
-          />
-        </div>
-      </div>
-
-      {/* ── 2. Main 3D Holographic Album Sleeve ── */}
+      {/* ── 1. Main 3D Holographic Album Sleeve (Clean Cover) ── */}
       <div
         ref={sleeveRef}
-        className={`relative z-10 ${sleeveSizeClass} rounded-2xl overflow-hidden shadow-2xl border transition-transform duration-200 ease-out will-change-transform`}
+        className={`relative z-10 ${sleeveSizeClass} rounded-[24px] overflow-hidden shadow-2xl border transition-transform duration-200 ease-out will-change-transform`}
         style={{
           transform: 'rotateX(0deg) rotateY(0deg) scale(1)',
           transformStyle: 'preserve-3d',

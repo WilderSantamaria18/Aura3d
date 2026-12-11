@@ -153,7 +153,7 @@ function isLocalSpotifyAudioMode(): boolean {
     localSpotifyPlaybackActive ||
       (st.activeMusicPlatform === 'spotify' &&
         st.currentTrack?.sourceType === 'spotify' &&
-        Boolean(st.currentTrack?.url))
+        (Boolean(st.currentTrack?.url) || Boolean(st.currentTrack?.youtubeId)))
   );
 }
 
@@ -190,11 +190,12 @@ async function playSpotifyTrackLocally(
     st.switchMusicPlatform('spotify');
   }
   st.setAudioError(null);
-  st.setPlaybackStatus('loading', `Cargando audio directo: ${track.title}…`);
+  st.setPlaybackStatus('loading', `Cargando audio en Auralis: ${track.title}…`);
 
   try {
+    let videoId = track.youtubeId || '';
     let streamUrl = track.url || '';
-    if (!streamUrl) {
+    if (!streamUrl && !videoId) {
       const resolved = await youtubeAuthService.resolveTrackToYouTube({
         title: track.title,
         artist: track.artist,
@@ -203,21 +204,43 @@ async function playSpotifyTrackLocally(
         st.setPlaybackStatus('error', `No se encontró audio directo para «${track.title}».`);
         return false;
       }
-      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(resolved.videoId)}`;
+      videoId = resolved.videoId;
+      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(videoId)}`;
+    } else if (!streamUrl && videoId) {
+      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(videoId)}`;
     }
+
+    let usedIframeFallback = false;
+    let realDuration = track.duration || 210;
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
     }
-    audioEngine.setIframeMode(false);
-    await audioEngine.loadTrack(streamUrl, true);
 
-    const realDuration = audioEngine.getDuration() || track.duration || 210;
+    try {
+      audioEngine.setIframeMode(false);
+      await Promise.race([
+        audioEngine.loadTrack(streamUrl, true),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('stream_timeout')), 7500)
+        ),
+      ]);
+      realDuration = audioEngine.getDuration() || track.duration || 210;
+    } catch (streamErr) {
+      // Fallback transparente al reproductor embebido de YouTube dentro de Auralis (100 % in-app)
+      if (!videoId) throw streamErr;
+      console.warn('[Spotify Direct Playback] Stream nativo falló, usando audio embebido in-app:', streamErr);
+      audioEngine.releaseSources();
+      audioEngine.setIframeMode(true);
+      usedIframeFallback = true;
+    }
+
     const playableTrack: Track = {
       ...track,
       sourceType: 'spotify',
-      isIframePlayback: false,
-      url: streamUrl,
+      isIframePlayback: usedIframeFallback,
+      youtubeId: videoId || track.youtubeId,
+      url: usedIframeFallback ? '' : streamUrl,
       duration: realDuration,
     };
 
@@ -261,14 +284,18 @@ async function playSpotifyTrackLocally(
       isPlaying: true,
       hasStarted: true,
       playbackStatus: 'playing',
-      playbackMessage: `Reproduciendo: ${playableTrack.title}`,
+      playbackMessage: `Reproduciendo en Auralis: ${playableTrack.title}`,
     });
+
+    if (usedIframeFallback && typeof window !== 'undefined' && videoId) {
+      window.dispatchEvent(new CustomEvent('aura:youtube-play', { detail: { videoId } }));
+    }
     return true;
   } catch (err) {
-    console.warn('[Spotify Direct Playback] Error cargando stream directo:', err);
+    console.warn('[Spotify Direct Playback] Error cargando audio in-app:', err);
     usePlayerStore
       .getState()
-      .setPlaybackStatus('error', `No se pudo reproducir «${track.title}» directamente.`);
+      .setPlaybackStatus('error', `No se pudo reproducir «${track.title}» dentro de Auralis.`);
     return false;
   }
 }
@@ -797,8 +824,8 @@ export const useSpotifyPlayer = () => {
   const pollCurrentTrack = useCallback(async (force = false) => {
     const storeState = usePlayerStore.getState();
     if (!storeState.isSpotifyConnected || isPollingInFlight) return;
-    // Si Aura3D está reproduciendo la pista de Spotify de forma autónoma local, no pisar con estado remoto
-    if (localSpotifyPlaybackActive && !force) return;
+    // Si Aura3D está reproduciendo la pista de Spotify de forma autónoma in-app, jamás pisar con estado remoto externo
+    if (isLocalSpotifyAudioMode()) return;
     // Aislamiento estricto: cuando el usuario está en YouTube no sondeamos Spotify en segundo plano
     // para evitar que sobrescriba el estado ni consuma red innecesaria.
     if (storeState.activeMusicPlatform !== 'spotify' && !force) return;
@@ -1125,8 +1152,15 @@ export const useSpotifyPlayer = () => {
   }, [isSpotifyConnected, fetchSdkAccessToken]);
 
   const play = useCallback(async () => {
+    const st = usePlayerStore.getState();
     if (isLocalSpotifyAudioMode()) {
-      const st = usePlayerStore.getState();
+      if (st.currentTrack?.isIframePlayback && st.currentTrack?.youtubeId) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('aura:youtube-play'));
+        }
+        usePlayerStore.setState({ isPlaying: true });
+        return;
+      }
       if (st.currentTrack?.url) {
         await audioEngine.play().catch(() => undefined);
         usePlayerStore.setState({ isPlaying: true });
@@ -1142,12 +1176,21 @@ export const useSpotifyPlayer = () => {
       const deviceId =
         spotifyWebPlaybackService.getDeviceId() ||
         (isDesktopApp() ? null : await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+      // Nunca desviar la reproducción a otro dispositivo externo: si Auralis Studio SDK no está activo,
+      // reproducir siempre directamente dentro de Auralis.
+      if (!deviceId) {
+        const cur = usePlayerStore.getState().currentTrack;
+        if (cur) {
+          await playSpotifyTrackLocally(cur);
+        }
+        return;
+      }
       const res = await spotifyFetch(
         '/play',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(deviceId ? { device_id: deviceId } : {}),
+          body: JSON.stringify({ device_id: deviceId }),
         },
         { bypassBackoff: true }
       );
@@ -1250,11 +1293,16 @@ export const useSpotifyPlayer = () => {
             : null;
 
         spotifyWebPlaybackService.activateAudioElement();
-        // En app de escritorio Electron no bloquear 5 s esperando Widevine SDK si aún no hay deviceId:
-        // intenta Spotify Connect rápido y si no hay dispositivo abierto cae al motor directo en <200 ms.
         const activeDeviceId =
           spotifyWebPlaybackService.getDeviceId() ||
           (isDesktopApp() ? null : await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+
+        // Si el dispositivo integrado 'Auralis Studio' (Web Playback SDK) no está activo
+        // (p. ej. Electron sin Widevine o cuenta gratuita), reproducir SIEMPRE directamente
+        // dentro de Auralis en vez de enviar el audio a otro dispositivo externo de Spotify.
+        if (!activeDeviceId && targetMeta) {
+          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks);
+        }
 
         const sendPlay = (body: Record<string, unknown>) =>
           spotifyFetch('/play', {
@@ -1319,7 +1367,12 @@ export const useSpotifyPlayer = () => {
 
   const pause = useCallback(async () => {
     if (isLocalSpotifyAudioMode()) {
-      audioEngine.pause();
+      const cur = usePlayerStore.getState().currentTrack;
+      if (cur?.isIframePlayback && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+      } else {
+        audioEngine.pause();
+      }
       usePlayerStore.setState({ isPlaying: false });
       return;
     }
@@ -1399,7 +1452,12 @@ export const useSpotifyPlayer = () => {
         feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
         usePlayerStore.getState().setCurrentTime(targetSec);
         if (isLocalSpotifyAudioMode()) {
-          audioEngine.seek(targetSec);
+          const cur = usePlayerStore.getState().currentTrack;
+          if (cur?.isIframePlayback && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: targetSec }));
+          } else {
+            audioEngine.seek(targetSec);
+          }
           return;
         }
         const sendSeek = () =>
@@ -1504,11 +1562,40 @@ export const useSpotifyPlayer = () => {
 
   const playSpotifyAlbum = useCallback(
     async (albumUri: string): Promise<boolean> => {
+      const playAlbumLocally = async (): Promise<boolean> => {
+        const albumId = albumUri.replace(/^spotify:album:/, '').trim();
+        let tracks: Track[] =
+          catalogSnapshot.activeAlbumUri === albumUri && catalogSnapshot.albumTracks.length > 0
+            ? catalogSnapshot.albumTracks
+            : [];
+        if (tracks.length === 0 && albumId) {
+          try {
+            const r = await spotifyFetch(`/albums/${encodeURIComponent(albumId)}/tracks`);
+            if (r.ok) {
+              const d = await r.json();
+              const rawList: Record<string, unknown>[] = Array.isArray(d?.tracks) ? d.tracks : [];
+              tracks = rawList
+                .map(normalizeServerSpotifyTrack)
+                .filter((t): t is Track => Boolean(t));
+            }
+          } catch {
+            /* ignorar */
+          }
+        }
+        if (tracks.length > 0) {
+          return playSpotifyTrackLocally(tracks[0], tracks);
+        }
+        return false;
+      };
+
       try {
         spotifyWebPlaybackService.activateAudioElement();
         let deviceId = spotifyWebPlaybackService.getDeviceId();
-        if (!deviceId) {
+        if (!deviceId && !isDesktopApp()) {
           deviceId = await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken);
+        }
+        if (!deviceId) {
+          return playAlbumLocally();
         }
         const res = await spotifyFetch(
           '/play',
@@ -1517,29 +1604,19 @@ export const useSpotifyPlayer = () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               context_uri: albumUri,
-              ...(deviceId ? { device_id: deviceId } : {}),
+              device_id: deviceId,
             }),
           },
           { bypassBackoff: true }
         );
         if (!res.ok) {
-          if (res.status === 404) {
-            usePlayerStore
-              .getState()
-              .setAudioError('No se encontró un dispositivo activo. Reconecta Spotify para activar Auralis Studio.');
-          }
-          return false;
+          return playAlbumLocally();
         }
         const data = (await res.json().catch(() => ({}))) as { restricted?: boolean; reason?: string };
         if (data?.restricted) {
-          usePlayerStore
-            .getState()
-            .setAudioError(
-              data.reason ||
-                'Spotify restringió la reproducción directa (requiere Spotify Premium o reconectar la cuenta).'
-            );
-          return false;
+          return playAlbumLocally();
         }
+        localSpotifyPlaybackActive = false;
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
         setTimeout(() => {
@@ -1548,6 +1625,7 @@ export const useSpotifyPlayer = () => {
         }, 420);
         return true;
       } catch (err) {
+        if (await playAlbumLocally()) return true;
         reportTransportError('Play Album', err);
         return false;
       }

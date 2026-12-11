@@ -8,6 +8,15 @@
 
 export type DesktopUpdateChannel = 'stable' | 'beta';
 
+export type MiniIslandPreset = 'island' | 'compact' | 'editorial' | 'minimal';
+export type MiniIslandPosition = 'top-center' | 'bottom-center' | 'bottom-right';
+
+export interface MiniIslandConfig {
+  enabled: boolean;
+  preset: MiniIslandPreset;
+  position: MiniIslandPosition;
+}
+
 export interface DesktopUpdateEvent {
   type: 'checking' | 'available' | 'not-available' | 'progress' | 'downloaded' | 'error';
   version?: string;
@@ -83,6 +92,10 @@ export interface AuraDesktopApi {
     get: (key: string) => Promise<string | null>;
     set: (key: string, value: string) => Promise<boolean>;
     delete: (key: string) => Promise<boolean>;
+  };
+  miniIsland?: {
+    setConfig: (config: MiniIslandConfig) => void;
+    preview: (config: MiniIslandConfig) => void;
   };
 }
 

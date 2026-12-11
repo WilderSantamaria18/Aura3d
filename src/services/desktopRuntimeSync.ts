@@ -7,6 +7,7 @@
 import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 import { usePlayerStore } from '../stores/playerStore';
 import { youtubeAuthService } from './youtubeAuthService';
+import { miniIslandService } from './miniIslandService';
 
 let installed = false;
 
@@ -15,6 +16,9 @@ export function installDesktopRuntimeSync(): void {
   const api = getDesktopApi();
   if (!api) return;
   installed = true;
+
+  // Sincronizar preset de minibarra flotante guardado al arrancar Desktop
+  miniIslandService.get();
 
   // 1. Escuchar comandos globales del sistema (teclas multimedia / Tray / Barra de tareas / Minibarra superior)
   // Se delegan mediante evento al hook `useMediaSession` que tiene las acciones reales de YouTube, Local y Spotify.

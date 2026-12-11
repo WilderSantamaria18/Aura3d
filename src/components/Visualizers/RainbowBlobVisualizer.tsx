@@ -206,6 +206,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
   const scaleURef = useRef<number>(computeScaleFactor());
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const ambientBgRef = useRef<HTMLDivElement>(null);
   const haloRef = useRef<HTMLDivElement>(null);
   const haloGlowRef = useRef<HTMLDivElement>(null);
   const circleRef = useRef<HTMLDivElement>(null);
@@ -362,38 +363,57 @@ export const RainbowBlobVisualizer: React.FC = () => {
       // Resorte elástico con solución analítica: la misma curva a 30, 60 o 144 FPS
       stepKickSpring(kickSpringRef.current, dt);
 
-      // Núcleo del Void estable (sin rebote ni movimiento extra): solo la mandala gira limpiamente
-      const escala = 0.52;
+      // Núcleo del Void reactivo a la música (pulso elástico en kick + graves + energía)
+      const kickNormCore = clamp(kickSpringRef.current.displacement / KICK_MAX_PEAK, 0, 1.35);
+      const scaleReact = clamp(bs.scaleSensitivity ?? 1.0, 0.2, 2.0);
+      const musicPulse = isAudioActive
+        ? clamp((kickNormCore * 0.068 + sBass * 0.036 + sEnergy * 0.014) * scaleReact, 0, 0.13)
+        : 0;
+      const escala = 0.52 + musicPulse;
       const borderRadius = '50%';
 
       if (circleRef.current) {
-        circleRef.current.style.transform = `scale(${escala})`;
+        circleRef.current.style.transform = `scale(${escala.toFixed(4)})`;
       }
 
       if (haloRef.current) {
         haloRef.current.style.borderRadius = borderRadius;
-        haloRef.current.style.transform = `scale(${escala})`;
+        haloRef.current.style.transform = `scale(${(escala * (1 + sBass * 0.025)).toFixed(4)}) rotate(${(angle * 0.45).toFixed(1)}deg)`;
         haloRef.current.style.display = 'block';
         if (isSunset) {
           haloRef.current.style.opacity = `${blobSettings.dhonkioOpacity ?? 0.42}`;
         } else {
-          haloRef.current.style.opacity = isAudioActive ? `${Math.min(0.62, 0.24 + sBass * 0.24)}` : '0.18';
+          haloRef.current.style.opacity = isAudioActive
+            ? `${Math.min(0.92, 0.30 + sBass * 0.40 + kickEnvRef.current * 0.24).toFixed(3)}`
+            : '0.22';
         }
       }
 
       if (haloGlowRef.current) {
         haloGlowRef.current.style.borderRadius = borderRadius;
-        haloGlowRef.current.style.transform = `scale(${escala * 1.08})`;
-        haloGlowRef.current.style.opacity = `${isAudioActive ? Math.min(0.54, 0.20 + sBass * 0.24) : 0.14}`;
+        const glowScale = escala * (1.08 + (isAudioActive ? sBass * 0.22 + kickEnvRef.current * 0.16 : 0));
+        haloGlowRef.current.style.transform = `scale(${glowScale.toFixed(4)})`;
+        haloGlowRef.current.style.opacity = `${(
+          isAudioActive
+            ? Math.min(0.88, 0.28 + sEnergy * 0.38 + kickEnvRef.current * 0.24)
+            : 0.18
+        ).toFixed(3)}`;
       }
 
       if (auroraRef.current) {
         if (isSunset) {
           auroraRef.current.style.opacity = '0';
         } else {
-          auroraRef.current.style.transform = 'none';
-          auroraRef.current.style.opacity = '0.12';
+          auroraRef.current.style.transform = `scale(${(1 + sEnergy * 0.04).toFixed(4)})`;
+          auroraRef.current.style.opacity = `${(isAudioActive ? Math.min(0.45, 0.14 + sEnergy * 0.24) : 0.12).toFixed(3)}`;
         }
+      }
+
+      if (ambientBgRef.current) {
+        const bgOpacity = isAudioActive
+          ? Math.min(0.96, 0.48 + sEnergy * 0.30 + kickEnvRef.current * 0.20)
+          : 0.38;
+        ambientBgRef.current.style.opacity = bgOpacity.toFixed(3);
       }
 
       // ── 2D Canvas Dynamics (Scaled by unit factor u) ────────────────────
@@ -475,8 +495,9 @@ export const RainbowBlobVisualizer: React.FC = () => {
                   motion: (bs.auraMotion ?? DEFAULT_AURA_PARAMS.motion) * (reduced ? 0.25 : 1),
                 };
 
-                const rainbow = (bs.sacredPalette ?? 'neon') === 'neon' && bs.isRainbowMode !== false;
-                const key = `${rainbow}|${primaryColor}|${secondaryColor}`;
+                // El aura sigue siempre el color ambiental dinámico de la portada activa (o la paleta elegida)
+                const rainbow = false;
+                const key = `${primaryColor}|${secondaryColor}`;
                 if (st.paletteKey !== key) {
                   st.paletteKey = key;
                   st.palette = buildAuraPalette(rainbow, primaryColor, secondaryColor);
@@ -873,21 +894,25 @@ export const RainbowBlobVisualizer: React.FC = () => {
     blobSettings.kickPower,
   ]);
 
-  const activeVoidPrimary = isLucid ? lucidPrimaryColor || lucidTheme.primary : albumPalette.primary;
-  const activeVoidSecondary = isLucid ? lucidTheme.secondary : albumPalette.secondary;
+  const activeVoidPrimary = isLucid
+    ? lucidPrimaryColor || lucidTheme.primary
+    : blobSettings.sacredPalette === 'custom' && blobSettings.haloColor1
+      ? blobSettings.haloColor1
+      : albumPalette.primary || '#38bdf8';
+  const activeVoidSecondary = isLucid
+    ? lucidTheme.secondary
+    : blobSettings.sacredPalette === 'custom' && blobSettings.haloColor2
+      ? blobSettings.haloColor2
+      : albumPalette.secondary || '#a855f7';
 
-  // Borde Fresnel direccional en lugar de dona conic-gradient plana
+  // Borde Fresnel direccional reactivo al color ambiental de la portada
   const haloBackground = isLucid
     ? `conic-gradient(from 35deg, transparent 0deg, ${lucidTheme.primary}cc 55deg, rgba(255,255,255,0.85) 90deg, ${lucidTheme.secondary}99 140deg, transparent 210deg, ${lucidTheme.primary}66 285deg, transparent 360deg)`
-    : autoMode
-    ? `conic-gradient(from 35deg, transparent 0deg, ${dynamicColor}cc 55deg, rgba(255,255,255,0.82) 95deg, ${activeVoidSecondary}88 150deg, transparent 225deg, ${dynamicColor}55 300deg, transparent 360deg)`
-    : blobSettings.sacredPalette === 'custom' || (!blobSettings.isRainbowMode && (blobSettings.haloColor1 || blobSettings.haloColor2))
-    ? `conic-gradient(from 35deg, transparent 0deg, ${blobSettings.haloColor1 || activeVoidPrimary}cc 60deg, rgba(255,255,255,0.78) 105deg, ${blobSettings.haloColor2 || activeVoidSecondary}88 165deg, transparent 240deg, ${blobSettings.haloColor1 || activeVoidPrimary}55 310deg, transparent 360deg)`
-    : `conic-gradient(from 35deg, transparent 0deg, ${activeVoidPrimary}cc 55deg, rgba(255,255,255,0.86) 92deg, ${activeVoidSecondary}88 148deg, transparent 220deg, ${activeVoidPrimary}55 295deg, transparent 360deg)`;
+    : `conic-gradient(from 35deg, transparent 0deg, ${activeVoidPrimary}dd 55deg, rgba(255,255,255,0.88) 92deg, ${activeVoidSecondary}aa 148deg, transparent 220deg, ${activeVoidPrimary}66 295deg, transparent 360deg)`;
 
   const haloGlowBackground = isLucid
-    ? `radial-gradient(circle at 50% 50%, ${lucidTheme.primary}44 0%, ${lucidTheme.secondary}26 42%, transparent 72%)`
-    : `radial-gradient(circle at 50% 50%, ${activeVoidPrimary}42 0%, ${activeVoidSecondary}22 44%, transparent 74%)`;
+    ? `radial-gradient(circle at 50% 50%, ${lucidTheme.primary}55 0%, ${lucidTheme.secondary}32 42%, transparent 72%)`
+    : `radial-gradient(circle at 50% 50%, ${activeVoidPrimary}58 0%, ${activeVoidSecondary}30 44%, transparent 74%)`;
 
   const circleDimension = (blobSettings.circleSize || 340) * scaleU;
   // Fresnel rim ajustado al borde de la lente (sin dona gruesa sobresaliendo)
@@ -1012,9 +1037,21 @@ export const RainbowBlobVisualizer: React.FC = () => {
         // Cuando hay una atmósfera de fondo activa, mantener el escenario transparente para no tapar AtmosphereBackground (z-[2])
         background: hasAtmosphereActive
           ? 'transparent'
-          : 'radial-gradient(circle at 50% 48%, rgba(var(--album-primary-rgb), 0.12) 0%, rgba(var(--album-surface-rgb), 0.16) 34%, rgba(5, 7, 13, 0.72) 68%, rgba(2, 4, 8, 0.92) 100%)',
+          : 'radial-gradient(circle at 50% 48%, rgba(5, 7, 13, 0.78) 0%, rgba(2, 4, 8, 0.94) 100%)',
       }}
     >
+      {/* Luz ambiental reactiva a la portada y al ritmo de la música */}
+      {!hasAtmosphereActive && !isSunset && (
+        <div
+          ref={ambientBgRef}
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none transition-[background] duration-700 ease-out"
+          style={{
+            opacity: 0.45,
+            background: `radial-gradient(circle at ${containerPosX}% ${containerPosY}%, ${activeVoidPrimary}38 0%, ${activeVoidSecondary}22 34%, transparent 72%)`,
+          }}
+        />
+      )}
       {/* Contenedor Principal Circular (Z-Index: 10) */}
       <div
         ref={containerRef}

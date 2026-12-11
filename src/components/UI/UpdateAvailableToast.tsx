@@ -14,7 +14,6 @@ export const UpdateAvailableToast: React.FC = () => {
     appUpdaterService.getSnapshot
   );
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
-  const [isSheetOpen, setIsSheetOpen] = useState(false);
 
   useEffect(() => {
     appUpdaterService.startAutoCheck();
@@ -25,7 +24,7 @@ export const UpdateAvailableToast: React.FC = () => {
     (snap.status === 'available' || snap.status === 'ready_to_install') &&
     Boolean(version) &&
     dismissedVersion !== version &&
-    !isSheetOpen;
+    !snap.isSheetOpen;
 
   return (
     <>
@@ -45,7 +44,7 @@ export const UpdateAvailableToast: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setIsSheetOpen(true)}
+            onClick={() => appUpdaterService.openSheet(false)}
             className="h-7 px-3 rounded-full ios-pill-active text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             {snap.status === 'ready_to_install' ? (
@@ -71,7 +70,10 @@ export const UpdateAvailableToast: React.FC = () => {
         </div>
       )}
 
-      <UpdateSheetModal isOpen={isSheetOpen} onClose={() => setIsSheetOpen(false)} />
+      <UpdateSheetModal
+        isOpen={snap.isSheetOpen}
+        onClose={() => appUpdaterService.closeSheet()}
+      />
     </>
   );
 };

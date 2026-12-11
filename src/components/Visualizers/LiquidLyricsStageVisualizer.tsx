@@ -643,7 +643,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.97 }}
               transition={{ duration: 0.18, ease: IOS_EASE.out }}
-              className="absolute bottom-full mb-2.5 z-[70] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
+              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 z-[70] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
             >
               {activeControlMenu === 'style' ? (
                 <>
@@ -1282,8 +1282,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           {renderLyricsScroller(true)}
         </div>
       ) : (
-        /* MODO LADO A LADO (POR DEFECTO): Portada 3D o Video amplio a la izquierda + Letras a la derecha */
-        <div className="relative z-20 flex-1 w-full max-w-[1520px] mx-auto pt-16 sm:pt-18 pb-28 sm:pb-32 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-7 lg:gap-11 min-h-0 overflow-hidden">
+        /* MODO LADO A LADO (POR DEFECTO): Portada 3D limpia o Video amplio a la izquierda + Letras a la derecha */
+        <div className="relative z-20 flex-1 w-full max-w-[1480px] mx-auto pt-16 sm:pt-18 pb-28 sm:pb-32 flex flex-col md:flex-row items-center justify-center gap-4 md:gap-8 lg:gap-12 min-h-0 overflow-hidden">
           {/* Columna Izquierda (md+) */}
           <AnimatePresence initial={false}>
             {showSleeve && (
@@ -1296,7 +1296,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 className={`relative hidden md:flex flex-col items-center justify-center flex-shrink-0 select-none ${
                   isInlineVideoActive
                     ? 'w-[420px] lg:w-[540px] xl:w-[640px] 2xl:w-[720px]'
-                    : 'w-[clamp(270px,29vw,430px)]'
+                    : 'w-[clamp(260px,28vw,390px)]'
                 }`}
               >
                 {isInlineVideoActive ? (
@@ -1309,7 +1309,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                     initial={{ opacity: 0.72, y: 6, scale: 0.985 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={{ duration: 0.28, ease: IOS_EASE.out }}
-                    className="w-full flex flex-col items-center"
+                    className="w-full flex flex-col items-center gap-3.5"
                   >
                     <HolographicAlbumSleeve
                       coverUrl={coverUrl}
@@ -1322,23 +1322,50 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                       onShowVideo={() => handleToggleInlineVideo(true)}
                       size="stage"
                     />
-                    <div
-                      className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"
-                      style={{ background: activeColor }}
-                    />
-                    {renderControlsBar(false)}
+                    {currentTrack && (
+                      <div className="w-full max-w-[340px] text-center px-2 space-y-0.5">
+                        <h2 className="font-aesthetic text-[18px] lg:text-[20px] font-bold text-white tracking-[-0.02em] leading-snug line-clamp-2">
+                          {title}
+                        </h2>
+                        {artist && (
+                          <p className="text-[13px] text-white/62 font-medium truncate">
+                            {artist}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <div className="pt-0.5">{renderControlsBar(false)}</div>
                   </motion.div>
                 )}
               </motion.aside>
             )}
           </AnimatePresence>
 
-          {/* Barra compacta + Video 16:9 opcional para móvil (< md) */}
-          <div className="md:hidden relative w-full flex flex-col items-center gap-2 shrink-0">
+          {/* Barra compacta + Portada/Video opcional para móvil (< md) */}
+          <div className="md:hidden relative w-full flex flex-col items-center gap-2.5 shrink-0">
             {isInlineVideoActive ? (
               renderVideoBezel('min(100%, 540px)')
             ) : (
-              renderControlsBar(false)
+              <div className="w-full max-w-md flex items-center justify-between gap-3 px-3 py-2 rounded-[20px] ios-glass-chrome">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {coverUrl && (
+                    <img
+                      src={coverUrl}
+                      alt={title}
+                      className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-aesthetic text-sm font-semibold text-white truncate leading-tight">
+                      {title}
+                    </p>
+                    {artist && (
+                      <p className="text-[11px] text-white/58 truncate">{artist}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="shrink-0">{renderControlsBar(false)}</div>
+              </div>
             )}
           </div>
 
