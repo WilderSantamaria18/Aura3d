@@ -372,6 +372,57 @@ function createTray() {
   refreshTrayMenu();
 }
 
+let lastUpdaterEvent = null;
+
+function emitUpdaterEvent(payload) {
+  lastUpdaterEvent = payload;
+  sendToRenderer('aura:updater-event', payload);
+}
+
+async function checkGithubReleaseFallback() {
+  try {
+    const res = await fetch('https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Aura3D-Studio' },
+    });
+    if (!res.ok) {
+      emitUpdaterEvent({ type: 'not-available', version: app.getVersion() });
+      return;
+    }
+    const data = await res.json();
+    const latest = String(data?.tag_name || '').replace(/^v/i, '').trim();
+    const current = app.getVersion();
+    const parse = (s) => s.split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+    const a = parse(latest);
+    const b = parse(current);
+    let newer = false;
+    for (let i = 0; i < 3; i++) {
+      if ((a[i] || 0) !== (b[i] || 0)) {
+        newer = (a[i] || 0) > (b[i] || 0);
+        break;
+      }
+    }
+    if (latest && newer) {
+      const exeAsset = Array.isArray(data?.assets)
+        ? data.assets.find((x) => /\.exe$/i.test(x?.name || ''))
+        : null;
+      emitUpdaterEvent({
+        type: 'available',
+        version: latest,
+        notes: String(data?.body || '').trim(),
+        sizeBytes: Number(exeAsset?.size || 0),
+        downloadUrl: exeAsset?.browser_download_url || data?.html_url || `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${latest}`,
+      });
+    } else {
+      emitUpdaterEvent({ type: 'not-available', version: current });
+    }
+  } catch (err) {
+    emitUpdaterEvent({
+      type: 'error',
+      message: err?.message || 'No se pudo consultar GitHub Releases.',
+    });
+  }
+}
+
 function setupAutoUpdater() {
   if (!autoUpdater) return;
   autoUpdater.autoDownload = false;
@@ -379,7 +430,7 @@ function setupAutoUpdater() {
   autoUpdater.allowPrerelease = false;
 
   autoUpdater.on('checking-for-update', () => {
-    sendToRenderer('aura:updater-event', { type: 'checking' });
+    emitUpdaterEvent({ type: 'checking' });
   });
   autoUpdater.on('update-available', (info) => {
     const notes =
@@ -388,34 +439,36 @@ function setupAutoUpdater() {
         : Array.isArray(info.releaseNotes)
           ? info.releaseNotes.map((n) => n.note || '').join('\n')
           : '';
-    sendToRenderer('aura:updater-event', {
+    emitUpdaterEvent({
       type: 'available',
       version: info.version,
       notes,
       sizeBytes: info.files?.[0]?.size || 0,
+      downloadUrl: `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${info.version}`,
     });
   });
   autoUpdater.on('update-not-available', (info) => {
-    sendToRenderer('aura:updater-event', {
+    emitUpdaterEvent({
       type: 'not-available',
       version: info?.version || app.getVersion(),
     });
   });
   autoUpdater.on('download-progress', (prog) => {
-    sendToRenderer('aura:updater-event', {
+    emitUpdaterEvent({
       type: 'progress',
       percent: prog.percent,
       bytesPerSecond: prog.bytesPerSecond,
     });
   });
   autoUpdater.on('update-downloaded', (info) => {
-    sendToRenderer('aura:updater-event', {
+    emitUpdaterEvent({
       type: 'downloaded',
       version: info.version,
+      downloadUrl: `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${info.version}`,
     });
   });
   autoUpdater.on('error', (err) => {
-    sendToRenderer('aura:updater-event', {
+    emitUpdaterEvent({
       type: 'error',
       message: err?.message || 'Error en el actualizador automático.',
     });
@@ -483,6 +536,15 @@ function createMainWindow() {
     mainWindow?.show();
   });
 
+  // Reenviar último estado del actualizador cuando el renderer termine de montar
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (lastUpdaterEvent) {
+      setTimeout(() => {
+        if (lastUpdaterEvent) sendToRenderer('aura:updater-event', lastUpdaterEvent);
+      }, 600);
+    }
+  });
+
   // Notificar visibilidad al renderer para activar suspensión GPU ~0% cuando está oculta
   mainWindow.on('minimize', () => sendToRenderer('aura:window-visibility', false));
   mainWindow.on('hide', () => sendToRenderer('aura:window-visibility', false));
@@ -538,28 +600,63 @@ function registerIpcHandlers() {
   ipcMain.handle('aura:window-is-maximized', () => Boolean(mainWindow?.isMaximized()));
 
   ipcMain.handle('aura:updater-check', async (_ev, channel) => {
-    if (!autoUpdater) {
-      sendToRenderer('aura:updater-event', {
-        type: 'not-available',
-        version: app.getVersion(),
-      });
+    if (!autoUpdater || IS_DEV) {
+      await checkGithubReleaseFallback();
       return;
     }
     if (channel === 'beta' || channel === 'stable') {
       autoUpdater.allowPrerelease = channel === 'beta';
     }
-    await autoUpdater.checkForUpdates();
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch (err) {
+      logDesktopError('updater-check', err);
+      await checkGithubReleaseFallback();
+    }
   });
 
   ipcMain.handle('aura:updater-download', async () => {
-    if (!autoUpdater) return;
-    await autoUpdater.downloadUpdate();
+    if (!autoUpdater || IS_DEV) {
+      const targetUrl =
+        lastUpdaterEvent?.downloadUrl || 'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
+      await shell.openExternal(targetUrl);
+      emitUpdaterEvent({
+        type: 'available',
+        version: lastUpdaterEvent?.version || '',
+        notes: lastUpdaterEvent?.notes || '',
+        sizeBytes: lastUpdaterEvent?.sizeBytes || 0,
+        downloadUrl: targetUrl,
+      });
+      return;
+    }
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (err) {
+      logDesktopError('updater-download', err);
+      emitUpdaterEvent({
+        type: 'error',
+        message: err?.message || 'No se pudo descargar la actualización automáticamente. Usa el enlace manual.',
+      });
+    }
   });
 
   ipcMain.handle('aura:updater-install', async () => {
     if (!autoUpdater) return;
     isQuitting = true;
-    autoUpdater.quitAndInstall(false, true);
+    try {
+      globalShortcut.unregisterAll();
+      discordRpc.destroy();
+      stopEmbeddedBackend();
+      if (tray) {
+        tray.destroy();
+        tray = null;
+      }
+    } catch {
+      /* ignorar */
+    }
+    setImmediate(() => {
+      autoUpdater.quitAndInstall(false, true);
+    });
   });
 
   ipcMain.handle('aura:updater-set-channel', async (_ev, channel) => {

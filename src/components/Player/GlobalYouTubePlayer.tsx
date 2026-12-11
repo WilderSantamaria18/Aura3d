@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
 import { bandwidthWatchService } from "../../services/bandwidthWatchService";
+import { resolveBackendBaseUrl } from "../../services/desktopBridge";
 import { sleepTimerService } from "../../services/sleepTimerService";
 import { episodeProgressService } from "../../services/episodeProgressService";
 import { infiniteRadioService } from "../../services/infiniteRadioService";
@@ -709,6 +710,7 @@ export const GlobalYouTubeController: React.FC = () => {
   const isYT = Boolean(
     activeMusicPlatform !== "spotify" &&
     currentTrack &&
+    currentTrack.isIframePlayback !== false &&
     (currentTrack.sourceType === "youtube" || Boolean(videoId)) &&
     videoId
   );
@@ -779,12 +781,58 @@ export const GlobalYouTubeController: React.FC = () => {
   }, [playSavedTrack]);
 
   const handleUnavailable = useCallback(
-    (unavailableVideoId: string, reason: YouTubeFailureReason) => {
+    async (unavailableVideoId: string, reason: YouTubeFailureReason) => {
       const track = usePlayerStore.getState().currentTrack;
       if (!track) return;
 
       const clean = unavailableVideoId.replace(/^yt_/, '');
       bandwidthWatchService.loadFailed(clean || undefined);
+
+      // Rescate instantáneo vía stream nativo WebM/Opus del backend local (evita "no permite reproducción incrustada"
+      // en vídeos oficiales/VEVO sin cambiar la canción ni depender de yt-dlp).
+      if (
+        clean &&
+        (reason === 'NOT_EMBEDDABLE' || reason === 'PLAYER_ERROR' || reason === 'VIDEO_UNAVAILABLE') &&
+        track.isIframePlayback !== false
+      ) {
+        const streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(clean)}`;
+        try {
+          usePlayerStore
+            .getState()
+            .setPlaybackStatus('loading', `Activando audio directo HD: ${track.title}`);
+          try {
+            ytPlayer?.pauseVideo?.();
+          } catch {
+            /* ignorar */
+          }
+          hidePortal();
+          audioEngine.setIframeMode(false);
+          await audioEngine.loadTrack(streamUrl, true);
+          const curAfter = usePlayerStore.getState().currentTrack;
+          if (curAfter && curAfter.id === track.id) {
+            const realDur = audioEngine.getDuration() || curAfter.duration || 210;
+            const rescuedTrack = {
+              ...curAfter,
+              isIframePlayback: false,
+              url: streamUrl,
+              duration: realDur,
+            };
+            usePlayerStore.setState((st) => ({
+              currentTrack: rescuedTrack,
+              duration: realDur,
+              isPlaying: true,
+              queue: st.queue.map((q) => (q.id === rescuedTrack.id ? rescuedTrack : q)),
+            }));
+            usePlayerStore
+              .getState()
+              .setPlaybackStatus('playing', `Reproduciendo: ${rescuedTrack.title}`);
+            return;
+          }
+        } catch (rescueErr) {
+          console.warn('[GlobalYouTubePlayer] Stream nativo Opus no disponible, buscando alternativa:', rescueErr);
+        }
+      }
+
       if (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE') {
         if (clean) markYouTubeVideoUnplayable(clean);
         invalidateCachedYouTubeCandidate(track);
@@ -1352,9 +1400,9 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   const instanceId = useRef<string>(reactInstanceId);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isSidebarOpen = usePlayerStore((s) => s.isSidebarOpen);
   const isBlockedByPlayerModal = usePlayerStore(
     (s) =>
-      s.isSidebarOpen ||
       s.isEqualizerOpen ||
       s.isShortcutsModalOpen ||
       s.isSessionStatsOpen ||
@@ -1367,17 +1415,18 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   );
   const isHeaderMenuOpen = useAestheticStore((s) => s.isHeaderMenuOpen);
   // Solo Modo Cine (zIndex >= 80) permanece por encima de otros overlays; los slots embebidos
-  // (Letras / MiniPlayer) ceden limpiamente al abrir Catálogo, Colección, Biblioteca o Ajustes.
+  // (Letras / MiniPlayer) ceden limpiamente al abrir modales de pantalla completa (Catálogo, Colección, EQ).
+  // El cajón lateral (isSidebarOpen) y los menús de HeaderBar NO ocultan el video: solo bajan z-index a 22
+  // (por encima del marco negro z-20 pero por debajo de menús z-40/z-50) para evitar pantalla negra.
   const isOccludedByOverlay = zIndex < 80 && (isBlockedByPlayerModal || isBlockedByAestheticOverlay);
-  // Cuando el usuario abre Estilos / Visualizadores / Fuentes en HeaderBar, el video embebido
-  // cede su z-index y puntero para nunca opacar ni bloquear los menús desplegables ni el dock.
-  const effectiveZIndex = zIndex < 80 && isHeaderMenuOpen ? 5 : zIndex;
-  const effectiveInteractive = zIndex < 80 && isHeaderMenuOpen ? false : interactive;
+  const shouldYieldToMenu = zIndex < 80 && (isHeaderMenuOpen || isSidebarOpen);
+  const effectiveZIndex = shouldYieldToMenu ? Math.min(zIndex, 22) : zIndex;
+  const effectiveInteractive = shouldYieldToMenu ? false : interactive;
 
   const videoId =
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
-  const isYT = Boolean(currentTrack && videoId);
+  const isYT = Boolean(currentTrack && currentTrack.isIframePlayback !== false && videoId);
 
   const sync = useCallback(() => {
     const slot = slotRef.current;

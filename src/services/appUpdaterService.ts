@@ -118,12 +118,16 @@ class AppUpdaterService {
       if (ev.type === 'checking') {
         this.emit({ status: 'checking', errorMessage: null });
       } else if (ev.type === 'available') {
+        const ver = ev.version || null;
         this.emit({
           status: 'available',
-          latestVersion: ev.version || null,
+          latestVersion: ver,
           releaseNotes: ev.notes || '',
           sizeBytes: ev.sizeBytes || 0,
-          downloadUrl: ev.downloadUrl || null,
+          downloadUrl:
+            ev.downloadUrl ||
+            (ver ? `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${ver}` : null),
+          errorMessage: null,
           lastCheckedAt: Date.now(),
         });
       } else if (ev.type === 'not-available') {
@@ -149,22 +153,26 @@ class AppUpdaterService {
         this.emit({
           status: 'failed',
           errorMessage: ev.message || 'No se pudo comprobar actualizaciones.',
+          downloadUrl:
+            this.snapshot.downloadUrl ||
+            'https://github.com/WilderSantamaria18/Aura3d/releases/latest',
           lastCheckedAt: Date.now(),
         });
       }
     });
   }
 
-  getSnapshot(): UpdaterSnapshot {
+  // Referencia estable para `useSyncExternalStore` (solo cambia al llamar `emit()`)
+  getSnapshot = (): UpdaterSnapshot => {
     this.bindDesktopEvents();
-    return { ...this.snapshot };
-  }
+    return this.snapshot;
+  };
 
-  subscribe(fn: () => void): () => void {
+  subscribe = (fn: () => void): (() => void) => {
     this.bindDesktopEvents();
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
-  }
+  };
 
   setChannel(channel: DesktopUpdateChannel): void {
     if (typeof window !== 'undefined') {
@@ -259,6 +267,19 @@ class AppUpdaterService {
     return this.getSnapshot();
   }
 
+  async openManualDownload(): Promise<void> {
+    const targetUrl =
+      this.snapshot.downloadUrl || 'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
+    const api = getDesktopApi();
+    if (api?.auth?.openExternal) {
+      await api.auth.openExternal(targetUrl);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
+  }
+
   async downloadUpdate(): Promise<void> {
     const api = getDesktopApi();
     if (api) {
@@ -269,14 +290,15 @@ class AppUpdaterService {
         this.emit({
           status: 'failed',
           errorMessage: err instanceof Error ? err.message : 'Error descargando actualización.',
+          downloadUrl:
+            this.snapshot.downloadUrl ||
+            'https://github.com/WilderSantamaria18/Aura3d/releases/latest',
         });
       }
       return;
     }
 
-    if (this.snapshot.downloadUrl && typeof window !== 'undefined') {
-      window.open(this.snapshot.downloadUrl, '_blank', 'noopener,noreferrer');
-    }
+    await this.openManualDownload();
   }
 
   async installAndRestart(): Promise<void> {

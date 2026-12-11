@@ -2038,18 +2038,156 @@ function findCachedAudioFile(videoId) {
   return null;
 }
 
+// Caché en memoria de URLs directas de audio Opus obtenidas vía InnerTube iOS (sin yt-dlp)
+const ytInnerTubeStreamCache = new Map(); // videoId -> { url, mimeType, contentLength, ua, ts }
+const YT_INNERTUBE_IOS_UA =
+  'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+
+async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
+  const cached = ytInnerTubeStreamCache.get(videoId);
+  if (!forceRefresh && cached && Date.now() - cached.ts < 35 * 60 * 1000) {
+    return cached;
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': YT_INNERTUBE_IOS_UA,
+        'X-YouTube-Client-Name': '5',
+        'X-YouTube-Client-Version': '20.10.4',
+      },
+      body: JSON.stringify({
+        videoId,
+        context: {
+          client: {
+            clientName: 'IOS',
+            clientVersion: '20.10.4',
+            deviceMake: 'Apple',
+            deviceModel: 'iPhone16,2',
+            osName: 'iPhone',
+            osVersion: '18.3.2.22D82',
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+        contentCheckOk: true,
+        racyCheckOk: true,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const formats = Array.isArray(data?.streamingData?.adaptiveFormats)
+      ? data.streamingData.adaptiveFormats.filter(
+          (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
+        )
+      : [];
+    if (formats.length === 0) return null;
+
+    // Priorizar WebM/Opus (100 % soportado por Chromium/Electron sin codecs propietarios) de mayor bitrate
+    const opusFormats = formats
+      .filter((f) => /webm|opus/i.test(f.mimeType))
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+    const fallbackFormats = formats.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+    const chosen = opusFormats[0] || fallbackFormats[0];
+    if (!chosen?.url) return null;
+
+    const entry = {
+      url: chosen.url,
+      mimeType: chosen.mimeType.split(';')[0].trim() || 'audio/webm',
+      contentLength: Number(chosen.contentLength || 0) || 0,
+      ua: YT_INNERTUBE_IOS_UA,
+      ts: Date.now(),
+    };
+    if (ytInnerTubeStreamCache.size >= 100) {
+      const oldest = ytInnerTubeStreamCache.keys().next().value;
+      if (oldest) ytInnerTubeStreamCache.delete(oldest);
+    }
+    ytInnerTubeStreamCache.set(videoId, entry);
+    return entry;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
   try {
+    if (req.query.check === '1') {
+      return res.json({
+        hasBackend: true,
+        engine: fs.existsSync(YTDLP_BIN) ? 'innertube+ytdlp' : 'innertube-opus',
+      });
+    }
+
     const videoId = (req.query.v || req.query.id || '').toString().trim();
     if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
       return res.status(400).json({ error: 'ID de video requerido y válido' });
     }
 
-    if (!fs.existsSync(YTDLP_BIN)) {
-      return res.status(503).json({ error: 'Motor de audio yt-dlp no encontrado en el servidor' });
+    // 1. Caché local en disco si ya existe
+    let cached = findCachedAudioFile(videoId);
+
+    // 2. Proxy directo InnerTube WebM/Opus (funciona en TODOS los videos incluidos VEVO/NOT_EMBEDDABLE sin yt-dlp)
+    if (!cached) {
+      const tryInnerTubeProxy = async (forceRefresh) => {
+        const info = await resolveInnerTubeAudioStream(videoId, forceRefresh);
+        if (!info?.url) return null;
+        const upstreamCtrl = new AbortController();
+        req.on('close', () => upstreamCtrl.abort());
+        const upstreamHeaders = { 'User-Agent': info.ua };
+        if (req.headers.range) {
+          upstreamHeaders.Range = String(req.headers.range);
+        }
+        const upRes = await fetch(info.url, {
+          headers: upstreamHeaders,
+          signal: upstreamCtrl.signal,
+        });
+        return { info, upRes };
+      };
+
+      try {
+        let attempt = await tryInnerTubeProxy(false);
+        if (attempt && (attempt.upRes.status === 403 || attempt.upRes.status === 410)) {
+          ytInnerTubeStreamCache.delete(videoId);
+          attempt = await tryInnerTubeProxy(true);
+        }
+        if (attempt && (attempt.upRes.status === 200 || attempt.upRes.status === 206) && attempt.upRes.body) {
+          const { info, upRes } = attempt;
+          const outHeaders = {
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Range, Accept',
+            'Content-Type': upRes.headers.get('content-type') || info.mimeType || 'audio/webm',
+          };
+          const cl = upRes.headers.get('content-length');
+          const cr = upRes.headers.get('content-range');
+          if (cl) outHeaders['Content-Length'] = cl;
+          if (cr) outHeaders['Content-Range'] = cr;
+          res.writeHead(upRes.status, outHeaders);
+          const { Readable } = await import('node:stream');
+          const nodeStream = Readable.fromWeb(upRes.body);
+          req.on('close', () => nodeStream.destroy());
+          nodeStream.on('error', () => {
+            if (!res.writableEnded) res.end();
+          });
+          nodeStream.pipe(res);
+          return;
+        }
+      } catch (proxyErr) {
+        if (proxyErr?.name === 'AbortError') return;
+        console.warn('[YouTube InnerTube Proxy] Fallback a yt-dlp:', proxyErr?.message || proxyErr);
+      }
     }
 
-    let cached = findCachedAudioFile(videoId);
+    if (!cached && !fs.existsSync(YTDLP_BIN)) {
+      return res.status(503).json({ error: 'Stream directo no disponible para este video' });
+    }
 
     if (!cached) {
       // Si ya se está descargando este video, esperar la descarga existente
@@ -5079,6 +5217,7 @@ setInterval(() => {
   pruneMap(ytArtistBrowseCache, 15 * 60 * 1000);
   pruneMap(ytAlbumSearchCache, 15 * 60 * 1000);
   pruneMap(ytDiscoverCache, 30 * 60 * 1000);
+  pruneMap(ytInnerTubeStreamCache, 35 * 60 * 1000);
   pruneLyricsCaches();
 }, 10 * 60 * 1000).unref();
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlignCenter,
@@ -34,6 +34,7 @@ import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
 import { getAppVersion, isDesktopApp } from '../../services/desktopBridge';
+import { appUpdaterService } from '../../services/appUpdaterService';
 import { UpdateSheetModal } from './UpdateSheetModal';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
 import {
@@ -139,6 +140,13 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
   const [isUpdateSheetOpen, setIsUpdateSheetOpen] = useState(false);
+  const updaterSnap = useSyncExternalStore(
+    appUpdaterService.subscribe,
+    appUpdaterService.getSnapshot,
+    appUpdaterService.getSnapshot
+  );
+  const hasPendingUpdate =
+    updaterSnap.status === 'available' || updaterSnap.status === 'ready_to_install';
 
   useEffect(() => {
     if (tab !== 'system') return;
@@ -973,16 +981,28 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <Sparkles className="w-3.5 h-3.5 text-white/75" />
                     Actualizaciones de Aura3D
                   </span>
-                  <p className="text-[11px] font-mono tabular-nums text-white/50 mt-0.5 truncate">
-                    v{getAppVersion()} · {isDesktopApp() ? 'Escritorio OTA' : 'Web / PWA'}
+                  <p className="text-[11px] font-mono tabular-nums text-white/55 mt-0.5 truncate">
+                    {updaterSnap.status === 'ready_to_install' && updaterSnap.latestVersion
+                      ? `v${updaterSnap.latestVersion} lista para instalar`
+                      : updaterSnap.status === 'available' && updaterSnap.latestVersion
+                        ? `Nueva v${updaterSnap.latestVersion} disponible`
+                        : `v${getAppVersion()} · ${isDesktopApp() ? 'Escritorio OTA' : 'Web / PWA'}`}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsUpdateSheetOpen(true)}
-                  className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-xs font-semibold text-white/90 hover:text-white shrink-0 cursor-pointer"
+                  className={`h-9 px-3.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
+                    hasPendingUpdate
+                      ? 'ios-pill-active font-bold'
+                      : 'ios-glass-tile ios-press text-white/90 hover:text-white'
+                  }`}
                 >
-                  Buscar
+                  {updaterSnap.status === 'ready_to_install'
+                    ? 'Instalar'
+                    : updaterSnap.status === 'available'
+                      ? 'Actualizar'
+                      : 'Buscar'}
                 </button>
               </div>
 

@@ -50,6 +50,7 @@ export function classifyYouTubeErrorCode(code: number): YouTubeFailureReason {
   switch (code) {
     case 101:
     case 150:
+    case 153:
       return 'NOT_EMBEDDABLE';
     case 2:
     case 100:

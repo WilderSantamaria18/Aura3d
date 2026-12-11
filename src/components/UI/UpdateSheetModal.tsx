@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { appUpdaterService, type UpdaterSnapshot } from '../../services/appUpdaterService';
+import { appUpdaterService } from '../../services/appUpdaterService';
 import { getAppBuildDate, isDesktopApp } from '../../services/desktopBridge';
 
 interface UpdateSheetModalProps {
@@ -28,19 +28,21 @@ function formatMb(bytes: number): string {
  * Soporta descarga diferencial nativa en Desktop (electron-updater) y GitHub Releases en Web/PWA.
  */
 export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onClose }) => {
-  const [snap, setSnap] = useState<UpdaterSnapshot>(() => appUpdaterService.getSnapshot());
+  const snap = useSyncExternalStore(
+    appUpdaterService.subscribe,
+    appUpdaterService.getSnapshot,
+    appUpdaterService.getSnapshot
+  );
   const desktop = isDesktopApp();
   const buildDate = getAppBuildDate();
 
   useEffect(() => {
     if (!isOpen) return;
-    const unsub = appUpdaterService.subscribe(() => setSnap(appUpdaterService.getSnapshot()));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      unsub();
       window.removeEventListener('keydown', onKey);
     };
   }, [isOpen, onClose]);
@@ -157,7 +159,12 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
               {snap.status === 'downloading' && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white/75">
-                    <span>Descargando actualización…</span>
+                    <span>
+                      Descargando actualización…
+                      {snap.bytesPerSecond > 0
+                        ? ` (${(snap.bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s)`
+                        : ''}
+                    </span>
                     <span>{snap.progressPercent}%</span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-white/[0.10] overflow-hidden">
@@ -166,6 +173,13 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
                       style={{ width: `${Math.max(4, snap.progressPercent)}%` }}
                     />
                   </div>
+                </div>
+              )}
+
+              {snap.status === 'ready_to_install' && (
+                <div className="flex items-center gap-2 text-xs text-emerald-300">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Descarga completada. Reinicia para aplicar v{snap.latestVersion}.</span>
                 </div>
               )}
             </div>
@@ -179,7 +193,7 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
         </div>
 
         {/* Botones de acción */}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={snap.status === 'checking' || snap.status === 'downloading'}
@@ -189,6 +203,17 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
             <RefreshCw className={`w-3.5 h-3.5 ${snap.status === 'checking' ? 'animate-spin' : ''}`} />
             <span>Buscar</span>
           </button>
+
+          {(snap.status === 'available' || snap.status === 'failed') && desktop && (
+            <button
+              type="button"
+              onClick={() => void appUpdaterService.openManualDownload()}
+              className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-xs font-semibold text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>GitHub</span>
+            </button>
+          )}
 
           {snap.status === 'available' && (
             <button

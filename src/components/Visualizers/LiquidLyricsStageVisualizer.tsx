@@ -217,6 +217,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const secondaryColor = palette.secondary || '#334155';
   const isVideoTrack = Boolean(
     currentTrack &&
+      currentTrack.isIframePlayback !== false &&
       (currentTrack.sourceType === 'youtube' ||
         Boolean(currentTrack.youtubeId) ||
         currentTrack.id?.startsWith('yt_'))
@@ -639,7 +640,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.97 }}
               transition={{ duration: 0.18, ease: IOS_EASE.out }}
-              className="absolute bottom-full mb-2.5 z-40 w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
+              className="absolute bottom-full mb-2.5 z-[45] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
             >
               {activeControlMenu === 'style' ? (
                 <>
@@ -854,7 +855,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             interactive={!videoBlocked}
             className="w-full h-full"
             borderRadius="18px"
-            zIndex={videoBlocked ? 8 : 22}
+            zIndex={22}
             cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
           />
         </div>
