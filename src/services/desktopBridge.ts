@@ -50,7 +50,9 @@ export interface AuraDesktopApi {
     onEvent: (cb: (ev: DesktopUpdateEvent) => void) => () => void;
   };
   media: {
-    onCommand: (cb: (cmd: 'play-pause' | 'next' | 'previous' | 'stop') => void) => () => void;
+    onCommand: (
+      cb: (cmd: 'play-pause' | 'next' | 'previous' | 'stop' | `seek:${string}`) => void
+    ) => () => void;
     updatePlaybackState: (state: {
       isPlaying: boolean;
       title?: string;

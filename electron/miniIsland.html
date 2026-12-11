@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Aura3D Mini Island</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', Inter, sans-serif;
+        color: #ffffff;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding-top: 6px;
+      }
+
+      .island {
+        position: relative;
+        width: 356px;
+        height: 54px;
+        border-radius: 999px;
+        padding: 7px 10px 7px 8px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: linear-gradient(
+          165deg,
+          rgba(16, 22, 38, 0.90) 0%,
+          rgba(7, 10, 19, 0.94) 100%
+        );
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow:
+          0 14px 36px -10px rgba(0, 0, 0, 0.78),
+          0 0 0 0.5px rgba(255, 255, 255, 0.08) inset,
+          0 1px 0 0 rgba(255, 255, 255, 0.24) inset;
+        backdrop-filter: blur(26px) saturate(165%);
+        -webkit-backdrop-filter: blur(26px) saturate(165%);
+        transition:
+          width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+          border-color 220ms ease;
+        overflow: hidden;
+      }
+
+      .island:hover {
+        width: 384px;
+        border-color: rgba(255, 255, 255, 0.28);
+      }
+
+      /* Destello cromático suave detrás de la portada */
+      .ambient-glow {
+        position: absolute;
+        left: -14px;
+        top: -18px;
+        width: 112px;
+        height: 90px;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgba(96, 185, 255, 0.32) 0%, transparent 72%);
+        filter: blur(14px);
+        pointer-events: none;
+        opacity: 0.75;
+        transition: opacity 300ms ease;
+      }
+
+      .island.paused .ambient-glow {
+        opacity: 0.28;
+      }
+
+      /* Portada circular estilo vinilo Liquid Glass */
+      .cover-btn {
+        position: relative;
+        width: 38px;
+        height: 38px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.08);
+        padding: 0;
+        overflow: hidden;
+        flex-shrink: 0;
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      }
+
+      .cover-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        border-radius: 999px;
+        animation: auraSpin 18s linear infinite;
+        animation-play-state: running;
+      }
+
+      .island.paused .cover-img {
+        animation-play-state: paused;
+      }
+
+      .cover-center-dot {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(6, 9, 18, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        pointer-events: none;
+      }
+
+      @keyframes auraSpin {
+        from {
+          transform: rotate(0deg);
+        }
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* Bloque central arrastrable (título + artista + onda viva) */
+      .meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 1px;
+        -webkit-app-region: drag;
+        cursor: grab;
+        padding-right: 2px;
+      }
+
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .title {
+        font-size: 12.5px;
+        font-weight: 650;
+        letter-spacing: -0.015em;
+        color: rgba(255, 255, 255, 0.96);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .artist {
+        font-size: 10.5px;
+        font-weight: 450;
+        color: rgba(255, 255, 255, 0.56);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Onda armónica orgánica minimalista (4 barras) */
+      .eq {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 11px;
+        flex-shrink: 0;
+      }
+
+      .eq span {
+        width: 2px;
+        height: 100%;
+        border-radius: 99px;
+        background: linear-gradient(180deg, #ffffff 0%, rgba(165, 215, 255, 0.65) 100%);
+        transform-origin: bottom;
+        animation: eqBounce 1.1s ease-in-out infinite;
+      }
+
+      .eq span:nth-child(1) {
+        animation-delay: 0ms;
+      }
+      .eq span:nth-child(2) {
+        animation-delay: 180ms;
+      }
+      .eq span:nth-child(3) {
+        animation-delay: 340ms;
+      }
+      .eq span:nth-child(4) {
+        animation-delay: 110ms;
+      }
+
+      .island.paused .eq span {
+        animation-play-state: paused;
+        transform: scaleY(0.28);
+        opacity: 0.4;
+      }
+
+      @keyframes eqBounce {
+        0%,
+        100% {
+          transform: scaleY(0.26);
+        }
+        50% {
+          transform: scaleY(1);
+        }
+      }
+
+      /* Controles táctiles Liquid Glass */
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+      }
+
+      .btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        border: none;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.78);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition:
+          background 160ms ease,
+          color 160ms ease,
+          transform 140ms ease;
+      }
+
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+      }
+
+      .btn:active {
+        transform: scale(0.92);
+      }
+
+      .btn-play {
+        width: 31px;
+        height: 31px;
+        background: #ffffff;
+        color: #060a14;
+        box-shadow: 0 4px 12px rgba(255, 255, 255, 0.18);
+      }
+
+      .btn-play:hover {
+        background: rgba(255, 255, 255, 0.92);
+        color: #060a14;
+      }
+
+      .btn-extra {
+        width: 24px;
+        height: 24px;
+        color: rgba(255, 255, 255, 0.45);
+        opacity: 0;
+        transform: scale(0.85);
+        transition:
+          opacity 180ms ease,
+          transform 180ms ease,
+          background 150ms ease,
+          color 150ms ease;
+      }
+
+      .island:hover .btn-extra {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      /* Línea luminosa de progreso integrada al borde inferior */
+      .progress-track {
+        position: absolute;
+        left: 22px;
+        right: 22px;
+        bottom: 0;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 99px;
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 99px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0%, #ffffff 100%);
+        box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+        transition: width 350ms linear;
+      }
+
+      svg {
+        width: 14px;
+        height: 14px;
+        fill: currentColor;
+        display: block;
+      }
+
+      .btn-extra svg {
+        width: 12px;
+        height: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="island" class="island paused" role="region" aria-label="Reproductor flotante Aura3D">
+      <div class="ambient-glow"></div>
+
+      <button id="btnRestoreCover" class="cover-btn" title="Abrir Aura3D Studio" aria-label="Abrir Aura3D Studio">
+        <img
+          id="coverImg"
+          class="cover-img"
+          src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25' r='75%25'%3E%3Cstop offset='0%25' stop-color='%235eead4'/%3E%3Cstop offset='55%25' stop-color='%231d4ed8'/%3E%3Cstop offset='100%25' stop-color='%23050814'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' fill='url(%23g)'/%3E%3C/svg%3E"
+          alt="Portada"
+        />
+        <span class="cover-center-dot"></span>
+      </button>
+
+      <div class="meta" id="metaDrag" title="Arrastra para mover · Doble clic para abrir Aura3D">
+        <div class="title-row">
+          <div class="eq" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div id="trackTitle" class="title">Aura3D Studio</div>
+        </div>
+        <div id="trackArtist" class="artist">Listo para reproducir</div>
+      </div>
+
+      <div class="controls">
+        <button id="btnPrev" class="btn" title="Anterior" aria-label="Canción anterior">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
+        </button>
+        <button id="btnPlayPause" class="btn btn-play" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+          <svg id="iconPlay" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          <svg id="iconPause" viewBox="0 0 24 24" style="display: none"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg>
+        </button>
+        <button id="btnNext" class="btn" title="Siguiente" aria-label="Siguiente canción">
+          <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" /></svg>
+        </button>
+        <button id="btnExpand" class="btn btn-extra" title="Restaurar Aura3D" aria-label="Restaurar Aura3D">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 17L17 7M9 7h8v8" />
+          </svg>
+        </button>
+        <button id="btnDismiss" class="btn btn-extra" title="Ocultar barra" aria-label="Ocultar barra">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="progressTrack" class="progress-track" title="Adelantar / retroceder">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const island = document.getElementById('island');
+        const coverImg = document.getElementById('coverImg');
+        const titleEl = document.getElementById('trackTitle');
+        const artistEl = document.getElementById('trackArtist');
+        const iconPlay = document.getElementById('iconPlay');
+        const iconPause = document.getElementById('iconPause');
+        const progressTrack = document.getElementById('progressTrack');
+        const progressFill = document.getElementById('progressFill');
+        const fallbackCover = coverImg.src;
+
+        let currentDuration = 0;
+
+        function applyState(st) {
+          if (!st || typeof st !== 'object') return;
+          const playing = Boolean(st.isPlaying);
+          island.classList.toggle('paused', !playing);
+          iconPlay.style.display = playing ? 'none' : 'block';
+          iconPause.style.display = playing ? 'block' : 'none';
+
+          titleEl.textContent = st.title || 'Aura3D Studio';
+          artistEl.textContent = st.artist || (playing ? 'Reproduciendo' : 'En pausa');
+
+          if (st.coverUrl && typeof st.coverUrl === 'string' && coverImg.dataset.src !== st.coverUrl) {
+            coverImg.dataset.src = st.coverUrl;
+            coverImg.src = st.coverUrl;
+          } else if (!st.coverUrl) {
+            coverImg.dataset.src = '';
+            coverImg.src = fallbackCover;
+          }
+
+          const dur = Number(st.duration) || 0;
+          const cur = Number(st.currentTime) || 0;
+          currentDuration = dur;
+          const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+          progressFill.style.width = pct.toFixed(1) + '%';
+        }
+
+        coverImg.addEventListener('error', () => {
+          coverImg.src = fallbackCover;
+        });
+
+        document.getElementById('btnPrev').addEventListener('click', () => window.auraIsland?.sendCommand('previous'));
+        document.getElementById('btnPlayPause').addEventListener('click', () => window.auraIsland?.sendCommand('play-pause'));
+        document.getElementById('btnNext').addEventListener('click', () => window.auraIsland?.sendCommand('next'));
+        document.getElementById('btnRestoreCover').addEventListener('click', () => window.auraIsland?.restore());
+        document.getElementById('btnExpand').addEventListener('click', () => window.auraIsland?.restore());
+        document.getElementById('btnDismiss').addEventListener('click', () => window.auraIsland?.dismiss());
+        document.getElementById('metaDrag').addEventListener('dblclick', () => window.auraIsland?.restore());
+
+        progressTrack.addEventListener('click', (e) => {
+          if (!currentDuration || currentDuration <= 0) return;
+          const r = progressTrack.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+          window.auraIsland?.sendCommand('seek:' + (ratio * currentDuration).toFixed(2));
+        });
+
+        window.auraIsland?.onState(applyState);
+      })();
+    </script>
+  </body>
+</html>

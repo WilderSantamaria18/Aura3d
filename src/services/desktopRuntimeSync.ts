@@ -17,9 +17,21 @@ export function installDesktopRuntimeSync(): void {
   if (!api) return;
   installed = true;
 
-  // 1. Escuchar comandos globales del sistema (teclas multimedia / menú del Tray)
+  // 1. Escuchar comandos globales del sistema (teclas multimedia / menú del Tray / minibarra superior)
   api.media.onCommand((cmd) => {
     const st = usePlayerStore.getState();
+    if (cmd.startsWith('seek:')) {
+      const sec = Number(cmd.slice(5));
+      if (Number.isFinite(sec) && sec >= 0) {
+        if (st.currentTrack?.isIframePlayback) {
+          window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: sec } }));
+        } else {
+          audioEngine.seek(sec);
+        }
+        st.setCurrentTime(sec);
+      }
+      return;
+    }
     if (cmd === 'play-pause') {
       if (st.currentTrack?.isIframePlayback) {
         st.togglePlay();
@@ -43,9 +55,11 @@ export function installDesktopRuntimeSync(): void {
     }
   });
 
-  // 2. Reportar cambios de pista / play-pause hacia Tray y Discord RPC
+  // 2. Reportar cambios de pista, play/pause y progreso hacia Tray, Taskbar, Minibarra superior y Discord RPC
+  let lastProgressPushAt = 0;
   const pushState = () => {
     const st = usePlayerStore.getState();
+    lastProgressPushAt = Date.now();
     api.media.updatePlaybackState({
       isPlaying: st.isPlaying,
       title: st.currentTrack?.title,
@@ -59,11 +73,16 @@ export function installDesktopRuntimeSync(): void {
   pushState();
 
   usePlayerStore.subscribe((state, prev) => {
-    if (
+    const metaChanged =
       state.isPlaying !== prev.isPlaying ||
       state.currentTrack?.id !== prev.currentTrack?.id ||
-      state.currentTrack?.title !== prev.currentTrack?.title
-    ) {
+      state.currentTrack?.title !== prev.currentTrack?.title ||
+      state.duration !== prev.duration;
+    if (metaChanged) {
+      pushState();
+      return;
+    }
+    if (state.currentTime !== prev.currentTime && Date.now() - lastProgressPushAt >= 1000) {
       pushState();
     }
   });

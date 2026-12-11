@@ -29,6 +29,7 @@ const {
   globalShortcut,
   nativeImage,
   safeStorage,
+  screen,
   session,
   shell,
 } = require('electron');
@@ -48,11 +49,19 @@ const IS_DEV = !app.isPackaged;
 const PROTOCOL = 'aura3d';
 
 let mainWindow = null;
+let miniIslandWindow = null;
 let tray = null;
 let backendReady = false;
 let backendPort = 4000;
 let isQuitting = false;
-let playbackState = { isPlaying: false, title: 'Aura3D Studio', artist: '' };
+let playbackState = {
+  isPlaying: false,
+  title: 'Aura3D Studio',
+  artist: '',
+  coverUrl: '',
+  currentTime: 0,
+  duration: 0,
+};
 const discordRpc = createDiscordRpcManager();
 
 function logDesktopError(tag, err) {
@@ -76,14 +85,20 @@ if (!gotLock) {
   process.exit(0);
 }
 
+if (process.platform === 'win32') {
+  // Registra la identidad oficial de Aura3D en Windows Shell / SMTC (control multimedia del SO)
+  app.setAppUserModelId('com.auralis.aura3d');
+}
+
 app.setAsDefaultProtocolClient(PROTOCOL);
 
-// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (512 MB V8)
+// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (512 MB V8) + Windows SMTC
 // Nota: no usamos `enable-zero-copy` porque rompe el decodificador de video HTML5 en varias GPUs Windows.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 
 let cleanChromeUserAgent = '';
 
@@ -284,15 +299,186 @@ async function startEmbeddedBackend() {
 
 function stopEmbeddedBackend() {
   const srv = globalThis.__auraDesktopServer;
-  if (srv && typeof srv.close === 'function') {
+  if (srv) {
     try {
-      srv.close();
+      if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections();
+      if (typeof srv.close === 'function') srv.close();
     } catch {
       /* ignorar */
     }
   }
   globalThis.__auraDesktopServer = null;
   backendReady = false;
+}
+
+function makeThumbarIcon(svgBody) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="#ffffff">${svgBody}</svg>`;
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+}
+
+const thumbarIcons = {
+  prev: null,
+  play: null,
+  pause: null,
+  next: null,
+};
+
+function updateWindowsTaskbarIntegration() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  // 1. Título dinámico de ventana (visible en barra de tareas, Alt-Tab y capturas del sistema)
+  const hasTrack = Boolean(playbackState.title && playbackState.title !== 'Aura3D Studio');
+  const nextTitle = hasTrack
+    ? `${playbackState.title}${playbackState.artist ? ` — ${playbackState.artist}` : ''} · Aura3D Studio`
+    : 'Aura3D Studio';
+  if (mainWindow.getTitle() !== nextTitle) {
+    mainWindow.setTitle(nextTitle);
+  }
+
+  // 2. Barra de progreso nativa en el ícono de Windows
+  if (hasTrack && playbackState.duration > 0) {
+    const ratio = Math.max(0.01, Math.min(1, playbackState.currentTime / playbackState.duration));
+    mainWindow.setProgressBar(ratio, { mode: playbackState.isPlaying ? 'normal' : 'paused' });
+  } else {
+    mainWindow.setProgressBar(-1);
+  }
+
+  // 3. Botones multimedia nativos en la vista previa de la barra de tareas de Windows
+  if (process.platform === 'win32') {
+    try {
+      if (!thumbarIcons.prev) {
+        thumbarIcons.prev = makeThumbarIcon('<path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>');
+        thumbarIcons.play = makeThumbarIcon('<path d="M8 5v14l11-7z"/>');
+        thumbarIcons.pause = makeThumbarIcon('<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>');
+        thumbarIcons.next = makeThumbarIcon('<path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/>');
+      }
+      mainWindow.setThumbarButtons([
+        {
+          tooltip: 'Canción anterior',
+          icon: thumbarIcons.prev,
+          click: () => sendToRenderer('aura:media-command', 'previous'),
+        },
+        {
+          tooltip: playbackState.isPlaying ? 'Pausar' : 'Reproducir',
+          icon: playbackState.isPlaying ? thumbarIcons.pause : thumbarIcons.play,
+          click: () => sendToRenderer('aura:media-command', 'play-pause'),
+        },
+        {
+          tooltip: 'Siguiente canción',
+          icon: thumbarIcons.next,
+          click: () => sendToRenderer('aura:media-command', 'next'),
+        },
+      ]);
+    } catch {
+      /* ignorar si la ventana aún no está lista */
+    }
+  }
+}
+
+function pushMiniIslandState() {
+  if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.webContents) {
+    miniIslandWindow.webContents.send('aura:island-state', playbackState);
+  }
+}
+
+function positionMiniIslandTopCenter(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const { workArea } = screen.getPrimaryDisplay();
+    const width = 408;
+    const height = 74;
+    const x = Math.round(workArea.x + (workArea.width - width) / 2);
+    const y = Math.round(workArea.y + 6);
+    win.setBounds({ x, y, width, height });
+  } catch {
+    /* ignorar */
+  }
+}
+
+function showMiniIsland() {
+  if (isQuitting) return;
+  if (!miniIslandWindow || miniIslandWindow.isDestroyed()) {
+    miniIslandWindow = new BrowserWindow({
+      width: 408,
+      height: 74,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'miniIslandPreload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false,
+      },
+    });
+    miniIslandWindow.setAlwaysOnTop(true, 'screen-saver');
+    miniIslandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    positionMiniIslandTopCenter(miniIslandWindow);
+
+    miniIslandWindow.webContents.on('did-finish-load', () => {
+      pushMiniIslandState();
+      if (!isQuitting && mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()) {
+        miniIslandWindow?.showInactive();
+      }
+    });
+
+    const islandHtml = path.join(__dirname, 'miniIsland.html');
+    void miniIslandWindow.loadFile(islandHtml);
+    return;
+  }
+
+  positionMiniIslandTopCenter(miniIslandWindow);
+  pushMiniIslandState();
+  miniIslandWindow.showInactive();
+}
+
+function hideMiniIsland() {
+  if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.isVisible()) {
+    miniIslandWindow.hide();
+  }
+}
+
+function destroyMiniIsland() {
+  if (miniIslandWindow && !miniIslandWindow.isDestroyed()) {
+    try {
+      miniIslandWindow.destroy();
+    } catch {
+      /* ignorar */
+    }
+  }
+  miniIslandWindow = null;
+}
+
+function cleanupAndQuitResources() {
+  isQuitting = true;
+  destroyMiniIsland();
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    /* ignorar */
+  }
+  try {
+    discordRpc.destroy();
+  } catch {
+    /* ignorar */
+  }
+  try {
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
+  } catch {
+    /* ignorar */
+  }
+  stopEmbeddedBackend();
 }
 
 function sendToRenderer(channel, payload) {
@@ -534,6 +720,7 @@ function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
+    updateWindowsTaskbarIntegration();
   });
 
   // Reenviar último estado del actualizador cuando el renderer termine de montar
@@ -545,20 +732,28 @@ function createMainWindow() {
     }
   });
 
-  // Notificar visibilidad al renderer para activar suspensión GPU ~0% cuando está oculta
-  mainWindow.on('minimize', () => sendToRenderer('aura:window-visibility', false));
+  // Al minimizar: suspender GPU del lienzo principal y mostrar la minibarra flotante superior Liquid Glass
+  mainWindow.on('minimize', () => {
+    sendToRenderer('aura:window-visibility', false);
+    showMiniIsland();
+  });
   mainWindow.on('hide', () => sendToRenderer('aura:window-visibility', false));
-  mainWindow.on('restore', () => sendToRenderer('aura:window-visibility', true));
-  mainWindow.on('show', () => sendToRenderer('aura:window-visibility', true));
+  mainWindow.on('restore', () => {
+    hideMiniIsland();
+    sendToRenderer('aura:window-visibility', true);
+  });
+  mainWindow.on('show', () => {
+    hideMiniIsland();
+    sendToRenderer('aura:window-visibility', true);
+  });
+  mainWindow.on('focus', () => {
+    hideMiniIsland();
+  });
 
-  // Minimizar a bandeja al cerrar mientras suena música (cierre real desde bandeja o Salir)
-  mainWindow.on('close', (e) => {
+  // Cierre real al pulsar X: libera 100 % la RAM sin dejar procesos ni servidor en segundo plano
+  mainWindow.on('close', () => {
     saveWindowState(mainWindow);
-    if (!isQuitting && tray) {
-      e.preventDefault();
-      mainWindow.hide();
-      sendToRenderer('aura:window-visibility', false);
-    }
+    cleanupAndQuitResources();
   });
 
   // Recuperación automática ante crash del renderizador/GPU
@@ -666,13 +861,42 @@ function registerIpcHandlers() {
 
   ipcMain.on('aura:playback-state', (_ev, nextState) => {
     if (!nextState || typeof nextState !== 'object') return;
+    const prevTrackSig = `${playbackState.title}|${playbackState.artist}|${playbackState.isPlaying}`;
     playbackState = {
       isPlaying: Boolean(nextState.isPlaying),
-      title: typeof nextState.title === 'string' ? nextState.title : 'Aura3D Studio',
+      title: typeof nextState.title === 'string' && nextState.title ? nextState.title : 'Aura3D Studio',
       artist: typeof nextState.artist === 'string' ? nextState.artist : '',
+      coverUrl: typeof nextState.coverUrl === 'string' ? nextState.coverUrl : '',
+      currentTime: Number(nextState.currentTime) || 0,
+      duration: Number(nextState.duration) || 0,
     };
-    refreshTrayMenu();
-    discordRpc.updatePresence(nextState);
+    const nextTrackSig = `${playbackState.title}|${playbackState.artist}|${playbackState.isPlaying}`;
+    if (prevTrackSig !== nextTrackSig) {
+      refreshTrayMenu();
+      discordRpc.updatePresence(nextState);
+    }
+    updateWindowsTaskbarIntegration();
+    pushMiniIslandState();
+  });
+
+  // Controles desde la minibarra flotante superior
+  ipcMain.on('aura:island-command', (_ev, cmd) => {
+    if (typeof cmd === 'string' && cmd) {
+      sendToRenderer('aura:media-command', cmd);
+    }
+  });
+
+  ipcMain.on('aura:island-restore', () => {
+    hideMiniIsland();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  ipcMain.on('aura:island-dismiss', () => {
+    hideMiniIsland();
   });
 
   ipcMain.handle('aura:local-pick-folders', async () => {
@@ -775,13 +999,15 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-  discordRpc.destroy();
-  stopEmbeddedBackend();
+  cleanupAndQuitResources();
+  // Salvaguarda para cerrar inmediatamente si queda algún socket keep-alive abierto (0 RAM residual)
+  const forceExitTimer = setTimeout(() => app.exit(0), 900);
+  forceExitTimer.unref?.();
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !tray) {
+  cleanupAndQuitResources();
+  if (process.platform !== 'darwin') {
     app.quit();
   }
 });

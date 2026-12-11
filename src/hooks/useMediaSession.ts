@@ -7,6 +7,39 @@ import { mediaSessionInfo, mediaSessionKey, mediaSessionPosition } from '../util
 
 const SEEK_STEP_S = 10;
 
+// Micro WAV silencioso (0.25 s, 8 kHz mono 8-bit, 0 % CPU): permite que Windows SMTC
+// (panel de volumen, pantalla de bloqueo y teclas multimedia) detecte Aura3D incluso
+// cuando la fuente suena en YouTube IFrame o Spotify Connect.
+let cachedSilentWavUrl: string | null = null;
+function getSilentWavDataUrl(): string {
+  if (cachedSilentWavUrl) return cachedSilentWavUrl;
+  const sampleCount = 2000;
+  const buf = new ArrayBuffer(44 + sampleCount);
+  const view = new DataView(buf);
+  const writeStr = (off: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + sampleCount, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  writeStr(36, 'data');
+  view.setUint32(40, sampleCount, true);
+  new Uint8Array(buf, 44).fill(128);
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  cachedSilentWavUrl = `data:audio/wav;base64,${btoa(bin)}`;
+  return cachedSilentWavUrl;
+}
+
 /**
  * Integra el reproductor con el sistema operativo (Media Session API): teclas multimedia,
  * auriculares Bluetooth, pantalla de bloqueo y centro de medios del navegador.
@@ -57,9 +90,43 @@ export const useMediaSession = () => {
 
     let lastKey = '';
     let lastPositionAt = 0;
+    let keepAliveAudio: HTMLAudioElement | null = null;
+
+    const syncSmtcKeepAlive = (shouldRun: boolean) => {
+      if (typeof Audio === 'undefined') return;
+      if (shouldRun) {
+        if (!keepAliveAudio) {
+          try {
+            keepAliveAudio = new Audio(getSilentWavDataUrl());
+            keepAliveAudio.loop = true;
+            keepAliveAudio.volume = 0.0005;
+          } catch {
+            keepAliveAudio = null;
+          }
+        }
+        if (keepAliveAudio && keepAliveAudio.paused) {
+          void keepAliveAudio.play().catch(() => undefined);
+        }
+      } else if (keepAliveAudio && !keepAliveAudio.paused) {
+        try {
+          keepAliveAudio.pause();
+        } catch {
+          /* ignorar */
+        }
+      }
+    };
 
     const apply = () => {
       const { currentTrack, isPlaying, currentTime, duration } = usePlayerStore.getState();
+
+      // Cuando el audio proviene de un iframe externo o Spotify Connect, mantener vivo un
+      // <audio> silencioso de nivel superior para que Windows SMTC muestre la canción en el SO.
+      const needsSmtcBridge = Boolean(
+        isPlaying &&
+          currentTrack &&
+          (currentTrack.isIframePlayback || currentTrack.sourceType === 'spotify')
+      );
+      syncSmtcKeepAlive(needsSmtcBridge);
 
       const key = mediaSessionKey(currentTrack);
       if (key !== lastKey) {
@@ -105,6 +172,8 @@ export const useMediaSession = () => {
 
     return () => {
       unsubscribe();
+      syncSmtcKeepAlive(false);
+      keepAliveAudio = null;
       for (const [action] of handlers) {
         try {
           ms.setActionHandler(action, null);
