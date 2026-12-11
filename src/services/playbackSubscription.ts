@@ -94,7 +94,7 @@ export function ensureGlobalEngineSubscription() {
     // 1. Auto-alimentación continua de cola infinita (solo en YouTube; nunca mezclar en Spotify)
     const upcomingCount = state.queue.length - (state.queueIndex + 1);
     const vid = state.currentTrack?.youtubeId || (state.currentTrack?.id?.startsWith('yt_') ? state.currentTrack.id.replace(/^yt_/, '') : '');
-    if (state.activeMusicPlatform !== 'spotify' && state.isInfiniteRadioActive && upcomingCount < 5 && state.currentTrack) {
+    if (state.isInfiniteRadioActive && upcomingCount < 5 && state.currentTrack) {
       fetchRelatedTracks(
         vid,
         state.currentTrack.title,
@@ -117,7 +117,7 @@ export function ensureGlobalEngineSubscription() {
     }
 
     // 2. Si la cola llegó al final y no hay siguiente, buscar canciones similares de inmediato (solo YouTube)
-    if (!next && state.activeMusicPlatform !== 'spotify' && state.isInfiniteRadioActive && state.currentTrack) {
+    if (!next && state.isInfiniteRadioActive && state.currentTrack) {
       try {
         const related = await fetchRelatedTracks(
           vid,
