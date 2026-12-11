@@ -17,7 +17,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
-const { fork } = require('node:child_process');
+const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const {
   app,
   BrowserWindow,
@@ -47,11 +48,25 @@ const PROTOCOL = 'aura3d';
 
 let mainWindow = null;
 let tray = null;
-let backendChild = null;
+let backendReady = false;
 let backendPort = 4000;
 let isQuitting = false;
 let playbackState = { isPlaying: false, title: 'Aura3D Studio', artist: '' };
 const discordRpc = createDiscordRpcManager();
+
+function logDesktopError(tag, err) {
+  const message = err instanceof Error ? err.stack || err.message : String(err);
+  console.error(`[Aura3D Desktop][${tag}]`, message);
+  try {
+    const logPath = path.join(app.getPath('userData'), 'desktop-error.log');
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] [${tag}] ${message}\n`, 'utf8');
+  } catch {
+    /* ignorar */
+  }
+}
+
+process.on('uncaughtException', (err) => logDesktopError('uncaughtException', err));
+process.on('unhandledRejection', (err) => logDesktopError('unhandledRejection', err));
 
 // ── Single-Instance Lock ─────────────────────────────────────────────────────
 const gotLock = app.requestSingleInstanceLock();
@@ -123,16 +138,56 @@ function findAvailablePort(preferred = 4000) {
   });
 }
 
+function ensureDesktopJwtSecret(dataDir) {
+  const secretFile = path.join(dataDir, '.jwt_secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+function waitForBackendReady(port, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve) => {
+    const attempt = () => {
+      const sock = net.createConnection({ host: '127.0.0.1', port });
+      sock.once('connect', () => {
+        sock.destroy();
+        resolve(true);
+      });
+      sock.once('error', () => {
+        sock.destroy();
+        if (Date.now() >= deadline) {
+          resolve(false);
+        } else {
+          setTimeout(attempt, 100);
+        }
+      });
+    };
+    attempt();
+  });
+}
+
 async function startEmbeddedBackend() {
   if (IS_DEV && process.env.AURA_EXTERNAL_BACKEND === '1') {
     backendPort = Number(process.env.PORT) || 4000;
+    backendReady = true;
     return;
   }
 
   backendPort = await findAvailablePort(4000);
-  const serverEntry = path.join(app.getAppPath(), 'server', 'index.js');
+  const appPath = app.getAppPath();
+  const serverEntry = path.join(appPath, 'server', 'index.js');
   if (!fs.existsSync(serverEntry)) {
     console.warn('[Aura3D Desktop] server/index.js no encontrado en:', serverEntry);
+    backendReady = false;
     return;
   }
 
@@ -142,36 +197,42 @@ async function startEmbeddedBackend() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(cacheDir, { recursive: true });
 
-  backendChild = fork(serverEntry, [], {
-    cwd: app.getAppPath(),
-    env: {
-      ...process.env,
-      PORT: String(backendPort),
-      NODE_ENV: IS_DEV ? 'development' : 'production',
-      AURA_DATA_DIR: dataDir,
-      AURA_CACHE_DIR: cacheDir,
-    },
-    silent: false,
-  });
+  // Ejecutar Express/Socket.IO in-process dentro del proceso principal de Electron:
+  // evita `child_process.fork` sobre `app.asar` (causa de ENOENT en Windows), ahorra ~80 MB de RAM
+  // y arranca el backend local en milisegundos con soporte completo de ASAR.
+  process.env.PORT = String(backendPort);
+  process.env.NODE_ENV = IS_DEV ? 'development' : 'production';
+  process.env.AURA_DESKTOP_APP = '1';
+  process.env.AURA_DATA_DIR = dataDir;
+  process.env.AURA_CACHE_DIR = cacheDir;
+  process.env.AURA_DIST_DIR = path.join(appPath, 'dist');
+  if (!process.env.JWT_SECRET) {
+    process.env.JWT_SECRET = ensureDesktopJwtSecret(dataDir);
+  }
 
-  backendChild.on('exit', (code) => {
-    backendChild = null;
-    if (!isQuitting && code !== 0) {
-      console.warn('[Aura3D Desktop] Backend finalizado inesperadamente, reiniciando…');
-      setTimeout(() => void startEmbeddedBackend(), 1500);
+  try {
+    await import(pathToFileURL(serverEntry).href);
+    backendReady = await waitForBackendReady(backendPort, 8000);
+    if (!backendReady) {
+      logDesktopError('backend-timeout', `El backend local no respondió en 127.0.0.1:${backendPort}`);
     }
-  });
+  } catch (err) {
+    backendReady = false;
+    logDesktopError('backend-import', err);
+  }
 }
 
 function stopEmbeddedBackend() {
-  if (backendChild && !backendChild.killed) {
+  const srv = globalThis.__auraDesktopServer;
+  if (srv && typeof srv.close === 'function') {
     try {
-      backendChild.kill('SIGTERM');
+      srv.close();
     } catch {
       /* ignorar */
     }
   }
-  backendChild = null;
+  globalThis.__auraDesktopServer = null;
+  backendReady = false;
 }
 
 function sendToRenderer(channel, payload) {
@@ -393,6 +454,10 @@ function createMainWindow() {
   if (IS_DEV) {
     const devUrl = process.env.AURA_DEV_URL || 'http://localhost:5173';
     void mainWindow.loadURL(devUrl);
+  } else if (backendReady) {
+    // Cargar desde el servidor local embebido para que /api/*, Socket.IO, YouTube IFrame y Spotify SDK
+    // operen bajo origen HTTP real (sin las restricciones de file://).
+    void mainWindow.loadURL(`http://127.0.0.1:${backendPort}`);
   } else {
     const distIndex = path.join(app.getAppPath(), 'dist', 'index.html');
     void mainWindow.loadFile(distIndex);

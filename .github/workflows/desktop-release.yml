@@ -26,7 +26,9 @@ jobs:
         run: npm ci
 
       - name: Install Electron desktop packaging tools
-        run: npm install --no-save electron electron-builder electron-updater
+        run: |
+          npm install --no-save electron electron-builder
+          npm install --save electron-updater
 
       - name: Run unit tests
         run: npx vitest run

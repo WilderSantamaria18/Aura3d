@@ -52,11 +52,34 @@ if (!fs.existsSync(AUDIO_CACHE_DIR)) {
 
 const PORT = process.env.PORT || 4000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_DESKTOP_APP = process.env.AURA_DESKTOP_APP === '1';
+
+try {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+} catch {
+  /* ignorar si solo lectura */
+}
 
 // ── 1. Secure JWT Secret Handling ──────────────────────────────────────────
 let JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
-  if (IS_PROD) {
+  if (IS_DESKTOP_APP) {
+    // App de escritorio: generar/persistir secreto local único por equipo dentro de %APPDATA%
+    const secretFile = path.join(DATA_DIR, '.jwt_secret');
+    try {
+      if (fs.existsSync(secretFile)) {
+        JWT_SECRET = fs.readFileSync(secretFile, 'utf8').trim();
+      }
+      if (!JWT_SECRET) {
+        JWT_SECRET = crypto.randomBytes(32).toString('hex');
+        fs.writeFileSync(secretFile, JWT_SECRET, { encoding: 'utf8', mode: 0o600 });
+      }
+    } catch {
+      JWT_SECRET = crypto.randomBytes(32).toString('hex');
+    }
+  } else if (IS_PROD) {
     console.error('[FATAL SECURITY ERROR] La variable de entorno JWT_SECRET es obligatoria en producción.');
     process.exit(1);
   } else {
@@ -5011,8 +5034,28 @@ setInterval(() => {
   pruneLyricsCaches();
 }, 10 * 60 * 1000).unref();
 
+// En modo app de escritorio Electron, servir el frontend compilado (dist/) desde el mismo origen
+// http://127.0.0.1:<PORT> para que /api/*, Socket.IO, YouTube IFrame y Spotify SDK funcionen sin restricciones de file://
+const DIST_DIR = process.env.AURA_DIST_DIR ? path.resolve(process.env.AURA_DIST_DIR) : '';
+if (DIST_DIR && fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR, { maxAge: '1h', index: 'index.html' }));
+  app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
+    if (req.method !== 'GET') return next();
+    const indexHtml = path.join(DIST_DIR, 'index.html');
+    if (fs.existsSync(indexHtml)) {
+      return res.sendFile(indexHtml);
+    }
+    return next();
+  });
+}
+
+// Exponer referencia al servidor HTTP para cierre limpio desde el proceso principal de Electron
+globalThis.__auraDesktopServer = server;
+
 // Start Server
-server.listen(PORT, () => {
-  console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);
+const LISTEN_HOST = IS_DESKTOP_APP ? '127.0.0.1' : undefined;
+server.listen(PORT, LISTEN_HOST, () => {
+  const hostLabel = LISTEN_HOST || 'localhost';
+  console.log(`[Auralis Backend] Servidor seguro corriendo en http://${hostLabel}:${PORT}`);
   console.log(`[Auralis Backend] Socket.io listo para telemetría y métricas en tiempo real.`);
 });

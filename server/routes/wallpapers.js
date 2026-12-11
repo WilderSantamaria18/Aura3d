@@ -7,9 +7,16 @@ const router = express.Router();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const WALLPAPERS_DIR = path.resolve(__dirname, '..', 'data', 'wallpapers');
-if (!fs.existsSync(WALLPAPERS_DIR)) {
-  fs.mkdirSync(WALLPAPERS_DIR, { recursive: true });
+// En modo app de escritorio (app.asar es solo lectura), guardar fondos en AURA_DATA_DIR (%APPDATA%/Aura3D)
+const WALLPAPERS_DIR = process.env.AURA_DATA_DIR
+  ? path.join(path.resolve(process.env.AURA_DATA_DIR), 'wallpapers')
+  : path.resolve(__dirname, '..', 'data', 'wallpapers');
+try {
+  if (!fs.existsSync(WALLPAPERS_DIR)) {
+    fs.mkdirSync(WALLPAPERS_DIR, { recursive: true });
+  }
+} catch (err) {
+  console.warn('[Wallpapers] No se pudo crear directorio de fondos:', err?.message || err);
 }
 
 // Curated 4K High-Resolution Fallback Aesthetics matching the Aura Wallpapers themes
