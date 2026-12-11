@@ -21,6 +21,7 @@ let enabled = (() => {
 })();
 
 let activeRadioSeed: ActiveRadioSeed | null = null;
+let isStartingRadioInFlight = false;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -195,53 +196,67 @@ export const infiniteRadioService = {
    * - Activa la Radio Infinita para auto-rellenar al acercarse al final de la cola.
    */
   async startRadioFromTrack(seedTrack: Track): Promise<{ tracks: Track[]; count: number }> {
-    const st = usePlayerStore.getState();
-    st.setPlaybackStatus('loading', `Creando Radio desde «${seedTrack.title}»…`);
+    if (isStartingRadioInFlight) return { tracks: [], count: 0 };
+    isStartingRadioInFlight = true;
+    try {
+      const st = usePlayerStore.getState();
+      st.setPlaybackStatus('loading', `Creando Radio desde «${seedTrack.title}»…`);
 
-    const mixTracks = await this.fetchNextTracks(seedTrack, [seedTrack], 16);
-    if (mixTracks.length === 0) {
-      st.setPlaybackStatus('idle', 'No se encontraron pistas relacionadas para esta radio.');
-      return { tracks: [], count: 0 };
-    }
+      const mixTracks = await this.fetchNextTracks(seedTrack, [seedTrack], 16);
+      if (mixTracks.length === 0) {
+        st.setPlaybackStatus('idle', 'No se encontraron pistas relacionadas para esta radio.');
+        return { tracks: [], count: 0 };
+      }
 
-    const latest = usePlayerStore.getState();
-    const normalizedSeed: Track =
-      seedTrack.sourceType === 'spotify'
-        ? { ...seedTrack, sourceType: 'youtube', youtubeId: seedTrack.youtubeId || mixTracks[0]?.youtubeId }
-        : seedTrack;
+      const latest = usePlayerStore.getState();
+      const seedSig = `${(seedTrack.title || '').toLowerCase().trim()}|${(seedTrack.artist || '').toLowerCase().trim()}`;
+      const seenVids = new Set<string>(
+        [seedTrack.youtubeId, seedTrack.id?.replace(/^yt_/, '')].filter(Boolean) as string[]
+      );
+      const uniqueMix = mixTracks.filter((t) => {
+        const vid = t.youtubeId || t.id?.replace(/^yt_/, '') || '';
+        const sig = `${(t.title || '').toLowerCase().trim()}|${(t.artist || '').toLowerCase().trim()}`;
+        if (vid && seenVids.has(vid)) return false;
+        if (sig && sig === seedSig) return false;
+        if (vid) seenVids.add(vid);
+        return true;
+      });
 
-    const radioQueue: Track[] = [normalizedSeed, ...mixTracks];
+      if (uniqueMix.length === 0) {
+        latest.setPlaybackStatus('idle', 'No se encontraron pistas nuevas para el Mix.');
+        return { tracks: [], count: 0 };
+      }
 
-    // Si estaba en Spotify, cambiar a sesión YouTube manteniendo la canción actual sin corte
-    if (latest.activeMusicPlatform !== 'youtube') {
+      // Conservar la canción semilla intacta en índice 0 (sin robar el youtubeId de otra pista)
+      const normalizedSeed: Track =
+        seedTrack.sourceType === 'spotify'
+          ? { ...seedTrack, sourceType: 'youtube' }
+          : seedTrack;
+
+      const radioQueue: Track[] = [normalizedSeed, ...uniqueMix];
+
       latest.setPlatformSessionQueue('youtube', radioQueue, 0);
       usePlayerStore.setState({
         activeMusicPlatform: 'youtube',
+        currentTrack: normalizedSeed,
         queue: radioQueue,
         queueIndex: 0,
         isInfiniteRadioActive: true,
         playbackStatus: 'playing',
-        playbackMessage: `Radio Mix · ${mixTracks.length} pistas en cola`,
+        playbackMessage: `Radio Mix · ${uniqueMix.length} pistas en cola`,
       });
-    } else {
-      latest.setPlatformSessionQueue('youtube', radioQueue, 0);
-      usePlayerStore.setState({
-        queue: radioQueue,
-        queueIndex: 0,
-        isInfiniteRadioActive: true,
-        playbackStatus: 'playing',
-        playbackMessage: `Radio Mix · ${mixTracks.length} pistas en cola`,
-      });
+
+      enabled = true;
+      activeRadioSeed = {
+        title: seedTrack.title,
+        artist: seedTrack.artist || '',
+        videoId: normalizedSeed.youtubeId || '',
+      };
+      notify();
+
+      return { tracks: uniqueMix, count: uniqueMix.length };
+    } finally {
+      isStartingRadioInFlight = false;
     }
-
-    enabled = true;
-    activeRadioSeed = {
-      title: seedTrack.title,
-      artist: seedTrack.artist || '',
-      videoId: normalizedSeed.youtubeId || '',
-    };
-    notify();
-
-    return { tracks: mixTracks, count: mixTracks.length };
   },
 };

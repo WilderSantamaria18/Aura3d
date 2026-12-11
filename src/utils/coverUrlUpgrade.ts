@@ -31,11 +31,34 @@ export function upgradeCoverUrl(url?: string | null, size = DEFAULT_COVER_SIZE):
     return `${gg[1]}=s${safeSize}`;
   }
 
-  // `sddefault.jpg` (640x480) existe garantizado en todos los vídeos (a diferencia de maxresdefault que da 404)
+  // Para miniaturas pequeñas (<=320px), `hqdefault.jpg` existe en 100% de videos YouTube (cero 404).
+  // Para portadas grandes (>=480px), se usa `sddefault.jpg` con fallback automático a `hqdefault.jpg`.
   const yt = trimmed.match(YTIMG_LOW_RE);
   if (yt) {
-    return `https://i.ytimg.com/vi/${yt[1]}/sddefault.jpg`;
+    return safeSize <= 320
+      ? `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`
+      : `https://i.ytimg.com/vi/${yt[1]}/sddefault.jpg`;
   }
 
   return trimmed;
+}
+
+/**
+ * Devuelve una URL de respaldo confiable cuando una portada falla (404 en sddefault o bloqueo en lh3).
+ */
+export function getFallbackCoverUrl(failedSrc?: string | null, youtubeId?: string | null): string | null {
+  const src = (failedSrc || '').trim();
+  const vidFromSrc =
+    src.match(/\/vi\/([a-zA-Z0-9_-]{11})\//)?.[1] ||
+    (youtubeId ? youtubeId.replace(/^yt_/, '').trim() : '');
+
+  if (vidFromSrc && vidFromSrc.length === 11) {
+    if (!src.includes('/hqdefault.jpg')) {
+      return `https://i.ytimg.com/vi/${vidFromSrc}/hqdefault.jpg`;
+    }
+    if (!src.includes('/mqdefault.jpg')) {
+      return `https://i.ytimg.com/vi/${vidFromSrc}/mqdefault.jpg`;
+    }
+  }
+  return null;
 }

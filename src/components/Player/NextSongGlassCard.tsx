@@ -43,15 +43,16 @@ export const NextSongGlassCard: React.FC<NextSongGlassCardProps> = React.memo(({
 });
 
 const NextSongGlassCardInner: React.FC = React.memo(() => {
-  const { currentTrack, queue, isSpotifyConnected } = usePlayerStore(
+  const { currentTrack, queue, queueIndex, isSpotifyConnected } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       queue: s.queue,
+      queueIndex: s.queueIndex,
       isSpotifyConnected: s.isSpotifyConnected,
     }))
   );
 
-  const { playTrack } = useAudioPlayerActions();
+  const { playTrack, playNext: enginePlayNext } = useAudioPlayerActions();
   const {
     spotifyQueue,
     spotifyPlaylistTracks,
@@ -63,21 +64,41 @@ const NextSongGlassCardInner: React.FC = React.memo(() => {
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
-  const nextTrack = useMemo(() => {
-    // Usar siempre la cola real en reproducción de Spotify; solo usar spotifyPlaylistTracks
-    // si esa playlist es exactamente el contexto que está sonando (nunca una vista previa del Catálogo).
+  const { nextTrack, activeDeck, isDirectNextInQueue } = useMemo(() => {
     const isPlayingSelectedPlaylist =
       Boolean(activeSpotifyPlaylistId) &&
       Boolean(activeSpotifyPlaylistUri) &&
       Boolean(spotifyContextUri) &&
       activeSpotifyPlaylistUri === spotifyContextUri &&
       spotifyPlaylistTracks.length > 0;
+
+    // Si la cola local/mix tiene un índice sincronizado exacto, usar queue[queueIndex + 1]
+    if (
+      !spotifyActive &&
+      queueIndex >= 0 &&
+      queueIndex + 1 < queue.length &&
+      (!currentTrack || queue[queueIndex]?.id === currentTrack.id)
+    ) {
+      return {
+        nextTrack: queue[queueIndex + 1],
+        activeDeck: queue,
+        isDirectNextInQueue: true,
+      };
+    }
+
     const deck = spotifyActive
       ? isPlayingSelectedPlaylist
         ? spotifyPlaylistTracks
-        : spotifyQueue
+        : spotifyQueue.length > 0
+          ? spotifyQueue
+          : queue
       : queue;
-    return getNextTrackFromDeck(deck, currentTrack);
+
+    return {
+      nextTrack: getNextTrackFromDeck(deck, currentTrack),
+      activeDeck: deck,
+      isDirectNextInQueue: false,
+    };
   }, [
     spotifyActive,
     activeSpotifyPlaylistId,
@@ -86,13 +107,24 @@ const NextSongGlassCardInner: React.FC = React.memo(() => {
     spotifyPlaylistTracks,
     spotifyQueue,
     queue,
+    queueIndex,
     currentTrack,
   ]);
 
   const handlePlayNextTrack = () => {
     if (!nextTrack) return;
     if (nextTrack.sourceType === 'spotify' && (nextTrack.spotifyUri || nextTrack.id) && isSpotifyConnected) {
-      void playUri(nextTrack.spotifyUri || nextTrack.id, activeSpotifyPlaylistUri || spotifyContextUri);
+      const orderedUris = activeDeck
+        .map((t) => t.spotifyUri || t.id)
+        .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+      void playUri(
+        nextTrack.spotifyUri || nextTrack.id,
+        activeSpotifyPlaylistUri || spotifyContextUri,
+        orderedUris,
+        { track: nextTrack, queueTracks: activeDeck }
+      );
+    } else if (isDirectNextInQueue) {
+      void enginePlayNext();
     } else {
       void playTrack(nextTrack);
     }
@@ -121,6 +153,7 @@ const NextSongGlassCardInner: React.FC = React.memo(() => {
             <LiquifyCoverArt
               trackKey={nextTrack.id}
               coverUrl={nextTrack.coverUrl}
+              youtubeId={nextTrack.youtubeId}
               allowVinyl={false}
               roundedClass="rounded-[13px]"
               className="w-[48px] h-[48px]"

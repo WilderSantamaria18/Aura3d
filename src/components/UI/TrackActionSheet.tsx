@@ -59,7 +59,9 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
     toggleFavorite,
     playNext,
     addToQueue,
+    createPlaylist,
     addToPlaylist,
+    removeFromPlaylist,
     setAudioError,
   } = usePlayerStore(
     useShallow((s) => ({
@@ -70,7 +72,9 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
       toggleFavorite: s.toggleFavorite,
       playNext: s.playNext,
       addToQueue: s.addToQueue,
+      createPlaylist: s.createPlaylist,
       addToPlaylist: s.addToPlaylist,
+      removeFromPlaylist: s.removeFromPlaylist,
       setAudioError: s.setAudioError,
     }))
   );
@@ -79,6 +83,7 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showPlaylists, setShowPlaylists] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showCredits, setShowCredits] = useState(false);
   const [credits, setCredits] = useState<TrackCredits>(() => buildBaseTrackCredits(track));
   const [loadingCredits, setLoadingCredits] = useState(false);
@@ -279,7 +284,10 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
 
             <button
               type="button"
-              onClick={() => toggleFavorite(track)}
+              onClick={() => {
+                toggleFavorite(track);
+                setStatusMsg(isFav ? 'Quitada de Favoritos.' : 'Guardada en Favoritos.');
+              }}
               className="w-full px-3.5 py-2.5 flex items-center gap-3 text-left text-[13px] text-white/90 hover:bg-white/[0.05] transition-colors cursor-pointer"
             >
               <Heart
@@ -307,29 +315,70 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
             </button>
 
             {showPlaylists && (
-              <div className="px-3.5 py-2.5 bg-white/[0.02] space-y-1.5">
-                {playlists.length === 0 ? (
-                  <p className="font-editorial-serif italic text-[12px] text-white/55">
-                    Crea una lista desde Mi Colección para añadir pistas aquí.
-                  </p>
-                ) : (
+              <div className="px-3.5 py-3 bg-white/[0.025] space-y-2.5">
+                {playlists.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {playlists.map((pl) => (
-                      <button
-                        key={pl.id}
-                        type="button"
-                        onClick={() => {
-                          addToPlaylist(pl.id, track);
-                          setStatusMsg(`Añadida a «${pl.name}».`);
-                          setShowPlaylists(false);
-                        }}
-                        className="h-7 px-3 rounded-full ios-glass-tile border border-white/[0.1] text-[11px] text-white/85 hover:text-white cursor-pointer"
-                      >
-                        {pl.name}
-                      </button>
-                    ))}
+                    {playlists.map((pl) => {
+                      const alreadyIn = pl.tracks.some((t) => t.id === track.id);
+                      return (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          onClick={() => {
+                            if (alreadyIn) {
+                              removeFromPlaylist(pl.id, track.id);
+                              setStatusMsg(`Quitada de «${pl.name}».`);
+                            } else {
+                              addToPlaylist(pl.id, track);
+                              setStatusMsg(`Añadida a «${pl.name}».`);
+                            }
+                          }}
+                          className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
+                            alreadyIn
+                              ? 'ios-pill-active border-transparent'
+                              : 'ios-glass-tile border-white/[0.1] text-white/85 hover:text-white'
+                          }`}
+                        >
+                          {alreadyIn && <Check className="w-3 h-3 shrink-0" />}
+                          <span className="truncate max-w-[160px]">{pl.name}</span>
+                          <span className="font-mono text-[10px] opacity-65">({pl.tracks.length})</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = newPlaylistName.trim();
+                    if (!trimmed) return;
+                    createPlaylist(trimmed);
+                    const latest = usePlayerStore.getState().playlists;
+                    const created = latest[latest.length - 1];
+                    if (created) {
+                      addToPlaylist(created.id, track);
+                      setStatusMsg(`Lista «${trimmed}» creada y canción añadida.`);
+                    }
+                    setNewPlaylistName('');
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={newPlaylistName}
+                    onChange={(e) => setNewPlaylistName(e.target.value)}
+                    placeholder="Nueva lista local..."
+                    className="flex-1 h-8 px-3 rounded-full bg-white/[0.06] border border-white/[0.12] text-[11.5px] text-white placeholder:text-white/40 focus:outline-none focus:border-white/35"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newPlaylistName.trim()}
+                    className="h-8 px-3 rounded-full ios-pill-active text-[11px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    Crear y añadir
+                  </button>
+                </form>
               </div>
             )}
           </div>

@@ -4,6 +4,7 @@ import { Eye, Music } from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
 import { backgroundPowerService } from '../../services/backgroundPowerService';
 import type { ChameleonPalette } from '../../services/chameleonPaletteService';
+import { getFallbackCoverUrl } from '../../utils/coverUrlUpgrade';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
 interface HolographicAlbumSleeveProps {
@@ -243,11 +244,19 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
               <img
                 src={coverUrl}
                 alt={title}
+                referrerPolicy="no-referrer"
                 className={`w-full h-full object-cover transition-transform duration-500 ${
                   isPlaying ? 'scale-105' : 'scale-100 opacity-95'
                 }`}
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src =
+                  const img = e.currentTarget;
+                  const ytFallback = getFallbackCoverUrl(img.src);
+                  if (ytFallback && img.dataset.fallbackApplied !== ytFallback) {
+                    img.dataset.fallbackApplied = ytFallback;
+                    img.src = ytFallback;
+                    return;
+                  }
+                  img.src =
                     'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&h=300&fit=crop&q=80';
                 }}
               />

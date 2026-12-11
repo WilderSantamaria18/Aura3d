@@ -89,8 +89,10 @@ export const PlaylistSidebar: React.FC = () => {
     reorderQueue,
     toggleFavorite,
     createPlaylist,
+    deletePlaylist,
     addToPlaylist,
     removeFromPlaylist,
+    setQueue,
     playbackStatus,
     playbackMessage,
     isInfiniteRadioActive,
@@ -115,8 +117,10 @@ export const PlaylistSidebar: React.FC = () => {
       reorderQueue: s.reorderQueue,
       toggleFavorite: s.toggleFavorite,
       createPlaylist: s.createPlaylist,
+      deletePlaylist: s.deletePlaylist,
       addToPlaylist: s.addToPlaylist,
       removeFromPlaylist: s.removeFromPlaylist,
+      setQueue: s.setQueue,
       playbackStatus: s.playbackStatus,
       playbackMessage: s.playbackMessage,
       isInfiniteRadioActive: s.isInfiniteRadioActive,
@@ -251,18 +255,26 @@ export const PlaylistSidebar: React.FC = () => {
   }, []);
 
   const handleSaveQueueAsPlaylist = () => {
-    if (queue.length === 0) return;
-    const name = `Mix ${new Date().toLocaleDateString('es', { day: '2-digit', month: 'short' })} (${queue.length})`;
+    const sourceTracks = showSpotifyQueue ? liveSpotifyTracks : youtubeQueue;
+    if (sourceTracks.length === 0) return;
+    const name = `Mix ${new Date().toLocaleDateString('es', { day: '2-digit', month: 'short' })} (${sourceTracks.length})`;
     createPlaylist(name);
-    setTimeout(() => {
-      const latest = usePlayerStore.getState().playlists;
-      const created = latest.find((p) => p.name === name);
-      if (created) {
-        queue.forEach((t) => addToPlaylist(created.id, t));
-      }
-      setQueueSavedFlash(true);
-      setTimeout(() => setQueueSavedFlash(false), 1800);
-    }, 60);
+    const latest = usePlayerStore.getState().playlists;
+    const created = latest[latest.length - 1];
+    if (created) {
+      sourceTracks.forEach((t) => addToPlaylist(created.id, t));
+      setSelectedPlaylistId(created.id);
+    }
+    setQueueSavedFlash(true);
+    setTimeout(() => setQueueSavedFlash(false), 1800);
+  };
+
+  const handlePlayLocalPlaylist = (tracks: Track[], startIndex = 0) => {
+    if (!tracks.length) return;
+    const target = tracks[startIndex] || tracks[0];
+    if (!target) return;
+    setQueue(tracks, startIndex);
+    void playSavedTrack(target);
   };
 
   const handlePlayOfflineTrack = async (id: string) => {
@@ -495,12 +507,15 @@ export const PlaylistSidebar: React.FC = () => {
     }
     const st = usePlayerStore.getState();
     const seed = st.currentTrack;
-    if (!seed) return;
-    setIsLoadingRadioMix(true);
-    try {
-      await infiniteRadioService.startRadioFromTrack(seed);
-    } finally {
-      setIsLoadingRadioMix(false);
+    if (!seed || isLoadingRadioMix) return;
+    // Solo generar cola si está vacía o tiene <= 2 pistas para no pisar una cola ya armada
+    if (st.queue.length <= 2) {
+      setIsLoadingRadioMix(true);
+      try {
+        await infiniteRadioService.startRadioFromTrack(seed);
+      } finally {
+        setIsLoadingRadioMix(false);
+      }
     }
   };
 
@@ -600,8 +615,30 @@ export const PlaylistSidebar: React.FC = () => {
             <SearchBar
               value={searchQuery}
               onChange={setSearchQuery}
-              placeholder={showSpotifyQueue ? 'Buscar en Spotify...' : 'Buscar en cola de YouTube / Local...'}
+              placeholder={
+                activeTab === 'playlists'
+                  ? 'Buscar en listas locales...'
+                  : activeTab === 'favorites'
+                    ? 'Buscar en favoritos...'
+                    : activeTab === 'history'
+                      ? 'Buscar en recientes...'
+                      : showSpotifyQueue
+                        ? 'Buscar en Spotify...'
+                        : 'Buscar en cola de YouTube / Local...'
+              }
             />
+
+            {/* Pestañas principales: Cola · Recientes · Favoritos · Listas locales */}
+            <div className="px-3.5 pt-2">
+              <SegmentedTabs
+                tabs={tabs}
+                activeTab={activeTab}
+                onChange={(nextTab) => {
+                  setActiveTab(nextTab);
+                  if (nextTab !== 'playlists') setSelectedPlaylistId(null);
+                }}
+              />
+            </div>
 
             {/* Barra de acciones compacta (solo YouTube / Local) */}
             {!showSpotifyQueue && (
@@ -637,15 +674,18 @@ export const PlaylistSidebar: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => void handleToggleRadioMix()}
-                      aria-pressed={autoplayEnabled || isInfiniteRadioActive}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press ${
-                        autoplayEnabled || isInfiniteRadioActive ? 'ios-pill-active' : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
+                      disabled={isLoadingRadioMix || !currentTrack}
+                      onClick={() => void handleRefreshRadioMix()}
+                      aria-pressed={Boolean(activeRadioSeed)}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ios-press disabled:opacity-40 ${
+                        activeRadioSeed || isLoadingRadioMix
+                          ? 'ios-pill-active'
+                          : 'text-white/75 hover:text-white hover:bg-white/[0.09]'
                       }`}
-                      title={autoplayEnabled || isInfiniteRadioActive ? 'Mix de YouTube / Radio Infinita activa' : 'Generar Mix de YouTube basado en esta canción'}
-                      aria-label="Mix de YouTube / Radio Infinita"
+                      title="Generar Mix de YouTube basado en la canción actual"
+                      aria-label="Generar Mix de YouTube"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <Sparkles className={`w-3.5 h-3.5 ${isLoadingRadioMix ? 'animate-spin' : ''}`} />
                     </button>
 
                     {youtubeQueue.length > 0 && (
@@ -979,7 +1019,10 @@ export const PlaylistSidebar: React.FC = () => {
                           <SwipeableTrackRow
                             disabled={showSpotifyQueue}
                             onQueue={() => playNext(track)}
-                            onRemove={() => removeFromQueue(idx)}
+                            onRemove={() => {
+                              const realIdx = queue.findIndex((q) => q.id === track.id);
+                              removeFromQueue(realIdx >= 0 ? realIdx : idx);
+                            }}
                           >
                             <TrackItem
                               track={track}
@@ -1003,7 +1046,14 @@ export const PlaylistSidebar: React.FC = () => {
                               }}
                               onToggleFavorite={toggleFavorite}
                               onPlayNext={showSpotifyQueue ? undefined : playNext}
-                              onRemove={showSpotifyQueue ? undefined : () => removeFromQueue(idx)}
+                              onRemove={
+                                showSpotifyQueue
+                                  ? undefined
+                                  : () => {
+                                      const realIdx = queue.findIndex((q) => q.id === track.id);
+                                      removeFromQueue(realIdx >= 0 ? realIdx : idx);
+                                    }
+                              }
                             />
                           </SwipeableTrackRow>
                           </div>
@@ -1013,6 +1063,342 @@ export const PlaylistSidebar: React.FC = () => {
                   )}
                 </div>
               )}
+
+              {/* TAB 2: RECIENTES */}
+              {activeTab === 'history' && (
+                <div className="space-y-2">
+                  {historyEntries.length === 0 ? (
+                    <EmptyState
+                      icon={Clock}
+                      title="Sin historial reciente"
+                      description="Las canciones que reproduzcas aparecerán aquí para volver a ellas al instante."
+                    />
+                  ) : (
+                    historyEntries
+                      .filter(
+                        (e) =>
+                          !filterQuery ||
+                          e.track.title.toLowerCase().includes(filterQuery) ||
+                          e.track.artist.toLowerCase().includes(filterQuery)
+                      )
+                      .map((entry, idx) => {
+                        const isTrackActive = currentTrack?.id === entry.track.id;
+                        return (
+                          <div key={`hist_${entry.track.id}_${idx}`} className="space-y-0.5">
+                            <div className="px-2 flex items-center justify-end">
+                              <span className="text-[10px] font-mono text-white/40">
+                                {formatRelativeTime(entry.playedAt)}
+                              </span>
+                            </div>
+                            <TrackItem
+                              track={entry.track}
+                              isActive={isTrackActive}
+                              isPlaying={isPlaying && isTrackActive}
+                              isFavorite={isFavTrack(entry.track.id)}
+                              isLoading={resolvingTrackId === entry.track.id}
+                              onPlay={() => void handlePlayFavorite(entry.track)}
+                              onToggleFavorite={toggleFavorite}
+                              onPlayNext={playNext}
+                            />
+                          </div>
+                        );
+                      })
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: FAVORITOS */}
+              {activeTab === 'favorites' && (
+                <div className="space-y-2">
+                  {favorites.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 px-1 pb-1">
+                      <span className="text-[11px] font-mono text-white/55">
+                        {favorites.length} canciones guardadas
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handlePlayLocalPlaylist(favorites, 0)}
+                        className="h-7 px-3 rounded-full ios-pill-active text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Reproducir todo</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {favorites.length === 0 ? (
+                    <EmptyState
+                      icon={Heart}
+                      title="Sin favoritos aún"
+                      description="Pulsa el corazón en cualquier canción para guardarla en tu colección."
+                    />
+                  ) : (
+                    favorites
+                      .filter(
+                        (t) =>
+                          !filterQuery ||
+                          t.title.toLowerCase().includes(filterQuery) ||
+                          t.artist.toLowerCase().includes(filterQuery)
+                      )
+                      .map((track, idx) => {
+                        const isTrackActive = currentTrack?.id === track.id;
+                        return (
+                          <TrackItem
+                            key={`fav_${track.id}_${idx}`}
+                            track={track}
+                            isActive={isTrackActive}
+                            isPlaying={isPlaying && isTrackActive}
+                            isFavorite={true}
+                            isLoading={resolvingTrackId === track.id}
+                            onPlay={() => void handlePlayFavorite(track)}
+                            onToggleFavorite={toggleFavorite}
+                            onPlayNext={playNext}
+                          />
+                        );
+                      })
+                  )}
+                </div>
+              )}
+
+              {/* TAB 4: LISTAS LOCALES */}
+              {activeTab === 'playlists' && (() => {
+                const selectedPl = selectedPlaylistId
+                  ? playlists.find((p) => p.id === selectedPlaylistId) || null
+                  : null;
+
+                if (selectedPl) {
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="liquify-card rounded-[20px] p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPlaylistId(null)}
+                            className="h-8 px-2.5 rounded-full ios-glass-tile inline-flex items-center gap-1 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                            <span>Listas</span>
+                          </button>
+
+                          <div className="flex items-center gap-1.5">
+                            {currentTrack && (
+                              <button
+                                type="button"
+                                onClick={() => addToPlaylist(selectedPl.id, currentTrack)}
+                                className="h-8 px-2.5 rounded-full ios-glass-tile inline-flex items-center gap-1 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                                title="Añadir la canción actual a esta lista"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Añadir actual</span>
+                              </button>
+                            )}
+                            {selectedPl.tracks.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handlePlayLocalPlaylist(selectedPl.tracks, 0)}
+                                className="h-8 px-3 rounded-full ios-pill-active inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                                <span>Reproducir</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="px-1">
+                          <h4 className="font-aesthetic text-[15px] font-bold text-white truncate">
+                            {selectedPl.name}
+                          </h4>
+                          <p className="text-[11px] font-mono text-white/50">
+                            {selectedPl.tracks.length} pistas · {formatTotalDuration(selectedPl.tracks)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {selectedPl.tracks.length === 0 ? (
+                        <EmptyState
+                          icon={ListMusic}
+                          title="Lista vacía"
+                          description="Usa «Añadir actual» o el menú ••• en cualquier canción de la cola para agregarla aquí."
+                        />
+                      ) : (
+                        selectedPl.tracks
+                          .filter(
+                            (t) =>
+                              !filterQuery ||
+                              t.title.toLowerCase().includes(filterQuery) ||
+                              t.artist.toLowerCase().includes(filterQuery)
+                          )
+                          .map((track, idx) => {
+                            const isTrackActive = currentTrack?.id === track.id;
+                            return (
+                              <TrackItem
+                                key={`pl_${selectedPl.id}_${track.id}_${idx}`}
+                                track={track}
+                                isActive={isTrackActive}
+                                isPlaying={isPlaying && isTrackActive}
+                                isFavorite={isFavTrack(track.id)}
+                                isLoading={resolvingTrackId === track.id}
+                                onPlay={() => handlePlayLocalPlaylist(selectedPl.tracks, idx)}
+                                onToggleFavorite={toggleFavorite}
+                                onPlayNext={playNext}
+                                onRemove={() => removeFromPlaylist(selectedPl.id, track.id)}
+                              />
+                            );
+                          })
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-2.5">
+                    {/* Barra de gestión de listas locales */}
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsCreatingPlaylist((v) => !v)}
+                        className="h-8 px-3 rounded-full ios-pill-active inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer"
+                      >
+                        <FolderPlus className="w-3.5 h-3.5" />
+                        <span>Nueva lista</span>
+                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <input
+                          ref={playlistFileInputRef}
+                          type="file"
+                          accept=".json,application/json"
+                          onChange={handleImportPlaylists}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => playlistFileInputRef.current?.click()}
+                          className="h-8 px-2.5 rounded-full ios-glass-tile inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 hover:text-white cursor-pointer"
+                          title="Importar listas desde archivo JSON"
+                        >
+                          <Upload className="w-3 h-3" />
+                          <span>Importar</span>
+                        </button>
+                        {playlists.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleExportPlaylists}
+                            className="h-8 px-2.5 rounded-full ios-glass-tile inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 hover:text-white cursor-pointer"
+                            title="Exportar listas a JSON"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Exportar</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isCreatingPlaylist && (
+                      <form
+                        onSubmit={handleCreatePlaylist}
+                        className="liquify-card rounded-[18px] p-2.5 flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={newPlaylistName}
+                          onChange={(e) => setNewPlaylistName(e.target.value)}
+                          placeholder="Nombre de la lista local..."
+                          autoFocus
+                          className="flex-1 h-8 px-3 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-white/35"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newPlaylistName.trim()}
+                          className="h-8 px-3 rounded-full ios-pill-active text-[11px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                        >
+                          Crear
+                        </button>
+                      </form>
+                    )}
+
+                    {playlists.length === 0 ? (
+                      <EmptyState
+                        icon={ListMusic}
+                        title="Sin listas locales"
+                        description="Crea tu primera lista o guarda la cola actual con el icono de marcador."
+                      />
+                    ) : (
+                      playlists
+                        .filter(
+                          (pl) =>
+                            !filterQuery || pl.name.toLowerCase().includes(filterQuery)
+                        )
+                        .map((pl) => {
+                          const cover = pl.tracks.find((t) => t.coverUrl)?.coverUrl;
+                          return (
+                            <div
+                              key={pl.id}
+                              onClick={() => setSelectedPlaylistId(pl.id)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedPlaylistId(pl.id);
+                                }
+                              }}
+                              className="liquify-card rounded-[20px] p-2.5 flex items-center gap-3 hover:bg-white/[0.07] transition-colors cursor-pointer group"
+                            >
+                              <div className="w-12 h-12 rounded-xl overflow-hidden bg-white/[0.07] border border-white/[0.12] flex items-center justify-center shrink-0">
+                                {cover ? (
+                                  <img
+                                    src={cover}
+                                    alt={pl.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ListMusic className="w-5 h-5 text-white/55" />
+                                )}
+                              </div>
+
+                              <div className="flex-1 min-w-0">
+                                <div className="font-aesthetic text-[13.5px] font-semibold text-white truncate">
+                                  {pl.name}
+                                </div>
+                                <div className="text-[11px] font-mono text-white/50">
+                                  {pl.tracks.length} pistas · {formatTotalDuration(pl.tracks)}
+                                </div>
+                              </div>
+
+                              <div
+                                className="flex items-center gap-1 shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {pl.tracks.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePlayLocalPlaylist(pl.tracks, 0)}
+                                    title={`Reproducir ${pl.name}`}
+                                    aria-label={`Reproducir ${pl.name}`}
+                                    className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center text-white/85 hover:text-white cursor-pointer"
+                                  >
+                                    <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => deletePlaylist(pl.id)}
+                                  title={`Eliminar lista ${pl.name}`}
+                                  aria-label={`Eliminar lista ${pl.name}`}
+                                  className="w-8 h-8 rounded-full hover:bg-rose-500/20 flex items-center justify-center text-white/50 hover:text-rose-300 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Studio Telemetry Footer + Radio Infinita toggle (solo YouTube) */}

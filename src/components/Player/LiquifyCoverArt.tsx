@@ -1,12 +1,14 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAestheticStore, type LiquifyCoverAnim } from '../../stores/aestheticStore';
+import { getFallbackCoverUrl } from '../../utils/coverUrlUpgrade';
 
 export interface LiquifyCoverArtProps {
   trackKey: string;
   coverUrl?: string | null;
+  youtubeId?: string | null;
   alt?: string;
   isPlaying?: boolean;
   /** Permite activar/desactivar el modo vinilo para esta instancia (por defecto sigue la preferencia global) */
@@ -86,6 +88,7 @@ TonearmSvg.displayName = 'TonearmSvg';
 export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
   trackKey,
   coverUrl,
+  youtubeId,
   alt = '',
   isPlaying = false,
   allowVinyl = true,
@@ -95,6 +98,11 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
   className = 'w-12 h-12',
   iconSizeClass = 'w-5 h-5',
 }) => {
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const effectiveCover =
+    failedKey === `${trackKey}:${coverUrl || ''}`
+      ? ''
+      : coverUrl || (youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : '');
   const { globalVinyl, globalTonearm, globalCoverAnim } = useAestheticStore(
     useShallow((s) => ({
       globalVinyl: s.liquifyVinylMode,
@@ -166,12 +174,23 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
               isVinyl ? 'rounded-full' : roundedClass
             }`}
           >
-            {coverUrl ? (
+            {effectiveCover ? (
               <img
-                src={coverUrl}
+                src={effectiveCover}
                 alt={alt}
+                referrerPolicy="no-referrer"
                 draggable={false}
                 decoding="async"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  const fallback = getFallbackCoverUrl(img.src, youtubeId);
+                  if (fallback && img.dataset.fallbackApplied !== fallback) {
+                    img.dataset.fallbackApplied = fallback;
+                    img.src = fallback;
+                  } else {
+                    setFailedKey(`${trackKey}:${coverUrl || ''}`);
+                  }
+                }}
                 className={`w-full h-full object-cover ${
                   isVinyl ? `liquify-vinyl-art ${isPlaying ? 'is-playing' : ''}` : ''
                 }`}

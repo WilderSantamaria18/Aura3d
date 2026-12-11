@@ -490,6 +490,7 @@ export interface PlayerState {
   toggleMute: () => void;
   toggleFavorite: (track: Track) => void;
   createPlaylist: (name: string) => void;
+  deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, track: Track) => void;
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
   setEqualizerOpen: (isOpen: boolean) => void;

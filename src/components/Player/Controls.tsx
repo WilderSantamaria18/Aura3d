@@ -284,6 +284,7 @@ export const Controls: React.FC = React.memo(() => {
           <LiquifyCoverArt
             trackKey={currentTrack?.spotifyUri || currentTrack?.id || 'idle'}
             coverUrl={currentTrack?.coverUrl}
+            youtubeId={currentTrack?.youtubeId}
             alt={currentTrack?.title || 'Sin pista seleccionada'}
             isPlaying={isPlaying}
             allowVinyl={true}

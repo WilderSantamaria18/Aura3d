@@ -5,7 +5,7 @@ import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
 import { episodeProgressService } from '../../services/episodeProgressService';
 import { persistentContextCache } from '../../services/persistentContextCache';
-import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { getFallbackCoverUrl, upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
 
 interface TrackItemProps {
   track: Track;
@@ -85,13 +85,28 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
             : 'border-white/15 group-hover:border-white/30 shadow-[0_6px_14px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.28)]'
         }`}
       >
-        {track.coverUrl ? (
+        {track.coverUrl || track.youtubeId ? (
           <img
-            src={upgradeCoverUrl(track.coverUrl, 240)}
+            src={
+              track.coverUrl
+                ? upgradeCoverUrl(track.coverUrl, 240)
+                : `https://i.ytimg.com/vi/${track.youtubeId}/hqdefault.jpg`
+            }
             alt={track.title}
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
             loading="lazy"
             decoding="async"
+            onError={(e) => {
+              const img = e.currentTarget;
+              const fallback = getFallbackCoverUrl(img.src, track.youtubeId);
+              if (fallback && img.dataset.fallbackApplied !== fallback) {
+                img.dataset.fallbackApplied = fallback;
+                img.src = fallback;
+              } else {
+                img.style.display = 'none';
+              }
+            }}
           />
         ) : (
           <Music className={`w-4 h-4 ${isActive ? 'text-white' : 'text-white/40'}`} />

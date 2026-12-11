@@ -1370,6 +1370,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ playlists: updated });
   },
 
+  deletePlaylist: (playlistId) => {
+    const { playlists } = get();
+    const updated = playlists.filter((pl) => pl.id !== playlistId);
+    StorageService.savePlaylists(updated);
+    set({ playlists: updated });
+  },
+
   addToPlaylist: (playlistId, track) => {
     const { playlists } = get();
     const updated = playlists.map((pl) => {
