@@ -5,14 +5,12 @@ import {
   Columns2,
   Copy,
   Disc3,
-  EyeOff,
   Mic,
   MicOff,
   PenLine,
   Play,
   RefreshCw,
   Rows2,
-  SlidersHorizontal,
   Type,
   Upload,
   Video,
@@ -171,12 +169,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const [copiedLineIndex, setCopiedLineIndex] = useState<number | null>(null);
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [videoLayout, setVideoLayout] = useState<VideoLayoutId>('split');
-  const [controlsHidden, setControlsHidden] = useState(true);
   const [activeControlMenu, setActiveControlMenu] = useState<'style' | 'sync' | null>(null);
   const [isSyncEditorOpen, setIsSyncEditorOpen] = useState(false);
-  const controlsContainerRef = useRef<HTMLDivElement>(null);
-  const controlsHoverRef = useRef(false);
-  const controlsAutoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stageFont: StageFontId =
     blobSettings.lyricsStageFont === 'serif' || blobSettings.lyricsStageFont === 'mono'
@@ -252,58 +246,34 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const videoObscuredByPanel =
     isSidebarOpen || isVisualizerSettingsOpen || isMiniPlayerOpen || isSyncEditorOpen;
 
-  // Ocultar controles automáticamente al hacer clic fuera, presionar Escape o tras inactividad
+  // Cerrar submenú activo al hacer clic fuera de cualquier barra de controles o al presionar Escape
   const collapseControls = useCallback(() => {
-    setControlsHidden(true);
     setActiveControlMenu(null);
-    if (controlsAutoHideTimerRef.current) {
-      clearTimeout(controlsAutoHideTimerRef.current);
-      controlsAutoHideTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleControlsAutoHide = useCallback(() => {
-    if (controlsAutoHideTimerRef.current) clearTimeout(controlsAutoHideTimerRef.current);
-    controlsAutoHideTimerRef.current = setTimeout(() => {
-      if (!controlsHoverRef.current) {
-        setControlsHidden(true);
-        setActiveControlMenu(null);
-      }
-    }, 4800);
   }, []);
 
   useEffect(() => {
-    if (controlsHidden) {
-      if (controlsAutoHideTimerRef.current) clearTimeout(controlsAutoHideTimerRef.current);
-      return;
-    }
-    scheduleControlsAutoHide();
+    if (!activeControlMenu) return;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (
-        controlsContainerRef.current &&
-        e.target instanceof Node &&
-        !controlsContainerRef.current.contains(e.target)
-      ) {
-        collapseControls();
+      const target = e.target as Element | null;
+      if (!target || !target.closest('[data-lyrics-controls="true"]')) {
+        setActiveControlMenu(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') collapseControls();
+      if (e.key === 'Escape') setActiveControlMenu(null);
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      if (controlsAutoHideTimerRef.current) clearTimeout(controlsAutoHideTimerRef.current);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [controlsHidden, collapseControls, scheduleControlsAutoHide]);
+  }, [activeControlMenu]);
 
   const handleToggleInlineVideo = useCallback((next?: boolean) => {
     setShowInlineVideo((prev) => (typeof next === 'boolean' ? next : !prev));
     setActiveControlMenu(null);
-    setControlsHidden(true);
   }, []);
 
   // Resincronizar el portal de YouTube en varios puntos de la transición al cambiar layout o cerrar el editor
@@ -492,164 +462,118 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const coverKey = currentTrack?.id || `${activeColor}-${secondaryColor}`;
 
-  /** Barra de controles siempre oculta por defecto, con exactamente 4 botones Liquid Glass */
+  /** Barra de controles Liquid Glass de respuesta inmediata (1 solo clic, responsive y sin tapar el video) */
   const renderControlsBar = (belowVideo = false) => {
-    const handleMouseEnter = () => {
-      controlsHoverRef.current = true;
-      if (controlsAutoHideTimerRef.current) clearTimeout(controlsAutoHideTimerRef.current);
-    };
-    const handleMouseLeave = () => {
-      controlsHoverRef.current = false;
-      if (!controlsHidden) scheduleControlsAutoHide();
-    };
-
     return (
       <div
-        ref={controlsContainerRef}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
+        data-lyrics-controls="true"
         className={`relative z-[62] w-full flex flex-col items-center pointer-events-auto ${
-          belowVideo ? 'mt-3 sm:mt-4' : ''
+          belowVideo ? 'mt-2.5 sm:mt-3.5' : ''
         }`}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {controlsHidden ? (
-            <motion.button
-              key="show-controls-pill"
+        <div
+          className={`w-fit max-w-full px-1.5 py-1 rounded-full ios-glass-chrome border border-white/[0.12] flex items-center justify-center gap-1 sm:gap-1.5 transition-opacity duration-150 ${
+            activeControlMenu ? 'opacity-100' : 'opacity-75 hover:opacity-100'
+          }`}
+        >
+          {/* 1. Estilo de letra (Fuente, Tamaño, Romanización y Layout de video) */}
+          <button
+            type="button"
+            onClick={() => setActiveControlMenu((m) => (m === 'style' ? null : 'style'))}
+            aria-expanded={activeControlMenu === 'style'}
+            title="Estilo de letra"
+            aria-label="Estilo de letra"
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+              activeControlMenu === 'style' || romanizationMode !== 'off'
+                ? 'ios-pill-active'
+                : 'ios-glass-tile text-white/82 hover:text-white'
+            }`}
+          >
+            <Type className="w-3.5 h-3.5" />
+          </button>
+
+          {/* 2. Sincronía y edición (Desfase, Editor, Importar .LRC) */}
+          <button
+            type="button"
+            onClick={() => setActiveControlMenu((m) => (m === 'sync' ? null : 'sync'))}
+            aria-expanded={activeControlMenu === 'sync'}
+            title="Sincronizar y editar letra"
+            aria-label="Sincronizar y editar letra"
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+              activeControlMenu === 'sync' || lyricsOffset !== 0 || hasCustomLyrics
+                ? 'ios-pill-active'
+                : 'ios-glass-tile text-white/82 hover:text-white'
+            }`}
+          >
+            <PenLine className="w-3.5 h-3.5" />
+          </button>
+
+          {/* 3. Modo Karaoke / Voz (1 clic: Normal → Karaoke → A Capela) */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveControlMenu(null);
+              toggleVocalMode();
+            }}
+            title={
+              vocalMode === 'karaoke'
+                ? 'Modo Karaoke activo'
+                : vocalMode === 'acappella'
+                  ? 'Modo A Capela activo'
+                  : 'Activar Karaoke'
+            }
+            aria-label="Modo Karaoke"
+            aria-pressed={vocalMode !== 'off'}
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+              vocalMode !== 'off'
+                ? 'ios-pill-active'
+                : 'ios-glass-tile text-white/82 hover:text-white'
+            }`}
+          >
+            {vocalMode === 'karaoke' ? (
+              <Mic className="w-3.5 h-3.5" />
+            ) : vocalMode === 'acappella' ? (
+              <Volume2 className="w-3.5 h-3.5" />
+            ) : (
+              <MicOff className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          {/* 4. Video ↔ Portada (en pistas YouTube) */}
+          {isVideoTrack && (
+            <button
               type="button"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 4 }}
-              transition={{ duration: 0.18, ease: IOS_EASE.out }}
-              onClick={() => setControlsHidden(false)}
-              className={`${
-                belowVideo
-                  ? 'h-9 px-3.5 gap-2 ios-glass-chrome text-white/85 hover:text-white opacity-90 hover:opacity-100'
-                  : 'w-8 h-8 ios-glass-tile text-white/55 hover:text-white opacity-45 hover:opacity-100'
-              } rounded-full ios-press flex items-center justify-center cursor-pointer transition-opacity`}
-              title="Controles de letras y video"
-              aria-label="Mostrar controles de letras"
+              onClick={() => handleToggleInlineVideo()}
+              aria-pressed={isInlineVideoActive}
+              title={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
+              aria-label={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
+              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+                isInlineVideoActive
+                  ? 'ios-pill-active'
+                  : 'ios-glass-tile text-white/82 hover:text-white'
+              }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              {belowVideo && <span className="text-[11px] font-semibold">Controles</span>}
-            </motion.button>
-          ) : (
-            <motion.div
-              key="controls-card"
-              initial={{ opacity: 0, y: 6, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.96 }}
-              transition={{ duration: 0.2, ease: IOS_EASE.out }}
-              className="w-fit px-1.5 py-1.5 rounded-full ios-glass-chrome flex items-center justify-center gap-1.5"
-            >
-              {/* 1. Estilo de letra (Fuente, Tamaño, Romanización y Layout de video) */}
-              <button
-                type="button"
-                onClick={() => setActiveControlMenu((m) => (m === 'style' ? null : 'style'))}
-                aria-expanded={activeControlMenu === 'style'}
-                title="Estilo de letra"
-                aria-label="Estilo de letra"
-                className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-                  activeControlMenu === 'style' || romanizationMode !== 'off'
-                    ? 'ios-pill-active'
-                    : 'ios-glass-tile text-white/80 hover:text-white'
-                }`}
-              >
-                <Type className="w-3.5 h-3.5" />
-              </button>
-
-              {/* 2. Sincronía y edición (Desfase, Editor, Importar .LRC) */}
-              <button
-                type="button"
-                onClick={() => setActiveControlMenu((m) => (m === 'sync' ? null : 'sync'))}
-                aria-expanded={activeControlMenu === 'sync'}
-                title="Sincronizar y editar letra"
-                aria-label="Sincronizar y editar letra"
-                className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-                  activeControlMenu === 'sync' || lyricsOffset !== 0 || hasCustomLyrics
-                    ? 'ios-pill-active'
-                    : 'ios-glass-tile text-white/80 hover:text-white'
-                }`}
-              >
-                <PenLine className="w-3.5 h-3.5" />
-              </button>
-
-              {/* 3. Modo Karaoke / Voz (1 clic: Normal → Karaoke → A Capela) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveControlMenu(null);
-                  toggleVocalMode();
-                }}
-                title={
-                  vocalMode === 'karaoke'
-                    ? 'Modo Karaoke activo'
-                    : vocalMode === 'acappella'
-                      ? 'Modo A Capela activo'
-                      : 'Activar Karaoke'
-                }
-                aria-label="Modo Karaoke"
-                aria-pressed={vocalMode !== 'off'}
-                className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-                  vocalMode !== 'off'
-                    ? 'ios-pill-active'
-                    : 'ios-glass-tile text-white/80 hover:text-white'
-                }`}
-              >
-                {vocalMode === 'karaoke' ? (
-                  <Mic className="w-3.5 h-3.5" />
-                ) : vocalMode === 'acappella' ? (
-                  <Volume2 className="w-3.5 h-3.5" />
-                ) : (
-                  <MicOff className="w-3.5 h-3.5" />
-                )}
-              </button>
-
-              {/* 4. Video ↔ Portada (en pistas YouTube) u Ocultar controles */}
-              {isVideoTrack ? (
-                <button
-                  type="button"
-                  onClick={() => handleToggleInlineVideo()}
-                  aria-pressed={isInlineVideoActive}
-                  title={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
-                  aria-label={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-                    isInlineVideoActive
-                      ? 'ios-pill-active'
-                      : 'ios-glass-tile text-white/80 hover:text-white'
-                  }`}
-                >
-                  {isInlineVideoActive ? (
-                    <Disc3 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Video className="w-3.5 h-3.5" />
-                  )}
-                </button>
+              {isInlineVideoActive ? (
+                <Disc3 className="w-3.5 h-3.5" />
               ) : (
-                <button
-                  type="button"
-                  onClick={collapseControls}
-                  aria-label="Ocultar controles"
-                  title="Ocultar controles"
-                  className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </button>
+                <Video className="w-3.5 h-3.5" />
               )}
-            </motion.div>
+            </button>
           )}
-        </AnimatePresence>
+        </div>
 
-        {/* Mini-popover Liquid Glass para Estilo o Sincronía */}
+        {/* Mini-popover Liquid Glass para Estilo o Sincronía (responsive, sin bloquear el video) */}
         <AnimatePresence>
-          {!controlsHidden && activeControlMenu && (
+          {activeControlMenu && (
             <motion.div
               key={`lyrics-popover-${activeControlMenu}`}
-              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+              initial={{ opacity: 0, y: belowVideo ? -4 : 6, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.97 }}
-              transition={{ duration: 0.18, ease: IOS_EASE.out }}
-              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 z-[70] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
+              exit={{ opacity: 0, y: belowVideo ? -4 : 4, scale: 0.97 }}
+              transition={{ duration: 0.14, ease: IOS_EASE.out }}
+              className={`absolute left-1/2 -translate-x-1/2 z-[75] w-[min(88vw,276px)] max-h-[42dvh] overflow-y-auto ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12] shadow-2xl ${
+                belowVideo ? 'top-full mt-2' : 'bottom-full mb-2.5'
+              }`}
             >
               {activeControlMenu === 'style' ? (
                 <>
@@ -864,7 +788,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   /** Marco estable para el video: se recorta automáticamente a 1:1 HD si detecta bandas oscuras laterales */
   const renderVideoBezel = (maxWidthCss: string) => {
-    const videoBlocked = videoObscuredByPanel || Boolean(activeControlMenu) || !controlsHidden;
+    const videoBlocked = videoObscuredByPanel || Boolean(activeControlMenu);
     return (
       <div
         key="inline-video-slot"

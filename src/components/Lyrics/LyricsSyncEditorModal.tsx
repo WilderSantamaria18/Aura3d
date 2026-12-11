@@ -264,6 +264,8 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
   const [cursor, setCursor] = useState(initial.cursor);
   const [hasSavedCustom, setHasSavedCustom] = useState(initial.hasSavedCustom);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const [confirmClearAllTimings, setConfirmClearAllTimings] = useState(false);
+  const [confirmClearRawText, setConfirmClearRawText] = useState(false);
   const [liveMs, setLiveMs] = useState(() => Math.max(0, Math.round(getLyricTime() * 1000)));
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -496,6 +498,66 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
     },
     [draft, syncedCount, showFeedback]
   );
+
+  // Limpiar TODOS los tiempos sincronizados en 1 clic (conservando el texto de los versos)
+  const handleClearAllTimings = useCallback(() => {
+    if (!draft) return;
+    if (!confirmClearAllTimings) {
+      setConfirmClearAllTimings(true);
+      window.setTimeout(() => setConfirmClearAllTimings(false), 3500);
+      return;
+    }
+    setConfirmClearAllTimings(false);
+    setDraft((prev) => ({
+      ...prev,
+      lines: prev.lines.map((l) => clearSingleLine(l)),
+      endMs: null,
+      updatedAt: Date.now(),
+    }));
+    setCursor(0);
+    showFeedback('Todos los tiempos sincronizados fueron limpiados.');
+  }, [draft, confirmClearAllTimings, showFeedback]);
+
+  // Limpiar tiempos desde el verso actual hacia adelante (ideal para regrabar desde la mitad)
+  const handleClearFromCursor = useCallback(() => {
+    const activeTarget = targets[cursor];
+    if (!activeTarget || activeTarget.kind === 'end') return;
+    const fromLine = activeTarget.lineIndex;
+    setDraft((prev) => ({
+      ...prev,
+      lines: prev.lines.map((l, idx) => (idx >= fromLine ? clearSingleLine(l) : l)),
+      endMs: null,
+      updatedAt: Date.now(),
+    }));
+    showFeedback(`Tiempos limpiados desde la línea ${fromLine + 1} en adelante.`);
+  }, [targets, cursor, showFeedback]);
+
+  // Limpiar todo el texto en el paso 1 con confirmación inline
+  const handleClearAllText = useCallback(() => {
+    if (!rawText.trim()) return;
+    if (!confirmClearRawText) {
+      setConfirmClearRawText(true);
+      window.setTimeout(() => setConfirmClearRawText(false), 3500);
+      return;
+    }
+    setConfirmClearRawText(false);
+    setRawText('');
+    setDraft((prev) => ({ ...prev, lines: [], endMs: null, updatedAt: Date.now() }));
+    setCursor(0);
+    showFeedback('Texto limpiado por completo.');
+  }, [rawText, confirmClearRawText, showFeedback]);
+
+  // Quitar líneas en blanco repetidas y espacios sobrantes del texto pegado
+  const handleCleanTextFormatting = useCallback(() => {
+    if (!rawText.trim()) return;
+    const cleaned = rawText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join('\n');
+    setRawText(cleaned);
+    showFeedback('Líneas vacías y espacios sobrantes eliminados.');
+  }, [rawText, showFeedback]);
 
   const handleSave = useCallback(() => {
     if (!draft) return;
@@ -874,6 +936,31 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
                         {textStats.lyricsCount} versos
                         {textStats.interludesCount > 0 ? ` · ${textStats.interludesCount} interludios` : ''}
                       </span>
+                      {rawText.trim().length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleCleanTextFormatting}
+                            title="Eliminar líneas vacías y espacios sobrantes"
+                            className="h-9 px-3 rounded-full ios-glass-tile ios-press text-[11.5px] font-medium text-white/75 hover:text-white cursor-pointer"
+                          >
+                            Compactar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearAllText}
+                            title="Vaciar todo el texto"
+                            className={`h-9 px-3 rounded-full ios-press text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              confirmClearRawText
+                                ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                                : 'ios-glass-tile text-white/75 hover:text-rose-200'
+                            }`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{confirmClearRawText ? '¿Confirmar?' : 'Limpiar todo'}</span>
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={handleSave}
@@ -921,6 +1008,33 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Deshacer</span>
                       </button>
+
+                      {syncedCount > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleClearFromCursor}
+                            title="Limpiar tiempos desde el verso seleccionado hasta el final"
+                            className="h-9 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.13] text-[11.5px] font-medium text-white/78 hover:text-white cursor-pointer transition-colors"
+                          >
+                            Limpiar desde aquí
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleClearAllTimings}
+                            title="Borrar todos los tiempos sincronizados de una vez"
+                            className={`h-9 px-3 rounded-full text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              confirmClearAllTimings
+                                ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                                : 'bg-white/[0.06] hover:bg-rose-500/20 text-white/75 hover:text-rose-200'
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{confirmClearAllTimings ? '¿Confirmar?' : 'Limpiar tiempos'}</span>
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
