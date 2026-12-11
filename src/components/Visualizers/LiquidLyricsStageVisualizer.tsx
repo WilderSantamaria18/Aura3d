@@ -119,6 +119,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     isSidebarOpen,
     isVisualizerSettingsOpen,
     isMiniPlayerOpen,
+    isZenMode,
     blobSettings,
     updateBlobSettings,
   } = usePlayerStore(
@@ -137,6 +138,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
       isSidebarOpen: s.isSidebarOpen,
       isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
       isMiniPlayerOpen: s.isMiniPlayerOpen,
+      isZenMode: s.isZenMode,
       blobSettings: s.blobSettings,
       updateBlobSettings: s.updateBlobSettings,
     }))
@@ -462,8 +464,9 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const coverKey = currentTrack?.id || `${activeColor}-${secondaryColor}`;
 
-  /** Barra de controles Liquid Glass de respuesta inmediata (1 solo clic, responsive y sin tapar el video) */
+  /** Barra de controles Liquid Glass de respuesta inmediata (1 clic, responsive y se oculta con la UI/panel) */
   const renderControlsBar = (belowVideo = false) => {
+    if (blobSettings.isUiHidden || isZenMode) return null;
     return (
       <div
         data-lyrics-controls="true"

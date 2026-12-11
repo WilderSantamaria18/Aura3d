@@ -55,43 +55,31 @@ import {
 import type { Shockwave, CrystalShard, ApexTrail } from './effects';
 import { useShallow } from 'zustand/react/shallow';
 
-// 6 formas curadas estilo Apple Music / Liquid Glass para el Void
+// 4 formas físicas originales (no genéricas) para el escenario Void
 const CURATED_VOID_FORMS = [
   {
     id: 'fractal' as const,
-    name: 'Mandala',
-    tag: 'Giro Puro',
-    desc: 'Geometría orbital sedosa en rotación continua con luz ambiental de la portada.',
+    name: 'Vinilo Maestro',
+    tag: 'Disco Analógico',
+    desc: 'Vinilo LP con microsurcos ópticos, reflejo especular y giro continuo al reproducir.',
   },
   {
     id: 'wave' as const,
-    name: 'Marea Apple',
-    tag: 'Seda Líquida',
-    desc: 'Ondas fluidas estilo Apple Music que respiran suavemente con graves y medios.',
+    name: 'Lente de Zafiro',
+    tag: 'Apple Music Puro',
+    desc: 'Portada flotante en cristal de zafiro con malla cromática viva derivada del álbum.',
   },
   {
     id: 'spectrum' as const,
-    name: 'Halo Espectral',
-    tag: 'Pulso Armónico',
-    desc: 'Membrana acústica satinada con picos luminosos alrededor de la portada.',
+    name: 'CD Prismático',
+    tag: 'Óptica Iridescente',
+    desc: 'Anillo óptico de policarbonato con difracción prismática real girando con la luz.',
   },
   {
     id: 'geometry' as const,
-    name: 'Órbita Espacial',
-    tag: 'Anillos visionOS',
-    desc: 'Anillos geométricos concéntricos y prismas cromáticos en rotación serena.',
-  },
-  {
-    id: 'particles' as const,
-    name: 'Bruma Estelar',
-    tag: 'Polvo de Luz',
-    desc: 'Corrientes luminosas de micro-partículas que orbitan alrededor del disco.',
-  },
-  {
-    id: 'radar' as const,
-    name: 'Ondas de Cristal',
-    tag: 'Eco Ambiental',
-    desc: 'Anillos de refracción concéntricos que se expanden con cada pulso de bajo.',
+    name: 'Carrete de Cinta',
+    tag: 'Reel-to-Reel Estudio',
+    desc: 'Carrete metálico analógico de estudio con 3 cortes de precisión en rotación serena.',
   },
 ] as const;
 const LOGO_PRESETS = [
@@ -161,6 +149,10 @@ export const RainbowBlobVisualizer: React.FC = () => {
     isLucid,
     lucidTheme,
     lucidPrimaryColor,
+    isSidebarOpen,
+    isVisualizerSettingsOpen,
+    isMiniPlayerOpen,
+    isZenMode,
   } = usePlayerStore(
     useShallow((s) => ({
       blobSettings: s.blobSettings,
@@ -180,6 +172,10 @@ export const RainbowBlobVisualizer: React.FC = () => {
       isLucid: s.isLucid,
       lucidTheme: s.lucidTheme,
       lucidPrimaryColor: s.lucidPrimaryColor,
+      isSidebarOpen: s.isSidebarOpen,
+      isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
+      isMiniPlayerOpen: s.isMiniPlayerOpen,
+      isZenMode: s.isZenMode,
     }))
   );
 
@@ -745,10 +741,9 @@ export const RainbowBlobVisualizer: React.FC = () => {
             ctx.restore();
           }
 
-          // ─────────────────────────────────────────────────────────────────
-          // EFECTO ACTIVO — catálogo minimalista (voidEffects.ts)
-          // ─────────────────────────────────────────────────────────────────
-          {
+          // En modo físico original (Vinilo / Zafiro / CD / Carrete) no dibujamos mandalas ni efectos genéricos en el canvas;
+          // solo renderizamos en modo Sunset (DHONKIO).
+          if (isSunset) {
             currentFrameTips = drawVoidEffect(
               activeEffect,
               {
@@ -758,8 +753,6 @@ export const RainbowBlobVisualizer: React.FC = () => {
                 r: baseCircleRadius,
                 u,
                 t: timeSec,
-                // El hook ya aplica ataque/caída. Usar aquí la señal previa al segundo EMA evita
-                // retrasar INNER y las formas; el resto del visual conserva el suavizado adicional.
                 bass: Math.min(1, Math.max(0, effectiveBass)),
                 mids: Math.min(1, Math.max(0, effectiveMids)),
                 treble: Math.min(1, Math.max(0, effectiveHighs)),
@@ -963,65 +956,154 @@ export const RainbowBlobVisualizer: React.FC = () => {
   // Fresnel rim ajustado al borde de la lente (sin dona gruesa sobresaliendo)
   const haloDimension = circleDimension + Math.round(12 * scaleU);
 
+  const activeEffectId = isVoidEffectId(blobShape) ? blobShape : DEFAULT_VOID_EFFECT;
+  const isVinylForm = activeEffectId === 'fractal' || liquifyVinylMode;
+  const isCdPrismForm = activeEffectId === 'spectrum';
+  const isReelForm = activeEffectId === 'geometry';
+
   // Render active center logo (custom image, Spotify/local track cover, or SVG vector logo)
   const renderCenterLogo = () => {
     if (isSunset) return null; // In DHONKIO mode, the void renders city + text + equalizer
 
     const activeImage = activeLogo.src;
-    const discSize = Math.round(circleDimension * (liquifyVinylMode ? 0.90 : 0.94));
+    const discSize = Math.round(
+      circleDimension * (isVinylForm ? 0.62 : isCdPrismForm ? 0.72 : isReelForm ? 0.66 : 0.94)
+    );
 
     if (activeImage) {
       return (
         <div
           className="relative flex items-center justify-center group cursor-pointer z-10 select-none"
-          style={{ width: `${discSize}px`, height: `${discSize}px` }}
+          style={{ width: `${circleDimension}px`, height: `${circleDimension}px` }}
         >
-          {/* Crisp circular optical artwork — upright by default, spins only in Vinyl mode */}
+          {/* Capa física exterior según la forma seleccionada */}
+          {isVinylForm && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full animate-[spin_28s_linear_infinite]"
+              style={{
+                animationPlayState: isPlaying ? 'running' : 'paused',
+                background:
+                  'repeating-radial-gradient(circle at center, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, rgba(8,10,16,0.96) 2px, rgba(8,10,16,0.96) 4px)',
+                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.14), inset 0 0 42px rgba(0,0,0,0.85)',
+              }}
+            >
+              {/* Reflejo especular diagonal de vinilo real */}
+              <div
+                className="absolute inset-0 rounded-full"
+                style={{
+                  background:
+                    'conic-gradient(from 32deg, transparent 0deg, rgba(255,255,255,0.16) 24deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.12) 208deg, transparent 242deg)',
+                }}
+              />
+            </div>
+          )}
+
+          {isCdPrismForm && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full animate-[spin_22s_linear_infinite]"
+              style={{
+                animationPlayState: isPlaying ? 'running' : 'paused',
+                background:
+                  'conic-gradient(from 15deg, rgba(226,232,240,0.22) 0deg, rgba(125,211,252,0.34) 48deg, rgba(244,114,182,0.26) 96deg, rgba(253,224,71,0.22) 145deg, rgba(167,139,250,0.30) 205deg, rgba(226,232,240,0.24) 275deg, rgba(56,189,248,0.28) 325deg, rgba(226,232,240,0.22) 360deg)',
+                boxShadow:
+                  'inset 0 0 0 1.5px rgba(255,255,255,0.28), inset 0 0 28px rgba(0,0,0,0.45)',
+              }}
+            >
+              <div
+                className="absolute inset-[6%] rounded-full border border-white/20"
+                style={{
+                  background:
+                    'radial-gradient(circle at center, rgba(6,8,15,0.72) 0%, rgba(6,8,15,0.25) 56%, transparent 72%)',
+                }}
+              />
+            </div>
+          )}
+
+          {isReelForm && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full animate-[spin_18s_linear_infinite]"
+              style={{
+                animationPlayState: isPlaying ? 'running' : 'paused',
+                background:
+                  'radial-gradient(circle at center, rgba(15,18,28,0.92) 48%, rgba(226,232,240,0.16) 52%, rgba(30,36,48,0.92) 70%, rgba(255,255,255,0.22) 96%, rgba(12,15,24,0.95) 100%)',
+                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.20)',
+              }}
+            >
+              {[0, 120, 240].map((deg) => (
+                <div
+                  key={deg}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full"
+                  style={{ transform: `rotate(${deg}deg)` }}
+                >
+                  <div
+                    className="mx-auto mt-[8%] rounded-full border border-white/15 bg-[#05070d]/85"
+                    style={{ width: '16%', height: '16%' }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Portada central óptica — gira en Vinilo, CD y Carrete; quieta en Lente de Zafiro */}
           <div
             style={{
               width: `${discSize}px`,
               height: `${discSize}px`,
               boxShadow: isLucid
                 ? `0 12px 34px rgba(0,0,0,0.84), 0 0 18px ${lucidTheme.glow}`
-                : `0 16px 44px rgba(0,0,0,0.88), inset 0 0 0 1px rgba(255,255,255,0.16)`,
-              animationPlayState: liquifyVinylMode && isPlaying ? 'running' : 'paused',
+                : `0 14px 40px rgba(0,0,0,0.86), inset 0 0 0 1px rgba(255,255,255,0.20)`,
+              animationPlayState:
+                (isVinylForm || isCdPrismForm || isReelForm) && isPlaying ? 'running' : 'paused',
             }}
             className={`relative rounded-full overflow-hidden transition-transform duration-300 group-hover:scale-[1.015] ${
-              liquifyVinylMode ? 'animate-[spin_42s_linear_infinite]' : ''
+              isVinylForm
+                ? 'animate-[spin_28s_linear_infinite]'
+                : isCdPrismForm
+                  ? 'animate-[spin_22s_linear_infinite]'
+                  : isReelForm
+                    ? 'animate-[spin_18s_linear_infinite]'
+                    : ''
             }`}
           >
             <LogoDisc src={activeImage} size={discSize} appearance={activeLogo.appearance} />
 
-            {/* Reflejo óptico superior sutil (lente de cámara / cristal de zafiro) */}
+            {/* Reflejo óptico superior sutil (lente de zafiro) */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 rounded-full"
               style={{
-                background: liquifyVinylMode
-                  ? 'radial-gradient(circle at 30% 22%, rgba(255,255,255,0.18) 0%, transparent 44%), repeating-radial-gradient(circle at center, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 2px, transparent 5px)'
-                  : 'linear-gradient(155deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 26%, transparent 52%, rgba(0,0,0,0.28) 100%)',
-                boxShadow: 'inset 0 1px 1.5px rgba(255,255,255,0.28), inset 0 -10px 24px rgba(0,0,0,0.42)',
+                background:
+                  'linear-gradient(155deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 26%, transparent 52%, rgba(0,0,0,0.26) 100%)',
+                boxShadow:
+                  'inset 0 1px 1.5px rgba(255,255,255,0.28), inset 0 -10px 24px rgba(0,0,0,0.40)',
               }}
             />
 
-            {/* Eje central minimalista SOLO cuando el modo Vinilo está activo */}
-            {liquifyVinylMode && (
+            {/* Eje metálico central para Vinilo, CD Prismático y Carrete */}
+            {(isVinylForm || isCdPrismForm || isReelForm) && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center backdrop-blur-md transition-colors duration-500"
                 style={{
-                  width: `${Math.max(26, Math.round(discSize * 0.14))}px`,
-                  height: `${Math.max(26, Math.round(discSize * 0.14))}px`,
-                  background: `radial-gradient(circle at 35% 30%, rgba(255,255,255,0.25), ${activeVoidPrimary}88 65%, rgba(8,10,16,0.92) 100%)`,
-                  boxShadow: '0 4px 14px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(255,255,255,0.35)',
+                  width: `${Math.max(22, Math.round(discSize * (isCdPrismForm ? 0.24 : 0.16)))}px`,
+                  height: `${Math.max(22, Math.round(discSize * (isCdPrismForm ? 0.24 : 0.16)))}px`,
+                  background: isCdPrismForm
+                    ? 'radial-gradient(circle at 35% 30%, rgba(255,255,255,0.34), rgba(148,163,184,0.28) 65%, rgba(8,10,16,0.92) 100%)'
+                    : `radial-gradient(circle at 35% 30%, rgba(255,255,255,0.28), ${activeVoidPrimary}66 65%, rgba(8,10,16,0.95) 100%)`,
+                  boxShadow:
+                    '0 4px 14px rgba(0,0,0,0.75), inset 0 0 0 1px rgba(255,255,255,0.38)',
                 }}
               >
                 <span
                   className="rounded-full bg-[#05070d] block"
                   style={{
-                    width: `${Math.max(9, Math.round(discSize * 0.05))}px`,
-                    height: `${Math.max(9, Math.round(discSize * 0.05))}px`,
-                    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.28)',
+                    width: `${Math.max(8, Math.round(discSize * 0.06))}px`,
+                    height: `${Math.max(8, Math.round(discSize * 0.06))}px`,
+                    boxShadow:
+                      'inset 0 1px 2px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.30)',
                   }}
                 />
               </div>
@@ -1075,11 +1157,17 @@ export const RainbowBlobVisualizer: React.FC = () => {
     blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
   );
 
-  // Selector minimalista Liquid Glass con 4 formas editoriales curadas (Mandala gira limpia sin ruido)
+  // Selector discreto en esquina inferior derecha (se oculta al ocultar el panel/UI o abrir paneles laterales)
   const [isShapeMenuOpen, setIsShapeMenuOpen] = useState(false);
   const shapePickerRef = useRef<HTMLDivElement>(null);
   const isUiHidden = Boolean(blobSettings.isUiHidden);
-  const activeEffectId = isVoidEffectId(blobShape) ? blobShape : DEFAULT_VOID_EFFECT;
+  const hideShapePicker =
+    isUiHidden ||
+    isZenMode ||
+    isSidebarOpen ||
+    isVisualizerSettingsOpen ||
+    isMiniPlayerOpen ||
+    isSunset;
   const activeCuratedIdx = Math.max(
     0,
     CURATED_VOID_FORMS.findIndex((fx) => fx.id === activeEffectId)
@@ -1237,11 +1325,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
         </div>
       </div>
 
-      {/* Selector discreto Liquid Glass de Forma del Void (0 impacto en FPS, oculto en Modo Galería) */}
-      {!isUiHidden && !isSunset && (
+      {/* Selector discreto Liquid Glass en esquina inferior derecha (fuera del centro, se oculta con la UI/panel) */}
+      {!hideShapePicker && (
         <div
           ref={shapePickerRef}
-          className="fixed bottom-[122px] sm:bottom-[136px] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center pointer-events-auto"
+          className="fixed bottom-[114px] sm:bottom-6 right-3 sm:right-5 z-30 flex flex-col items-end pointer-events-auto"
         >
           <AnimatePresence>
             {isShapeMenuOpen && (
@@ -1250,14 +1338,14 @@ export const RainbowBlobVisualizer: React.FC = () => {
                 initial={{ opacity: 0, y: 8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                transition={{ duration: 0.18, ease: IOS_EASE.out }}
+                transition={{ duration: 0.16, ease: IOS_EASE.out }}
                 role="listbox"
-                aria-label="Formas del visualizador Void"
-                className="mb-2.5 w-[min(92vw,360px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.12] shadow-2xl"
+                aria-label="Formas físicas del visualizador Void"
+                className="mb-2.5 w-[min(90vw,312px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.12] shadow-2xl"
               >
                 <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-white/[0.08]">
                   <span className="font-aesthetic text-xs font-semibold text-white">
-                    Estilo del Void · Apple Music
+                    Formato del Disco
                   </span>
                   <span className="font-mono text-[10px] text-white/48">
                     Tecla W

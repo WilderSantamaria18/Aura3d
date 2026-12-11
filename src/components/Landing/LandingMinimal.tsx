@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
   useReducedMotion,
   useScroll,
+  useSpring,
   useTransform,
 } from 'framer-motion';
 import {
@@ -18,12 +19,13 @@ import {
   Keyboard,
   Layers,
   LayoutTemplate,
-  ListMusic,
+  PenLine,
   Play,
-  Radio,
+  Search,
   ShieldCheck,
   Sparkles,
   Terminal,
+  Video,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -31,21 +33,56 @@ import { getAppVersion } from '../../services/desktopBridge';
 import { IOSSegmentedControl } from '../UI/IOSSegmentedControl';
 import { IOS_EASE, IOS_SPRING } from '../../motion/iosSprings';
 
-type StageTabId = 'void' | 'lyrics' | 'platforms';
 type DocsTabId = 'quickstart' | 'shortcuts' | 'architecture';
 type PreviewServiceId = 'youtube' | 'spotify';
+type PhysicalDiscId = 'vinyl' | 'sapphire' | 'cd_prism' | 'reel';
+type MiniBarPresetId = 'island' | 'compact' | 'editorial' | 'minimal';
 
 const GITHUB_REPO_URL = 'https://github.com/WilderSantamaria18/Aura3d';
 const GITHUB_RELEASES_URL = 'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
 const GITHUB_ISSUES_URL = 'https://github.com/WilderSantamaria18/Aura3d/issues';
 
-const VOID_PREVIEW_MODES = [
-  { id: 'mandala', label: 'Mandala', primary: '#60a5fa', secondary: '#a78bfa', rings: 4, spinSec: 28 },
-  { id: 'wave', label: 'Marea Apple', primary: '#38bdf8', secondary: '#2dd4bf', rings: 3, spinSec: 20 },
-  { id: 'spectrum', label: 'Halo Espectral', primary: '#f472b6', secondary: '#fb923c', rings: 5, spinSec: 24 },
-  { id: 'geometry', label: 'Órbita Espacial', primary: '#818cf8', secondary: '#38bdf8', rings: 3, spinSec: 34 },
-  { id: 'particles', label: 'Bruma Estelar', primary: '#c084fc', secondary: '#60a5fa', rings: 4, spinSec: 30 },
-  { id: 'radar', label: 'Ondas de Cristal', primary: '#34d399', secondary: '#38bdf8', rings: 4, spinSec: 22 },
+const CHAPTERS = [
+  { id: 'hero', label: 'Inicio' },
+  { id: 'escenario', label: 'Escenario' },
+  { id: 'plataformas', label: 'Servicios' },
+  { id: 'escritorio', label: 'Escritorio' },
+  { id: 'docs', label: 'Docs' },
+  { id: 'descarga', label: 'Descarga' },
+] as const;
+
+const PHYSICAL_DISCS: ReadonlyArray<{
+  id: PhysicalDiscId;
+  name: string;
+  tag: string;
+  primary: string;
+  secondary: string;
+}> = [
+  { id: 'vinyl', name: 'Vinilo Maestro', tag: 'Microsurcos LP', primary: '#60a5fa', secondary: '#a78bfa' },
+  { id: 'sapphire', name: 'Lente de Zafiro', tag: 'Apple Music Puro', primary: '#38bdf8', secondary: '#2dd4bf' },
+  { id: 'cd_prism', name: 'CD Prismático', tag: 'Óptica Iridescente', primary: '#c084fc', secondary: '#38bdf8' },
+  { id: 'reel', name: 'Carrete de Cinta', tag: 'Reel-to-Reel', primary: '#fb923c', secondary: '#f472b6' },
+];
+
+const STORY_MILESTONES = [
+  {
+    index: 0,
+    title: 'Formatos físicos de disco sobre luz ambiental',
+    subtitle: 'Sin geometrías genéricas ni ruido visual sobre la portada.',
+    desc: 'Alterna en un instante con la tecla W entre Vinilo Maestro, Lente de Zafiro, CD Prismático y Carrete de Cinta. La malla cromática de 3 lóbulos respira con los colores reales del álbum.',
+  },
+  {
+    index: 1,
+    title: 'Letras líquidas con profundidad óptica real',
+    subtitle: 'Sincronización palabra por palabra y enfoque de cámara.',
+    desc: 'El verso activo brilla con nitidez absoluta mientras las líneas pasadas y futuras descansan en un desenfoque progresivo. Compatible con Karaoke, romanización y ajuste fino de desfase.',
+  },
+  {
+    index: 2,
+    title: 'Video HD 1:1 y creador de letras integrado',
+    subtitle: 'Controles rápidos de un clic debajo del video, sin estorbar.',
+    desc: 'Recorte automático de bandas negras a 1:1 HD, controles que se ocultan al limpiar la pantalla y estudio Tap-to-Sync con limpieza masiva de tiempos en un solo clic.',
+  },
 ] as const;
 
 const PREVIEW_LYRICS = [
@@ -55,6 +92,18 @@ const PREVIEW_LYRICS = [
   'Sincronizado palabra por palabra a 60 FPS',
 ] as const;
 
+const MINI_BAR_PRESETS: ReadonlyArray<{
+  id: MiniBarPresetId;
+  name: string;
+  desc: string;
+  widthClass: string;
+}> = [
+  { id: 'island', name: 'Isla Dinámica', desc: 'Cápsula flotante con portada, título y controles táctiles.', widthClass: 'w-[300px]' },
+  { id: 'compact', name: 'Compacta', desc: 'Barra horizontal ligera con progreso en tiempo real.', widthClass: 'w-[340px]' },
+  { id: 'editorial', name: 'Editorial', desc: 'Tarjeta ampliada con tipografía serif y artista visible.', widthClass: 'w-[360px]' },
+  { id: 'minimal', name: 'Minimal', desc: 'Píldora discreta de control rápido para escritorio limpio.', widthClass: 'w-[220px]' },
+];
+
 const DOC_SHORTCUTS = [
   { keys: 'Espacio / K', action: 'Reproducir o pausar pista actual' },
   { keys: 'N / P', action: 'Siguiente o anterior canción en la cola' },
@@ -62,7 +111,7 @@ const DOC_SHORTCUTS = [
   { keys: 'J / .', action: 'Retroceder o avanzar 10 segundos' },
   { keys: '0 – 9', action: 'Saltar al 0% – 90% de la canción' },
   { keys: '↑ / ↓ · M', action: 'Subir/bajar volumen (±5%) y silenciar' },
-  { keys: 'V / W', action: 'Cambiar visualizador y estilo del Void' },
+  { keys: 'V / W', action: 'Cambiar visualizador y formato físico del disco' },
   { keys: 'L / C', action: 'Ir a Letras sincronizadas o Cover Flow 3D' },
   { keys: 'Q / /', action: 'Abrir Cola/Listas locales o Buscador rápido' },
   { keys: 'S / O / A / G', action: 'Aleatorio, Repetir, Favorito y Radio Mix' },
@@ -88,10 +137,11 @@ const SpotifyGlyph: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' 
 );
 
 /**
- * LandingMinimal — Página informativa oficial, showcase interactivo Liquid Glass y documentación de Auralis Studio.
+ * LandingMinimal — Scrollytelling cinematográfico punto por punto para Auralis Studio.
  *
- * Diseñada con movimiento autoral GPU-acelerado (sin WebGL pesado ni loops canvas), respetando
- * `docs/DESING_RULES.md`, `prefers-reduced-motion` y ofreciendo vistas previas reales de Void, Letras y Plataformas.
+ * Implementa el plan `landing_cinematic_design_plan.md` con 6 capítulos ligados al scroll,
+ * escenario sticky morfoseante, paralaje dual YouTube/Spotify, simulador de Mini-Barra,
+ * centro de documentación interactivo y soporte completo para `prefers-reduced-motion`.
  */
 export const LandingMinimal: React.FC = () => {
   const setHasStarted = usePlayerStore((s) => s.setHasStarted);
@@ -100,32 +150,67 @@ export const LandingMinimal: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
 
   const [isLeaving, setIsLeaving] = useState(false);
-  const [stageTab, setStageTab] = useState<StageTabId>('void');
-  const [voidIdx, setVoidIdx] = useState(0);
+  const [activeChapter, setActiveChapter] = useState<string>('hero');
+  const [activeMilestone, setActiveMilestone] = useState<number>(0);
+  const [discId, setDiscId] = useState<PhysicalDiscId>('vinyl');
   const [lyricLine, setLyricLine] = useState(1);
   const [previewService, setPreviewService] = useState<PreviewServiceId>('youtube');
+  const [miniPreset, setMiniPreset] = useState<MiniBarPresetId>('island');
   const [docsTab, setDocsTab] = useState<DocsTabId>('quickstart');
+  const [shortcutFilter, setShortcutFilter] = useState('');
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   const appVersion = getAppVersion();
-  const activeVoid = VOID_PREVIEW_MODES[voidIdx];
+  const activeDisc = PHYSICAL_DISCS.find((d) => d.id === discId) || PHYSICAL_DISCS[0];
+  const activeMiniPreset = MINI_BAR_PRESETS.find((p) => p.id === miniPreset) || MINI_BAR_PRESETS[0];
 
-  const stageRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({
-    target: stageRef,
+  // Progreso global del documento para el Story Rail lateral
+  const { scrollYProgress: pageScroll } = useScroll();
+  const smoothProgress = useSpring(pageScroll, { stiffness: 160, damping: 28, restDelta: 0.001 });
+
+  // Capítulo 1: retroceso óptico del Hero al comenzar a desplazarse
+  const heroRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroProgress } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroScale = useTransform(heroProgress, [0, 1], prefersReducedMotion ? [1, 1] : [1, 0.93]);
+  const heroY = useTransform(heroProgress, [0, 1], prefersReducedMotion ? [0, 0] : [0, -40]);
+  const heroOpacity = useTransform(heroProgress, [0, 0.85], [1, 0.25]);
+
+  // Capítulo 3: paralaje encontrado entre YouTube y Spotify
+  const splitRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: splitProgress } = useScroll({
+    target: splitRef,
     offset: ['start end', 'end start'],
   });
-  const stageY = useTransform(scrollYProgress, [0, 0.5, 1], prefersReducedMotion ? [0, 0, 0] : [18, 0, -14]);
-  const stageScale = useTransform(scrollYProgress, [0, 0.45, 1], prefersReducedMotion ? [1, 1, 1] : [0.985, 1, 0.99]);
+  const ytParallaxY = useTransform(splitProgress, [0, 1], prefersReducedMotion ? [0, 0] : [28, -22]);
+  const spParallaxY = useTransform(splitProgress, [0, 1], prefersReducedMotion ? [0, 0] : [-22, 28]);
 
-  // Avance suave de versos cuando la pestaña de Letras Líquidas está activa
+  // Capítulo 6: escala de llegada del cierre cinematográfico
+  const closingRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: closingProgress } = useScroll({
+    target: closingRef,
+    offset: ['start end', 'center center'],
+  });
+  const closingScale = useTransform(closingProgress, [0, 1], prefersReducedMotion ? [1, 1] : [0.95, 1]);
+
+  // Avance suave de letras en el Hito 2
   useEffect(() => {
-    if (stageTab !== 'lyrics' || prefersReducedMotion) return;
+    if (activeMilestone !== 1 || prefersReducedMotion) return;
     const id = window.setInterval(() => {
       setLyricLine((prev) => (prev + 1) % PREVIEW_LYRICS.length);
-    }, 2600);
+    }, 2400);
     return () => window.clearInterval(id);
-  }, [stageTab, prefersReducedMotion]);
+  }, [activeMilestone, prefersReducedMotion]);
+
+  const filteredShortcuts = useMemo(() => {
+    const q = shortcutFilter.trim().toLowerCase();
+    if (!q) return DOC_SHORTCUTS;
+    return DOC_SHORTCUTS.filter(
+      (sc) => sc.keys.toLowerCase().includes(q) || sc.action.toLowerCase().includes(q)
+    );
+  }, [shortcutFilter]);
 
   const handleEnter = useCallback(() => {
     if (isLeaving) return;
@@ -135,7 +220,7 @@ export const LandingMinimal: React.FC = () => {
     window.setTimeout(() => {
       setHasStarted(true);
       setIsTransitioning(false);
-    }, 380);
+    }, 360);
   }, [isLeaving, setIsTransitioning, unlockAudio, setHasStarted]);
 
   useEffect(() => {
@@ -162,17 +247,17 @@ export const LandingMinimal: React.FC = () => {
   };
 
   const ambientPrimary =
-    stageTab === 'platforms'
+    activeChapter === 'plataformas'
       ? previewService === 'spotify'
         ? '#1DB954'
         : '#FF3B30'
-      : activeVoid.primary;
+      : activeDisc.primary;
   const ambientSecondary =
-    stageTab === 'platforms'
+    activeChapter === 'plataformas'
       ? previewService === 'spotify'
         ? '#34d399'
         : '#fb7185'
-      : activeVoid.secondary;
+      : activeDisc.secondary;
 
   return (
     <motion.div
@@ -181,19 +266,49 @@ export const LandingMinimal: React.FC = () => {
           ? { opacity: 0, scale: prefersReducedMotion ? 1 : 1.03, filter: prefersReducedMotion ? 'none' : 'blur(12px)' }
           : { opacity: 1, scale: 1, filter: 'blur(0px)' }
       }
-      transition={{ duration: 0.36, ease: IOS_EASE.out }}
+      transition={{ duration: 0.34, ease: IOS_EASE.out }}
       className="relative w-full min-h-[100dvh] bg-[#04060d] text-white overflow-x-clip selection:bg-white/20 selection:text-white"
     >
-      {/* Luz ambiental reactiva a la vista previa activa (GPU-only, 0 canvas) */}
+      {/* Luz ambiental reactiva al capítulo actual (GPU-only, 0 WebGL) */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 transition-[background] duration-700 ease-out"
         style={{
-          background: `radial-gradient(ellipse 68% 46% at 50% -4%, ${ambientPrimary}28 0%, ${ambientSecondary}12 42%, transparent 76%)`,
+          background: `radial-gradient(ellipse 72% 48% at 50% -4%, ${ambientPrimary}28 0%, ${ambientSecondary}14 42%, transparent 78%)`,
         }}
       />
 
-      {/* ── 1. Barra de Navegación Flotante Liquid Glass ── */}
+      {/* Riel lateral de progreso por capítulos (Story Rail, visible en desktop) */}
+      <aside
+        aria-label="Progreso de capítulos"
+        className="hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-40 flex-col items-end gap-2.5"
+      >
+        <div className="relative flex flex-col items-end gap-2 pr-3.5">
+          <div className="absolute right-0 top-1 bottom-1 w-[2px] rounded-full bg-white/[0.10] overflow-hidden">
+            <motion.div
+              className="w-full h-full origin-top rounded-full bg-white/85"
+              style={{ scaleY: smoothProgress }}
+            />
+          </div>
+          {CHAPTERS.map((ch) => {
+            const active = activeChapter === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => scrollTo(ch.id)}
+                className={`text-[10.5px] font-mono transition-colors cursor-pointer ${
+                  active ? 'text-white font-semibold' : 'text-white/38 hover:text-white/75'
+                }`}
+              >
+                {ch.label}
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+
+      {/* ── Barra de Navegación Flotante Liquid Glass ── */}
       <header className="sticky top-0 z-40 px-4 sm:px-6 pt-3.5 pb-2">
         <div className="max-w-5xl mx-auto h-13 px-2.5 sm:px-3.5 rounded-full ios-glass-chrome flex items-center justify-between gap-3">
           <button
@@ -216,16 +331,20 @@ export const LandingMinimal: React.FC = () => {
 
           <nav aria-label="Navegación principal" className="hidden md:flex items-center gap-1">
             {[
-              { id: 'escenario', label: 'Experiencia' },
-              { id: 'arquitectura', label: 'Capacidades' },
-              { id: 'docs', label: 'Documentación' },
-              { id: 'descarga', label: 'Descarga' },
+              { id: 'escenario', label: 'Escenario' },
+              { id: 'plataformas', label: 'YT / Spotify' },
+              { id: 'escritorio', label: 'Escritorio' },
+              { id: 'docs', label: 'Docs' },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => scrollTo(item.id)}
-                className="h-8 px-3.5 rounded-full text-[12px] font-semibold text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className={`h-8 px-3.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                  activeChapter === item.id
+                    ? 'bg-white/[0.12] text-white'
+                    : 'text-white/68 hover:text-white hover:bg-white/[0.07]'
+                }`}
               >
                 {item.label}
               </button>
@@ -234,7 +353,7 @@ export const LandingMinimal: React.FC = () => {
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-8 px-3.5 rounded-full text-[12px] font-semibold text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors inline-flex items-center gap-1.5"
+              className="h-8 px-3.5 rounded-full text-[12px] font-semibold text-white/68 hover:text-white hover:bg-white/[0.07] transition-colors inline-flex items-center gap-1.5"
             >
               <GithubGlyph className="w-3.5 h-3.5" />
               <span>GitHub</span>
@@ -253,53 +372,63 @@ export const LandingMinimal: React.FC = () => {
       </header>
 
       <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 pb-20">
-        {/* ── 2. Hero Editorial ── */}
-        <section
+        {/* ── CAPÍTULO 1: Apertura Espacial (Hero 100dvh) ── */}
+        <motion.section
           id="hero"
-          className="pt-12 sm:pt-18 pb-10 sm:pb-14 flex flex-col items-center text-center"
+          ref={heroRef}
+          onViewportEnter={() => setActiveChapter('hero')}
+          viewport={{ amount: 0.45 }}
+          style={{ scale: heroScale, y: heroY, opacity: heroOpacity }}
+          className="min-h-[82dvh] flex flex-col items-center justify-center text-center py-12 sm:py-16"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 10 }}
+            initial={{ opacity: 0, scale: 0.88, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={IOS_SPRING.island}
-            className="relative mb-6"
+            className="relative mb-7"
           >
             <div
               aria-hidden="true"
-              className="absolute -inset-6 rounded-[36px] opacity-45 blur-2xl pointer-events-none transition-[background] duration-700"
+              className="absolute -inset-7 rounded-[40px] opacity-45 blur-2xl pointer-events-none transition-[background] duration-700"
               style={{
-                background: `radial-gradient(circle, ${ambientPrimary}66 0%, transparent 72%)`,
+                background: `radial-gradient(circle, ${ambientPrimary}70 0%, transparent 72%)`,
               }}
             />
             <img
               src="/icon-512.png"
               alt="Logotipo oficial de Auralis Studio"
-              className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-[24px] border border-white/20 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.85)] object-cover"
+              className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-[28px] border border-white/22 shadow-[0_28px_70px_-14px_rgba(0,0,0,0.88)] object-cover"
             />
           </motion.div>
 
-          <motion.div
+          <motion.h1
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, clipPath: 'inset(0 0 100% 0)', y: 18 }
+            }
+            animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)', y: 0 }}
+            transition={{ duration: 0.65, ease: IOS_EASE.out }}
+            className="font-aesthetic text-[clamp(2.6rem,6.6vw,5.1rem)] font-bold tracking-[-0.035em] leading-[1.02] text-white max-w-4xl text-balance"
+          >
+            Tu música, esculpida en cristal líquido.
+          </motion.h1>
+
+          <motion.p
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: IOS_EASE.out }}
-            className="max-w-3xl space-y-4"
+            transition={{ duration: 0.55, delay: 0.12, ease: IOS_EASE.out }}
+            className="mt-5 font-editorial-serif italic text-lg sm:text-[23px] text-white/70 leading-relaxed max-w-2xl"
           >
-            <h1 className="font-aesthetic text-4xl sm:text-6xl font-bold tracking-[-0.032em] leading-[1.03] text-white text-balance">
-              Tu música, esculpida en cristal líquido.
-            </h1>
+            Estudio musical de escritorio y web para YouTube y Spotify con discos físicos en movimiento,
+            letras líquidas sincronizadas, cero anuncios y actualizaciones OTA.
+          </motion.p>
 
-            <p className="font-editorial-serif italic text-lg sm:text-[22px] text-white/70 leading-relaxed max-w-2xl mx-auto">
-              Reproductor de escritorio y estudio visual para YouTube y Spotify con Void estilo Apple Music,
-              letras sincronizadas palabra por palabra, cero anuncios y actualizaciones OTA.
-            </p>
-          </motion.div>
-
-          {/* CTAs Principales */}
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.08, ease: IOS_EASE.out }}
-            className="mt-8 flex flex-wrap items-center justify-center gap-3"
+            transition={{ duration: 0.45, delay: 0.2, ease: IOS_EASE.out }}
+            className="mt-9 flex flex-wrap items-center justify-center gap-3"
           >
             <button
               type="button"
@@ -330,392 +459,517 @@ export const LandingMinimal: React.FC = () => {
               <span>Repositorio Git</span>
             </a>
           </motion.div>
-        </section>
+        </motion.section>
 
-        {/* ── 3. Momento Focal Autoral: Vista Previa Interactiva de Auralis Studio ── */}
-        <section id="escenario" ref={stageRef} className="pb-16 sm:pb-24">
-          <motion.div
-            style={{ y: stageY, scale: stageScale }}
-            className="ios-glass-chrome rounded-[28px] border border-white/[0.12] overflow-hidden shadow-[0_32px_90px_-24px_rgba(0,0,0,0.88)]"
-          >
-            {/* Barra superior del escritorio simulado */}
-            <div className="px-4 sm:px-6 py-3.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-white/25" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/18" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/12" />
-                <span className="ml-2 font-mono tabular-nums text-[11px] text-white/55">
-                  Auralis Studio · v{appVersion}
-                </span>
-              </div>
-
-              <div className="w-full sm:w-[340px]">
-                <IOSSegmentedControl<StageTabId>
-                  ariaLabel="Explorar modos del estudio"
-                  value={stageTab}
-                  onChange={setStageTab}
-                  layoutId="landing-stage-tabs"
-                  options={[
-                    { id: 'void', label: 'Void Apple', icon: Sparkles },
-                    { id: 'lyrics', label: 'Letras', icon: Layers },
-                    { id: 'platforms', label: 'YT / Spotify', icon: Disc3 },
-                  ]}
-                />
-              </div>
-            </div>
-
-            {/* Lienzo interactivo del escenario */}
-            <div className="relative min-h-[360px] sm:min-h-[410px] px-5 sm:px-10 py-8 sm:py-10 flex flex-col items-center justify-center overflow-hidden">
-              {/* Malla ambiental reactiva al modo activo */}
-              <motion.div
-                aria-hidden="true"
-                animate={
-                  prefersReducedMotion
-                    ? undefined
-                    : { rotate: [0, 360] }
-                }
-                transition={{ duration: 48, repeat: Infinity, ease: 'linear' }}
-                className="pointer-events-none absolute -inset-24 opacity-55 transition-[background] duration-700"
-                style={{
-                  background: `radial-gradient(circle at 35% 40%, ${ambientPrimary}44 0%, transparent 48%), radial-gradient(circle at 65% 60%, ${ambientSecondary}3a 0%, transparent 50%)`,
-                  filter: 'blur(54px)',
-                }}
-              />
-
-              <AnimatePresence mode="wait">
-                {stageTab === 'void' && (
+        {/* ── CAPÍTULO 2: Escenario Sticky Punto por Punto (3 Hitos) ── */}
+        <motion.section
+          id="escenario"
+          onViewportEnter={() => setActiveChapter('escenario')}
+          viewport={{ amount: 0.2 }}
+          className="py-12 sm:py-20 border-t border-white/[0.08]"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+            {/* Columna izquierda: 3 hitos narrativos activados al hacer scroll */}
+            <div className="lg:col-span-5 flex flex-col gap-6 lg:gap-24 lg:py-10">
+              {STORY_MILESTONES.map((step) => {
+                const isCurrent = activeMilestone === step.index;
+                return (
                   <motion.div
-                    key="stage-void"
-                    initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
-                    animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, scale: 0.97, filter: 'blur(6px)' }}
-                    transition={{ duration: 0.3, ease: IOS_EASE.out }}
-                    className="relative z-10 w-full flex flex-col items-center gap-6"
+                    key={step.index}
+                    onViewportEnter={() => setActiveMilestone(step.index)}
+                    viewport={{ amount: 0.65, margin: '-12% 0px -18% 0px' }}
+                    onClick={() => setActiveMilestone(step.index)}
+                    className={`rounded-[24px] p-5 sm:p-6 transition-all duration-300 cursor-pointer border ${
+                      isCurrent
+                        ? 'liquify-card border-white/[0.16] opacity-100'
+                        : 'bg-white/[0.015] border-white/[0.05] opacity-55 hover:opacity-85'
+                    }`}
                   >
-                    {/* Núcleo óptico Void con anillos Mandala/Apple animados */}
-                    <div className="relative w-52 h-52 sm:w-60 sm:h-60 flex items-center justify-center">
-                      {Array.from({ length: activeVoid.rings }).map((_, idx) => {
-                        const size = 148 + idx * 24;
-                        const dir = idx % 2 === 0 ? 360 : -360;
-                        return (
-                          <motion.div
-                            key={`${activeVoid.id}-${idx}`}
-                            animate={
-                              prefersReducedMotion
-                                ? undefined
-                                : { rotate: dir, scale: [1, 1.03, 1] }
-                            }
-                            transition={{
-                              rotate: { duration: activeVoid.spinSec + idx * 6, repeat: Infinity, ease: 'linear' },
-                              scale: { duration: 4.5 + idx * 0.7, repeat: Infinity, ease: 'easeInOut' },
-                            }}
-                            className="absolute rounded-full pointer-events-none"
-                            style={{
-                              width: `${size}px`,
-                              height: `${size}px`,
-                              border: `1px solid ${idx % 2 === 0 ? activeVoid.primary : activeVoid.secondary}${idx === 0 ? '88' : '44'}`,
-                              borderRadius:
-                                activeVoid.id === 'wave'
-                                  ? '46% 54% 52% 48% / 48% 45% 55% 52%'
-                                  : activeVoid.id === 'geometry'
-                                    ? `${24 + idx * 6}%`
-                                    : '9999px',
-                              boxShadow: idx === 0 ? `0 0 28px ${activeVoid.primary}38` : undefined,
-                            }}
-                          />
-                        );
-                      })}
-
-                      {/* Disco central de zafiro */}
-                      <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full p-1.5 bg-[#06080f] border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)]">
-                        <img
-                          src="/icon-512.png"
-                          alt="Núcleo Void de Auralis"
-                          className="w-full h-full rounded-full object-cover"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Selector interactivo de las 6 geometrías Apple Music del Void */}
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-lg">
-                      {VOID_PREVIEW_MODES.map((m, i) => {
-                        const active = i === voidIdx;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setVoidIdx(i)}
-                            className={`h-8 px-3.5 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer ios-press ${
-                              active
-                                ? 'ios-pill-active'
-                                : 'ios-glass-tile text-white/72 hover:text-white border border-white/[0.08]'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </motion.div>
-                )}
-
-                {stageTab === 'lyrics' && (
-                  <motion.div
-                    key="stage-lyrics"
-                    initial={{ opacity: 0, y: 10, filter: 'blur(6px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -8, filter: 'blur(6px)' }}
-                    transition={{ duration: 0.3, ease: IOS_EASE.out }}
-                    className="relative z-10 w-full max-w-xl flex flex-col gap-3.5 text-left"
-                  >
-                    {PREVIEW_LYRICS.map((line, i) => {
-                      const isActive = i === lyricLine;
-                      return (
-                        <button
-                          key={line}
-                          type="button"
-                          onClick={() => setLyricLine(i)}
-                          className="text-left cursor-pointer focus:outline-none"
-                        >
-                          <motion.p
-                            animate={{
-                              opacity: isActive ? 1 : 0.32,
-                              scale: isActive ? 1.02 : 0.98,
-                              x: isActive ? 6 : 0,
-                              filter: isActive ? 'blur(0px)' : 'blur(1.2px)',
-                            }}
-                            transition={{ duration: 0.35, ease: IOS_EASE.out }}
-                            className={`font-aesthetic text-xl sm:text-3xl font-bold tracking-[-0.025em] leading-snug origin-left ${
-                              isActive ? 'text-white' : 'text-white/70'
-                            }`}
-                          >
-                            {line}
-                          </motion.p>
-                        </button>
-                      );
-                    })}
-                    <p className="pt-2 font-mono tabular-nums text-[11px] text-white/50">
-                      Sincronización .LRC · Modo Karaoke · Editor de tiempos integrado · Video HD 1:1
+                    <h2 className="font-aesthetic text-2xl sm:text-[26px] font-bold tracking-[-0.025em] text-white leading-tight">
+                      {step.title}
+                    </h2>
+                    <p className="mt-1.5 font-editorial-serif italic text-[16px] text-white/75">
+                      {step.subtitle}
+                    </p>
+                    <p className="mt-3 text-[13.5px] text-white/65 leading-relaxed">
+                      {step.desc}
                     </p>
                   </motion.div>
-                )}
-
-                {stageTab === 'platforms' && (
-                  <motion.div
-                    key="stage-platforms"
-                    initial={{ opacity: 0, scale: 0.96, filter: 'blur(6px)' }}
-                    animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, scale: 0.97, filter: 'blur(6px)' }}
-                    transition={{ duration: 0.3, ease: IOS_EASE.out }}
-                    className="relative z-10 w-full max-w-lg flex flex-col items-center text-center gap-5"
-                  >
-                    <div className="inline-flex items-center gap-2 p-1.5 rounded-full ios-glass-sheet border border-white/[0.12]">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewService('youtube')}
-                        className={`h-9 px-4 rounded-full text-[12px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ios-press ${
-                          previewService === 'youtube'
-                            ? 'ios-pill-active'
-                            : 'text-white/72 hover:text-white'
-                        }`}
-                      >
-                        <YoutubeGlyph className="w-3.5 h-3.5" />
-                        <span>Entorno YouTube</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewService('spotify')}
-                        className={`h-9 px-4 rounded-full text-[12px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ios-press ${
-                          previewService === 'spotify'
-                            ? 'ios-pill-active'
-                            : 'text-white/72 hover:text-white'
-                        }`}
-                      >
-                        <SpotifyGlyph className="w-3.5 h-3.5" />
-                        <span>Entorno Spotify</span>
-                      </button>
-                    </div>
-
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={previewService}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -8 }}
-                        transition={{ duration: 0.24, ease: IOS_EASE.out }}
-                        className="space-y-2.5 max-w-md"
-                      >
-                        <h3 className="font-aesthetic text-2xl sm:text-3xl font-bold text-white tracking-[-0.02em]">
-                          {previewService === 'youtube'
-                            ? 'YouTube Music & Video sin anuncios'
-                            : 'Spotify integrado directo en Auralis'}
-                        </h3>
-                        <p className="font-editorial-serif italic text-[16px] text-white/70 leading-relaxed">
-                          {previewService === 'youtube'
-                            ? 'Búsqueda InnerTube instantánea, Radio Mix oficial por canción, SponsorBlock activo y reproducción fluida con modo invitado o cuenta Google.'
-                            : 'Cambia de servicio con un clic y transición Liquid Glass: catálogo, playlists y buscador exclusivos de Spotify sin mezclar controles.'}
-                        </p>
-                      </motion.div>
-                    </AnimatePresence>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                );
+              })}
             </div>
-          </motion.div>
-        </section>
 
-        {/* ── 4. Capacidades Editoriales (Layout Asimétrico 12 columnas) ── */}
-        <section id="arquitectura" className="py-12 sm:py-16 border-t border-white/[0.08]">
-          <div className="mb-10 max-w-2xl">
-            <h2 className="font-aesthetic text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-white">
-              Diseñado para escucharse y sentirse ligero
-            </h2>
-            <p className="font-editorial-serif italic text-[17px] text-white/66 mt-2 leading-relaxed">
-              Cada módulo de Auralis separa el motor de audio del render visual para mantener 60 FPS
-              constantes sin inflar la memoria RAM.
-            </p>
+            {/* Columna derecha: Escenario Sticky Liquid Glass que se transforma por hito */}
+            <div className="lg:col-span-7 lg:sticky lg:top-24">
+              <div className="ios-glass-chrome rounded-[28px] border border-white/[0.12] overflow-hidden shadow-[0_32px_90px_-24px_rgba(0,0,0,0.88)]">
+                {/* Barra superior del escenario */}
+                <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-white/25" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-white/18" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-white/12" />
+                    <span className="ml-2 font-mono tabular-nums text-[11px] text-white/55">
+                      {activeMilestone === 0
+                        ? `Void · ${activeDisc.name}`
+                        : activeMilestone === 1
+                          ? 'Letras Líquidas · 60 FPS'
+                          : 'Video 1:1 HD & Creador .LRC'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {[0, 1, 2].map((idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveMilestone(idx)}
+                        aria-label={`Ver hito ${idx + 1}`}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          activeMilestone === idx ? 'w-6 bg-white' : 'w-2 bg-white/25 hover:bg-white/50'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Lienzo morfoseante */}
+                <div className="relative min-h-[380px] sm:min-h-[430px] p-6 sm:p-9 flex flex-col items-center justify-center overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-20 opacity-55 transition-[background] duration-700"
+                    style={{
+                      background: `radial-gradient(circle at 32% 38%, ${activeDisc.primary}48 0%, transparent 50%), radial-gradient(circle at 68% 64%, ${activeDisc.secondary}40 0%, transparent 52%)`,
+                      filter: 'blur(56px)',
+                    }}
+                  />
+
+                  <AnimatePresence mode="wait">
+                    {activeMilestone === 0 && (
+                      <motion.div
+                        key="milestone-disc"
+                        initial={{ opacity: 0, scale: 0.95, filter: 'blur(8px)' }}
+                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, scale: 0.96, filter: 'blur(8px)' }}
+                        transition={{ duration: 0.3, ease: IOS_EASE.out }}
+                        className="relative z-10 w-full flex flex-col items-center gap-7"
+                      >
+                        {/* Vista previa física real del formato elegido */}
+                        <div className="relative w-52 h-52 sm:w-56 sm:h-56 rounded-full flex items-center justify-center">
+                          {discId === 'vinyl' && (
+                            <motion.div
+                              animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+                              transition={{ duration: 24, repeat: Infinity, ease: 'linear' }}
+                              className="absolute inset-0 rounded-full"
+                              style={{
+                                background:
+                                  'repeating-radial-gradient(circle at center, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, rgba(8,10,16,0.96) 2px, rgba(8,10,16,0.96) 4px)',
+                                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16), 0 24px 60px rgba(0,0,0,0.85)',
+                              }}
+                            >
+                              <div
+                                className="absolute inset-0 rounded-full"
+                                style={{
+                                  background:
+                                    'conic-gradient(from 32deg, transparent 0deg, rgba(255,255,255,0.18) 24deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.12) 208deg, transparent 242deg)',
+                                }}
+                              />
+                            </motion.div>
+                          )}
+
+                          {discId === 'cd_prism' && (
+                            <motion.div
+                              animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+                              transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
+                              className="absolute inset-0 rounded-full"
+                              style={{
+                                background:
+                                  'conic-gradient(from 15deg, rgba(226,232,240,0.25) 0deg, rgba(125,211,252,0.40) 48deg, rgba(244,114,182,0.32) 96deg, rgba(253,224,71,0.26) 145deg, rgba(167,139,250,0.36) 205deg, rgba(226,232,240,0.26) 275deg, rgba(56,189,248,0.34) 325deg, rgba(226,232,240,0.25) 360deg)',
+                                boxShadow: 'inset 0 0 0 1.5px rgba(255,255,255,0.30), 0 24px 60px rgba(0,0,0,0.8)',
+                              }}
+                            />
+                          )}
+
+                          {discId === 'reel' && (
+                            <motion.div
+                              animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+                              transition={{ duration: 16, repeat: Infinity, ease: 'linear' }}
+                              className="absolute inset-0 rounded-full"
+                              style={{
+                                background:
+                                  'radial-gradient(circle at center, rgba(15,18,28,0.92) 48%, rgba(226,232,240,0.18) 52%, rgba(30,36,48,0.92) 70%, rgba(255,255,255,0.24) 96%, rgba(12,15,24,0.95) 100%)',
+                                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.22), 0 24px 60px rgba(0,0,0,0.85)',
+                              }}
+                            >
+                              {[0, 120, 240].map((deg) => (
+                                <div
+                                  key={deg}
+                                  className="absolute inset-0"
+                                  style={{ transform: `rotate(${deg}deg)` }}
+                                >
+                                  <div className="mx-auto mt-[8%] w-[16%] h-[16%] rounded-full border border-white/15 bg-[#05070d]/85" />
+                                </div>
+                              ))}
+                            </motion.div>
+                          )}
+
+                          <motion.div
+                            animate={
+                              prefersReducedMotion || discId === 'sapphire'
+                                ? { rotate: 0 }
+                                : { rotate: 360 }
+                            }
+                            transition={{
+                              duration: discId === 'reel' ? 16 : discId === 'cd_prism' ? 20 : 24,
+                              repeat: discId === 'sapphire' ? 0 : Infinity,
+                              ease: 'linear',
+                            }}
+                            className={`relative rounded-full overflow-hidden border border-white/22 shadow-[0_18px_48px_rgba(0,0,0,0.85)] transition-all duration-300 ${
+                              discId === 'sapphire' ? 'w-48 h-48 sm:w-52 sm:h-52' : 'w-32 h-32 sm:w-36 sm:h-36'
+                            }`}
+                          >
+                            <img
+                              src="/icon-512.png"
+                              alt={activeDisc.name}
+                              className="w-full h-full object-cover"
+                            />
+                            {discId !== 'sapphire' && (
+                              <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#05070d] border border-white/35" />
+                            )}
+                          </motion.div>
+                        </div>
+
+                        {/* Selector interactivo de los 4 formatos físicos */}
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {PHYSICAL_DISCS.map((d) => {
+                            const active = d.id === discId;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                onClick={() => setDiscId(d.id)}
+                                className={`h-8 px-3.5 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer ios-press ${
+                                  active
+                                    ? 'ios-pill-active'
+                                    : 'ios-glass-tile text-white/74 hover:text-white border border-white/[0.08]'
+                                }`}
+                              >
+                                {d.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {activeMilestone === 1 && (
+                      <motion.div
+                        key="milestone-lyrics"
+                        initial={{ opacity: 0, y: 12, filter: 'blur(8px)' }}
+                        animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, y: -10, filter: 'blur(8px)' }}
+                        transition={{ duration: 0.3, ease: IOS_EASE.out }}
+                        className="relative z-10 w-full max-w-md flex flex-col gap-4 text-left"
+                      >
+                        {PREVIEW_LYRICS.map((line, i) => {
+                          const isActive = i === lyricLine;
+                          return (
+                            <button
+                              key={line}
+                              type="button"
+                              onClick={() => setLyricLine(i)}
+                              className="text-left cursor-pointer focus:outline-none"
+                            >
+                              <motion.p
+                                animate={{
+                                  opacity: isActive ? 1 : 0.30,
+                                  scale: isActive ? 1.02 : 0.98,
+                                  x: isActive ? 8 : 0,
+                                  filter: isActive ? 'blur(0px)' : 'blur(1.6px)',
+                                }}
+                                transition={{ duration: 0.34, ease: IOS_EASE.out }}
+                                className={`font-aesthetic text-xl sm:text-[26px] font-bold tracking-[-0.025em] leading-snug origin-left ${
+                                  isActive ? 'text-white' : 'text-white/70'
+                                }`}
+                              >
+                                {line}
+                              </motion.p>
+                            </button>
+                          );
+                        })}
+                        <div className="pt-2 flex items-center gap-2 font-mono tabular-nums text-[11px] text-white/50">
+                          <Layers className="w-3.5 h-3.5" />
+                          <span>Karaoke palabra por palabra · Ajuste de desfase · .LRC</span>
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {activeMilestone === 2 && (
+                      <motion.div
+                        key="milestone-video"
+                        initial={{ opacity: 0, scale: 0.96, filter: 'blur(8px)' }}
+                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, scale: 0.96, filter: 'blur(8px)' }}
+                        transition={{ duration: 0.3, ease: IOS_EASE.out }}
+                        className="relative z-10 w-full max-w-md flex flex-col items-center gap-4"
+                      >
+                        <div className="w-full aspect-video rounded-[22px] bg-[#06080f]/90 border border-white/15 p-4 flex flex-col justify-between shadow-2xl">
+                          <div className="flex items-center justify-between text-[11px] font-mono text-white/60">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Video className="w-3.5 h-3.5 text-white/80" />
+                              <span>Recorte automático 1:1 HD</span>
+                            </span>
+                            <span>01:24 / 03:42</span>
+                          </div>
+                          <div className="my-auto text-center space-y-1">
+                            <p className="font-aesthetic text-lg font-bold text-white">
+                              Estudio Tap-to-Sync Integrado
+                            </p>
+                            <p className="font-editorial-serif italic text-[14px] text-white/65">
+                              Marca tiempos con Enter, compacta texto o limpia tiempos en 1 clic.
+                            </p>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-white/12 overflow-hidden">
+                            <div className="h-full w-2/5 rounded-full bg-white/85" />
+                          </div>
+                        </div>
+
+                        {/* Cápsula de controles de 1 clic debajo del video */}
+                        <div className="px-2 py-1.5 rounded-full ios-glass-sheet border border-white/[0.12] inline-flex items-center gap-2 text-[11px] text-white/80">
+                          <span className="px-2.5 py-1 rounded-full ios-pill-active font-semibold inline-flex items-center gap-1">
+                            <PenLine className="w-3 h-3" />
+                            <span>Editor .LRC</span>
+                          </span>
+                          <span className="px-2 py-1 rounded-full bg-white/[0.06]">Limpiar tiempos</span>
+                          <span className="px-2 py-1 rounded-full bg-white/[0.06]">1 clic</span>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* ── CAPÍTULO 3: Aislamiento Total YouTube ↔ Spotify (Paralaje Dual) ── */}
+        <motion.section
+          id="plataformas"
+          ref={splitRef}
+          onViewportEnter={() => setActiveChapter('plataformas')}
+          viewport={{ amount: 0.3 }}
+          className="py-14 sm:py-22 border-t border-white/[0.08]"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+            <div className="max-w-xl">
+              <h2 className="font-aesthetic text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-white">
+                Dos ecosistemas separados, una sola armonía
+              </h2>
+              <p className="font-editorial-serif italic text-[17px] text-white/66 mt-2 leading-relaxed">
+                Cambia entre YouTube y Spotify con un clic y transición Liquid Glass: cada servicio
+                conserva su propio buscador, cola y controles sin mezclar opciones.
+              </p>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 p-1 rounded-full ios-glass-chrome border border-white/[0.12] self-start md:self-auto">
+              <button
+                type="button"
+                onClick={() => setPreviewService('youtube')}
+                className={`h-8 px-3.5 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ios-press ${
+                  previewService === 'youtube' ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                <YoutubeGlyph className="w-3.5 h-3.5" />
+                <span>YouTube</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewService('spotify')}
+                className={`h-8 px-3.5 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ios-press ${
+                  previewService === 'spotify' ? 'ios-pill-active' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                <SpotifyGlyph className="w-3.5 h-3.5" />
+                <span>Spotify</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Bloque A (7 cols): Void & Audio */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <motion.article
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.42, ease: IOS_EASE.out }}
-              className="lg:col-span-7 liquify-card rounded-[24px] p-6 sm:p-7 flex flex-col justify-between gap-6"
+              style={{ y: ytParallaxY }}
+              onClick={() => setPreviewService('youtube')}
+              className={`rounded-[28px] p-7 sm:p-8 border transition-colors duration-300 cursor-pointer ${
+                previewService === 'youtube'
+                  ? 'ios-glass-chrome border-white/[0.20]'
+                  : 'liquify-card border-white/[0.08] opacity-75 hover:opacity-100'
+              }`}
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Sparkles className="w-5 h-5 text-white/85" />
-                  <span className="font-mono tabular-nums text-[10.5px] text-white/50">
-                    60 FPS · ADAPTATIVO
-                  </span>
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-[#FF453A]">
+                  <YoutubeGlyph className="w-5 h-5" />
                 </div>
-                <h3 className="font-aesthetic text-xl sm:text-2xl font-bold text-white tracking-[-0.02em]">
-                  Visualizador Void estilo Apple Music
-                </h3>
-                <p className="font-editorial-serif italic text-[15.5px] text-white/68 leading-relaxed max-w-xl">
-                  Portada circular limpia de cristal de zafiro sobre una malla ambiental viva que
-                  hereda los colores reales del álbum. Alterna al instante con la tecla <span className="font-mono not-italic text-white/90">W</span> entre Mandala, Marea Apple, Halo Espectral, Órbita Espacial, Bruma Estelar y Ondas de Cristal.
-                </p>
+                <span className="font-mono tabular-nums text-[11px] text-white/50">
+                  INVITADO O GOOGLE
+                </span>
               </div>
-
-              <div className="pt-4 border-t border-white/[0.08] flex flex-wrap gap-2">
-                {VOID_PREVIEW_MODES.map((m) => (
-                  <span
-                    key={m.id}
-                    className="px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.09] font-mono text-[11px] text-white/78"
-                  >
-                    {m.label}
-                  </span>
-                ))}
+              <h3 className="font-aesthetic text-2xl font-bold text-white tracking-[-0.02em]">
+                YouTube Music &amp; Radio Mix
+              </h3>
+              <p className="mt-2.5 font-editorial-serif italic text-[16px] text-white/68 leading-relaxed">
+                Búsqueda instantánea InnerTube, Radio Mix oficial por canción respetando el orden
+                exacto de la cola, SponsorBlock integrado y reproducción de video HD en sitio.
+              </p>
+              <div className="mt-6 pt-4 border-t border-white/[0.08] flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px] text-white/60">
+                <span>Ad-Guard activo</span>
+                <span>Mix oficial RDAMVM</span>
+                <span>Listas locales JSON</span>
               </div>
             </motion.article>
 
-            {/* Bloque B (5 cols): Radio Mix & Cola */}
             <motion.article
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.42, delay: 0.06, ease: IOS_EASE.out }}
-              className="lg:col-span-5 liquify-card rounded-[24px] p-6 sm:p-7 flex flex-col justify-between gap-5"
+              style={{ y: spParallaxY }}
+              onClick={() => setPreviewService('spotify')}
+              className={`rounded-[28px] p-7 sm:p-8 border transition-colors duration-300 cursor-pointer ${
+                previewService === 'spotify'
+                  ? 'ios-glass-chrome border-white/[0.20]'
+                  : 'liquify-card border-white/[0.08] opacity-75 hover:opacity-100'
+              }`}
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Radio className="w-5 h-5 text-white/85" />
-                  <span className="font-mono tabular-nums text-[10.5px] text-white/50">
-                    RADIO MIX · LISTAS
-                  </span>
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-10 h-10 rounded-full ios-glass-tile flex items-center justify-center text-[#34C759]">
+                  <SpotifyGlyph className="w-5 h-5" />
                 </div>
-                <h3 className="font-aesthetic text-xl sm:text-2xl font-bold text-white tracking-[-0.02em]">
-                  Radio infinita y playlists locales
-                </h3>
-                <p className="font-editorial-serif italic text-[15.5px] text-white/68 leading-relaxed">
-                  Lanza un Mix inteligente desde cualquier tema, guarda tus listas locales en
-                  IndexedDB con respaldo JSON y gestiona cola, recientes y favoritos desde un solo
-                  panel.
-                </p>
+                <span className="font-mono tabular-nums text-[11px] text-white/50">
+                  AUDIO IN-APP · OAUTH
+                </span>
               </div>
-
-              <div className="pt-4 border-t border-white/[0.08] flex items-center justify-between font-mono tabular-nums text-[11px] text-white/55">
-                <span>Cola · Recientes · Favoritos · Listas</span>
-                <ListMusic className="w-4 h-4 text-white/60" />
-              </div>
-            </motion.article>
-
-            {/* Bloque C (5 cols): Escritorio Nativo */}
-            <motion.article
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.42, ease: IOS_EASE.out }}
-              className="lg:col-span-5 liquify-card rounded-[24px] p-6 sm:p-7 flex flex-col justify-between gap-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <LayoutTemplate className="w-5 h-5 text-white/85" />
-                  <span className="font-mono tabular-nums text-[10.5px] text-white/50">
-                    &lt;150 MB RAM · OTA
-                  </span>
-                </div>
-                <h3 className="font-aesthetic text-xl sm:text-2xl font-bold text-white tracking-[-0.02em]">
-                  Mini-barra flotante y actualizaciones automáticas
-                </h3>
-                <p className="font-editorial-serif italic text-[15.5px] text-white/68 leading-relaxed">
-                  4 presets de diseño al minimizar la ventana, suspensión automática del motor GPU
-                  en segundo plano y actualizaciones diferenciales desde GitHub Releases.
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.08] font-mono tabular-nums text-[11px] text-white/55">
-                Compacta · Isla Dinámica · Editorial · Minimal
-              </div>
-            </motion.article>
-
-            {/* Bloque D (7 cols): Privacidad & Ad-Guard */}
-            <motion.article
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.42, delay: 0.06, ease: IOS_EASE.out }}
-              className="lg:col-span-7 liquify-card rounded-[24px] p-6 sm:p-7 flex flex-col justify-between gap-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <ShieldCheck className="w-5 h-5 text-white/85" />
-                  <span className="font-mono tabular-nums text-[10.5px] text-white/50">
-                    AD-GUARD · DPAPI · 0 TRACKERS
-                  </span>
-                </div>
-                <h3 className="font-aesthetic text-xl sm:text-2xl font-bold text-white tracking-[-0.02em]">
-                  Cero anuncios por defecto y seguridad local verificable
-                </h3>
-                <p className="font-editorial-serif italic text-[15.5px] text-white/68 leading-relaxed max-w-xl">
-                  Bloqueador de anuncios activo para cuentas Free y YouTube con SponsorBlock
-                  integrado. Los tokens OAuth se cifran localmente mediante Windows DPAPI sin bases
-                  de datos externas ni telemetría.
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center gap-x-5 gap-y-2 font-mono tabular-nums text-[11px] text-white/60">
-                <span>OAuth 2.0 PKCE</span>
-                <span>Cloudflare Edge Worker</span>
-                <span>Código 100% abierto en GitHub</span>
+              <h3 className="font-aesthetic text-2xl font-bold text-white tracking-[-0.02em]">
+                Spotify directo dentro de Auralis
+              </h3>
+              <p className="mt-2.5 font-editorial-serif italic text-[16px] text-white/68 leading-relaxed">
+                Escucha tus playlists, artistas y novedades directamente desde Auralis sin depender
+                de otro dispositivo abierto, con bloqueo de anuncios para cuentas Free.
+              </p>
+              <div className="mt-6 pt-4 border-t border-white/[0.08] flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px] text-white/60">
+                <span>Web Playback SDK</span>
+                <span>Catálogo propio</span>
+                <span>OAuth Cloudflare Edge</span>
               </div>
             </motion.article>
           </div>
-        </section>
+        </motion.section>
 
-        {/* ── 5. Documentación Interactiva ── */}
-        <section id="docs" className="py-12 sm:py-16 border-t border-white/[0.08]">
+        {/* ── CAPÍTULO 4: Escritorio Nativo & Simulador de Mini-Barra ── */}
+        <motion.section
+          id="escritorio"
+          onViewportEnter={() => setActiveChapter('escritorio')}
+          viewport={{ amount: 0.3 }}
+          className="py-14 sm:py-22 border-t border-white/[0.08]"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 space-y-4">
+              <h2 className="font-aesthetic text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-white">
+                Minimiza la ventana, conserva el pulso
+              </h2>
+              <p className="font-editorial-serif italic text-[17px] text-white/66 leading-relaxed">
+                Al minimizar Auralis en Windows, el motor GPU entra en reposo automático y emerge tu
+                mini-barra flotante favorita con actualizaciones OTA en segundo plano.
+              </p>
+
+              <div className="pt-2 flex flex-wrap gap-1.5">
+                {MINI_BAR_PRESETS.map((p) => {
+                  const active = p.id === miniPreset;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setMiniPreset(p.id)}
+                      className={`h-8 px-3.5 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer ios-press ${
+                        active
+                          ? 'ios-pill-active'
+                          : 'ios-glass-tile text-white/72 hover:text-white border border-white/[0.08]'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-[12.5px] text-white/55">{activeMiniPreset.desc}</p>
+            </div>
+
+            <div className="lg:col-span-7 ios-glass-sheet rounded-[28px] p-6 sm:p-9 border border-white/[0.10] flex flex-col items-center justify-between gap-7">
+              {/* Simulador animado con layout spring */}
+              <div className="w-full min-h-[120px] flex items-center justify-center">
+                <motion.div
+                  layout
+                  transition={IOS_SPRING.island}
+                  className={`${activeMiniPreset.widthClass} max-w-full rounded-full ios-glass-chrome border border-white/[0.16] px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-[0_20px_50px_rgba(0,0,0,0.7)]`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src="/icon-192.png"
+                      alt="Mini-barra"
+                      className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
+                    />
+                    {miniPreset !== 'minimal' && (
+                      <div className="min-w-0">
+                        <div className="font-aesthetic text-[12px] font-bold text-white truncate">
+                          Midnight Resonance
+                        </div>
+                        {miniPreset === 'editorial' && (
+                          <div className="font-editorial-serif italic text-[11px] text-white/60 truncate">
+                            Auralis Studio Session
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="w-7 h-7 rounded-full ios-pill-active flex items-center justify-center">
+                      <Play className="w-3 h-3 fill-current" />
+                    </span>
+                  </div>
+                </motion.div>
+              </div>
+
+              {/* Especificaciones reales de escritorio */}
+              <div className="w-full pt-5 border-t border-white/[0.08] grid grid-cols-2 sm:grid-cols-4 gap-4 text-left">
+                <div>
+                  <div className="font-mono tabular-nums text-[15px] font-bold text-white">&lt;150 MB</div>
+                  <div className="text-[11.5px] text-white/55">Memoria en reposo</div>
+                </div>
+                <div>
+                  <div className="font-mono tabular-nums text-[15px] font-bold text-white">60 FPS</div>
+                  <div className="text-[11.5px] text-white/55">Perfil GPU adaptativo</div>
+                </div>
+                <div>
+                  <div className="font-mono tabular-nums text-[15px] font-bold text-white">OTA</div>
+                  <div className="text-[11.5px] text-white/55">GitHub Releases</div>
+                </div>
+                <div>
+                  <div className="font-mono tabular-nums text-[15px] font-bold text-white">DPAPI</div>
+                  <div className="text-[11.5px] text-white/55">Tokens cifrados local</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* ── CAPÍTULO 5: Documentación Oficial & Atajos ── */}
+        <motion.section
+          id="docs"
+          onViewportEnter={() => setActiveChapter('docs')}
+          viewport={{ amount: 0.25 }}
+          className="py-14 sm:py-20 border-t border-white/[0.08]"
+        >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
             <div>
               <h2 className="font-aesthetic text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-white">
                 Documentación oficial
               </h2>
               <p className="font-editorial-serif italic text-[16.5px] text-white/66 mt-1.5">
-                Inicio rápido, atajos de teclado y arquitectura técnica en un solo lugar.
+                Guía de inicio, atajos filtrables y arquitectura abierta en GitHub.
               </p>
             </div>
 
@@ -742,28 +996,28 @@ export const LandingMinimal: React.FC = () => {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: IOS_EASE.out }}
+                  transition={{ duration: 0.2, ease: IOS_EASE.out }}
                   className="grid grid-cols-1 md:grid-cols-3 gap-5 divide-y md:divide-y-0 md:divide-x divide-white/[0.08]"
                 >
                   <div className="space-y-2 md:pr-4">
                     <div className="font-mono tabular-nums text-[11px] text-white/48">PASO 1</div>
                     <h3 className="font-aesthetic text-[16px] font-bold text-white">
-                      Elige tu servicio
+                      Conecta o entra como invitado
                     </h3>
                     <p className="text-[13px] text-white/68 leading-relaxed">
-                      Al abrir Auralis por primera vez puedes entrar como invitado en YouTube o
-                      vincular tu cuenta de Google / Spotify con OAuth seguro.
+                      Usa YouTube al instante en modo invitado o inicia sesión con Google / Spotify
+                      mediante OAuth 2.0 seguro para sincronizar tus listas.
                     </p>
                   </div>
 
                   <div className="pt-4 md:pt-0 md:px-5 space-y-2">
                     <div className="font-mono tabular-nums text-[11px] text-white/48">PASO 2</div>
                     <h3 className="font-aesthetic text-[16px] font-bold text-white">
-                      Cambia de entorno al vuelo
+                      Alterna servicios sin ruido
                     </h3>
                     <p className="text-[13px] text-white/68 leading-relaxed">
-                      Alterna entre YouTube y Spotify desde el botón superior con transición Liquid
-                      Glass dedicada. Cada servicio conserva su propio buscador y catálogo.
+                      El botón superior cambia entre YouTube y Spotify con transición dedicada para
+                      que cada servicio muestre solo su propio buscador y catálogo.
                     </p>
                   </div>
 
@@ -773,9 +1027,9 @@ export const LandingMinimal: React.FC = () => {
                       Personaliza el escenario
                     </h3>
                     <p className="text-[13px] text-white/68 leading-relaxed">
-                      Pulsa <span className="font-mono text-white">V</span> para cambiar entre Void,
-                      Letras Líquidas y Cover Flow, o <span className="font-mono text-white">W</span> para
-                      recorrer las 6 geometrías estilo Apple Music.
+                      Pulsa <span className="font-mono text-white">V</span> para alternar entre
+                      Void, Letras y Cover Flow, o <span className="font-mono text-white">W</span> para
+                      elegir Vinilo, Zafiro, CD Prismático o Carrete.
                     </p>
                   </div>
                 </motion.div>
@@ -787,20 +1041,29 @@ export const LandingMinimal: React.FC = () => {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: IOS_EASE.out }}
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 divide-y divide-white/[0.06]"
+                  transition={{ duration: 0.2, ease: IOS_EASE.out }}
+                  className="space-y-4"
                 >
-                  {DOC_SHORTCUTS.map((sc) => (
-                    <div
-                      key={sc.keys}
-                      className="py-2.5 flex items-center justify-between gap-4"
-                    >
-                      <span className="text-[13px] text-white/76">{sc.action}</span>
-                      <kbd className="px-2.5 py-1 rounded-[10px] bg-white/[0.06] border border-white/[0.12] font-mono tabular-nums text-[11px] text-white shrink-0">
-                        {sc.keys}
-                      </kbd>
-                    </div>
-                  ))}
+                  <div className="relative max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={shortcutFilter}
+                      onChange={(e) => setShortcutFilter(e.target.value)}
+                      placeholder="Filtrar atajo o acción…"
+                      className="w-full h-9 pl-9 pr-3 rounded-full bg-white/[0.05] border border-white/[0.10] text-[12px] text-white placeholder-white/40 focus:outline-none focus:border-white/25"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 divide-y divide-white/[0.06]">
+                    {filteredShortcuts.map((sc) => (
+                      <div key={sc.keys} className="py-2.5 flex items-center justify-between gap-4">
+                        <span className="text-[13px] text-white/76">{sc.action}</span>
+                        <kbd className="px-2.5 py-1 rounded-[10px] bg-white/[0.06] border border-white/[0.12] font-mono tabular-nums text-[11px] text-white shrink-0">
+                          {sc.keys}
+                        </kbd>
+                      </div>
+                    ))}
+                  </div>
                 </motion.div>
               )}
 
@@ -810,7 +1073,7 @@ export const LandingMinimal: React.FC = () => {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: IOS_EASE.out }}
+                  transition={{ duration: 0.2, ease: IOS_EASE.out }}
                   className="space-y-5"
                 >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -833,13 +1096,12 @@ export const LandingMinimal: React.FC = () => {
                       </h3>
                       <p className="text-[13px] text-white/68 leading-relaxed">
                         OAuth 2.0 mediante Cloudflare Edge Worker dedicado sin base de datos. Los
-                        tokens se almacenan exclusivamente en tu dispositivo con cifrado Windows
-                        DPAPI y puedes revocarlos en cualquier momento.
+                        tokens se cifran exclusivamente en tu equipo con Windows DPAPI y puedes
+                        revocarlos en cualquier momento.
                       </p>
                     </div>
                   </div>
 
-                  {/* Comando clonable para desarrolladores */}
                   <div className="rounded-[16px] bg-white/[0.04] border border-white/[0.09] px-4 py-3 flex items-center justify-between gap-3">
                     <code className="font-mono text-[11.5px] text-white/82 overflow-x-auto whitespace-nowrap">
                       git clone {GITHUB_REPO_URL}.git &amp;&amp; cd Aura3d &amp;&amp; npm install &amp;&amp; npm run dev
@@ -857,30 +1119,43 @@ export const LandingMinimal: React.FC = () => {
               )}
             </AnimatePresence>
           </div>
-        </section>
+        </motion.section>
 
-        {/* ── 6. Descarga & Repositorio GitHub ── */}
-        <section id="descarga" className="pt-8 pb-6">
-          <div className="ios-glass-chrome rounded-[28px] p-7 sm:p-10 border border-white/[0.12] flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-xl">
-              <div className="font-mono tabular-nums text-[11px] text-white/55">
-                INSTALADOR WINDOWS X64 · ACTUALIZACIONES OTA · CÓDIGO ABIERTO
-              </div>
-              <h2 className="font-aesthetic text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white">
-                Descarga Auralis Studio v{appVersion} o explora el código fuente
+        {/* ── CAPÍTULO 6: Cierre Cinematográfico & Descarga ── */}
+        <motion.section
+          id="descarga"
+          ref={closingRef}
+          onViewportEnter={() => setActiveChapter('descarga')}
+          viewport={{ amount: 0.35 }}
+          style={{ scale: closingScale }}
+          className="pt-8 pb-6"
+        >
+          <div className="ios-glass-chrome rounded-[28px] p-7 sm:p-11 border border-white/[0.14] flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-[0_28px_80px_-20px_rgba(0,0,0,0.85)]">
+            <div className="space-y-2.5 max-w-xl">
+              <h2 className="font-aesthetic text-2xl sm:text-4xl font-bold tracking-[-0.025em] text-white">
+                Listo para escuchar sin distracciones
               </h2>
-              <p className="font-editorial-serif italic text-[16px] text-white/68">
-                Compilación oficial verificada en GitHub Releases. Incluye mini-barra flotante,
-                bloqueador de anuncios y Void estilo Apple Music.
+              <p className="font-editorial-serif italic text-[17px] text-white/68">
+                Descarga el instalador oficial v{appVersion} para Windows o entra ahora mismo a la
+                versión web de Auralis Studio.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleEnter}
+                className="h-11 px-6 rounded-full ios-pill-active ios-press text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Entrar ahora</span>
+              </button>
+
               <a
                 href={GITHUB_RELEASES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="h-11 px-6 rounded-full ios-pill-active ios-press text-[13px] font-bold inline-flex items-center gap-2"
+                className="h-11 px-5 rounded-full ios-glass-tile ios-press border border-white/[0.14] text-[13px] font-semibold text-white/90 hover:text-white inline-flex items-center gap-2"
               >
                 <Download className="w-4 h-4" />
                 <span>Descargar .exe</span>
@@ -890,18 +1165,18 @@ export const LandingMinimal: React.FC = () => {
                 href={GITHUB_REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="h-11 px-5 rounded-full ios-glass-tile ios-press border border-white/[0.14] text-[13px] font-semibold text-white/90 hover:text-white inline-flex items-center gap-2"
+                className="h-11 px-4 rounded-full ios-glass-tile ios-press border border-white/[0.10] text-[13px] font-semibold text-white/80 hover:text-white inline-flex items-center gap-1.5"
               >
                 <GithubGlyph className="w-4 h-4" />
-                <span>Ver en GitHub</span>
+                <span>GitHub</span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-60" />
               </a>
             </div>
           </div>
-        </section>
+        </motion.section>
       </main>
 
-      {/* ── 7. Footer Profesional ── */}
+      {/* ── Footer Profesional ── */}
       <footer className="relative z-10 border-t border-white/[0.08] py-8 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-white/55">
           <div className="flex items-center gap-2.5">
@@ -916,28 +1191,13 @@ export const LandingMinimal: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            <a
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-white transition-colors"
-            >
+            <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
               GitHub
             </a>
-            <a
-              href={GITHUB_RELEASES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-white transition-colors"
-            >
+            <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
               Releases
             </a>
-            <a
-              href={GITHUB_ISSUES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-white transition-colors"
-            >
+            <a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
               Reportar bug
             </a>
             <a href="/privacy.html" className="hover:text-white transition-colors">

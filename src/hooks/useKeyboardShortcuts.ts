@@ -161,7 +161,7 @@ export const useKeyboardShortcuts = () => {
         }
 
         case 'CYCLE_VOID_SHAPE': {
-          const curated = ['fractal', 'wave', 'spectrum', 'geometry', 'particles', 'radar'] as const;
+          const curated = ['fractal', 'wave', 'spectrum', 'geometry'] as const;
           const curIdx = curated.indexOf(state.blobShape as (typeof curated)[number]);
           const nextIdx = (curIdx + 1) % curated.length;
           state.setBlobShape(curated[nextIdx]);

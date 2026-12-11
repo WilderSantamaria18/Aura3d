@@ -1,132 +1,113 @@
-# 🌌 Aura3D — 3D Music Visualizer & Studio Audio Player
+# Auralis Studio (Aura3D)
 
-<div align="center">
+Reproductor musical de escritorio y aplicación web progresiva diseñada bajo el lenguaje visual **Liquid Glass**, construida con **React 19**, **TypeScript**, **Electron**, **Framer Motion** y **Web Audio API**.
 
-![Aura3D Hero](https://img.shields.io/badge/AURA3D-STUDIO%20PLAYER-00f2fe?style=for-the-badge&logo=three.js&logoColor=black)
-![React](https://img.shields.io/badge/React%2019-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=three.js&logoColor=white)
-![Web Audio API](https://img.shields.io/badge/Web%20Audio%20DSP-FF088A?style=for-the-badge)
+Auralis Studio unifica **YouTube Music / Video**, **Spotify** y **archivos locales** en entornos claramente separados, con letras sincronizadas palabra por palabra, formatos físicos de disco reactivos al color de la portada, bloqueo de anuncios por defecto y actualizaciones automáticas OTA.
 
-**Aura3D** es una estación de reproducción de audio y visualizador de música 3D de última generación construida con **React 19**, **Three.js**, **Web Audio API (Biquad DSP)** y **MediaPipe VR**. Transforma cualquier fuente de sonido en una experiencia sensorial inmersiva con física reactiva, control gestual por cámara web y ecualización de estudio.
-
-[Características](#-características-principales) • [Modos de Visualización](#-modos-de-visualización) • [Control Gestual VR](#-control-gestual-vr-mediapipe) • [Ecualizador Studio](#-master-equalizer-studio-pro) • [Instalación](#-instalación-y-ejecución)
-
-</div>
+- **Web oficial:** https://aura3d-sand.vercel.app
+- **Descarga Windows (.exe) y Releases:** https://github.com/WilderSantamaria18/Aura3d/releases/latest
+- **Política de Privacidad:** https://aura3d-sand.vercel.app/privacy.html
+- **Condiciones del Servicio:** https://aura3d-sand.vercel.app/terms.html
 
 ---
 
-## ✨ Características Principales
+## Características Principales
 
-- 🪐 **Visualizadores 3D en Tiempo Real**: Geometrías tridimensionales y de partículas reactivas al espectro FFT (Esfera, Anillos Orbitales, Picos de Frecuencia, Nube Cuántica, Toroide y Ondas de Terreno).
-- 🌈 **Modo Rainbow Void**: Núcleo reactivo con física de bombeo subgrave (*Subwoofer Pump: de pequeño a grande*), halo líquido morphing orgánico y detección automática de carátulas con disco de vinilo rotatorio y resplandor difuminado (*Bloom & Blur*).
-- 🖐️ **Control Gestual VR con MediaPipe**: Reconocimiento de manos en tiempo real sin hardware especial. Controla la rotación 3D, cambia colores y activa pantalla completa con gestos naturales de tus dedos.
-- 🎚️ **Master Equalizer Studio Pro**: Ecualizador gráfico de 10 bandas con filtros Biquad, visualización de curva de respuesta en frecuencia (Spline Bézier en tiempo real), 12 presets de estudio profesionales y modo de comparación A/B (*Bypass*).
-- 💥 **Física Visceral de Bajos ("Bass Boom")**: Algoritmo de detección de transitorios de baja frecuencia (20Hz - 150Hz), rebote dinámico de cámara (*Camera Kick*), ondas de choque expansivas múltiples y ataque con latencia cero.
-- ✨ **Sistema Lúcido Neón**: 10 temas cibernéticos luminiscentes de alto contraste con personalización integral en toda la interfaz.
-- 🎤 **Karaoke y Letras Sincronizadas (LRC)**: Motor de letras con desplazamiento automático, resaltado rítmico y modo pantalla completa.
-- 🎵 **Fuentes Universales de Audio**:
-  - Archivos locales (MP3, WAV, FLAC, OGG, MP4) con soporte *Drag & Drop*.
-  - Captura directa de audio del sistema o pestañas del navegador (YouTube, Spotify Web) con extracción automática de título y artista.
-  - Micrófono en vivo para conciertos, instrumentos o eventos.
-  - Integración e incrustación de Spotify y YouTube.
-- 📱 **Interfaz 100% Responsiva**: Diseño optimizado para móviles, tablets y escritorios, con pestaña lateral flotante para el Mini Player.
+### 1. Entornos Aislados de YouTube y Spotify
+- **Separación de servicios:** cambio dedicado entre YouTube y Spotify con transición visual Liquid Glass; cada plataforma conserva su propio buscador, cola de reproducción, catálogo y controles sin mezclar opciones.
+- **Reproducción directa en la app:** integración con Spotify Web Playback SDK y resolución rápida de YouTube mediante InnerTube (`WEB_REMIX` y `ANDROID_VR`).
+- **Modo invitado o cuenta vinculada:** usa YouTube de inmediato como invitado o conecta tu cuenta de Google y Spotify mediante OAuth 2.0.
+
+### 2. Escenario Visual y Formatos Físicos de Disco
+- **Malla cromática reactiva:** fondo ambiental de 3 lóbulos que hereda automáticamente la paleta dominante de la portada activa.
+- **4 formatos físicos de disco (atajo `W`):**
+  - **Vinilo Maestro:** disco LP con microsurcos ópticos, reflejo especular y giro continuo al reproducir.
+  - **Lente de Zafiro:** portada flotante minimalista sobre cristal de zafiro.
+  - **CD Prismático:** anillo de policarbonato con difracción óptica iridescente.
+  - **Carrete de Cinta:** estética analógica *reel-to-reel* de estudio.
+- **Cover Flow 3D y Modo Reloj StandBy:** exploración espacial de portadas y reloj editorial opcional con fondo difuminado.
+
+### 3. Letras Líquidas, Video HD y Creador .LRC
+- **Sincronización en vivo:** enfoque óptico de profundidad en el verso activo, soporte Karaoke palabra por palabra, romanización (Romaji / Furigana) y ajuste fino de desfase.
+- **Video HD integrado:** recorte automático 1:1 HD cuando el video presenta bandas laterales negras, con barra de controles de un clic debajo del reproductor que se oculta junto con el panel.
+- **Estudio creador de letras:** editor Tap-to-Sync en 3 pasos (*Texto*, *Sincronizar*, *Vista previa*) con importación/exportación `.LRC`, compactación de texto, desplazamiento global y limpieza masiva de tiempos en un clic.
+
+### 4. Radio Mix Infinito y Colección Local
+- **Radio Mix inteligente:** genera colas recomendadas desde cualquier pista respetando estrictamente el orden visible de la siguiente canción.
+- **Gestión de biblioteca:** pestañas de *Cola*, *Recientes*, *Favoritos* y *Listas locales* persistentes en IndexedDB con exportación e importación JSON.
+
+### 5. Audio DSP, Escritorio Nativo y Privacidad
+- **Ecualizador de 10 bandas:** filtros `BiquadFilterNode` en tiempo real, presets de estudio, modo Bypass A/B y modo Vocal/Karaoke.
+- **Aplicación de escritorio (Electron):** consumo optimizado de memoria (`<150 MB` en reposo), suspensión automática de GPU al minimizar, 4 presets de mini-barra flotante (*Isla Dinámica*, *Compacta*, *Editorial*, *Minimal*) y actualizaciones diferenciales OTA desde GitHub Releases.
+- **Privacidad y cero anuncios:** Ad-Guard activo por defecto, SponsorBlock integrado y almacenamiento de tokens OAuth cifrado localmente con Windows DPAPI a través de un Cloudflare Edge Worker sin base de datos ni rastreadores.
 
 ---
 
-## 🎨 Modos de Visualización
+## Atajos de Teclado Principales
 
-| Modo | Descripción |
+| Atajo | Acción |
 |---|---|
-| **🪐 Esfera 3D (`SphereVisualizer`)** | Nube de 12.000 partículas en Three.js con ondulación armónica en tiempo real, deformación por frecuencias y retroceso dinámico de cámara en cada golpe de bajo. Incluye 6 formas seleccionables. |
-| **🌈 Rainbow Void (`RainbowBlobVisualizer`)** | Núcleo central líquido con física de subwoofer. Cuando detecta carátula de audio, proyecta un disco de vinilo rotatorio con un halo difuminado (*Bloom*) ambiental detrás. Incluye editor de filtros y recorte de logos. |
-| **🎉 Estudio 3D / Modo Fiesta (`PartyVisualizer`)** | Escenario virtual 3D con altavoces y subwoofers que rebotan físicamente con la música, iluminación estroboscópica y ondas holográficas de suelo. |
+| `Espacio` / `K` | Reproducir o pausar |
+| `N` / `P` | Siguiente o anterior pista |
+| `←` / `→` | Retroceder o avanzar 5 segundos |
+| `J` / `.` | Retroceder o avanzar 10 segundos |
+| `0` – `9` | Saltar al 0% – 90% de la pista |
+| `↑` / `↓` / `M` | Subir volumen, bajar volumen y silenciar |
+| `V` / `W` | Cambiar visualizador / formato físico del disco |
+| `L` / `C` | Letras sincronizadas / Cover Flow 3D |
+| `Q` / `/` | Abrir cola y listas / buscador rápido |
+| `S` / `O` / `A` / `G` | Aleatorio, Repetir, Favorito y Radio Mix |
+| `E` / `F` / `?` | Ecualizador, Pantalla completa y Ayuda de atajos |
 
 ---
 
-## 🖐️ Control Gestual VR (MediaPipe)
-
-Activa el botón **`VR ON`** para controlar el visualizador con tu cámara web:
-
-```
-    ✊ PUÑO CERRADO        ☝️ SIGNO DE "1"         🖐️ MANO ABIERTA        👌 PELLIZCO
-  [ Cambiar Paleta ]    [ Pantalla Completa ]    [ Rotación 3D Libre ]   [ Zoom de Radio ]
-```
-
-- **Filtro de Media Móvil**: Suavizado de 5 fotogramas para eliminar temblores.
-- **Zona Muerta Central (*Deadzone*)**: Evita rotaciones involuntarias al descansar la mano.
-- **HUD Cyberpunk**: Notificaciones toast y badges flotantes en vivo con el estado del gesto.
-
----
-
-## 🎛️ Master Equalizer Studio Pro
-
-Procesamiento de audio profesional con 10 filtros `BiquadFilterNode`:
-
-- **Bandas**: `32Hz` (SUB), `64Hz` (SUB), `125Hz` (BASS), `250Hz` (BASS), `500Hz` (MID), `1kHz` (MID), `2kHz` (MID), `4kHz` (PRESENCE), `8kHz` (PRESENCE), `16kHz` (AIR).
-- **Curva en Tiempo Real**: Gráfico de respuesta en frecuencia con gradiente reactivo y líneas de referencia en `+12dB`, `+6dB`, `0dB`, `-6dB`, `-12dB`.
-- **12 Presets de Estudio**: *Plano/Neutral, Bass Boost 808, Club EDM, Hip Hop & Trap, Rock/Metal, Pop Acústico, Voces & Presencia, Treble Aire, Lofi Vinyl, Jazz Cálido, Gaming Pasos, Synthwave Retro*.
-- **Herramientas de Precisión**: Micro-ajustes de `+`/`-` 0.5dB, doble clic para reset a `0.0dB`, inversión de curva y botón **Bypass A/B**.
-
----
-
-## ⚡ Sincronización y Motor FFT
-
-- **Cero Latencia**: `smoothingTimeConstant: 0.22` y ventana FFT de `512 bins` (~11ms de latencia).
-- **Ataque Asimétrico (`attackFactor: 0.90`)**: Reacción inmediata al compás de la música en el primer fotograma.
-- **Descompresión Rápida (`bassDecay: 0.24`)**: Contracción ágil para garantizar el efecto de bombeo rítmico (*de pequeño a grande*).
-
----
-
-## 🚀 Instalación y Ejecución
+## Instalación y Desarrollo Local
 
 ### Requisitos
-- [Node.js](https://nodejs.org/) v18.0 o superior
-- Administrador de paquetes `npm` o `pnpm`
+- Node.js 20 o superior
+- npm 10 o superior
 
-### 1. Clonar el Repositorio
+### Ejecutar en desarrollo (Web + Backend local)
 ```bash
 git clone https://github.com/WilderSantamaria18/Aura3d.git
 cd Aura3d
-```
-
-### 2. Instalar Dependencias
-```bash
 npm install
-```
-
-### 3. Iniciar Servidor de Desarrollo
-```bash
 npm run dev
 ```
 
-Abre [http://localhost:5173](http://localhost:5173) en tu navegador preferido (Chrome, Edge, Firefox, Brave o Safari).
+La interfaz se abrirá en `http://localhost:5173` y el servidor local en `http://localhost:4000`.
 
-### 4. Compilar para Producción
+### Ejecutar en modo Escritorio (Electron)
+```bash
+npm run desktop:dev
+```
+
+### Compilar producción y pruebas
 ```bash
 npm run build
+npx vitest run
+```
+
+### Generar instalador de Windows (.exe)
+```bash
+npm run desktop:build
 ```
 
 ---
 
-## 🛠️ Tecnologías Utilizadas
+## Arquitectura Tecnológica
 
-- **Frontend Core**: [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Vite](https://vitejs.dev/)
-- **Gráficos 3D & Shaders**: [Three.js](https://threejs.org/), [@react-three/fiber](https://docs.pmnd.rs/react-three-fiber), [@react-three/drei](https://github.com/pmndrs/drei)
-- **Computer Vision & IA**: [@mediapipe/hands](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker), [@mediapipe/camera_utils](https://www.npmjs.com/package/@mediapipe/camera_utils)
-- **Audio DSP**: Web Audio API (`AudioContext`, `BiquadFilterNode`, `AnalyserNode`, `MediaElementAudioSourceNode`, `getDisplayMedia`)
-- **Estilos & UI**: [Tailwind CSS](https://tailwindcss.com/), [Lucide React Icons](https://lucide.dev/), [Canvas 2D API](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API)
-- **Gestión de Estado**: [Zustand](https://github.com/pmndrs/zustand)
+| Capa | Tecnologías |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4, Framer Motion, Zustand |
+| Escritorio | Electron, electron-builder, actualizaciones OTA vía GitHub Releases |
+| Audio y Gráficos | Web Audio API (Biquad DSP), Three.js, Canvas 2D adaptativo |
+| Backend y OAuth | Express 5, Socket.io, InnerTube API, Cloudflare Workers (OAuth 2.0 PKCE) |
+| Persistencia | IndexedDB (`idb`), localStorage, Windows DPAPI (`safeStorage`) |
+| Pruebas | Vitest (50+ suites unitarias), Playwright |
 
 ---
 
-## 📄 Licencia
+## Licencia
 
-Este proyecto está bajo la Licencia MIT. Consulta el archivo `LICENSE` para más detalles.
-
-<div align="center">
-
-Hecho con ⚡ por [WilderSantamaria18](https://github.com/WilderSantamaria18)
-
-</div>
+Distribuido bajo la licencia **MIT**. Consulta el archivo `LICENSE` para más información.
