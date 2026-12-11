@@ -27,8 +27,9 @@ jobs:
 
       - name: Install Electron desktop packaging tools
         run: |
-          npm install --no-save electron electron-builder
           npm install --save electron-updater
+          npm install --save-dev electron electron-builder
+          node -e "console.log('electron:', require('./node_modules/electron/package.json').version, 'updater:', require('./node_modules/electron-updater/package.json').version)"
 
       - name: Run unit tests
         run: npx vitest run
