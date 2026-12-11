@@ -66,9 +66,16 @@ const formatTimestamp = (seconds: number): string => {
 };
 
 const scrollTweens = new WeakMap<HTMLElement, number>();
-function smoothScrollTo(el: HTMLElement, top: number, ms = 720): void {
+function cancelSmoothScroll(el: HTMLElement | null): void {
+  if (!el) return;
   const prev = scrollTweens.get(el);
-  if (prev) cancelAnimationFrame(prev);
+  if (prev) {
+    cancelAnimationFrame(prev);
+    scrollTweens.delete(el);
+  }
+}
+function smoothScrollTo(el: HTMLElement, top: number, ms = 720): void {
+  cancelSmoothScroll(el);
   const from = el.scrollTop;
   const dist = top - from;
   if (Math.abs(dist) < 1) return;
@@ -313,6 +320,27 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   // Romanización / Furigana bajo demanda para la ventana visible alrededor del verso activo
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
   const romanizedRequestedRef = useRef<Set<string>>(new Set());
+
+  // Al cambiar de pista, reiniciar scroll, estados efímeros y caché de romanización para
+  // evitar que el escenario quede desplazado o muestre restos de la canción anterior.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller) {
+      cancelSmoothScroll(scroller);
+      scroller.scrollTop = 0;
+    }
+    if (userScrollTimerRef.current) {
+      clearTimeout(userScrollTimerRef.current);
+      userScrollTimerRef.current = null;
+    }
+    isSeekingRef.current = false;
+    setIsUserScrolling(false);
+    setHoveredLineIndex(null);
+    setCopiedLineIndex(null);
+    setUncropOverrideId(null);
+    romanizedRequestedRef.current.clear();
+    setRomanizedMap({});
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     if (romanizationMode === 'off' || !lyrics.length) return;
@@ -803,7 +831,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     const videoBlocked = videoObscuredByPanel || Boolean(activeControlMenu) || !controlsHidden;
     return (
       <div
-        key={`inline-video-${effectiveVideoLayout}`}
+        key="inline-video-slot"
         className="relative group/video w-full bg-black/85 border border-white/15 rounded-[22px] sm:rounded-[26px] p-1.5 transition-[max-width] duration-300"
         style={{
           maxWidth: isCroppedSquare
@@ -890,7 +918,12 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   };
 
   /** Bloque de letras Liquid-Lyrics */
-  const renderLyricsScroller = (compactStacked = false) => (
+  const renderLyricsScroller = (compactStacked = false) => {
+    const hasLines = lyrics.length > 0;
+    const maskGradient = hasLines
+      ? 'linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)'
+      : undefined;
+    return (
     <div className="relative flex-1 min-w-0 w-full h-full min-h-0 flex flex-col overflow-hidden">
       <div
         ref={scrollerRef}
@@ -898,33 +931,64 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         onTouchMove={handleManualScroll}
         role="list"
         aria-label="Visualizador global de letras sincronizadas"
-        className={`ll-stage ${fontClass} flex-1 w-full h-full overflow-y-auto ${
-          compactStacked ? 'py-10 sm:py-14 space-y-4 sm:space-y-5' : 'py-24 sm:py-32 space-y-6 sm:space-y-8'
+        className={`ll-stage ${fontClass} flex-1 w-full h-full ${
+          hasLines
+            ? `overflow-y-auto ${
+                compactStacked ? 'py-10 sm:py-14 space-y-4 sm:space-y-5' : 'py-24 sm:py-32 space-y-6 sm:space-y-8'
+              }`
+            : 'overflow-y-auto py-6 flex flex-col justify-center'
         } px-2 sm:px-6 lg:px-8 select-none custom-scrollbar ${
           isCentered ? 'text-center' : 'text-center md:text-left'
         }`}
         style={{
           '--ll-type-scale': compactStacked ? stageScale * 0.82 : stageScale,
           '--ll-accent-tint': `${activeColor}50`,
-          maskImage: 'linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)',
+          maskImage: maskGradient,
+          WebkitMaskImage: maskGradient,
         } as React.CSSProperties}
       >
         {lyrics.length === 0 ? (
           isLoading ? (
-            <div className="w-full max-w-lg mx-auto py-16">
+            <div className="w-full max-w-lg mx-auto py-10">
               <PlaceholderLines count={7} />
             </div>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center gap-4 text-white/60 py-16">
-              <div className="w-16 h-16 rounded-3xl ios-glass-tile flex items-center justify-center">
-                <Disc3 className="w-7 h-7 text-white/80" />
-              </div>
+            <div className="w-full flex flex-col items-center justify-center gap-4 text-white/60 py-6">
+              {coverUrl ? (
+                <div
+                  className={`${
+                    showSleeve ? 'md:hidden' : ''
+                  } w-28 h-28 sm:w-32 sm:h-32 rounded-[22px] overflow-hidden border border-white/15 shadow-2xl shrink-0`}
+                >
+                  <img
+                    src={coverUrl}
+                    alt={title}
+                    className="w-full h-full object-cover"
+                    loading="eager"
+                  />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-3xl ios-glass-tile flex items-center justify-center">
+                  <Disc3 className="w-7 h-7 text-white/80" />
+                </div>
+              )}
+              {currentTrack && (
+                <div className="text-center max-w-md px-4 space-y-0.5">
+                  <p className="font-aesthetic text-xl sm:text-2xl font-bold text-white tracking-[-0.025em] line-clamp-2">
+                    {title}
+                  </p>
+                  {artist && (
+                    <p className="text-sm text-white/70 font-medium truncate">
+                      {artist}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="text-center max-w-md px-4">
-                <p className="font-aesthetic text-2xl text-white tracking-[-0.025em]">
+                <p className="font-aesthetic text-base sm:text-lg text-white/88 tracking-[-0.02em]">
                   {lyricsStatusMessage || 'Sin letras disponibles para esta pista'}
                 </p>
-                <p className="font-editorial-serif italic text-lg text-white/62 mt-1.5">
+                <p className="font-editorial-serif italic text-sm sm:text-base text-white/58 mt-1">
                   {lyricsStatus === 'temporarily_unavailable'
                     ? 'El proveedor de letras está ocupado; puedes reintentar en unos segundos.'
                     : 'Crea y sincroniza la letra al instante o importa un archivo .LRC.'}
@@ -1141,7 +1205,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         )}
       </AnimatePresence>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 md:p-8 overflow-hidden select-none">
@@ -1213,42 +1278,39 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                     : 'w-[290px] lg:w-[350px] xl:w-[400px]'
                 }`}
               >
-                <AnimatePresence mode="wait">
-                  {isInlineVideoActive ? (
-                    <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
-                      {renderVideoBezel('min(100%, calc((100dvh - 18rem) * 16 / 9))')}
-                      <div className="relative mt-3 z-30">
-                        {renderControlsBar(true)}
-                      </div>
+                {isInlineVideoActive ? (
+                  <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
+                    {renderVideoBezel('min(100%, calc((100dvh - 18rem) * 16 / 9))')}
+                    <div className="relative mt-3 z-30">
+                      {renderControlsBar(true)}
                     </div>
-                  ) : (
-                    <motion.div
-                      key={coverKey}
-                      initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -10, scale: 0.96 }}
-                      transition={{ duration: 0.38, ease: IOS_EASE.out }}
-                      className="w-full flex flex-col items-center"
-                    >
-                      <HolographicAlbumSleeve
-                        coverUrl={coverUrl}
-                        title={title}
-                        artist={artist}
-                        isPlaying={isPlaying}
-                        accentColor={activeColor}
-                        palette={palette}
-                        isVideoTrack={isVideoTrack}
-                        onShowVideo={() => handleToggleInlineVideo(true)}
-                        size="large"
-                      />
-                      <div
-                        className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"
-                        style={{ background: activeColor }}
-                      />
-                      {renderControlsBar(false)}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                  </div>
+                ) : (
+                  <motion.div
+                    key={coverKey}
+                    initial={{ opacity: 0.72, y: 6, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ duration: 0.28, ease: IOS_EASE.out }}
+                    className="w-full flex flex-col items-center"
+                  >
+                    <HolographicAlbumSleeve
+                      coverUrl={coverUrl}
+                      title={title}
+                      artist={artist}
+                      isPlaying={isPlaying}
+                      accentColor={activeColor}
+                      palette={palette}
+                      isVideoTrack={isVideoTrack}
+                      onShowVideo={() => handleToggleInlineVideo(true)}
+                      size="large"
+                    />
+                    <div
+                      className="w-44 h-3 rounded-full blur-2xl opacity-30 mx-auto mt-1 mb-2.5 pointer-events-none"
+                      style={{ background: activeColor }}
+                    />
+                    {renderControlsBar(false)}
+                  </motion.div>
+                )}
               </motion.aside>
             )}
           </AnimatePresence>

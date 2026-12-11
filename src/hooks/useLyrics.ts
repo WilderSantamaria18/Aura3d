@@ -13,6 +13,7 @@ import {
 import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/musicMetadata';
 import { parseEnhancedLRC, plainTextToLines } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
+import { resolveBackendBaseUrl } from '../services/desktopBridge';
 import { findActiveLine, getLyricTime } from './useLyricSync';
 import { isAbort } from '../utils/isAbort';
 
@@ -98,7 +99,7 @@ export const useLyrics = (): UseLyricsResult => {
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
   const lookupKey = metadata
-    ? `${metadata.cacheKey}::${lrcContent ? 'lrc' : 'api'}::${youtubeVideoId || ''}`
+    ? `${currentTrack?.id || ''}::${metadata.cacheKey}::${lrcContent ? 'lrc' : 'api'}::${youtubeVideoId || ''}`
     : '';
 
   useEffect(() => {
@@ -108,6 +109,7 @@ export const useLyrics = (): UseLyricsResult => {
       setStatusMessage(null);
       setHasCustomLyrics(false);
       setCustomCredit(null);
+      setLyricsSource(null);
       return;
     }
 
@@ -139,6 +141,7 @@ export const useLyrics = (): UseLyricsResult => {
       setLyricsData(EMPTY_LYRICS);
       setStatus('idle');
       setStatusMessage(null);
+      setLyricsSource(null);
       return;
     }
 
@@ -153,6 +156,7 @@ export const useLyrics = (): UseLyricsResult => {
       setLyricsData(EMPTY_LYRICS);
       setStatus('idle');
       setStatusMessage(null);
+      setLyricsSource(null);
       return;
     }
 
@@ -170,6 +174,10 @@ export const useLyrics = (): UseLyricsResult => {
     const requestId = ++requestIdRef.current;
     const isStale = () => controller.signal.aborted || requestId !== requestIdRef.current;
 
+    // Limpiar inmediatamente las letras de la canción anterior para evitar que se mezclen
+    // o bloqueen el cambio de layout cuando la nueva pista aún carga o no tiene letra.
+    setLyricsData(EMPTY_LYRICS);
+    setLyricsSource(null);
     setStatus('loading');
     setStatusMessage(null);
 
@@ -185,11 +193,7 @@ export const useLyrics = (): UseLyricsResult => {
           metadata.title
         ) {
           try {
-            const backendUrl =
-              (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-              (typeof window !== 'undefined'
-                ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-                : 'http://localhost:4000');
+            const backendUrl = resolveBackendBaseUrl();
             const llParams = new URLSearchParams({
               artist: metadata.artist || '',
               title: metadata.title,
