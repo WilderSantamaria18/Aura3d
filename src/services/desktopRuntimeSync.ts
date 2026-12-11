@@ -6,7 +6,6 @@
 
 import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 import { usePlayerStore } from '../stores/playerStore';
-import { audioEngine } from './audioEngine';
 import { youtubeAuthService } from './youtubeAuthService';
 
 let installed = false;
@@ -17,42 +16,10 @@ export function installDesktopRuntimeSync(): void {
   if (!api) return;
   installed = true;
 
-  // 1. Escuchar comandos globales del sistema (teclas multimedia / Tray / minibarra superior)
+  // 1. Escuchar comandos globales del sistema (teclas multimedia / Tray / Barra de tareas / Minibarra superior)
+  // Se delegan mediante evento al hook `useMediaSession` que tiene las acciones reales de YouTube, Local y Spotify.
   api.media.onCommand((cmd) => {
-    const st = usePlayerStore.getState();
-    if (cmd.startsWith('seek:')) {
-      const sec = Number(cmd.slice(5));
-      if (Number.isFinite(sec) && sec >= 0) {
-        if (st.currentTrack?.isIframePlayback) {
-          window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: sec } }));
-        } else {
-          audioEngine.seek(sec);
-        }
-        st.setCurrentTime(sec);
-      }
-      return;
-    }
-    if (cmd === 'play-pause') {
-      if (st.currentTrack?.isIframePlayback) {
-        st.togglePlay();
-      } else if (st.isPlaying) {
-        audioEngine.pause();
-        st.setIsPlaying(false);
-      } else {
-        void audioEngine.play().catch(() => undefined);
-        st.setIsPlaying(true);
-      }
-    } else if (cmd === 'next') {
-      st.nextTrack();
-    } else if (cmd === 'previous') {
-      st.previousTrack();
-    } else if (cmd === 'stop') {
-      audioEngine.pause();
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
-      }
-      st.setIsPlaying(false);
-    }
+    window.dispatchEvent(new CustomEvent('aura:desktop-media-command', { detail: cmd }));
   });
 
   // 2. Reportar cambios de pista, play/pause y progreso hacia Tray, Taskbar, Minibarra superior y Discord RPC

@@ -428,7 +428,7 @@ function showMiniIsland() {
       maximizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      focusable: false,
+      focusable: true, // Requerido en Windows 10/11 para que los clics en botones respondan siempre
       hasShadow: false,
       show: false,
       webPreferences: {
@@ -680,15 +680,25 @@ function setupAutoUpdater() {
     });
   });
 
-  // Comprobación discreta 8 s después del arranque en builds empaquetados
-  if (!IS_DEV) {
-    setTimeout(() => {
-      void autoUpdater.checkForUpdates().catch(() => {});
-    }, 8000);
-  }
+  // Comprobación automática 5 s después del arranque y cada 30 min (con fallback directo a GitHub Releases)
+  const runAutoCheck = () => {
+    if (isQuitting) return;
+    if (!autoUpdater || IS_DEV) {
+      void checkGithubReleaseFallback();
+      return;
+    }
+    void autoUpdater.checkForUpdates().catch(() => {
+      void checkGithubReleaseFallback();
+    });
+  };
+  setTimeout(runAutoCheck, 5000);
+  setInterval(runAutoCheck, 30 * 60 * 1000).unref?.();
 }
 
 function registerGlobalMediaKeys() {
+  // En Windows 10/11 dejar las teclas multimedia a Windows SMTC (MediaSession API) para que el SO
+  // muestre la tarjeta de "Escuchando ahora" y maneje auriculares/pantalla de bloqueo sin conflicto.
+  if (process.platform === 'win32') return;
   const bindings = [
     ['MediaPlayPause', 'play-pause'],
     ['MediaNextTrack', 'next'],
@@ -790,9 +800,6 @@ function createMainWindow() {
   mainWindow.on('show', () => {
     hideMiniIsland();
     sendToRenderer('aura:window-visibility', true);
-  });
-  mainWindow.on('focus', () => {
-    hideMiniIsland();
   });
 
   // Cierre real al pulsar X: libera 100 % la RAM sin dejar procesos ni servidor en segundo plano

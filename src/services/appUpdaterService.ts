@@ -97,6 +97,7 @@ class AppUpdaterService {
 
   private readonly listeners = new Set<() => void>();
   private desktopBound = false;
+  private autoCheckStarted = false;
 
   private emit(patch: Partial<UpdaterSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
@@ -189,25 +190,27 @@ class AppUpdaterService {
     }
   }
 
-  async checkForUpdates(): Promise<UpdaterSnapshot> {
+  /**
+   * Activa la detección automática periódica contra GitHub Releases (4 s tras arrancar y cada 30 min)
+   * para avisar en pantalla automáticamente cada vez que haya una nueva versión disponible.
+   */
+  startAutoCheck(): void {
+    if (this.autoCheckStarted || typeof window === 'undefined') return;
+    this.autoCheckStarted = true;
     this.bindDesktopEvents();
-    const api = getDesktopApi();
-    this.emit({ status: 'checking', errorMessage: null, currentVersion: getAppVersion() });
-
-    if (api) {
-      try {
-        await api.updater.check(this.snapshot.channel);
-      } catch (err) {
-        this.emit({
-          status: 'failed',
-          errorMessage: err instanceof Error ? err.message : 'Error consultando el actualizador.',
-          lastCheckedAt: Date.now(),
-        });
+    window.setTimeout(() => {
+      if (this.snapshot.status === 'idle') {
+        void this.checkForUpdates();
       }
-      return this.getSnapshot();
-    }
+    }, 4000);
+    window.setInterval(() => {
+      if (this.snapshot.status !== 'downloading' && this.snapshot.status !== 'ready_to_install') {
+        void this.checkForUpdates();
+      }
+    }, 30 * 60 * 1000);
+  }
 
-    // Modo Web / PWA: consulta directa a GitHub Releases (sin credenciales, 60 req/h)
+  private async checkGithubReleasesDirect(): Promise<UpdaterSnapshot> {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -261,10 +264,39 @@ class AppUpdaterService {
         status: 'failed',
         errorMessage:
           err instanceof Error ? err.message : 'No se pudo conectar con GitHub Releases.',
+        downloadUrl:
+          this.snapshot.downloadUrl ||
+          'https://github.com/WilderSantamaria18/Aura3d/releases/latest',
         lastCheckedAt: Date.now(),
       });
     }
     return this.getSnapshot();
+  }
+
+  async checkForUpdates(): Promise<UpdaterSnapshot> {
+    this.bindDesktopEvents();
+    const api = getDesktopApi();
+    this.emit({ status: 'checking', errorMessage: null, currentVersion: getAppVersion() });
+
+    if (api) {
+      try {
+        await api.updater.check(this.snapshot.channel);
+      } catch {
+        // Fallback inmediato a GitHub Releases si electron-updater falló
+        return this.checkGithubReleasesDirect();
+      }
+      // Si electron-updater no respondió en 3.5 s (o quedó en checking), verificar directo contra GitHub Releases
+      if (this.snapshot.status === 'checking') {
+        await new Promise((r) => setTimeout(r, 3500));
+        if (this.snapshot.status === 'checking') {
+          return this.checkGithubReleasesDirect();
+        }
+      }
+      return this.getSnapshot();
+    }
+
+    // Modo Web / PWA: consulta directa a GitHub Releases (sin credenciales, 60 req/h)
+    return this.checkGithubReleasesDirect();
   }
 
   async openManualDownload(): Promise<void> {

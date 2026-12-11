@@ -1410,16 +1410,20 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
       s.isProfileModalOpen ||
       s.isAdminModalOpen
   );
-  const isBlockedByAestheticOverlay = useAestheticStore(
-    (s) => s.isSpotifyHubOpen || s.isCollectionOpen || s.isCoverFlowOpen
-  );
+  const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
+  const isCollectionOpen = useAestheticStore((s) => s.isCollectionOpen);
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const isHeaderMenuOpen = useAestheticStore((s) => s.isHeaderMenuOpen);
-  // Solo Modo Cine (zIndex >= 80) permanece por encima de otros overlays; los slots embebidos
-  // (Letras / MiniPlayer) ceden limpiamente al abrir modales de pantalla completa (Catálogo, Colección, EQ).
+  // Solo Modo Cine (zIndex >= 80) y el propio Video dentro de Cover Flow (zIndex >= 72) permanecen
+  // visibles sobre Cover Flow; los slots embebidos (Letras / MiniPlayer) ceden limpiamente al abrir
+  // modales de pantalla completa (Catálogo, Colección, EQ).
   // El cajón lateral (isSidebarOpen) y los menús de HeaderBar NO ocultan el video: solo bajan z-index a 22
   // (por encima del marco negro z-20 pero por debajo de menús z-40/z-50) para evitar pantalla negra.
-  const isOccludedByOverlay = zIndex < 80 && (isBlockedByPlayerModal || isBlockedByAestheticOverlay);
-  const shouldYieldToMenu = zIndex < 80 && (isHeaderMenuOpen || isSidebarOpen);
+  const isOccludedByCoverFlow = zIndex < 72 && isCoverFlowOpen;
+  const isOccludedByOverlay =
+    zIndex < 80 &&
+    (isBlockedByPlayerModal || isSpotifyHubOpen || isCollectionOpen || isOccludedByCoverFlow);
+  const shouldYieldToMenu = zIndex < 72 && (isHeaderMenuOpen || isSidebarOpen);
   const effectiveZIndex = shouldYieldToMenu ? Math.min(zIndex, 22) : zIndex;
   const effectiveInteractive = shouldYieldToMenu ? false : interactive;
 

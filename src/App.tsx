@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { LandingMinimal } from './components/Landing/LandingMinimal';
 import { AutoThemeProvider } from './components/Theme/AutoThemeProvider';
 import { AutoModeToast } from './components/UI/AutoModeToast';
+import { UpdateAvailableToast } from './components/UI/UpdateAvailableToast';
 import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
@@ -554,6 +555,7 @@ export const App: React.FC = () => {
       <GlobalYouTubeController />
       <UniversalDropZone onFilesDropped={loadAudioFiles} />
       <AutoModeToast />
+      <UpdateAvailableToast />
 
       {hasStarted && (
         <Suspense fallback={null}>

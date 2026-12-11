@@ -1443,7 +1443,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                     interactive={!playlistMenuOpen && !playlistDrawerOpen}
                     className="w-full h-full"
                     borderRadius="20px"
-                    zIndex={playlistMenuOpen || playlistDrawerOpen ? 8 : 48}
+                    zIndex={playlistMenuOpen || playlistDrawerOpen ? 72 : 82}
                     cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
                   />
                 ) : hasNativeVideo && centeredItem.videoUrl ? (
