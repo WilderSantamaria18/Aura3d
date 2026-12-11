@@ -1172,23 +1172,25 @@ const SpotifyHubContent: React.FC = () => {
 
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Selector de Plataforma (YouTube | Spotify) + Secciones propias de esa plataforma */}
+            {/* Selector de Plataforma (solo se muestra si Spotify está conectado; por defecto 100 % YouTube) */}
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full">
-              <IOSSegmentedControl
-                options={HUB_PLATFORM_OPTIONS}
-                value={hubPlatform}
-                onChange={(nextPlatform) => {
-                  setHubPlatform(nextPlatform);
-                  setCenterIdx(0);
-                  setQuery('');
-                  if (nextPlatform === 'spotify' && (mode === 'charts' || mode === 'moods')) {
-                    setMode('albums');
-                  }
-                }}
-                layoutId="hub-platform-pill"
-                ariaLabel="Plataforma del catálogo"
-                className="ios-glass-chrome"
-              />
+              {isSpotifyConnected && (
+                <IOSSegmentedControl
+                  options={HUB_PLATFORM_OPTIONS}
+                  value={hubPlatform}
+                  onChange={(nextPlatform) => {
+                    setHubPlatform(nextPlatform);
+                    setCenterIdx(0);
+                    setQuery('');
+                    if (nextPlatform === 'spotify' && (mode === 'charts' || mode === 'moods')) {
+                      setMode('albums');
+                    }
+                  }}
+                  layoutId="hub-platform-pill"
+                  ariaLabel="Plataforma del catálogo"
+                  className="ios-glass-chrome"
+                />
+              )}
               <IOSSegmentedControl
                 options={modeOptions}
                 value={mode}

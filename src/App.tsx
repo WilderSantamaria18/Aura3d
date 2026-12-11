@@ -86,7 +86,7 @@ const AdminModal = safeLazy(() => import('./components/Admin/AdminModal'), 'Admi
 const PlaylistSidebar = safeLazy(() => import('./components/UI/PlaylistSidebar'), 'PlaylistSidebar');
 const LyricsOverlay = safeLazy(() => import('./components/Lyrics/LyricsOverlay'), 'LyricsOverlay');
 const KeyboardShortcutsModal = safeLazy(() => import('./components/UI/KeyboardShortcutsModal'), 'KeyboardShortcutsModal');
-const QuickstartStudioModal = safeLazy(() => import('./components/UI/QuickstartStudioModal'), 'QuickstartStudioModal');
+const AccountOnboardingModal = safeLazy(() => import('./components/UI/AccountOnboardingModal'), 'AccountOnboardingModal');
 const UserProfileModal = safeLazy(() => import('./components/UI/UserProfileModal'), 'UserProfileModal');
 const SystemRequirementsModal = safeLazy(() => import('./components/UI/SystemRequirementsModal'), 'SystemRequirementsModal');
 const UniversalCommandPalette = safeLazy(() => import('./components/UI/UniversalCommandPalette'), 'UniversalCommandPalette');
@@ -247,10 +247,30 @@ export const App: React.FC = () => {
   const showLanding = !hasStarted || !landingDismissed;
   const isTransitioning = usePlayerStore((s) => s.isTransitioning);
 
+  // La Landing Page solo se muestra una vez tras instalar; en aperturas posteriores entra directo a Auralis
+  const checkedLandingSeenRef = useRef(false);
+  useEffect(() => {
+    if (checkedLandingSeenRef.current) return;
+    checkedLandingSeenRef.current = true;
+    try {
+      if (localStorage.getItem('aura3d_landing_seen_v1') === '1' && !usePlayerStore.getState().hasStarted) {
+        usePlayerStore.getState().setHasStarted(true);
+        setLandingDismissed(true);
+      }
+    } catch {
+      /* ignorar */
+    }
+  }, []);
+
   useEffect(() => {
     document.body.classList.toggle('in-player', hasStarted);
     document.documentElement.classList.toggle('in-player', hasStarted);
     if (!hasStarted) return;
+    try {
+      localStorage.setItem('aura3d_landing_seen_v1', '1');
+    } catch {
+      /* ignorar */
+    }
     const timer = window.setTimeout(() => setLandingDismissed(true), 950);
     return () => clearTimeout(timer);
   }, [hasStarted]);
@@ -533,7 +553,7 @@ export const App: React.FC = () => {
       {/* Utilidades de Estudio */}
       <Suspense fallback={null}>
         <KeyboardShortcutsModal />
-        <QuickstartStudioModal />
+        <AccountOnboardingModal />
         <UserProfileModal />
         <SystemRequirementsModal
           isOpen={isSysReqModalOpen}

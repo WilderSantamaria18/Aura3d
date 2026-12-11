@@ -147,7 +147,8 @@ export const PlaylistSidebar: React.FC = () => {
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const [spotifySection, setSpotifySection] = useState<'queue' | 'recent'>('queue');
-  const showSpotifyQueue = activeMusicPlatform === 'spotify';
+  // Ocultar Spotify hasta que el usuario haya conectado su cuenta
+  const showSpotifyQueue = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
   const youtubeQueue = useMemo(() => {
     const raw = activeMusicPlatform === 'youtube' ? queue : youtubeSession.queue;
@@ -795,7 +796,8 @@ export const PlaylistSidebar: React.FC = () => {
                       </div>
                     </motion.div>
                   )}
-                  {/* Selector de plataforma estrictamente separado: YouTube vs Spotify */}
+                  {/* Selector de plataforma: solo aparece cuando Spotify está conectado */}
+                  {isSpotifyConnected && (
                   <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2 relative z-10">
                       <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
@@ -887,6 +889,7 @@ export const PlaylistSidebar: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  )}
 
                   {/* Estado de Spotify no conectado dentro de la pestaña Spotify */}
                   {showSpotifyQueue && !isSpotifyConnected && (

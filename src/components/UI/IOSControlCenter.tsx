@@ -9,6 +9,7 @@ import {
   Film,
   Gauge,
   Image,
+  Info,
   Keyboard,
   LayoutTemplate,
   Maximize,
@@ -20,6 +21,7 @@ import {
   Sparkles,
   Speaker,
   Trash2,
+  UserRound,
   Wifi,
   Zap,
 } from 'lucide-react';
@@ -43,6 +45,7 @@ import { ambientLightsService } from '../../services/ambientLightsService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
 import { appUpdaterService } from '../../services/appUpdaterService';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
+import { openAccountConnectModal } from './AccountOnboardingModal';
 import {
   clearAppCache,
   formatBytes,
@@ -1009,6 +1012,36 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-semibold text-white truncate">Modo Galería</div>
                       <div className="text-[10px] text-white/48 truncate">Ocultar UI</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      openAccountConnectModal();
+                    }}
+                    className="rounded-2xl ios-glass-tile ios-press p-2.5 flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <UserRound className="w-4 h-4 text-white/80 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold text-white truncate">Conectar cuenta</div>
+                      <div className="text-[10px] text-white/48 truncate">YouTube / Spotify</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      usePlayerStore.getState().setHasStarted(false);
+                    }}
+                    className="rounded-2xl ios-glass-tile ios-press p-2.5 flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <Info className="w-4 h-4 text-white/80 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold text-white truncate">Info de Auralis</div>
+                      <div className="text-[10px] text-white/48 truncate">Ver presentación</div>
                     </div>
                   </button>
                 </div>
