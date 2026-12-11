@@ -235,12 +235,20 @@ export const infiniteRadioService = {
 
       const radioQueue: Track[] = [normalizedSeed, ...uniqueMix];
 
-      latest.setPlatformSessionQueue('youtube', radioQueue, 0);
+      // Desactivar aleatorio al iniciar un Mix curado para que «Siguiente» respete el orden exacto de la cola
       usePlayerStore.setState({
         activeMusicPlatform: 'youtube',
         currentTrack: normalizedSeed,
         queue: radioQueue,
         queueIndex: 0,
+        youtubeSession: {
+          queue: radioQueue,
+          queueIndex: 0,
+          currentTrack: normalizedSeed,
+        },
+        isShuffled: false,
+        shuffleMode: 'off',
+        shuffleHistory: [],
         isInfiniteRadioActive: true,
         playbackStatus: 'playing',
         playbackMessage: `Radio Mix · ${uniqueMix.length} pistas en cola`,

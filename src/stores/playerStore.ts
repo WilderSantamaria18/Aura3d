@@ -907,7 +907,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((state) => {
       const pure = filterQueueForPlatform(tracks, platform);
       const currentSnap = platform === 'spotify' ? state.spotifySession : state.youtubeSession;
-      const requestedIndex = queueIndex !== undefined ? queueIndex : currentSnap.queueIndex;
+      const baseIndex = state.activeMusicPlatform === platform ? state.queueIndex : currentSnap.queueIndex;
+      const requestedIndex = queueIndex !== undefined ? queueIndex : baseIndex;
       const safeIndex =
         pure.length > 0 ? Math.min(Math.max(0, requestedIndex), pure.length - 1) : 0;
       const nextSnap: PlatformSession = {
@@ -1185,7 +1186,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   nextTrack: () => {
-    const { queue, queueIndex, repeatMode, isShuffled, autoMode, baseColorHue } = get();
+    const {
+      queue,
+      queueIndex,
+      currentTrack,
+      activeMusicPlatform,
+      repeatMode,
+      isShuffled,
+      autoMode,
+      baseColorHue,
+    } = get();
     if (queue.length === 0) return null;
 
     // Deduplicate rapid onEnded calls or dual-hook listeners (< 250ms interval)
@@ -1194,6 +1204,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return queue[queueIndex] || null;
     }
     lastNextTrackTimestamp = now;
+
+    // Garantizar que el índice de partida coincide con la pista realmente activa
+    let effectiveIndex = queueIndex;
+    if (
+      currentTrack &&
+      (effectiveIndex < 0 ||
+        effectiveIndex >= queue.length ||
+        queue[effectiveIndex]?.id !== currentTrack.id)
+    ) {
+      const matched = queue.findIndex(
+        (t) =>
+          t.id === currentTrack.id ||
+          (Boolean(currentTrack.youtubeId) &&
+            (t.youtubeId === currentTrack.youtubeId || t.id === `yt_${currentTrack.youtubeId}`))
+      );
+      if (matched >= 0) effectiveIndex = matched;
+    }
 
     if (autoMode) {
       const nextHue = (baseColorHue + 60) % 360;
@@ -1209,19 +1236,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     if (repeatMode === 'one') {
-      return queue[queueIndex];
+      return queue[effectiveIndex];
     }
 
     const { shuffleHistory } = get();
-    let nextIndex = queueIndex + 1;
+    let nextIndex = effectiveIndex + 1;
     if (isShuffled && queue.length > 1) {
       // Evitar repetir la pista actual y priorizar canciones no tocadas recientemente
       const pool = queue
         .map((_, i) => i)
-        .filter((i) => i !== queueIndex && !shuffleHistory.slice(-Math.min(5, queue.length - 1)).includes(i));
-      const validPool = pool.length > 0 ? pool : queue.map((_, i) => i).filter((i) => i !== queueIndex);
+        .filter((i) => i !== effectiveIndex && !shuffleHistory.slice(-Math.min(5, queue.length - 1)).includes(i));
+      const validPool = pool.length > 0 ? pool : queue.map((_, i) => i).filter((i) => i !== effectiveIndex);
       nextIndex = validPool[Math.floor(Math.random() * validPool.length)];
-      set({ shuffleHistory: [...shuffleHistory, queueIndex] });
+      set({ shuffleHistory: [...shuffleHistory, effectiveIndex] });
     } else if (nextIndex >= queue.length) {
       if (repeatMode === 'all') {
         nextIndex = 0;
@@ -1231,7 +1258,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     const next = queue[nextIndex];
-    set({ currentTrack: next, queueIndex: nextIndex, lyricsOffset: getSavedLyricsOffset(next?.id) });
+    const snap = buildSessionSnapshot(queue, nextIndex, next, activeMusicPlatform);
+    set({
+      currentTrack: next,
+      queueIndex: nextIndex,
+      lyricsOffset: getSavedLyricsOffset(next?.id),
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
     return next;
   },
 
@@ -1272,7 +1305,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     const prev = queue[prevIndex];
-    set({ currentTrack: prev, queueIndex: prevIndex, lyricsOffset: getSavedLyricsOffset(prev?.id) });
+    const { activeMusicPlatform } = get();
+    const snap = buildSessionSnapshot(queue, prevIndex, prev, activeMusicPlatform);
+    set({
+      currentTrack: prev,
+      queueIndex: prevIndex,
+      lyricsOffset: getSavedLyricsOffset(prev?.id),
+      ...(activeMusicPlatform === 'spotify' ? { spotifySession: snap } : { youtubeSession: snap }),
+    });
     return prev;
   },
 

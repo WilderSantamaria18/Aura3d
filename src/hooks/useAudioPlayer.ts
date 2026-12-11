@@ -640,12 +640,19 @@ export const useAudioPlayerActions = () => {
       audioEngine.crossfade(state.crossfadeDuration || 2);
     }
 
-    if (autoMix.enabled && autoMix.harmonicOrder && state.queue.length > state.queueIndex + 2) {
-      const bestIdx = autoMixService.pickBestNextIndex(state.queue, state.queueIndex);
-      if (bestIdx > state.queueIndex && bestIdx < state.queue.length) {
+    // Respetar siempre la pista visible como «Siguiente» (queueIndex + 1):
+    // nunca reordenar la siguiente pista inmediata durante un Radio Mix ni al pulsar Siguiente.
+    if (
+      autoMix.enabled &&
+      autoMix.harmonicOrder &&
+      !state.isInfiniteRadioActive &&
+      state.queue.length > state.queueIndex + 3
+    ) {
+      const bestIdx = autoMixService.pickBestNextIndex(state.queue, state.queueIndex + 1);
+      if (bestIdx > state.queueIndex + 1 && bestIdx < state.queue.length) {
         const reordered = [...state.queue];
         const [picked] = reordered.splice(bestIdx, 1);
-        reordered.splice(state.queueIndex + 1, 0, picked);
+        reordered.splice(state.queueIndex + 2, 0, picked);
         usePlayerStore.setState({ queue: reordered });
       }
     }
@@ -677,7 +684,7 @@ export const useAudioPlayerActions = () => {
                 (t) => !existingIds.has(t.id) && !(t.youtubeId && existingIds.has(t.youtubeId))
               );
               if (fresh.length > 0) {
-                latest.setPlatformSessionQueue('youtube', [...currentQ, ...fresh]);
+                latest.setPlatformSessionQueue('youtube', [...currentQ, ...fresh], latest.queueIndex);
               }
             }
           })
