@@ -99,10 +99,15 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
   iconSizeClass = 'w-5 h-5',
 }) => {
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  const resolvedYoutubeId =
+    youtubeId || (trackKey?.startsWith('yt_') ? trackKey.replace(/^yt_/, '') : undefined);
   const effectiveCover =
     failedKey === `${trackKey}:${coverUrl || ''}`
       ? ''
-      : coverUrl || (youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : '');
+      : coverUrl ||
+        (resolvedYoutubeId && resolvedYoutubeId.length === 11
+          ? `https://i.ytimg.com/vi/${resolvedYoutubeId}/hqdefault.jpg`
+          : '');
   const { globalVinyl, globalTonearm, globalCoverAnim } = useAestheticStore(
     useShallow((s) => ({
       globalVinyl: s.liquifyVinylMode,
@@ -183,7 +188,7 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
                 decoding="async"
                 onError={(e) => {
                   const img = e.currentTarget;
-                  const fallback = getFallbackCoverUrl(img.src, youtubeId);
+                  const fallback = getFallbackCoverUrl(img.src, resolvedYoutubeId);
                   if (fallback && img.dataset.fallbackApplied !== fallback) {
                     img.dataset.fallbackApplied = fallback;
                     img.src = fallback;

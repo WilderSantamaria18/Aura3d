@@ -1068,7 +1068,17 @@ export const RainbowBlobVisualizer: React.FC = () => {
                     : ''
             }`}
           >
-            <LogoDisc src={activeImage} size={discSize} appearance={activeLogo.appearance} />
+            <LogoDisc
+              src={activeImage}
+              youtubeId={
+                activeLogo.track?.youtubeId ||
+                (activeLogo.track?.id?.startsWith('yt_')
+                  ? activeLogo.track.id.replace(/^yt_/, '')
+                  : undefined)
+              }
+              size={discSize}
+              appearance={activeLogo.appearance}
+            />
 
             {/* Reflejo óptico superior sutil (lente de zafiro) */}
             <div
@@ -1325,11 +1335,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
         </div>
       </div>
 
-      {/* Selector discreto Liquid Glass en esquina inferior derecha (fuera del centro, se oculta con la UI/panel) */}
+      {/* Selector discreto Liquid Glass en esquina inferior izquierda en desktop (sin solapar Siguiente canción) */}
       {!hideShapePicker && (
         <div
           ref={shapePickerRef}
-          className="fixed bottom-[114px] sm:bottom-6 right-3 sm:right-5 z-30 flex flex-col items-end pointer-events-auto"
+          className="fixed bottom-[114px] sm:bottom-6 right-3 sm:right-auto sm:left-5 z-30 flex flex-col items-end sm:items-start pointer-events-auto"
         >
           <AnimatePresence>
             {isShapeMenuOpen && (

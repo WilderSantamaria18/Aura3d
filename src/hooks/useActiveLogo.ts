@@ -33,11 +33,21 @@ export function useActiveLogo(): ActiveLogo {
   const key = trackLogoKey(track);
   const override = useTrackLogoStore((s) => (key ? s.overrides[key] : undefined));
 
+  const ytVid =
+    track?.youtubeId ||
+    (track?.id?.startsWith('yt_') ? track.id.replace(/^yt_/, '') : '');
+  const resolvedCover =
+    override?.src ||
+    track?.coverUrl ||
+    (ytVid && ytVid.length === 11 ? `https://i.ytimg.com/vi/${ytVid}/hqdefault.jpg` : null) ||
+    fallbackSrc ||
+    null;
+
   return {
     track,
     key,
     streaming: isStreamingTrack(track),
-    src: override?.src || track?.coverUrl || fallbackSrc || null,
+    src: resolvedCover,
     appearance: override?.appearance || globalAppearance || DEFAULT_LOGO_APPEARANCE,
     hasTrackImage: !!override?.src,
     hasTrackAppearance: !!override?.appearance,

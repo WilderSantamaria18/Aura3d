@@ -1,9 +1,11 @@
 import React from 'react';
 import type { LogoAppearance } from '../../types/audio';
 import { logoFilter, tintColor } from '../../utils/logoAppearance';
+import { getFallbackCoverUrl } from '../../utils/coverUrlUpgrade';
 
 interface LogoDiscProps {
   src: string;
+  youtubeId?: string | null;
   /** Diámetro en px */
   size: number;
   appearance: LogoAppearance;
@@ -24,6 +26,7 @@ interface LogoDiscProps {
  */
 export const LogoDisc: React.FC<LogoDiscProps> = ({
   src,
+  youtubeId,
   size,
   appearance,
   className = '',
@@ -47,11 +50,21 @@ export const LogoDisc: React.FC<LogoDiscProps> = ({
         ...style,
       }}
     >
-      {/* 1. Imagen base de carátula con encuadre, zoom y filtros */}
+      {/* 1. Imagen base de carátula con encuadre, zoom, no-referrer y fallback automático */}
       <img
+        key={src}
         src={src}
         alt="Carátula / Logo"
+        referrerPolicy="no-referrer"
         draggable={false}
+        onError={(e) => {
+          const img = e.currentTarget;
+          const fallback = getFallbackCoverUrl(img.src, youtubeId);
+          if (fallback && img.dataset.fallbackApplied !== fallback) {
+            img.dataset.fallbackApplied = fallback;
+            img.src = fallback;
+          }
+        }}
         className="absolute inset-0 w-full h-full object-cover select-none max-w-none pointer-events-none"
         style={{
           transform: `translate(${appearance.panX * size}px, ${appearance.panY * size}px) rotate(${appearance.rotation}deg) scale(${appearance.zoom})`,
