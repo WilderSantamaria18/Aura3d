@@ -31,7 +31,6 @@ import {
 } from '../../utils/kickSpring';
 import {
   DEFAULT_VOID_EFFECT,
-  RAINBOW_VOID_EFFECTS,
   isVoidEffectId,
   migrateVoidEffectId,
   resolveVoidFx,
@@ -56,20 +55,45 @@ import {
 import type { Shockwave, CrystalShard, ApexTrail } from './effects';
 import { useShallow } from 'zustand/react/shallow';
 
-// Formas curadas Liquid Glass para el Void (sin efectos genéricos tipo arcade)
-const CURATED_VOID_FORM_IDS = ['fractal', 'wave', 'spectrum', 'crystal'] as const;
-const CURATED_VOID_FORMS = CURATED_VOID_FORM_IDS.map((id) => {
-  const found = RAINBOW_VOID_EFFECTS.find((fx) => fx.id === id);
-  if (id === 'fractal') {
-    return {
-      id: 'fractal' as const,
-      name: 'Mandala',
-      tag: 'GIRO PURO',
-      desc: 'Geometría orbital limpia en rotación continua con luz ambiental de la portada.',
-    };
-  }
-  return found || RAINBOW_VOID_EFFECTS[0];
-});
+// 6 formas curadas estilo Apple Music / Liquid Glass para el Void
+const CURATED_VOID_FORMS = [
+  {
+    id: 'fractal' as const,
+    name: 'Mandala',
+    tag: 'Giro Puro',
+    desc: 'Geometría orbital sedosa en rotación continua con luz ambiental de la portada.',
+  },
+  {
+    id: 'wave' as const,
+    name: 'Marea Apple',
+    tag: 'Seda Líquida',
+    desc: 'Ondas fluidas estilo Apple Music que respiran suavemente con graves y medios.',
+  },
+  {
+    id: 'spectrum' as const,
+    name: 'Halo Espectral',
+    tag: 'Pulso Armónico',
+    desc: 'Membrana acústica satinada con picos luminosos alrededor de la portada.',
+  },
+  {
+    id: 'geometry' as const,
+    name: 'Órbita Espacial',
+    tag: 'Anillos visionOS',
+    desc: 'Anillos geométricos concéntricos y prismas cromáticos en rotación serena.',
+  },
+  {
+    id: 'particles' as const,
+    name: 'Bruma Estelar',
+    tag: 'Polvo de Luz',
+    desc: 'Corrientes luminosas de micro-partículas que orbitan alrededor del disco.',
+  },
+  {
+    id: 'radar' as const,
+    name: 'Ondas de Cristal',
+    tag: 'Eco Ambiental',
+    desc: 'Anillos de refracción concéntricos que se expanden con cada pulso de bajo.',
+  },
+] as const;
 const LOGO_PRESETS = [
   { id: 'ghost', name: 'Fantasma Minimal', icon: Ghost },
   { id: 'pulsar', name: 'Onda Pulsar', icon: Radio },
@@ -1103,17 +1127,22 @@ export const RainbowBlobVisualizer: React.FC = () => {
           : 'radial-gradient(circle at 50% 48%, rgba(5, 7, 13, 0.78) 0%, rgba(2, 4, 8, 0.94) 100%)',
       }}
     >
-      {/* Luz ambiental reactiva a la portada y al ritmo de la música */}
+      {/* Malla cromática viva estilo Apple Music (3 lóbulos de luz derivados de la portada) */}
       {!hasAtmosphereActive && !isSunset && (
         <div
           ref={ambientBgRef}
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none transition-[background] duration-700 ease-out"
-          style={{
-            opacity: 0.45,
-            background: `radial-gradient(circle at ${containerPosX}% ${containerPosY}%, ${activeVoidPrimary}38 0%, ${activeVoidSecondary}22 34%, transparent 72%)`,
-          }}
-        />
+          className="absolute inset-0 pointer-events-none overflow-hidden transition-[background] duration-700 ease-out"
+          style={{ opacity: 0.55 }}
+        >
+          <div
+            className="absolute -inset-[18%] transition-[background] duration-1000 ease-out animate-[spin_56s_linear_infinite]"
+            style={{
+              background: `radial-gradient(circle at 32% 38%, ${activeVoidPrimary}48 0%, transparent 52%), radial-gradient(circle at 68% 62%, ${activeVoidSecondary}42 0%, transparent 54%), radial-gradient(circle at 50% 48%, ${activeVoidPrimary}24 0%, transparent 64%)`,
+              filter: 'blur(68px) saturate(135%)',
+            }}
+          />
+        </div>
       )}
       {/* Contenedor Principal Circular (Z-Index: 10) */}
       <div
@@ -1134,12 +1163,12 @@ export const RainbowBlobVisualizer: React.FC = () => {
           style={{ width: `${Math.round(700 * scaleU)}px`, height: `${Math.round(700 * scaleU)}px` }}
         />
 
-        {/* Dynamic Canvas for 3D Shapes & Wave Effects in Rainbow Void */}
+        {/* Dynamic Canvas for Void Geometries — ubicado detrás del disco de zafiro (z-[5]) para mantener la portada 100% limpia */}
         <canvas
           id="rainbow-void-canvas"
           data-visualizer="true"
           ref={canvasRef}
-          className="absolute pointer-events-none -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 z-20"
+          className="absolute pointer-events-none -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 z-[5]"
           style={{ width: `${Math.round(700 * scaleU)}px`, height: `${Math.round(700 * scaleU)}px` }}
         />
 
@@ -1224,11 +1253,11 @@ export const RainbowBlobVisualizer: React.FC = () => {
                 transition={{ duration: 0.18, ease: IOS_EASE.out }}
                 role="listbox"
                 aria-label="Formas del visualizador Void"
-                className="mb-2.5 w-[min(90vw,320px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.12] shadow-2xl"
+                className="mb-2.5 w-[min(92vw,360px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.12] shadow-2xl"
               >
                 <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-white/[0.08]">
                   <span className="font-aesthetic text-xs font-semibold text-white">
-                    Geometría del Void
+                    Estilo del Void · Apple Music
                   </span>
                   <span className="font-mono text-[10px] text-white/48">
                     Tecla W

@@ -137,26 +137,27 @@ function drawBoom(f: VoidFxFrame, state: VoidFxState) {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
-   3 · MÁNDALA SAGRADA — anillos de pétalos, cada uno escucha una banda
+   3 · MÁNDALA SAGRADA — anillos de pétalos sedosos estilo Liquid Glass
    ────────────────────────────────────────────────────────────────────────── */
 function drawMandala(f: VoidFxFrame, rings: number): Tip[] {
-  const { ctx, cx, cy, r, t } = f;
+  const { ctx, cx, cy, r, t, u } = f;
   const tips: Tip[] = [];
   ctx.save();
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   for (let k = 0; k < rings; k++) {
     const petals = 6 + k * 2;
     const q = k / Math.max(1, rings - 1);
     const band = q < 0.25 ? f.bass : q < 0.55 ? f.bass * 0.5 + f.mids * 0.5 : q < 0.8 ? f.mids : f.treble * 0.6 + f.mids * 0.4;
-    const radius = r * (1.3 + k * 0.32 * f.fx.reach) * (1 + f.kickStrength * 0.12);
-    const amp = r * (0.07 + drive(f, band) * 0.26);
-    const spin = t * (0.35 - k * 0.05) * (k % 2 === 0 ? 1 : -1) + ((f.angleDeg * Math.PI) / 180) * 0.02;
+    const radius = r * (1.22 + k * 0.26 * f.fx.reach) * (1 + f.kickStrength * 0.06);
+    const amp = r * (0.055 + drive(f, band) * 0.17);
+    const spin = t * (0.28 - k * 0.04) * (k % 2 === 0 ? 1 : -1) + ((f.angleDeg * Math.PI) / 180) * 0.015;
     const steps = 160;
 
     ctx.beginPath();
     for (let p = 0; p <= steps; p++) {
       const th = (p / steps) * TAU;
-      const rr = radius + Math.cos(th * petals + spin * 3) * amp;
+      const rr = radius + Math.cos(th * petals + spin * 2.4) * amp;
       const x = cx + Math.cos(th) * rr;
       const y = cy + Math.sin(th) * rr;
       if (p === 0) ctx.moveTo(x, y);
@@ -165,10 +166,19 @@ function drawMandala(f: VoidFxFrame, rings: number): Tip[] {
     }
     ctx.closePath();
     const col = colAt(f, q);
-    ctx.strokeStyle = rgba(col, 0.92 - k * 0.1);
-    ctx.lineWidth = line(f, k === 0 ? 1.4 : 1.1);
-    ctx.shadowColor = rgba(col, 1);
-    ctx.shadowBlur = blur(f, Math.max(4, r * 0.05));
+    const baseAlpha = Math.max(0.24, 0.78 - k * 0.11);
+
+    // Pasada 1: velo suave translúcido (sin shadowBlur pesado)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = rgba(col, baseAlpha * 0.24);
+    ctx.lineWidth = Math.max(3.2 * u, line(f, k === 0 ? 4.2 : 3.2));
+    ctx.shadowBlur = 0;
+    ctx.stroke();
+
+    // Pasada 2: filamento óptico nítido con reflejo cristalino
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = rgba(mixRGB(col, [255, 255, 255], 0.34), baseAlpha);
+    ctx.lineWidth = line(f, k === 0 ? 1.35 : 1.0);
     ctx.stroke();
   }
   ctx.restore();

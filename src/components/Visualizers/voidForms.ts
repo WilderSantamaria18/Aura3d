@@ -223,10 +223,9 @@ const spectrum: FormDrawer = (f, state, e) => {
   ctx.fill();
   ctx.restore();
 
-  // ── CAPA 2: Estrías de Tensión Elástica (Filamentos de la membrana) ──
-  // En reposo/silencio quedan integradas de manera sutil; activas muestran tensión acústica
-  const strutW = Math.max(0.8 * u, ((TAU * base) / n) * 0.3);
-  const strutPresence = f.active ? 0.35 + f.bass * 0.45 + e.pop * 0.3 : 0.08;
+  // ── CAPA 2: Filamentos de luz ambiental ultrasutiles (estética Apple Music, sin púas agresivas) ──
+  const strutW = Math.max(0.65 * u, ((TAU * base) / n) * 0.18);
+  const strutPresence = f.active ? 0.12 + f.bass * 0.16 + e.pop * 0.1 : 0.04;
   for (let g = 0; g < COLOR_BUCKETS; g++) {
     const lo = Math.floor((g * half) / COLOR_BUCKETS);
     const hi = Math.floor(((g + 1) * half) / COLOR_BUCKETS);
@@ -248,7 +247,7 @@ const spectrum: FormDrawer = (f, state, e) => {
       ctx.lineTo(CR_X1[i], CR_Y1[i]);
     }
     const bucketEnergy = (bars.lvl[Math.floor((lo + hi) * 0.5)] ?? 0.3) * 0.5 + 0.5;
-    strokeGlow(f, colAt(f, (g + 0.5) / COLOR_BUCKETS), 0.38 * bucketEnergy * strutPresence, strutW, 1.8);
+    strokeGlow(f, colAt(f, (g + 0.5) / COLOR_BUCKETS), 0.24 * bucketEnergy * strutPresence, strutW, 1.4);
   }
 
   // Anillo de base bioluminiscente
@@ -411,17 +410,17 @@ const wave: FormDrawer = (f, state, e) => {
   for (let p = 0; p <= steps; p++) {
     const th = (p / steps) * TAU;
 
-    // Campo W1: Marea centrífuga de graves (modos azimutales m = 3 y 5)
-    const w1 = Math.cos(3 * th - t * 2.4 + spin) * 0.58 + Math.cos(5 * th - t * 3.2) * 0.36;
+    // Campo W1: Marea orgánica sedosa de graves (modos suaves m = 2 y 3, sin picos bruscos)
+    const w1 = Math.cos(2 * th - t * 1.45 + spin) * 0.62 + Math.cos(3 * th - t * 2.05) * 0.38;
 
-    // Campo W2: Propagación transversal de medios (modos m = 4 y 7 en sentido opuesto)
-    const w2 = Math.sin(4 * th + t * 2.8 - spin * 1.4) * 0.52 + Math.cos(7 * th + t * 4.1) * 0.38;
+    // Campo W2: Cinta transversal de medios (modos suaves m = 3 y 4 en contracorriente)
+    const w2 = Math.sin(3 * th + t * 1.7 - spin * 1.1) * 0.54 + Math.cos(4 * th + t * 2.4) * 0.32;
 
-    // Campo W3: Micro-refracciones capilares de agudos (alta frecuencia m = 13)
-    const w3 = Math.cos(13 * th - t * 7.5 + spin * 2) * 0.22;
+    // Campo W3: Brillo capilar sutil de agudos (m = 6 suave en lugar de sierra)
+    const w3 = Math.cos(6 * th - t * 3.4 + spin * 1.4) * 0.14;
 
-    // Patrón de interferencia acústica
-    const interference = w1 * bassDrive + w2 * midsDrive + w3 * trebleDrive;
+    // Patrón de interferencia acústica sedoso estilo Apple Music
+    const interference = w1 * bassDrive * 0.72 + w2 * midsDrive * 0.65 + w3 * trebleDrive * 0.55;
     const caustic = Math.max(0, interference + 0.3);
     LR_CAUSTIC[p] = caustic;
 
@@ -430,19 +429,19 @@ const wave: FormDrawer = (f, state, e) => {
       maxP = p;
     }
 
-    // Frente de choque acústico del kick: distorsión radial
+    // Expansión radial elástica limpia del kick (sin dientes de sierra)
     const kickBump = kickTravel > 0.02
-      ? Math.exp(-Math.pow((th % (Math.PI / 2)) - kickPhase * 0.5, 2) * 12) * kickTravel * r * 0.25
+      ? (0.5 + 0.5 * Math.cos(2 * th - kickPhase * Math.PI)) * kickTravel * r * 0.14
       : 0;
 
-    // Frente cáustico exterior 1 (crestas primarias de interferencia)
-    const r1 = Math.max(base + gap * 0.5, base + gap + reachScale * (0.35 + interference * 0.62) + e.pop * r * 0.08 + kickBump);
+    // Frente cáustico exterior 1 (cinta primaria sedosa)
+    const r1 = Math.max(base + gap * 0.5, base + gap + reachScale * (0.30 + interference * 0.52) + e.pop * r * 0.06 + kickBump);
     LR_X1[p] = cx + Math.cos(th) * r1;
     LR_Y1[p] = cy + Math.sin(th) * r1;
 
-    // Frente cáustico intermedio 2 (resonancia con desfase armónico)
-    const inter2 = w1 * 0.55 - w2 * 0.65 + w3 * 0.4;
-    const r2 = Math.max(base + gap * 0.3, base + gap + reachScale * (0.18 + inter2 * 0.45) + e.pop * r * 0.04);
+    // Frente cáustico intermedio 2 (segunda cinta fluida en armonía)
+    const inter2 = w1 * 0.48 - w2 * 0.55 + w3 * 0.3;
+    const r2 = Math.max(base + gap * 0.3, base + gap + reachScale * (0.16 + inter2 * 0.38) + e.pop * r * 0.035);
     LR_X2[p] = cx + Math.cos(th) * r2;
     LR_Y2[p] = cy + Math.sin(th) * r2;
   }
