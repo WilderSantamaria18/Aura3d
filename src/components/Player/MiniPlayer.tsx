@@ -45,6 +45,7 @@ export const MiniPlayer: React.FC = () => {
     playbackMessage,
     audioError,
     setQueue,
+    activeMusicPlatform,
   } = usePlayerStore(
     useShallow((s) => ({
       isMiniPlayerOpen: s.isMiniPlayerOpen,
@@ -58,6 +59,7 @@ export const MiniPlayer: React.FC = () => {
       playbackMessage: s.playbackMessage,
       audioError: s.audioError,
       setQueue: s.setQueue,
+      activeMusicPlatform: s.activeMusicPlatform,
     }))
   );
 
@@ -76,7 +78,14 @@ export const MiniPlayer: React.FC = () => {
     connectSpotify,
   } = useSpotifyPlayer();
 
-  const [searchSource, setSearchSource] = useState<'youtube' | 'spotify' | 'lyrics'>('youtube');
+  const primarySearchPlatform: 'youtube' | 'spotify' =
+    activeMusicPlatform === 'spotify' && isSpotifyConnected ? 'spotify' : 'youtube';
+  const [searchSource, setSearchSource] = useState<'youtube' | 'spotify' | 'lyrics'>(primarySearchPlatform);
+
+  // Sincronizar automáticamente el buscador al servicio activo (sin mezclar YouTube y Spotify)
+  useEffect(() => {
+    setSearchSource((prev) => (prev === 'lyrics' ? 'lyrics' : primarySearchPlatform));
+  }, [primarySearchPlatform]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<'video' | 'playlist'>('video');
   const [recentSearches, setRecentSearches] = useState<string[]>(() => searchHistoryService.getAll());
@@ -475,29 +484,32 @@ export const MiniPlayer: React.FC = () => {
               </div>
             </div>
 
-            {/* Selector de fuente (YouTube / Spotify / Por letra) + Buscador */}
+            {/* Selector de fuente coherente con el servicio activo (YouTube o Spotify + Por letra) */}
             <div className="px-4 pt-3 pb-2.5 flex flex-col gap-2.5 shrink-0">
-              <div className="grid grid-cols-3 gap-1 p-1 liquify-segment-track rounded-full">
-                <button
-                  type="button"
-                  onClick={() => setSearchSource('youtube')}
-                  className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                    searchSource === 'youtube' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  <YouTubeIcon className="w-3 h-3" />
-                  <span>YouTube</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchSource('spotify')}
-                  className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                    searchSource === 'spotify' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
-                  <span>Spotify</span>
-                </button>
+              <div className="grid grid-cols-2 gap-1 p-1 liquify-segment-track rounded-full">
+                {primarySearchPlatform === 'youtube' ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchSource('youtube')}
+                    className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      searchSource === 'youtube' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    <YouTubeIcon className="w-3 h-3" />
+                    <span>YouTube</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSearchSource('spotify')}
+                    className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      searchSource === 'spotify' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                    <span>Spotify</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSearchSource('lyrics')}

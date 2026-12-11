@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import { IOSControlCenter } from './IOSControlCenter';
+import { triggerPlatformSwitch } from './PlatformSwitchOverlay';
 import {
   AlignLeft,
   ListMusic,
@@ -80,6 +81,7 @@ export const HeaderBar: React.FC = React.memo(() => {
     setMiniPlayerOpen,
     queue,
     isSpotifyConnected,
+    activeMusicPlatform,
     isBlobPanelOpen,
     setBlobPanelOpen,
   } = usePlayerStore(
@@ -96,6 +98,7 @@ export const HeaderBar: React.FC = React.memo(() => {
       setMiniPlayerOpen: s.setMiniPlayerOpen,
       queue: s.queue,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       isBlobPanelOpen: s.isBlobPanelOpen,
       setBlobPanelOpen: s.setBlobPanelOpen,
     }))
@@ -339,8 +342,56 @@ export const HeaderBar: React.FC = React.memo(() => {
               )}
             </button>
 
-            {/* Botón independiente AI DJ (exclusivo cuentas Spotify Premium, fuera de la Biblioteca) */}
-            {isSpotifyConnected && isSpotifyPremium && (
+            {/* Botón dedicado de Cambio de Servicio (Spotify ↔ YouTube) con transición auténtica */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMenu(null);
+                if (activeMusicPlatform === 'youtube') {
+                  if (isSpotifyConnected) {
+                    triggerPlatformSwitch('spotify');
+                  } else {
+                    void connectSpotify();
+                  }
+                } else {
+                  triggerPlatformSwitch('youtube');
+                }
+              }}
+              aria-label={
+                activeMusicPlatform === 'youtube'
+                  ? isSpotifyConnected
+                    ? 'Cambiar al entorno de Spotify'
+                    : 'Conectar y cambiar a Spotify'
+                  : 'Cambiar al entorno de YouTube'
+              }
+              title={
+                activeMusicPlatform === 'youtube'
+                  ? isSpotifyConnected
+                    ? 'Cambiar a Spotify'
+                    : 'Conectar cuenta de Spotify'
+                  : 'Cambiar a YouTube'
+              }
+              className="h-8 px-2.5 sm:px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[12px] font-semibold text-white/88 hover:text-white cursor-pointer shrink-0 transition-all"
+            >
+              {activeMusicPlatform === 'youtube' ? (
+                <>
+                  <svg className="w-3.5 h-3.5 fill-[#1DB954] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.215.353-.675.466-1.028.25-2.816-1.721-6.36-2.11-10.536-1.157-.403.093-.807-.156-.9-.558-.093-.402.156-.806.558-.9 4.576-1.045 8.492-.6 11.656 1.336.353.216.465.676.25 1.029zm1.467-3.26c-.27.441-.85.578-1.29.308-3.224-1.982-8.139-2.555-11.952-1.398-.496.15-1.026-.134-1.176-.63-.15-.496.134-1.026.63-1.176 4.359-1.323 9.774-.688 13.48 1.589.442.27.579.85.308 1.288zm.135-3.398c-3.864-2.295-10.24-2.508-13.93-1.387-.594.18-1.222-.16-1.402-.754-.18-.594.16-1.222.754-1.402 4.24-1.287 11.28-1.037 15.718 1.597.534.316.708 1.009.392 1.543-.316.534-1.01.708-1.543.392z" />
+                  </svg>
+                  <span className="hidden xl:inline">Spotify</span>
+                </>
+              ) : (
+                <>
+                  <svg className="w-3.5 h-3.5 fill-rose-500 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                  </svg>
+                  <span className="hidden xl:inline">YouTube</span>
+                </>
+              )}
+            </button>
+
+            {/* Botón independiente AI DJ (exclusivo en modo Spotify Premium) */}
+            {activeMusicPlatform === 'spotify' && isSpotifyConnected && isSpotifyPremium && (
               <div className="relative">
                 <button
                   type="button"
@@ -609,11 +660,12 @@ export const HeaderBar: React.FC = React.memo(() => {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  {isSpotifyConnected && (
+                  {activeMusicPlatform === 'spotify' && isSpotifyConnected && (
                     <button
                       type="button"
                       onClick={() => {
                         disconnectSpotify();
+                        triggerPlatformSwitch('youtube');
                         setActiveMenu(null);
                       }}
                       className="flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left bg-white text-[#05080f] border-white"
@@ -635,6 +687,7 @@ export const HeaderBar: React.FC = React.memo(() => {
                     </button>
                   )}
 
+                  {activeMusicPlatform === 'youtube' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -676,6 +729,7 @@ export const HeaderBar: React.FC = React.memo(() => {
                     </div>
                     {ytAuth.connected && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
                   </button>
+                  )}
 
                   <button
                     type="button"

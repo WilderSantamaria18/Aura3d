@@ -796,98 +796,65 @@ export const PlaylistSidebar: React.FC = () => {
                       </div>
                     </motion.div>
                   )}
-                  {/* Selector de plataforma: solo aparece cuando Spotify está conectado */}
-                  {isSpotifyConnected && (
+                  {/* Cabecera exclusiva de Spotify cuando el entorno activo es Spotify */}
+                  {showSpotifyQueue && isSpotifyConnected && (
                   <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2 relative z-10">
-                      <div className="flex items-center gap-1 p-0.5 rounded-full liquify-segment-track">
+                      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-white">
+                        <span className="w-2 h-2 rounded-full bg-[#1DB954]" />
+                        <span>Spotify</span>
+                        <span className="font-mono tabular-nums text-[10px] text-white/60">
+                          ({liveSpotifyTracks.length})
+                        </span>
+                      </span>
+
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => switchMusicPlatform('youtube')}
-                          aria-pressed={!showSpotifyQueue}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
-                            !showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
-                          }`}
+                          onClick={() =>
+                            setSpotifySection((prev) => (prev === 'queue' ? 'recent' : 'queue'))
+                          }
+                          className="h-7 px-2.5 rounded-full ios-glass-tile ios-press text-[10.5px] font-semibold text-white/80 hover:text-white cursor-pointer"
+                          title="Alternar entre cola activa y recientes de Spotify"
                         >
-                          <PlayCircle className="w-3 h-3 text-rose-400 shrink-0" />
-                          <span>YouTube</span>
-                          <span className="font-mono tabular-nums text-[10px] opacity-75">
-                            ({youtubeQueue.length})
-                          </span>
+                          {spotifySection === 'queue' ? 'Cola' : 'Recientes'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => switchMusicPlatform('spotify')}
-                          aria-pressed={showSpotifyQueue}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
-                            showSpotifyQueue ? 'ios-pill-active' : 'text-white/70 hover:text-white'
-                          }`}
+                          onClick={() => {
+                            void refreshSpotifyQueue();
+                            void refreshSpotifyRecent();
+                          }}
+                          className="h-7 px-2 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
+                          title="Sincronizar cola de Spotify"
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              isSpotifyConnected ? 'bg-[#1DB954]' : 'bg-white/35'
-                            }`}
-                          />
-                          <span>Spotify</span>
-                          {isSpotifyConnected && (
-                            <span className="font-mono tabular-nums text-[10px] opacity-75">
-                              ({liveSpotifyTracks.length})
-                            </span>
-                          )}
+                          <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
                         </button>
                       </div>
-
-                      {showSpotifyQueue && isSpotifyConnected && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSpotifySection((prev) => (prev === 'queue' ? 'recent' : 'queue'))
-                            }
-                            className="h-7 px-2.5 rounded-full ios-glass-tile ios-press text-[10.5px] font-semibold text-white/80 hover:text-white cursor-pointer"
-                            title="Alternar entre cola activa y recientes de Spotify"
-                          >
-                            {spotifySection === 'queue' ? 'Cola' : 'Recientes'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void refreshSpotifyQueue();
-                              void refreshSpotifyRecent();
-                            }}
-                            className="h-7 px-2 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[11px] font-semibold text-white/85 hover:text-white cursor-pointer"
-                            title="Sincronizar cola de Spotify"
-                          >
-                            <RefreshCw className={`w-3 h-3 ${isSyncingSpotifyQueue ? 'animate-spin' : ''}`} />
-                          </button>
-                        </div>
-                      )}
                     </div>
 
-                    {showSpotifyQueue && isSpotifyConnected && (
-                      <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
-                        <span className="truncate">
-                          {spotifySection === 'recent'
-                            ? 'Escuchadas recientemente en Spotify'
-                            : spotifyQueueSource === 'queue'
-                              ? 'Cola aislada de Spotify'
-                              : spotifyQueueSource === 'context'
-                                ? 'Contexto actual de Spotify'
-                                : 'Sincronizando sesión de Spotify...'}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {spotifyNeedsReauth && (
-                            <button
-                              type="button"
-                              onClick={() => void connectSpotify()}
-                              className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
-                            >
-                              Reconectar
-                            </button>
-                          )}
-                        </div>
+                    <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-white/65 relative z-10">
+                      <span className="truncate">
+                        {spotifySection === 'recent'
+                          ? 'Escuchadas recientemente en Spotify'
+                          : spotifyQueueSource === 'queue'
+                            ? 'Cola aislada de Spotify'
+                            : spotifyQueueSource === 'context'
+                              ? 'Contexto actual de Spotify'
+                              : 'Sincronizando sesión de Spotify...'}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {spotifyNeedsReauth && (
+                          <button
+                            type="button"
+                            onClick={() => void connectSpotify()}
+                            className="text-[#1DB954] font-semibold hover:underline shrink-0 cursor-pointer"
+                          >
+                            Reconectar
+                          </button>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </div>
                   )}
 

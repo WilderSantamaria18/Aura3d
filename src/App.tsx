@@ -3,6 +3,7 @@ import { LandingMinimal } from './components/Landing/LandingMinimal';
 import { AutoThemeProvider } from './components/Theme/AutoThemeProvider';
 import { AutoModeToast } from './components/UI/AutoModeToast';
 import { UpdateAvailableToast } from './components/UI/UpdateAvailableToast';
+import { PlatformSwitchOverlay } from './components/UI/PlatformSwitchOverlay';
 import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
@@ -569,6 +570,7 @@ export const App: React.FC = () => {
       <UniversalDropZone onFilesDropped={loadAudioFiles} />
       <AutoModeToast />
       <UpdateAvailableToast />
+      <PlatformSwitchOverlay />
 
       {hasStarted && (
         <Suspense fallback={null}>

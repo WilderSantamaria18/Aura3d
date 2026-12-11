@@ -271,6 +271,21 @@ const SpotifyHubContent: React.FC = () => {
   const [mode, setMode] = useState<HubMode>(() =>
     activeMusicPlatform === 'spotify' && isSpotifyConnected ? 'albums' : 'charts'
   );
+
+  useEffect(() => {
+    const target: MusicPlatform =
+      activeMusicPlatform === 'spotify' && isSpotifyConnected ? 'spotify' : 'youtube';
+    setHubPlatform(target);
+    setCenterIdx(0);
+    setQuery('');
+    setMode((prev) =>
+      target === 'spotify' && (prev === 'charts' || prev === 'moods')
+        ? 'albums'
+        : target === 'youtube' && prev !== 'charts' && prev !== 'moods' && prev !== 'albums' && prev !== 'playlists' && prev !== 'artists'
+          ? 'charts'
+          : prev
+    );
+  }, [activeMusicPlatform, isSpotifyConnected]);
   const modeOptions =
     hubPlatform === 'spotify' ? HUB_MODE_OPTIONS_SPOTIFY : HUB_MODE_OPTIONS_YOUTUBE;
   const [centerIdx, setCenterIdx] = useState(0);
@@ -1172,25 +1187,8 @@ const SpotifyHubContent: React.FC = () => {
 
           {/* Barra superior Liquid Glass */}
           <header className="relative z-20 px-4 sm:px-7 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Selector de Plataforma (solo se muestra si Spotify está conectado; por defecto 100 % YouTube) */}
+            {/* Secciones exclusivas del servicio activo (sin mezclar YouTube y Spotify) */}
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto max-w-full">
-              {isSpotifyConnected && (
-                <IOSSegmentedControl
-                  options={HUB_PLATFORM_OPTIONS}
-                  value={hubPlatform}
-                  onChange={(nextPlatform) => {
-                    setHubPlatform(nextPlatform);
-                    setCenterIdx(0);
-                    setQuery('');
-                    if (nextPlatform === 'spotify' && (mode === 'charts' || mode === 'moods')) {
-                      setMode('albums');
-                    }
-                  }}
-                  layoutId="hub-platform-pill"
-                  ariaLabel="Plataforma del catálogo"
-                  className="ios-glass-chrome"
-                />
-              )}
               <IOSSegmentedControl
                 options={modeOptions}
                 value={mode}
