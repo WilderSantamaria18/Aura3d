@@ -1,4 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useVisualizer } from '../../hooks/useVisualizer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -11,7 +12,11 @@ import {
   Activity,
   Zap,
   Globe2,
+  ChevronLeft,
+  ChevronRight,
+  Shapes,
 } from 'lucide-react';
+import { IOS_EASE } from '../../motion/iosSprings';
 import { LogoDisc } from '../UI/LogoDisc';
 import { useActiveLogo } from '../../hooks/useActiveLogo';
 import { clampDelta, decayForDt, frameScale, rateForDt } from '../../utils/frameTiming';
@@ -24,7 +29,13 @@ import {
   kickPeakForStrength,
   stepKickSpring,
 } from '../../utils/kickSpring';
-import { DEFAULT_VOID_EFFECT, isVoidEffectId, migrateVoidEffectId, resolveVoidFx } from '../../config/visualPresets';
+import {
+  DEFAULT_VOID_EFFECT,
+  RAINBOW_VOID_EFFECTS,
+  isVoidEffectId,
+  migrateVoidEffectId,
+  resolveVoidFx,
+} from '../../config/visualPresets';
 import { drawVoidEffect, createVoidFxState, type VoidFxState } from './voidEffects';
 import { QUALITY_PROFILES, canvasDprFor } from '../../utils/qualityProfile';
 import { useFPSMonitor } from '../../hooks/useFPSMonitor';
@@ -1030,6 +1041,48 @@ export const RainbowBlobVisualizer: React.FC = () => {
     blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
   );
 
+  // Selector minimalista Liquid Glass para cambiar la forma del Void sin perder fluidez ni estética
+  const [isShapeMenuOpen, setIsShapeMenuOpen] = useState(false);
+  const shapePickerRef = useRef<HTMLDivElement>(null);
+  const isUiHidden = Boolean(blobSettings.isUiHidden);
+  const activeEffectId = isVoidEffectId(blobShape) ? blobShape : DEFAULT_VOID_EFFECT;
+  const activeEffectIndex = Math.max(
+    0,
+    RAINBOW_VOID_EFFECTS.findIndex((fx) => fx.id === activeEffectId)
+  );
+  const activeEffectMeta = RAINBOW_VOID_EFFECTS[activeEffectIndex] || RAINBOW_VOID_EFFECTS[0];
+
+  const cycleVoidShape = useCallback(
+    (delta: number) => {
+      const nextIdx =
+        (activeEffectIndex + delta + RAINBOW_VOID_EFFECTS.length) % RAINBOW_VOID_EFFECTS.length;
+      setBlobShape(RAINBOW_VOID_EFFECTS[nextIdx].id);
+    },
+    [activeEffectIndex, setBlobShape]
+  );
+
+  useEffect(() => {
+    if (!isShapeMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        shapePickerRef.current &&
+        e.target instanceof Node &&
+        !shapePickerRef.current.contains(e.target)
+      ) {
+        setIsShapeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsShapeMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isShapeMenuOpen]);
+
   return (
     <div
       className="absolute inset-0 w-full h-full overflow-hidden select-none"
@@ -1144,6 +1197,109 @@ export const RainbowBlobVisualizer: React.FC = () => {
           {renderCenterLogo()}
         </div>
       </div>
+
+      {/* Selector discreto Liquid Glass de Forma del Void (0 impacto en FPS, oculto en Modo Galería) */}
+      {!isUiHidden && !isSunset && (
+        <div
+          ref={shapePickerRef}
+          className="fixed bottom-[122px] sm:bottom-[136px] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center pointer-events-auto"
+        >
+          <AnimatePresence>
+            {isShapeMenuOpen && (
+              <motion.div
+                key="void-shape-popover"
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: IOS_EASE.out }}
+                role="listbox"
+                aria-label="Formas del visualizador Void"
+                className="mb-2.5 w-[min(92vw,420px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.14] shadow-2xl"
+              >
+                <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-white/[0.08]">
+                  <span className="font-aesthetic text-xs font-semibold text-white">
+                    Forma del Void
+                  </span>
+                  <span className="font-mono text-[10px] text-white/50">
+                    Tecla W · {activeEffectIndex + 1}/{RAINBOW_VOID_EFFECTS.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[240px] overflow-y-auto liquid-glass-scrollbar pr-0.5">
+                  {RAINBOW_VOID_EFFECTS.map((fx) => {
+                    const selected = fx.id === activeEffectId;
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setBlobShape(fx.id);
+                          setIsShapeMenuOpen(false);
+                        }}
+                        title={fx.desc}
+                        className={`rounded-2xl px-2.5 py-2 text-left border transition-all cursor-pointer ios-press ${
+                          selected
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/80 hover:text-white border-white/[0.08]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold leading-tight truncate">
+                          {fx.name}
+                        </div>
+                        <div
+                          className={`text-[9.5px] font-mono uppercase tracking-wider mt-0.5 truncate ${
+                            selected ? 'text-[#05080f]/65' : 'text-white/45'
+                          }`}
+                        >
+                          {fx.tag}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div
+            className={`inline-flex items-center gap-0.5 p-1 rounded-full ios-glass-chrome border border-white/[0.14] transition-opacity duration-200 ${
+              isShapeMenuOpen ? 'opacity-100' : 'opacity-45 hover:opacity-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => cycleVoidShape(-1)}
+              aria-label="Forma anterior del Void"
+              title="Forma anterior"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.10] transition-colors cursor-pointer ios-press"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsShapeMenuOpen((v) => !v)}
+              aria-expanded={isShapeMenuOpen}
+              title="Elegir forma del visualizador Void (W para cambiar rápido)"
+              className="h-7 px-2.5 rounded-full flex items-center gap-1.5 text-[11px] font-semibold text-white/90 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer ios-press"
+            >
+              <Shapes className="w-3.5 h-3.5 text-white/75 shrink-0" />
+              <span className="max-w-[140px] truncate">{activeEffectMeta?.name || 'Void'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => cycleVoidShape(1)}
+              aria-label="Siguiente forma del Void"
+              title="Siguiente forma (W)"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.10] transition-colors cursor-pointer ios-press"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

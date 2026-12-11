@@ -7,6 +7,7 @@ import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { appUpdaterService } from '../services/appUpdaterService';
+import { RAINBOW_VOID_EFFECTS } from '../config/visualPresets';
 
 export const useKeyboardShortcuts = () => {
   // Sin suscripción al store: el estado se lee bajo demanda al pulsar la tecla (0 re-renders).
@@ -157,6 +158,13 @@ export const useKeyboardShortcuts = () => {
           const nextMode = modes[(currentIdx + 1) % modes.length];
           if (nextMode !== 'lyrics_stage') lastNonLyricsModeRef.current = nextMode;
           setVisualizerMode(nextMode);
+          break;
+        }
+
+        case 'CYCLE_VOID_SHAPE': {
+          const curIdx = RAINBOW_VOID_EFFECTS.findIndex((fx) => fx.id === state.blobShape);
+          const nextIdx = (curIdx + 1 + RAINBOW_VOID_EFFECTS.length) % RAINBOW_VOID_EFFECTS.length;
+          state.setBlobShape(RAINBOW_VOID_EFFECTS[nextIdx].id);
           break;
         }
 
@@ -476,6 +484,10 @@ export const useKeyboardShortcuts = () => {
           case 'v':
             e.preventDefault();
             dispatchAction('CYCLE_VISUALIZER');
+            break;
+          case 'w':
+            e.preventDefault();
+            dispatchAction('CYCLE_VOID_SHAPE');
             break;
           case 'f':
             e.preventDefault();

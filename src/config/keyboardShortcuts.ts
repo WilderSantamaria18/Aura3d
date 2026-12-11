@@ -184,6 +184,14 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     context: 'global',
   },
   {
+    id: 'cycle-void-shape',
+    category: 'Visualizadores',
+    keys: ['W'],
+    description: 'Cambiar forma geométrica del Void',
+    action: 'CYCLE_VOID_SHAPE',
+    context: 'visualizer',
+  },
+  {
     id: 'toggle-lyrics',
     category: 'Visualizadores',
     keys: ['L'],
