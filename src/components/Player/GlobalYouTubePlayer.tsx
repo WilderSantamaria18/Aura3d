@@ -474,6 +474,15 @@ function createOrUpdatePlayer(_handlers: {
               readyTimer = undefined;
             }
             ytPlayerReady = true;
+            try {
+              const readyIframe = e.target.getIframe?.() as HTMLIFrameElement | null;
+              if (readyIframe) {
+                readyIframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+                readyIframe.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+              }
+            } catch {
+              /* ignorar */
+            }
             const store = usePlayerStore.getState();
             e.target.setVolume(store.isMuted ? 0 : Math.round(store.volume * 100));
             // Si mientras cargaba se cambió a Spotify/local, pausar inmediatamente sin reproducir
@@ -605,6 +614,17 @@ function createOrUpdatePlayer(_handlers: {
         },
       });
       ytCurrentVideoId = videoId;
+      try {
+        const createdIframe =
+          (ytPlayer?.getIframe?.() as HTMLIFrameElement | null) ||
+          (document.querySelector(`#${PORTAL_ID} iframe`) as HTMLIFrameElement | null);
+        if (createdIframe) {
+          createdIframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+          createdIframe.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+        }
+      } catch {
+        /* ignorar */
+      }
 
       // Si la API nunca llama a onReady, el reproductor se recrea en el host estándar
       // (youtube.com) con un nodo de montaje limpio en vez de quedarse bloqueado.

@@ -29,6 +29,7 @@ const {
   globalShortcut,
   nativeImage,
   safeStorage,
+  session,
   shell,
 } = require('electron');
 
@@ -78,11 +79,70 @@ if (!gotLock) {
 app.setAsDefaultProtocolClient(PROTOCOL);
 
 // Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (512 MB V8)
+// Nota: no usamos `enable-zero-copy` porque rompe el decodificador de video HTML5 en varias GPUs Windows.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+let cleanChromeUserAgent = '';
+
+function configureDesktopSession() {
+  const ses = session.defaultSession;
+  if (!ses) return;
+
+  // Quitar tokens `Electron/...` y `Aura3D Studio/...` del User-Agent para que YouTube Embed
+  // sirva DASH VP9/Opus nativo y no rechace la reproducción con "no admite reproducir videos".
+  cleanChromeUserAgent = ses
+    .getUserAgent()
+    .replace(/\s*Electron\/\S+/gi, '')
+    .replace(/\s*Aura3D[\s-]*Studio\/\S+/gi, '')
+    .replace(/\s*aura3d-studio\/\S+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  ses.setUserAgent(cleanChromeUserAgent);
+
+  // Garantizar User-Agent estándar Chrome + Referer válido en YouTube Embed / Googlevideo (evita Error 153 y 403)
+  ses.webRequest.onBeforeSendHeaders(
+    {
+      urls: [
+        'https://*.youtube.com/*',
+        'https://*.youtube-nocookie.com/*',
+        'https://*.googlevideo.com/*',
+        'https://*.ytimg.com/*',
+      ],
+    },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      headers['User-Agent'] = cleanChromeUserAgent;
+
+      const url = details.url || '';
+      const existingRef = headers.Referer || headers.referer || '';
+      if (/googlevideo\.com|youtube\.com\/youtubei\//i.test(url)) {
+        headers.Referer = 'https://www.youtube.com/';
+        headers.Origin = 'https://www.youtube.com';
+      } else if (/youtube(?:-nocookie)?\.com\/embed\//i.test(url)) {
+        if (!existingRef || existingRef.startsWith('file://')) {
+          headers.Referer = `http://localhost:${backendPort}/`;
+        }
+      }
+      callback({ requestHeaders: headers });
+    }
+  );
+
+  // Conceder permisos multimedia necesarios para YouTube IFrame, Spotify Web Playback SDK y micrófono
+  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
+    const allowed = new Set([
+      'media',
+      'mediaKeySystem',
+      'fullscreen',
+      'clipboard-read',
+      'clipboard-sanitized-write',
+      'notifications',
+    ]);
+    callback(allowed.has(permission));
+  });
+}
 
 function getWindowStatePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
@@ -405,11 +465,15 @@ function createMainWindow() {
       sandbox: true,
       backgroundThrottling: false, // Mantiene el audio fluido cuando está minimizada en bandeja
       additionalArguments: [
-        `--aura-backend-url=http://127.0.0.1:${backendPort}`,
+        `--aura-backend-url=http://localhost:${backendPort}`,
         `--aura-app-version=${app.getVersion()}`,
       ],
     },
   });
+
+  if (cleanChromeUserAgent) {
+    mainWindow.webContents.setUserAgent(cleanChromeUserAgent);
+  }
 
   if (state.isMaximized) {
     mainWindow.maximize();
@@ -455,9 +519,8 @@ function createMainWindow() {
     const devUrl = process.env.AURA_DEV_URL || 'http://localhost:5173';
     void mainWindow.loadURL(devUrl);
   } else if (backendReady) {
-    // Cargar desde el servidor local embebido para que /api/*, Socket.IO, YouTube IFrame y Spotify SDK
-    // operen bajo origen HTTP real (sin las restricciones de file://).
-    void mainWindow.loadURL(`http://127.0.0.1:${backendPort}`);
+    // Cargar desde `http://localhost:<puerto>` (contexto seguro reconocido por Chromium, YouTube Embed y Spotify SDK)
+    void mainWindow.loadURL(`http://localhost:${backendPort}`);
   } else {
     const distIndex = path.join(app.getAppPath(), 'dist', 'index.html');
     void mainWindow.loadFile(distIndex);
@@ -606,6 +669,7 @@ app.on('open-url', (ev, url) => {
 
 app.whenReady().then(async () => {
   await startEmbeddedBackend();
+  configureDesktopSession();
   registerIpcHandlers();
   createMainWindow();
   createTray();

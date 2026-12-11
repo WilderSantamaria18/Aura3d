@@ -6,13 +6,10 @@ import { persistentContextCache } from '../services/persistentContextCache';
 import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
+import { getDesktopApi, resolveBackendBaseUrl } from '../services/desktopBridge';
 import type { Track } from '../types/audio';
 
-const SERVER_URL: string =
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-  (typeof window !== 'undefined'
-    ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-    : 'http://localhost:4000');
+const SERVER_URL: string = resolveBackendBaseUrl();
 
 const REQUEST_TIMEOUT_MS = 6500;
 
@@ -576,13 +573,22 @@ export const useSpotifyPlayer = () => {
     setError(null);
     markBackendHealthy();
     try {
-      const res = await spotifyFetch('/auth', { method: 'POST' }, { bypassBackoff: true });
+      const desktop = getDesktopApi();
+      const res = await spotifyFetch(
+        '/auth',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ desktop: Boolean(desktop) }),
+        },
+        { bypassBackoff: true }
+      );
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         const rawMsg = errData.error || '';
         if (rawMsg.includes('SPOTIFY_CLIENT_ID')) {
           const msg =
-            'Define SPOTIFY_CLIENT_ID en el archivo .env del servidor para vincular Spotify (o usa YouTube sin credenciales).';
+            'No se pudo obtener la configuración OAuth de Spotify. Comprueba tu conexión a internet o define SPOTIFY_CLIENT_ID en .env.';
           setError(msg);
           usePlayerStore.getState().setAudioError(msg);
           setIsLoading(false);
@@ -596,7 +602,12 @@ export const useSpotifyPlayer = () => {
         sessionStorage.setItem('spotify_auth_state', state);
       }
       if (authUrl) {
-        window.location.href = authUrl;
+        if (desktop?.auth?.openExternal) {
+          await desktop.auth.openExternal(authUrl);
+          setIsLoading(false);
+        } else {
+          window.location.href = authUrl;
+        }
       } else {
         const msg = 'El servidor no devolvió una URL de autenticación válida para Spotify.';
         setError(msg);
@@ -789,8 +800,26 @@ export const useSpotifyPlayer = () => {
         void pollCurrentTrack(true);
       }
     };
+    const handleOAuthCompleted = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ provider?: string }>).detail;
+      if (detail?.provider !== 'spotify') return;
+      markBackendHealthy();
+      setError(null);
+      setIsLoading(false);
+      setSpotifyConnected(true);
+      usePlayerStore.getState().switchMusicPlatform('spotify');
+      usePlayerStore.getState().setHasStarted(true);
+      void fetchSpotifyProfileShared();
+      void fetchSpotifyPlaylistsShared(true);
+      void fetchSpotifyQueueShared(true);
+      void pollCurrentTrack(true);
+    };
     window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    window.addEventListener('aura:oauth-completed', handleOAuthCompleted);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('aura:oauth-completed', handleOAuthCompleted);
+    };
   }, [setSpotifyConnected, pollCurrentTrack]);
 
   useEffect(() => {

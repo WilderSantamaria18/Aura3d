@@ -2058,7 +2058,7 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         console.log(`[YouTube Engine] Descargando stream nativo de audio para: ${videoId}...`);
         const url = `https://www.youtube.com/watch?v=${videoId}`;
         downloadPromise = execFileAsync(YTDLP_BIN, [
-          '-f', '251/140/ba',
+          '-f', '251/250/249/bestaudio[ext=webm]/bestaudio[acodec^=opus]/140/ba',
           '--no-playlist',
           '--output', path.join(AUDIO_CACHE_DIR, `${videoId}.%(ext)s`),
           url
@@ -2461,12 +2461,23 @@ function generateCodeChallenge(verifier) {
   return crypto.createHash('sha256').update(verifier).digest('base64url');
 }
 
+function resolveSpotifyUserKey(userId) {
+  if (userSpotifyTokens.has(userId)) return userId;
+  // En app de escritorio monousuario, reutiliza la sesión Spotify ya guardada si rotó el JWT invitado
+  if (IS_DESKTOP_APP && userSpotifyTokens.size > 0) {
+    const keys = Array.from(userSpotifyTokens.keys());
+    return keys[keys.length - 1];
+  }
+  return null;
+}
+
 /**
  * Retrieve a valid Spotify Access Token for the user.
  * Automatically refreshes using refresh_token when expired.
  */
 async function getValidSpotifyToken(userId) {
-  const tokenData = userSpotifyTokens.get(userId);
+  const resolvedKey = resolveSpotifyUserKey(userId);
+  const tokenData = resolvedKey ? userSpotifyTokens.get(resolvedKey) : null;
   if (!tokenData || !tokenData.refreshToken) {
     return null;
   }
@@ -2476,34 +2487,43 @@ async function getValidSpotifyToken(userId) {
     return tokenData.accessToken;
   }
 
-  // Refresh token with Spotify API
+  // Refresh token with Spotify API (o vía Cloudflare OAuth Worker en modo escritorio sin .env)
   try {
-    const bodyParams = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: tokenData.refreshToken,
-      client_id: SPOTIFY_CLIENT_ID,
-    });
+    let response;
+    if (!SPOTIFY_CLIENT_ID && OAUTH_WORKER_URL) {
+      response = await fetch(`${OAUTH_WORKER_URL}/spotify/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: tokenData.refreshToken }),
+      });
+    } else {
+      const bodyParams = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: tokenData.refreshToken,
+        client_id: SPOTIFY_CLIENT_ID,
+      });
 
-    const headers = {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    };
+      const headers = {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      };
 
-    if (SPOTIFY_CLIENT_SECRET) {
-      headers['Authorization'] =
-        'Basic ' + Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString('base64');
+      if (SPOTIFY_CLIENT_SECRET) {
+        headers['Authorization'] =
+          'Basic ' + Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString('base64');
+      }
+
+      response = await fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST',
+        headers,
+        body: bodyParams.toString(),
+      });
     }
-
-    const response = await fetch('https://accounts.spotify.com/api/token', {
-      method: 'POST',
-      headers,
-      body: bodyParams.toString(),
-    });
 
     if (!response.ok) {
       const errBody = await response.text();
       console.error('[Spotify Refresh Error]', response.status, errBody);
       if (response.status === 400 || response.status === 401) {
-        userSpotifyTokens.delete(userId);
+        userSpotifyTokens.delete(resolvedKey);
         saveSpotifyTokensToDisk();
       }
       return null;
@@ -2514,8 +2534,8 @@ async function getValidSpotifyToken(userId) {
     if (data.refresh_token) {
       tokenData.refreshToken = data.refresh_token;
     }
-    tokenData.expiresAt = Date.now() + (data.expires_in - 60) * 1000;
-    userSpotifyTokens.set(userId, tokenData);
+    tokenData.expiresAt = Date.now() + (Number(data.expires_in || 3600) - 60) * 1000;
+    userSpotifyTokens.set(resolvedKey, tokenData);
     saveSpotifyTokensToDisk();
     return tokenData.accessToken;
   } catch (err) {
@@ -2551,7 +2571,8 @@ async function spotifyApiRequest(userId, endpoint, method = 'GET', body = null) 
 
   // If 401, token might have been invalidated; force refresh and retry once
   if (res.status === 401) {
-    const tokenData = userSpotifyTokens.get(userId);
+    const resolvedKey = resolveSpotifyUserKey(userId);
+    const tokenData = resolvedKey ? userSpotifyTokens.get(resolvedKey) : null;
     if (tokenData) tokenData.expiresAt = 0;
     token = await getValidSpotifyToken(userId);
     if (token) {
@@ -2579,10 +2600,23 @@ async function spotifyApiRequest(userId, endpoint, method = 'GET', body = null) 
  * POST /api/spotify/auth
  * Genera code_verifier y code_challenge (PKCE), guarda la sesión asociada al usuario y devuelve la auth URL
  */
-app.post('/api/spotify/auth', authMiddleware, (req, res) => {
-  if (!SPOTIFY_CLIENT_ID) {
-    return res.status(500).json({
-      error: 'SPOTIFY_CLIENT_ID no configurado en el servidor. Por favor define SPOTIFY_CLIENT_ID en variables de entorno.',
+app.post('/api/spotify/auth', authMiddleware, async (req, res) => {
+  const useWorker = Boolean(req.body?.desktop) || !SPOTIFY_CLIENT_ID;
+  let clientId = SPOTIFY_CLIENT_ID;
+  let redirectUri = SPOTIFY_REDIRECT_URI;
+
+  if (useWorker) {
+    const cfg = await getWorkerPublicConfig();
+    if (cfg.spotifyClientId) {
+      clientId = cfg.spotifyClientId;
+      redirectUri = `${OAUTH_WORKER_URL}/callback/spotify`;
+    }
+  }
+
+  if (!clientId) {
+    return res.status(503).json({
+      error:
+        'SPOTIFY_CLIENT_ID no configurado en el servidor ni disponible desde el Worker OAuth.',
     });
   }
 
@@ -2605,6 +2639,7 @@ app.post('/api/spotify/auth', authMiddleware, (req, res) => {
     userId,
     codeVerifier: verifier,
     frontendUrl: clientFrontendUrl,
+    redirectUri,
     createdAt: Date.now(),
   });
 
@@ -2612,9 +2647,9 @@ app.post('/api/spotify/auth', authMiddleware, (req, res) => {
     'https://accounts.spotify.com/authorize?' +
     new URLSearchParams({
       response_type: 'code',
-      client_id: SPOTIFY_CLIENT_ID,
+      client_id: clientId,
       scope: SPOTIFY_SCOPES,
-      redirect_uri: SPOTIFY_REDIRECT_URI,
+      redirect_uri: redirectUri,
       state: state,
       code_challenge_method: 'S256',
       code_challenge: challenge,
@@ -2724,7 +2759,7 @@ app.get('/api/spotify/status', (req, res) => {
   try {
     const user = jwt.verify(token, JWT_SECRET);
     const userId = user.userId || user.id;
-    const isConnected = userSpotifyTokens.has(userId);
+    const isConnected = Boolean(resolveSpotifyUserKey(userId));
     return res.json({ isConnected });
   } catch {
     return res.json({ isConnected: false });
@@ -3694,7 +3729,11 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
  */
 app.post('/api/spotify/disconnect', authMiddleware, (req, res) => {
   const userId = req.user.userId || req.user.id;
+  const resolvedKey = resolveSpotifyUserKey(userId);
   userSpotifyTokens.delete(userId);
+  if (resolvedKey && resolvedKey !== userId) {
+    userSpotifyTokens.delete(resolvedKey);
+  }
   saveSpotifyTokensToDisk();
   spotifyCurrentTrackCache.delete(userId);
   spotifyQueueCache.delete(userId);
@@ -4130,21 +4169,30 @@ async function getValidYoutubeAccessToken(userId) {
   if (Date.now() < (rec.expiresAt || 0) - 60_000) {
     return rec.accessToken;
   }
-  if (!rec.refreshToken || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+  if (!rec.refreshToken) {
     return rec.accessToken;
   }
   try {
-    const body = new URLSearchParams({
-      client_id: GOOGLE_CLIENT_ID,
-      client_secret: GOOGLE_CLIENT_SECRET,
-      refresh_token: rec.refreshToken,
-      grant_type: 'refresh_token',
-    });
-    const r = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    });
+    let r;
+    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+      r = await fetch(`${OAUTH_WORKER_URL}/youtube/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: rec.refreshToken }),
+      });
+    } else {
+      const body = new URLSearchParams({
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        refresh_token: rec.refreshToken,
+        grant_type: 'refresh_token',
+      });
+      r = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+    }
     if (!r.ok) return null;
     const data = await r.json();
     rec.accessToken = data.access_token;
@@ -4162,7 +4210,7 @@ app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {
   const key = resolveYoutubeUserKey(userId);
   const rec = key ? youtubeTokenStore[key] : null;
   res.json({
-    configured: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+    configured: Boolean((GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) || OAUTH_WORKER_URL),
     connected: Boolean(rec && rec.accessToken),
     user: rec?.user || null,
   });
@@ -4283,7 +4331,7 @@ app.post('/api/auth/oauth-complete', authMiddleware, async (req, res) => {
       body: JSON.stringify({
         code,
         code_verifier: session?.codeVerifier || '',
-        redirect_uri: `${OAUTH_WORKER_URL}/callback/spotify`,
+        redirect_uri: session?.redirectUri || `${OAUTH_WORKER_URL}/callback/spotify`,
       }),
     });
     const tokenData = await r.json();
@@ -4291,12 +4339,12 @@ app.post('/api/auth/oauth-complete', authMiddleware, async (req, res) => {
       return res.status(400).json({ error: tokenData.error_description || tokenData.error || 'Error OAuth Spotify' });
     }
     const targetUserId = session?.userId || userId;
-    await saveSpotifyTokens(targetUserId, {
+    userSpotifyTokens.set(targetUserId, {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token || '',
-      expiresAt: Date.now() + Number(tokenData.expires_in || 3600) * 1000,
-      scope: tokenData.scope || '',
+      expiresAt: Date.now() + (Number(tokenData.expires_in || 3600) - 60) * 1000,
     });
+    saveSpotifyTokensToDisk();
     return res.json({ ok: true, provider: 'spotify' });
   } catch (err) {
     return res.status(500).json({ error: String(err?.message || 'Error completando OAuth') });
@@ -5052,10 +5100,8 @@ if (DIST_DIR && fs.existsSync(DIST_DIR)) {
 // Exponer referencia al servidor HTTP para cierre limpio desde el proceso principal de Electron
 globalThis.__auraDesktopServer = server;
 
-// Start Server
-const LISTEN_HOST = IS_DESKTOP_APP ? '127.0.0.1' : undefined;
-server.listen(PORT, LISTEN_HOST, () => {
-  const hostLabel = LISTEN_HOST || 'localhost';
-  console.log(`[Auralis Backend] Servidor seguro corriendo en http://${hostLabel}:${PORT}`);
+// Start Server (dual-stack en Windows/macOS/Linux para responder tanto a http://localhost:<PORT> como a 127.0.0.1:<PORT>)
+server.listen(PORT, () => {
+  console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);
   console.log(`[Auralis Backend] Socket.io listo para telemetría y métricas en tiempo real.`);
 });

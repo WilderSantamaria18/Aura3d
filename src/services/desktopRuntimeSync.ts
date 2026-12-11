@@ -82,19 +82,45 @@ export function installDesktopRuntimeSync(): void {
         return;
       }
       if (!code || (provider !== 'youtube' && provider !== 'spotify')) return;
-      const token = localStorage.getItem('aura3d_auth_token') || '';
-      void fetch(`${resolveBackendBaseUrl()}/api/auth/oauth-complete`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ provider, code, state }),
-      }).then((res) => {
-        if (!res.ok) return;
-        youtubeAuthService.clearMemoryCache();
+      const base = resolveBackendBaseUrl();
+      void (async () => {
+        let token =
+          provider === 'spotify'
+            ? localStorage.getItem('auralis_jwt_token') ||
+              localStorage.getItem('auralis_admin_jwt_token') ||
+              localStorage.getItem('aura3d_auth_token') ||
+              ''
+            : localStorage.getItem('aura3d_auth_token') ||
+              localStorage.getItem('auralis_jwt_token') ||
+              '';
+        if (!token) {
+          const sRes = await fetch(`${base}/api/auth/session`, { method: 'POST' }).catch(() => null);
+          const sData = sRes?.ok ? ((await sRes.json().catch(() => ({}))) as { token?: string }) : null;
+          if (sData?.token) {
+            token = sData.token;
+            localStorage.setItem(provider === 'spotify' ? 'auralis_jwt_token' : 'aura3d_auth_token', token);
+          }
+        }
+        const res = await fetch(`${base}/api/auth/oauth-complete`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ provider, code, state }),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          usePlayerStore
+            .getState()
+            .setAudioError(errBody?.error || `No se pudo completar la vinculación con ${provider}.`);
+          return;
+        }
+        if (provider === 'youtube') {
+          youtubeAuthService.clearMemoryCache();
+        }
         window.dispatchEvent(new CustomEvent('aura:oauth-completed', { detail: { provider } }));
-      });
+      })();
     } catch {
       /* ignorar deep link malformado */
     }

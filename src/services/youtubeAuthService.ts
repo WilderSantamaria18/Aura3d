@@ -137,7 +137,11 @@ export const youtubeAuthService = {
   async connect(): Promise<{ ok: boolean; error?: string; needsSetup?: boolean }> {
     cachedStatus = null;
     try {
-      const res = await authedFetch('/api/youtube/auth', { method: 'POST' });
+      const desktop = getDesktopApi();
+      const res = await authedFetch('/api/youtube/auth', {
+        method: 'POST',
+        body: JSON.stringify({ desktop: Boolean(desktop) }),
+      });
       const data = (await res.json().catch(() => ({}))) as {
         authUrl?: string;
         error?: string;
@@ -150,7 +154,6 @@ export const youtubeAuthService = {
           error: data.error || 'No se pudo iniciar sesión con YouTube.',
         };
       }
-      const desktop = getDesktopApi();
       if (desktop?.auth?.openExternal) {
         await desktop.auth.openExternal(data.authUrl);
       } else {
