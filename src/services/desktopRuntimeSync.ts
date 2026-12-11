@@ -1,7 +1,7 @@
 /**
  * desktopRuntimeSync — Conecta los eventos nativos de Electron (teclas multimedia globales,
- * bandeja del sistema, deep links) con Zustand/AudioEngine y reporta el estado actual de
- * reproducción hacia el System Tray y Discord Rich Presence.
+ * bandeja del sistema, minibarra flotante superior, zoom y deep links) con Zustand/AudioEngine
+ * y reporta el estado actual de reproducción hacia el Tray, barra de tareas y Discord RPC.
  */
 
 import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
@@ -17,7 +17,7 @@ export function installDesktopRuntimeSync(): void {
   if (!api) return;
   installed = true;
 
-  // 1. Escuchar comandos globales del sistema (teclas multimedia / menú del Tray / minibarra superior)
+  // 1. Escuchar comandos globales del sistema (teclas multimedia / Tray / minibarra superior)
   api.media.onCommand((cmd) => {
     const st = usePlayerStore.getState();
     if (cmd.startsWith('seek:')) {
@@ -144,4 +144,19 @@ export function installDesktopRuntimeSync(): void {
       /* ignorar deep link malformado */
     }
   });
+
+  // 4. Zoom fluido con Ctrl/Cmd + Rueda del ratón (persistido por Electron)
+  let lastWheelZoomAt = 0;
+  window.addEventListener(
+    'wheel',
+    (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !api.windowControls.setZoom) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelZoomAt < 70) return;
+      lastWheelZoomAt = now;
+      void api.windowControls.setZoom(e.deltaY < 0 ? 'in' : 'out');
+    },
+    { passive: false }
+  );
 }

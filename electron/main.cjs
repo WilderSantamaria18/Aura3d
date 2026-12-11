@@ -53,6 +53,7 @@ let miniIslandWindow = null;
 let tray = null;
 let backendReady = false;
 let backendPort = 4000;
+let currentZoomFactor = 1.0;
 let isQuitting = false;
 let playbackState = {
   isPlaying: false,
@@ -167,15 +168,18 @@ function loadWindowState() {
   try {
     const raw = fs.readFileSync(getWindowStatePath(), 'utf8');
     const parsed = JSON.parse(raw);
+    const savedZoom = Number(parsed.zoomFactor);
     return {
       width: Math.max(960, Number(parsed.width) || 1320),
       height: Math.max(640, Number(parsed.height) || 840),
       x: typeof parsed.x === 'number' ? parsed.x : undefined,
       y: typeof parsed.y === 'number' ? parsed.y : undefined,
       isMaximized: Boolean(parsed.isMaximized),
+      zoomFactor:
+        Number.isFinite(savedZoom) && savedZoom >= 0.65 && savedZoom <= 1.6 ? savedZoom : 1.0,
     };
   } catch {
-    return { width: 1320, height: 840, isMaximized: false };
+    return { width: 1320, height: 840, isMaximized: false, zoomFactor: 1.0 };
   }
 }
 
@@ -186,12 +190,28 @@ function saveWindowState(win) {
     const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
     fs.writeFileSync(
       getWindowStatePath(),
-      JSON.stringify({ ...bounds, isMaximized }, null, 2),
+      JSON.stringify({ ...bounds, isMaximized, zoomFactor: currentZoomFactor }, null, 2),
       'utf8'
     );
   } catch {
     /* ignorar */
   }
+}
+
+function applyWindowZoom(actionOrFactor) {
+  let next = currentZoomFactor;
+  if (actionOrFactor === 'in') next = currentZoomFactor + 0.1;
+  else if (actionOrFactor === 'out') next = currentZoomFactor - 0.1;
+  else if (actionOrFactor === 'reset') next = 1.0;
+  else if (typeof actionOrFactor === 'number' && Number.isFinite(actionOrFactor)) {
+    next = actionOrFactor;
+  }
+  currentZoomFactor = Math.round(Math.max(0.65, Math.min(1.6, next)) * 100) / 100;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.setZoomFactor(currentZoomFactor);
+    saveWindowState(mainWindow);
+  }
+  return currentZoomFactor;
 }
 
 function findAvailablePort(preferred = 4000) {
@@ -686,6 +706,7 @@ function registerGlobalMediaKeys() {
 
 function createMainWindow() {
   const state = loadWindowState();
+  currentZoomFactor = state.zoomFactor || 1.0;
   mainWindow = new BrowserWindow({
     width: state.width,
     height: state.height,
@@ -723,12 +744,36 @@ function createMainWindow() {
     updateWindowsTaskbarIntegration();
   });
 
-  // Reenviar último estado del actualizador cuando el renderer termine de montar
+  // Reenviar último estado del actualizador y restaurar zoom guardado al cargar
   mainWindow.webContents.on('did-finish-load', () => {
+    try {
+      mainWindow?.webContents.setZoomFactor(currentZoomFactor);
+      void mainWindow?.webContents.setVisualZoomLevelLimits(1, 3);
+    } catch {
+      /* ignorar */
+    }
     if (lastUpdaterEvent) {
       setTimeout(() => {
         if (lastUpdaterEvent) sendToRenderer('aura:updater-event', lastUpdaterEvent);
       }, 600);
+    }
+  });
+
+  // Atajos nativos de zoom (Ctrl/Cmd + / - / 0) incluso con barra de menú oculta
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.alt) return;
+    if (!(input.control || input.meta)) return;
+    const key = input.key;
+    const code = input.code;
+    if (key === '+' || key === '=' || code === 'Equal' || code === 'NumpadAdd') {
+      event.preventDefault();
+      applyWindowZoom('in');
+    } else if (key === '-' || key === '_' || code === 'Minus' || code === 'NumpadSubtract') {
+      event.preventDefault();
+      applyWindowZoom('out');
+    } else if (key === '0' || code === 'Digit0' || code === 'Numpad0') {
+      event.preventDefault();
+      applyWindowZoom('reset');
     }
   });
 
@@ -793,6 +838,8 @@ function registerIpcHandlers() {
   });
   ipcMain.on('aura:window-close', () => mainWindow?.close());
   ipcMain.handle('aura:window-is-maximized', () => Boolean(mainWindow?.isMaximized()));
+  ipcMain.handle('aura:window-zoom', (_ev, action) => applyWindowZoom(action));
+  ipcMain.handle('aura:window-get-zoom', () => currentZoomFactor);
 
   ipcMain.handle('aura:updater-check', async (_ev, channel) => {
     if (!autoUpdater || IS_DEV) {

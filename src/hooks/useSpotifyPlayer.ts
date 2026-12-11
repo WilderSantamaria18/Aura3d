@@ -6,7 +6,8 @@ import { persistentContextCache } from '../services/persistentContextCache';
 import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { feedPlaybackClock } from '../services/playbackClock';
 import { audioEngine } from '../services/audioEngine';
-import { getDesktopApi, resolveBackendBaseUrl } from '../services/desktopBridge';
+import { getDesktopApi, isDesktopApp, resolveBackendBaseUrl } from '../services/desktopBridge';
+import { youtubeAuthService } from '../services/youtubeAuthService';
 import type { Track } from '../types/audio';
 
 const SERVER_URL: string = resolveBackendBaseUrl();
@@ -144,6 +145,133 @@ let lastRecentFetchAt = 0;
 let hasFetchedProfile = false;
 let lastPolledUri = '';
 let lastPolledContextUri = '';
+let localSpotifyPlaybackActive = false;
+
+function isLocalSpotifyAudioMode(): boolean {
+  const st = usePlayerStore.getState();
+  return Boolean(
+    localSpotifyPlaybackActive ||
+      (st.activeMusicPlatform === 'spotify' &&
+        st.currentTrack?.sourceType === 'spotify' &&
+        Boolean(st.currentTrack?.url))
+  );
+}
+
+function findSpotifyTrackMeta(trackUri: string, explicitTrack?: Track | null): Track | null {
+  if (explicitTrack && (explicitTrack.spotifyUri === trackUri || explicitTrack.id === trackUri)) {
+    return explicitTrack;
+  }
+  const pools: Track[][] = [
+    catalogSnapshot.playlistTracks,
+    catalogSnapshot.albumTracks,
+    catalogSnapshot.queueTracks,
+    catalogSnapshot.recentTracks,
+    usePlayerStore.getState().queue,
+  ];
+  for (const list of pools) {
+    const found = list.find((t) => t.spotifyUri === trackUri || t.id === trackUri);
+    if (found) return found;
+  }
+  return explicitTrack || null;
+}
+
+/**
+ * Reproduce cualquier pista de Spotify directamente dentro de Aura3D Studio usando
+ * el motor de audio nativo (InnerTube WebM/Opus → Web Audio API 3D/EQ/Visualizadores)
+ * sin necesidad de abrir Spotify Web ni la app de Microsoft Store, manteniendo la cola
+ * y metadatos de Spotify estrictamente aislados.
+ */
+async function playSpotifyTrackLocally(
+  track: Track,
+  contextTracks?: Track[]
+): Promise<boolean> {
+  const st = usePlayerStore.getState();
+  if (st.activeMusicPlatform !== 'spotify') {
+    st.switchMusicPlatform('spotify');
+  }
+  st.setAudioError(null);
+  st.setPlaybackStatus('loading', `Cargando audio directo: ${track.title}…`);
+
+  try {
+    let streamUrl = track.url || '';
+    if (!streamUrl) {
+      const resolved = await youtubeAuthService.resolveTrackToYouTube({
+        title: track.title,
+        artist: track.artist,
+      });
+      if (!resolved?.videoId) {
+        st.setPlaybackStatus('error', `No se encontró audio directo para «${track.title}».`);
+        return false;
+      }
+      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(resolved.videoId)}`;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+    }
+    audioEngine.setIframeMode(false);
+    await audioEngine.loadTrack(streamUrl, true);
+
+    const realDuration = audioEngine.getDuration() || track.duration || 210;
+    const playableTrack: Track = {
+      ...track,
+      sourceType: 'spotify',
+      isIframePlayback: false,
+      url: streamUrl,
+      duration: realDuration,
+    };
+
+    const sourceQueue =
+      contextTracks && contextTracks.length > 0
+        ? contextTracks
+        : catalogSnapshot.activePlaylistId && catalogSnapshot.playlistTracks.length > 0
+          ? catalogSnapshot.playlistTracks
+          : catalogSnapshot.albumTracks.length > 0
+            ? catalogSnapshot.albumTracks
+            : catalogSnapshot.queueTracks.length > 0
+              ? catalogSnapshot.queueTracks
+              : [playableTrack];
+
+    const normalizedQueue = sourceQueue.map((item) =>
+      item.id === playableTrack.id ||
+      (Boolean(playableTrack.spotifyUri) && item.spotifyUri === playableTrack.spotifyUri)
+        ? playableTrack
+        : { ...item, sourceType: 'spotify' as const }
+    );
+    let idx = normalizedQueue.findIndex(
+      (item) =>
+        item.id === playableTrack.id ||
+        (Boolean(playableTrack.spotifyUri) && item.spotifyUri === playableTrack.spotifyUri)
+    );
+    if (idx < 0) {
+      normalizedQueue.unshift(playableTrack);
+      idx = 0;
+    }
+
+    localSpotifyPlaybackActive = true;
+    remotePlaying = false;
+    feedPlaybackClock(0, true, true);
+
+    const latestStore = usePlayerStore.getState();
+    latestStore.setPlatformSessionQueue('spotify', normalizedQueue, idx);
+    usePlayerStore.setState({
+      currentTrack: playableTrack,
+      duration: realDuration,
+      currentTime: 0,
+      isPlaying: true,
+      hasStarted: true,
+      playbackStatus: 'playing',
+      playbackMessage: `Reproduciendo: ${playableTrack.title}`,
+    });
+    return true;
+  } catch (err) {
+    console.warn('[Spotify Direct Playback] Error cargando stream directo:', err);
+    usePlayerStore
+      .getState()
+      .setPlaybackStatus('error', `No se pudo reproducir «${track.title}» directamente.`);
+    return false;
+  }
+}
 
 function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {
   catalogSnapshot = { ...catalogSnapshot, ...patch };
@@ -304,6 +432,16 @@ function installSourceSwitchWatcher() {
       track !== prev.currentTrack && Boolean(track && track.sourceType !== 'spotify');
 
     if (!switchedAwayFromSpotify && !switchedToNonSpotifyTrack) return;
+    if (localSpotifyPlaybackActive) {
+      localSpotifyPlaybackActive = false;
+      if (switchedAwayFromSpotify) {
+        try {
+          audioEngine.pause();
+        } catch {
+          /* ignorar */
+        }
+      }
+    }
     if (!state.isSpotifyConnected) return;
     if (!remotePlaying && !switchedAwayFromSpotify) return;
 
@@ -659,6 +797,8 @@ export const useSpotifyPlayer = () => {
   const pollCurrentTrack = useCallback(async (force = false) => {
     const storeState = usePlayerStore.getState();
     if (!storeState.isSpotifyConnected || isPollingInFlight) return;
+    // Si Aura3D está reproduciendo la pista de Spotify de forma autónoma local, no pisar con estado remoto
+    if (localSpotifyPlaybackActive && !force) return;
     // Aislamiento estricto: cuando el usuario está en YouTube no sondeamos Spotify en segundo plano
     // para evitar que sobrescriba el estado ni consuma red innecesaria.
     if (storeState.activeMusicPlatform !== 'spotify' && !force) return;
@@ -985,11 +1125,23 @@ export const useSpotifyPlayer = () => {
   }, [isSpotifyConnected, fetchSdkAccessToken]);
 
   const play = useCallback(async () => {
+    if (isLocalSpotifyAudioMode()) {
+      const st = usePlayerStore.getState();
+      if (st.currentTrack?.url) {
+        await audioEngine.play().catch(() => undefined);
+        usePlayerStore.setState({ isPlaying: true });
+        return;
+      }
+      if (st.currentTrack) {
+        await playSpotifyTrackLocally(st.currentTrack);
+        return;
+      }
+    }
     try {
       spotifyWebPlaybackService.activateAudioElement();
       const deviceId =
         spotifyWebPlaybackService.getDeviceId() ||
-        (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+        (isDesktopApp() ? null : await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
       const res = await spotifyFetch(
         '/play',
         {
@@ -1002,6 +1154,11 @@ export const useSpotifyPlayer = () => {
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data?.restricted) {
+          const cur = usePlayerStore.getState().currentTrack;
+          if (cur) {
+            await playSpotifyTrackLocally(cur);
+            return;
+          }
           usePlayerStore
             .getState()
             .setAudioError(
@@ -1011,17 +1168,41 @@ export const useSpotifyPlayer = () => {
             );
           return;
         }
+        localSpotifyPlaybackActive = false;
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
         setTimeout(() => void pollCurrentTrack(true), 300);
+        return;
+      }
+      // Sin dispositivo externo abierto (404/403): reproducir directamente dentro de Aura3D Studio
+      const cur = usePlayerStore.getState().currentTrack;
+      if (cur && (res.status === 404 || res.status === 403)) {
+        await playSpotifyTrackLocally(cur);
       }
     } catch (err) {
+      const cur = usePlayerStore.getState().currentTrack;
+      if (cur) {
+        await playSpotifyTrackLocally(cur);
+        return;
+      }
       reportTransportError('Play', err);
     }
   }, [pollCurrentTrack, reportTransportError, fetchSdkAccessToken]);
 
   const playUri = useCallback(
-    async (trackUri: string, contextUri?: string | null, fallbackUris?: string[]): Promise<boolean> => {
+    async (
+      trackUri: string,
+      contextUri?: string | null,
+      fallbackUris?: string[],
+      localMeta?: { track?: Track; queueTracks?: Track[] }
+    ): Promise<boolean> => {
+      const targetMeta = findSpotifyTrackMeta(trackUri, localMeta?.track);
+
+      // Si Spotify no está conectado externamente, reproducir directo dentro de Aura3D
+      if (!usePlayerStore.getState().isSpotifyConnected && targetMeta) {
+        return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks);
+      }
+
       try {
         // 1. Construir cola ordenada desde la pista elegida para jamás borrar la lista de reproducción
         const buildOrderedUris = (): string[] => {
@@ -1069,9 +1250,11 @@ export const useSpotifyPlayer = () => {
             : null;
 
         spotifyWebPlaybackService.activateAudioElement();
+        // En app de escritorio Electron no bloquear 5 s esperando Widevine SDK si aún no hay deviceId:
+        // intenta Spotify Connect rápido y si no hay dispositivo abierto cae al motor directo en <200 ms.
         const activeDeviceId =
           spotifyWebPlaybackService.getDeviceId() ||
-          (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+          (isDesktopApp() ? null : await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
 
         const sendPlay = (body: Record<string, unknown>) =>
           spotifyFetch('/play', {
@@ -1095,39 +1278,51 @@ export const useSpotifyPlayer = () => {
           res = await sendPlay({ uris: orderedUris });
         }
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          console.warn('[Spotify Play URI] Rejected:', res.status, errData);
-          if (res.status === 404) {
-            usePlayerStore
-              .getState()
-              .setAudioError('Abre Spotify en algún dispositivo para reproducir esta canción.');
+        if (res.ok) {
+          const okData = await res.json().catch(() => ({}));
+          if (!okData?.restricted) {
+            localSpotifyPlaybackActive = false;
+            remotePlaying = true;
+            pauseLocalAndYouTubeForSpotify();
+            setTimeout(() => {
+              void pollCurrentTrack(true);
+              void fetchSpotifyQueueShared(true);
+            }, 380);
+            setTimeout(() => {
+              if (lastPolledUri !== trackUri) {
+                void pollCurrentTrack(true);
+              }
+            }, 1250);
+            return true;
           }
-          return false;
         }
 
-        remotePlaying = true;
-        pauseLocalAndYouTubeForSpotify();
-        setTimeout(() => {
-          void pollCurrentTrack(true);
-          void fetchSpotifyQueueShared(true);
-        }, 380);
-        // Segundo sondeo ligero por si el dispositivo remoto tardó en reportar la nueva pista
-        setTimeout(() => {
-          if (lastPolledUri !== trackUri) {
-            void pollCurrentTrack(true);
-          }
-        }, 1250);
-        return true;
+        // Sin app de Spotify abierta (404) o cuenta gratuita (403/restricted):
+        // reproducir la canción DIRECTAMENTE dentro de Aura3D Studio sin pedir abrir Spotify!
+        if (targetMeta) {
+          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks);
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        console.warn('[Spotify Play URI] Rejected:', res.status, errData);
+        return false;
       } catch (err) {
+        if (targetMeta) {
+          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks);
+        }
         reportTransportError('Play URI', err);
         return false;
       }
     },
-    [pollCurrentTrack, reportTransportError]
+    [pollCurrentTrack, reportTransportError, fetchSdkAccessToken]
   );
 
   const pause = useCallback(async () => {
+    if (isLocalSpotifyAudioMode()) {
+      audioEngine.pause();
+      usePlayerStore.setState({ isPlaying: false });
+      return;
+    }
     try {
       const res = await spotifyFetch('/pause', { method: 'POST' });
       if (res.ok) {
@@ -1148,6 +1343,14 @@ export const useSpotifyPlayer = () => {
   }, [isPlaying, pause, play]);
 
   const next = useCallback(async () => {
+    if (isLocalSpotifyAudioMode()) {
+      const st = usePlayerStore.getState();
+      const nextTrack = st.nextTrack();
+      if (nextTrack) {
+        await playSpotifyTrackLocally(nextTrack, st.queue);
+      }
+      return;
+    }
     try {
       const res = await spotifyFetch('/next', { method: 'POST' }, { bypassBackoff: true });
       if (res.ok) {
@@ -1164,6 +1367,14 @@ export const useSpotifyPlayer = () => {
   }, [pollCurrentTrack, reportTransportError]);
 
   const previous = useCallback(async () => {
+    if (isLocalSpotifyAudioMode()) {
+      const st = usePlayerStore.getState();
+      const prevTrack = st.previousTrack();
+      if (prevTrack) {
+        await playSpotifyTrackLocally(prevTrack, st.queue);
+      }
+      return;
+    }
     try {
       const res = await spotifyFetch('/previous', { method: 'POST' }, { bypassBackoff: true });
       if (res.ok) {
@@ -1187,6 +1398,10 @@ export const useSpotifyPlayer = () => {
         lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
         usePlayerStore.getState().setCurrentTime(targetSec);
+        if (isLocalSpotifyAudioMode()) {
+          audioEngine.seek(targetSec);
+          return;
+        }
         const sendSeek = () =>
           spotifyFetch(
             '/seek',

@@ -13,6 +13,8 @@ import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
 import { sleepTimerService } from './sleepTimerService';
 import { installDesktopRuntimeSync } from './desktopRuntimeSync';
+import { youtubeAuthService } from './youtubeAuthService';
+import { resolveBackendBaseUrl } from './desktopBridge';
 
 // ── Global Singleton Subscription (Ensures exactly ONE listener) ───────────
 export function ensureGlobalEngineSubscription() {
@@ -83,10 +85,10 @@ export function ensureGlobalEngineSubscription() {
     // 2. Queue navigation: advance to next song in queue
     let next = state.nextTrack();
 
-    // 1. Auto-alimentación continua de cola infinita: si quedan menos de 5 canciones por delante, pre-cargar más
+    // 1. Auto-alimentación continua de cola infinita (solo en YouTube; nunca mezclar en Spotify)
     const upcomingCount = state.queue.length - (state.queueIndex + 1);
     const vid = state.currentTrack?.youtubeId || (state.currentTrack?.id?.startsWith('yt_') ? state.currentTrack.id.replace(/^yt_/, '') : '');
-    if (state.isInfiniteRadioActive && upcomingCount < 5 && state.currentTrack) {
+    if (state.activeMusicPlatform !== 'spotify' && state.isInfiniteRadioActive && upcomingCount < 5 && state.currentTrack) {
       fetchRelatedTracks(
         vid,
         state.currentTrack.title,
@@ -108,8 +110,8 @@ export function ensureGlobalEngineSubscription() {
         .catch(() => {});
     }
 
-    // 2. Si la cola llegó al final y no hay siguiente, buscar canciones similares de inmediato y continuar reproduciendo
-    if (!next && state.isInfiniteRadioActive && state.currentTrack) {
+    // 2. Si la cola llegó al final y no hay siguiente, buscar canciones similares de inmediato (solo YouTube)
+    if (!next && state.activeMusicPlatform !== 'spotify' && state.isInfiniteRadioActive && state.currentTrack) {
       try {
         const related = await fetchRelatedTracks(
           vid,
@@ -151,6 +153,42 @@ export function ensureGlobalEngineSubscription() {
       }
 
       try {
+        // Reproducción autónoma de pistas Spotify dentro de Aura3D sin abrir la app de Spotify
+        if (next.sourceType === 'spotify' && !next.url) {
+          usePlayerStore.setState({
+            currentTrack: next,
+            currentTime: 0,
+            playbackStatus: 'loading',
+            playbackMessage: `Cargando ${next.title}…`,
+          });
+          const resolved = await youtubeAuthService.resolveTrackToYouTube({
+            title: next.title,
+            artist: next.artist,
+          });
+          if (resolved?.videoId) {
+            const directUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(resolved.videoId)}`;
+            await startWithTimeout(() => audioEngine.loadTrack(directUrl, true), STREAM_START_TIMEOUT_MS, () =>
+              audioEngine.releaseSources()
+            );
+            const enriched: typeof next = {
+              ...next,
+              url: directUrl,
+              isIframePlayback: false,
+              duration: audioEngine.getDuration() || next.duration || 0,
+            };
+            usePlayerStore.setState((s) => ({
+              currentTrack: enriched,
+              isPlaying: true,
+              currentTime: 0,
+              duration: enriched.duration,
+              playbackStatus: 'playing',
+              playbackMessage: `Reproduciendo: ${enriched.title}`,
+              queue: s.queue.map((q) => (q.id === enriched.id ? enriched : q)),
+            }));
+            return;
+          }
+        }
+
         if (next.isIframePlayback || (!next.url && next.youtubeId)) {
           next.isIframePlayback = true;
           usePlayerStore.setState({

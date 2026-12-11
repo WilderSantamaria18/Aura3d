@@ -833,12 +833,15 @@ const SpotifyHubContent: React.FC = () => {
         });
         return;
       }
-      const ok = await playUri(track.spotifyUri || track.id, contextUri, orderedUris);
+      const ok = await playUri(track.spotifyUri || track.id, contextUri, orderedUris, {
+        track,
+        queueTracks: tracksList,
+      });
       if (!ok) {
         usePlayerStore
           .getState()
           .setAudioError(
-            'Spotify requiere un dispositivo activo (o Premium) para reproducir esta pista. Si prefieres reproducir gratis sin mezclar colas, cambia a la pestaña YouTube.'
+            'No se pudo iniciar la reproducción directa de esta pista de Spotify. Intenta otra canción.'
           );
       }
     },

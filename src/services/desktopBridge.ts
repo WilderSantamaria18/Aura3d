@@ -40,6 +40,8 @@ export interface AuraDesktopApi {
     toggleMaximize: () => void;
     close: () => void;
     isMaximized: () => Promise<boolean>;
+    setZoom?: (action: 'in' | 'out' | 'reset' | number) => Promise<number>;
+    getZoom?: () => Promise<number>;
     onVisibilityChange: (cb: (visible: boolean) => void) => () => void;
   };
   updater: {

@@ -33,7 +33,7 @@ import {
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
-import { getAppVersion, isDesktopApp } from '../../services/desktopBridge';
+import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
 import { appUpdaterService } from '../../services/appUpdaterService';
 import { UpdateSheetModal } from './UpdateSheetModal';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
@@ -140,6 +140,41 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
   const [isUpdateSheetOpen, setIsUpdateSheetOpen] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState(100);
+  useEffect(() => {
+    const api = getDesktopApi();
+    if (api?.windowControls?.getZoom) {
+      void api.windowControls
+        .getZoom()
+        .then((z) => {
+          if (Number.isFinite(z)) setZoomPercent(Math.round(z * 100));
+        })
+        .catch(() => undefined);
+    }
+  }, []);
+
+  const handleZoomChange = (action: 'in' | 'out' | 'reset') => {
+    const api = getDesktopApi();
+    if (api?.windowControls?.setZoom) {
+      void api.windowControls
+        .setZoom(action)
+        .then((z) => {
+          if (Number.isFinite(z)) setZoomPercent(Math.round(z * 100));
+        })
+        .catch(() => undefined);
+      return;
+    }
+    setZoomPercent((prev) => {
+      const next =
+        action === 'reset'
+          ? 100
+          : Math.max(70, Math.min(150, prev + (action === 'in' ? 10 : -10)));
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.zoom = `${next}%`;
+      }
+      return next;
+    });
+  };
   const updaterSnap = useSyncExternalStore(
     appUpdaterService.subscribe,
     appUpdaterService.getSnapshot,
@@ -739,6 +774,45 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
           {/* ── TAB 3: SISTEMA ── */}
           {tab === 'system' && (
             <div className="space-y-3">
+              {/* Zoom de interfaz (Ctrl + / - / 0 y Ctrl + Rueda) */}
+              <div className="liquify-card rounded-[20px] p-3.5 border border-white/[0.09] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Maximize className="w-3.5 h-3.5 text-white/75" />
+                    Zoom de interfaz
+                  </span>
+                  <p className="text-[11px] text-white/50 mt-0.5 truncate">
+                    Ctrl + / − / 0 o Ctrl + rueda del ratón
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-white/[0.06] border border-white/[0.10] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleZoomChange('out')}
+                    aria-label="Alejar interfaz"
+                    className="w-7 h-7 rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/[0.12] cursor-pointer"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleZoomChange('reset')}
+                    title="Restablecer zoom al 100%"
+                    className="h-7 px-2 rounded-full text-[11px] font-mono tabular-nums font-semibold text-white hover:bg-white/[0.10] cursor-pointer"
+                  >
+                    {zoomPercent}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleZoomChange('in')}
+                    aria-label="Acercar interfaz"
+                    className="w-7 h-7 rounded-full text-xs font-bold text-white/80 hover:text-white hover:bg-white/[0.12] cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
               {/* Rendimiento GPU */}
               <div className="rounded-[22px] bg-white/[0.04] border border-white/[0.09] p-3.5 space-y-2.5">
                 <div>

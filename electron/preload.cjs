@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('auraDesktop', {
     toggleMaximize: () => ipcRenderer.send('aura:window-toggle-maximize'),
     close: () => ipcRenderer.send('aura:window-close'),
     isMaximized: () => ipcRenderer.invoke('aura:window-is-maximized'),
+    setZoom: (action) => ipcRenderer.invoke('aura:window-zoom', action),
+    getZoom: () => ipcRenderer.invoke('aura:window-get-zoom'),
     onVisibilityChange: (cb) => subscribe('aura:window-visibility', cb),
   },
   updater: {
