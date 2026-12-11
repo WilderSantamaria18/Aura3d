@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export interface StudioModalProps {
@@ -39,7 +40,7 @@ export const StudioModal: React.FC<StudioModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const maxWidthStyles = {
     sm: 'max-w-sm',
@@ -50,9 +51,9 @@ export const StudioModal: React.FC<StudioModalProps> = ({
     '3xl': 'max-w-3xl',
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/55 pointer-events-auto select-none font-sans animate-aura-backdrop"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-6 bg-black/65 pointer-events-auto select-none font-sans animate-aura-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -62,30 +63,30 @@ export const StudioModal: React.FC<StudioModalProps> = ({
       aria-describedby={subtitle ? 'studio-modal-desc' : undefined}
     >
       <div
-        className={`ios-glass-sheet rounded-[28px] p-5 w-full max-w-[calc(100vw-1.5rem)] ${maxWidthStyles[maxWidth]} relative flex flex-col max-h-[90vh] overflow-hidden animate-aura-modal ${className}`}
+        className={`ios-glass-sheet rounded-[28px] p-5 sm:p-6 w-full max-w-[calc(100vw-1.5rem)] ${maxWidthStyles[maxWidth]} relative flex flex-col max-h-[88vh] overflow-hidden animate-aura-modal ${className}`}
         style={{ fontFeatureSettings: "'ss01', 'cv01'" }}
       >
         {/* Header iOS Editorial */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08] flex-shrink-0 gap-3">
+        <div className="flex items-center justify-between pb-4 border-b border-white/[0.10] flex-shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {icon && (
-              <div className="ios-glass-tile rounded-2xl w-9 h-9 flex items-center justify-center text-white/90 flex-shrink-0">
+              <div className="ios-glass-tile rounded-2xl w-10 h-10 flex items-center justify-center text-white/90 flex-shrink-0">
                 {icon}
               </div>
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 id="studio-modal-title" className="font-aesthetic text-white text-[18px] sm:text-[19px] leading-tight truncate">
+                <h2 id="studio-modal-title" className="font-aesthetic text-white text-[19px] sm:text-[21px] leading-tight truncate">
                   {title}
                 </h2>
                 {badge && (
-                  <span className="text-[10px] font-mono tracking-wider px-2 py-0.5 rounded-full border border-white/15 bg-white/[0.08] text-white/85 font-semibold uppercase shrink-0">
+                  <span className="text-[11px] font-mono tracking-wider px-2.5 py-0.5 rounded-full border border-white/15 bg-white/[0.08] text-white/85 font-semibold uppercase shrink-0">
                     {badge}
                   </span>
                 )}
               </div>
               {subtitle && (
-                <p id="studio-modal-desc" className="font-editorial-serif italic text-white/62 text-[14px] leading-snug mt-0.5 truncate">
+                <p id="studio-modal-desc" className="font-editorial-serif italic text-white/72 text-[15px] leading-snug mt-0.5 truncate">
                   {subtitle}
                 </p>
               )}
@@ -97,7 +98,7 @@ export const StudioModal: React.FC<StudioModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
+              className="w-9 h-9 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
               aria-label="Cerrar modal"
             >
               <X className="w-4 h-4" />
@@ -110,7 +111,8 @@ export const StudioModal: React.FC<StudioModalProps> = ({
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

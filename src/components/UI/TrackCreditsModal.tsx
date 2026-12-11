@@ -3,6 +3,7 @@ import { Disc3, Info, Loader2 } from 'lucide-react';
 import type { Track } from '../../types/audio';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 
 interface CreditsData {
   found: boolean;
@@ -32,11 +33,7 @@ export const TrackCreditsModal: React.FC<TrackCreditsModalProps> = ({ track, onC
     }
     const ctrl = new AbortController();
     setLoading(true);
-    const backendUrl =
-      (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-      (typeof window !== 'undefined'
-        ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-        : 'http://localhost:4000');
+    const backendUrl = resolveBackendBaseUrl();
     fetch(
       `${backendUrl}/api/music/credits?artist=${encodeURIComponent(track.artist || '')}&title=${encodeURIComponent(track.title || '')}`,
       { signal: ctrl.signal }
@@ -66,7 +63,7 @@ export const TrackCreditsModal: React.FC<TrackCreditsModalProps> = ({ track, onC
       title="Créditos de la Pista"
       subtitle="Metadatos, fecha de lanzamiento y ficha musical"
       icon={<Info className="w-4 h-4" />}
-      maxWidth="md"
+      maxWidth="lg"
     >
       <div className="space-y-5 text-white">
         {/* Cabecera editorial con portada y fondo difuminado */}
@@ -109,26 +106,26 @@ export const TrackCreditsModal: React.FC<TrackCreditsModalProps> = ({ track, onC
         ) : (
           <>
             {/* Tabla hairline idéntica a SessionStatsModal */}
-            <dl className="divide-y divide-white/[0.08] border-y border-white/[0.08] text-xs">
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-white/55 shrink-0">Intérpretes</dt>
-                <dd className="font-medium text-white text-right truncate">{performersText}</dd>
+            <dl className="divide-y divide-white/[0.08] border-y border-white/[0.08] text-sm">
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-white/68 shrink-0">Intérpretes</dt>
+                <dd className="font-semibold text-white text-right truncate">{performersText}</dd>
               </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-white/55 shrink-0">Álbum</dt>
-                <dd className="font-medium text-white/90 text-right truncate">
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-white/68 shrink-0">Álbum</dt>
+                <dd className="font-medium text-white/95 text-right truncate">
                   {data?.album || track.album || 'Sencillo / Stream'}
                 </dd>
               </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-white/55 shrink-0">Fecha de lanzamiento</dt>
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-white/68 shrink-0">Fecha de lanzamiento</dt>
                 <dd className="font-mono font-semibold tabular-nums text-white">
                   {data?.releaseDate || 'No disponible'}
                 </dd>
               </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-white/55 shrink-0">ISRC / Región</dt>
-                <dd className="font-mono text-white/80">{data?.isrc || data?.country || 'Global'}</dd>
+              <div className="py-3 flex items-center justify-between gap-4">
+                <dt className="text-white/68 shrink-0">ISRC / Región</dt>
+                <dd className="font-mono text-white/90">{data?.isrc || data?.country || 'Global'}</dd>
               </div>
             </dl>
 

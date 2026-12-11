@@ -83,7 +83,6 @@ const VisualizerPanel = safeLazy(() => import('./components/UI/VisualizerPanel')
 const SpotifyHubModal = safeLazy(() => import('./components/UI/SpotifyHubModal'), 'SpotifyHubModal');
 const CollectionModal = safeLazy(() => import('./components/UI/CollectionModal'), 'CollectionModal');
 const AdminModal = safeLazy(() => import('./components/Admin/AdminModal'), 'AdminModal');
-const EqualizerModal = safeLazy(() => import('./components/UI/EqualizerModal'), 'EqualizerModal');
 const PlaylistSidebar = safeLazy(() => import('./components/UI/PlaylistSidebar'), 'PlaylistSidebar');
 const LyricsOverlay = safeLazy(() => import('./components/Lyrics/LyricsOverlay'), 'LyricsOverlay');
 const KeyboardShortcutsModal = safeLazy(() => import('./components/UI/KeyboardShortcutsModal'), 'KeyboardShortcutsModal');
@@ -151,7 +150,6 @@ export const App: React.FC = () => {
   const isKaraokeFullscreen = usePlayerStore((s) => s.isKaraokeFullscreen);
   const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
   const isAdminModalOpen = usePlayerStore((s) => s.isAdminModalOpen);
-  const isEqualizerOpen = usePlayerStore((s) => s.isEqualizerOpen);
   const isSysReqModalOpen = usePlayerStore((s) => s.isSysReqModalOpen);
   const setSysReqModalOpen = usePlayerStore((s) => s.setSysReqModalOpen);
   const blobSettings = usePlayerStore((s) => s.blobSettings);
@@ -502,11 +500,6 @@ export const App: React.FC = () => {
       {isAdminModalOpen && (
         <Suspense fallback={null}>
           <AdminModal />
-        </Suspense>
-      )}
-      {isEqualizerOpen && (
-        <Suspense fallback={null}>
-          <EqualizerModal />
         </Suspense>
       )}
 

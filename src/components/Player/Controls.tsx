@@ -83,6 +83,7 @@ export const Controls: React.FC = React.memo(() => {
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
     pause: spotifyPause,
+    seek: spotifySeek,
     setSpotifyShuffle,
     setSpotifyRepeat,
     spotifySavedTrackIds,
@@ -241,12 +242,13 @@ export const Controls: React.FC = React.memo(() => {
     (deltaSec: number) => {
       const st = usePlayerStore.getState();
       const next = Math.max(0, Math.min(st.duration || 0, (st.currentTime || 0) + deltaSec));
-      seek(next);
-      if (st.currentTrack?.sourceType === 'youtube') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: next } }));
+      if (spotifyActive) {
+        void spotifySeek(Math.round(next * 1000));
+      } else {
+        seek(next);
       }
     },
-    [seek]
+    [seek, spotifyActive, spotifySeek]
   );
 
   const handlePlayPause = useCallback(() => {
@@ -330,14 +332,12 @@ export const Controls: React.FC = React.memo(() => {
               </button>
             )}
             {qualityBadge && (
-              <button
-                type="button"
-                onClick={() => usePlayerStore.getState().setEqualizerOpen(true)}
-                className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75 hover:text-white hover:bg-white/[0.14] transition-colors cursor-pointer"
-                title="Calidad de audio activa — abrir Ecualizador y Perfiles"
+              <span
+                className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75"
+                title="Calidad de audio activa"
               >
                 {qualityBadge}
-              </button>
+              </span>
             )}
           </div>
         </div>

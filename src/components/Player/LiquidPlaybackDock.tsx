@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Controls } from './Controls';
 import { ProgressBar } from './ProgressBar';
 import { ZenTrackCapsule } from './ZenTrackCapsule';
@@ -44,15 +44,6 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
     setIsUiIdle(true);
   }, [setIsDockHovered, setIsUiIdle]);
 
-  const handleDockDragEnd = useCallback(
-    (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-      if (info.offset.y > 42 || info.velocity.y > 260) {
-        handleCollapse();
-      }
-    },
-    [handleCollapse]
-  );
-
   return (
     <div
       className="fixed bottom-3 sm:bottom-6 left-0 right-0 z-[60] px-2 pointer-events-none flex flex-col items-center"
@@ -70,13 +61,9 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={IOS_SPRING.island}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.06, bottom: 0.32 }}
-            onDragEnd={handleDockDragEnd}
             onMouseEnter={() => setIsDockHovered(true)}
             onMouseLeave={() => setIsDockHovered(false)}
-            className="w-[min(94vw,720px)] max-w-full px-3 sm:px-4 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome liquify-refract rounded-[26px] group/capsule select-none relative overflow-visible touch-pan-x"
+            className="w-[min(94vw,720px)] max-w-full px-3 sm:px-4 pt-2 pb-2.5 flex flex-col gap-1.5 pointer-events-auto ios-glass-chrome liquify-refract rounded-[26px] group/capsule select-none relative overflow-visible"
             style={{
               borderTopColor: 'rgba(255, 255, 255, 0.30)',
               borderRightColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',

@@ -166,10 +166,21 @@ export const useAudioPlayerActions = () => {
   const play = useCallback(async () => {
     try {
       await unlockAudio();
-      if (usePlayerStore.getState().currentTrack?.isIframePlayback) {
+      const st = usePlayerStore.getState();
+      if (st.currentTrack?.isIframePlayback) {
         setIsPlaying(true);
         setHasStarted(true);
         return;
+      }
+      if (!st.currentTrack && st.queue.length > 0) {
+        const first = st.queue[Math.max(0, st.queueIndex)] || st.queue[0];
+        if (first) {
+          usePlayerStore.setState({ currentTrack: first, hasStarted: true, isPlaying: true });
+          if (!first.isIframePlayback && first.url) {
+            await audioEngine.loadTrack(first.url, true);
+          }
+          return;
+        }
       }
       await audioEngine.play();
       setIsPlaying(true);
@@ -182,6 +193,9 @@ export const useAudioPlayerActions = () => {
   const pause = useCallback(() => {
     if (usePlayerStore.getState().currentTrack?.isIframePlayback) {
       setIsPlaying(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+      }
       return;
     }
     audioEngine.pause();
@@ -202,20 +216,16 @@ export const useAudioPlayerActions = () => {
       const maxDur = state.duration > 0 ? state.duration : Number.POSITIVE_INFINITY;
       const clamped = Math.max(0, Math.min(seconds, maxDur));
       const track = state.currentTrack;
-      const isYouTubeTrack = Boolean(
-        track &&
-          (track.isIframePlayback ||
-            track.sourceType === 'youtube' ||
-            track.youtubeId ||
-            track.id?.startsWith('yt_'))
-      );
+      // Solo las pistas en modo iframe dependen de `aura:youtube-seek`; las pistas locales,
+      // Spotify autónomas y YouTube rescatadas a stream nativo Opus usan `audioEngine.seek`.
+      const isIframeTrack = Boolean(track && track.isIframePlayback);
 
-      if (!isYouTubeTrack) {
+      if (!isIframeTrack) {
         audioEngine.seek(clamped);
       }
       feedPlaybackClock(clamped, state.isPlaying, true);
       setCurrentTime(clamped);
-      if (isYouTubeTrack) {
+      if (isIframeTrack) {
         window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: clamped } }));
       }
     },

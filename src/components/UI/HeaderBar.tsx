@@ -16,7 +16,6 @@ import {
   Droplets,
   Tv,
   SlidersHorizontal,
-  Sliders,
   Palette,
   Users,
   FolderHeart,
@@ -560,23 +559,8 @@ export const HeaderBar: React.FC = React.memo(() => {
           </div>
         </div>
 
-        {/* ── 3. DERECHA: Audio (EQ/FX/DJ) · Personalizar · Fuentes · Estilo · Pantalla ── */}
+        {/* ── 3. DERECHA: Personalizar · Fuentes · Estilo · Pantalla ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
-          {/* Acceso directo a Audio & Cristal (Ecualizador, Efectos, Crossfader DJ, Sueño y Cristal) */}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveMenu(null);
-              usePlayerStore.getState().setEqualizerOpen(true);
-            }}
-            aria-label="Abrir Audio y Cristal (Ecualizador, Efectos y DJ)"
-            title="Audio & Cristal: Ecualizador, Efectos, Crossfader DJ, Sueño y Cristal"
-            className={navPillClass(false, 'md')}
-          >
-            <Sliders className="w-4 h-4 shrink-0" />
-            <span className="hidden md:inline">Audio</span>
-          </button>
-
           {/* Personalizar visualizador activo (solo en modos con panel activo: Letras / Cristal) */}
           {canCustomizeStage && (
             <button

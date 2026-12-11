@@ -4,6 +4,7 @@ import { StudioModal } from './studio/StudioModal';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { usePlayerStore } from '../../stores/playerStore';
 import { catalogCacheService } from '../../services/catalogCacheService';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import type { Track } from '../../types/audio';
 
 interface ArtistProfileModalProps {
@@ -21,12 +22,7 @@ interface ArtistProfilePayload {
 }
 
 function getBackendUrl(): string {
-  return (
-    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-    (typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-      : 'http://localhost:4000')
-  );
+  return resolveBackendBaseUrl();
 }
 
 function formatClock(sec: number): string {
@@ -213,12 +209,12 @@ const ArtistProfileContent: React.FC<{ artistName: string; onClose: () => void }
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-aesthetic text-[13px] text-white truncate">{t.title}</p>
-                    <p className="font-editorial-serif italic text-[12px] text-white/55 truncate">
+                    <p className="font-aesthetic text-[14.5px] text-white truncate">{t.title}</p>
+                    <p className="font-editorial-serif italic text-[13.5px] text-white/68 truncate">
                       {t.artist}
                     </p>
                   </div>
-                  <span className="font-mono tabular-nums text-[11px] text-white/45 shrink-0">
+                  <span className="font-mono tabular-nums text-xs text-white/60 shrink-0">
                     {formatClock(t.duration)}
                   </span>
                 </button>

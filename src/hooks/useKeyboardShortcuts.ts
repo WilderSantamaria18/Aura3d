@@ -168,7 +168,6 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'TOGGLE_EQUALIZER':
-          setEqualizerOpen(!isEqualizerOpen);
           break;
 
         case 'TOGGLE_AI_MODE':

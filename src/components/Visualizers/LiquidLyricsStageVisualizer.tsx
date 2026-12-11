@@ -640,7 +640,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.97 }}
               transition={{ duration: 0.18, ease: IOS_EASE.out }}
-              className="absolute bottom-full mb-2.5 z-[45] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
+              className="absolute bottom-full mb-2.5 z-[70] w-[268px] ios-glass-sheet rounded-[22px] p-3.5 space-y-3 border border-white/[0.12]"
             >
               {activeControlMenu === 'style' ? (
                 <>
@@ -1239,25 +1239,15 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
       {isCinemaVideo ? (
-        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video amplio centrado + controles en portal z-[45] sobre el iframe */
+        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video amplio centrado */
         <div className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto pt-16 sm:pt-18 pb-32 sm:pb-36 flex flex-col items-center justify-center min-h-0 overflow-hidden">
           {renderVideoBezel('min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)')}
-          {typeof document !== 'undefined' &&
-            createPortal(
-              <div className="fixed bottom-[112px] sm:bottom-[124px] inset-x-0 z-[45] px-4 pointer-events-none flex justify-center">
-                <div className="pointer-events-auto">{renderControlsBar(true)}</div>
-              </div>,
-              document.body
-            )}
         </div>
       ) : isStackedVideo ? (
-        /* MODO ARRIBA (VERTICAL): Video amplio arriba + letras centradas debajo; controles flotantes auto-ocultables */
-        <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-16 sm:pt-18 pb-28 sm:pb-32 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
+        /* MODO ARRIBA (VERTICAL): Video amplio arriba + letras centradas debajo */
+        <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-16 sm:pt-18 pb-32 sm:pb-36 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
           <div className="relative w-full flex flex-col items-center shrink-0">
             {renderVideoBezel('min(100%, calc((100dvh - 21.5rem) * 16 / 9), 760px)')}
-            <div className="relative mt-2 z-30 px-4">
-              {renderControlsBar(true)}
-            </div>
           </div>
           {renderLyricsScroller(true)}
         </div>
@@ -1282,9 +1272,6 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 {isInlineVideoActive ? (
                   <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
                     {renderVideoBezel('min(100%, calc((100dvh - 18rem) * 16 / 9))')}
-                    <div className="relative mt-3 z-30">
-                      {renderControlsBar(true)}
-                    </div>
                   </div>
                 ) : (
                   <motion.div
@@ -1319,12 +1306,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           {/* Barra compacta + Video 16:9 opcional para móvil (< md) */}
           <div className="md:hidden relative w-full flex flex-col items-center gap-2 shrink-0">
             {isInlineVideoActive ? (
-              <>
-                {renderVideoBezel('min(100%, 540px)')}
-                <div className="absolute top-full left-0 right-0 mt-2 z-30">
-                  {renderControlsBar(true)}
-                </div>
-              </>
+              renderVideoBezel('min(100%, 540px)')
             ) : (
               renderControlsBar(false)
             )}
@@ -1334,6 +1316,17 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           {renderLyricsScroller(false)}
         </div>
       )}
+
+      {/* Portal raíz (z-[62]) para los controles de letras cuando el video está activo:
+          escapa completamente del stacking context z-20 para quedar SIEMPRE por encima del iframe z-22. */}
+      {isInlineVideoActive &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed bottom-[118px] sm:bottom-[132px] inset-x-0 z-[62] px-4 pointer-events-none flex justify-center">
+            <div className="pointer-events-auto">{renderControlsBar(true)}</div>
+          </div>,
+          document.body
+        )}
 
       {/* Estudio de creación y sincronización manual de letras (Liquid-Lyrics CustomSync) */}
       <LyricsSyncEditorModal
