@@ -67,26 +67,26 @@ export const StudioAnatomyBand: React.FC<StudioAnatomyBandProps> = ({
       >
         <motion.div
           style={reduceMotion ? undefined : { x: ribbonX1, willChange: 'transform' }}
-          className="flex items-baseline gap-10 whitespace-nowrap font-aesthetic text-[36px] sm:text-[56px] text-white/15 tracking-[-0.03em]"
+          className="flex items-baseline gap-10 whitespace-nowrap font-aesthetic text-[36px] sm:text-[56px] text-white/45 tracking-[-0.03em]"
         >
           <span>RAINBOW VOID</span>
-          <span className="font-editorial-serif italic text-white/25">Kawarp Líquido</span>
+          <span className="font-editorial-serif italic text-white/55">Kawarp Líquido</span>
           <span>LETRAS LÍQUIDAS</span>
-          <span className="font-editorial-serif italic text-white/25">Spotify en vivo</span>
+          <span className="font-editorial-serif italic text-white/55">Spotify en vivo</span>
           <span>CRISTAL LÍQUIDO</span>
-          <span className="font-editorial-serif italic text-white/25">Cover Flow</span>
+          <span className="font-editorial-serif italic text-white/55">Cover Flow</span>
           <span>RAINBOW VOID</span>
         </motion.div>
         <motion.div
           style={reduceMotion ? undefined : { x: ribbonX2, willChange: 'transform' }}
-          className="flex items-baseline gap-10 whitespace-nowrap font-aesthetic text-[30px] sm:text-[46px] text-white/10 tracking-[-0.03em] mt-2"
+          className="flex items-baseline gap-10 whitespace-nowrap font-aesthetic text-[30px] sm:text-[46px] text-white/55 tracking-[-0.03em] mt-2"
         >
           <span>EDGE LIGHT 25</span>
-          <span className="font-editorial-serif italic text-white/20">iOS Liquid Glass</span>
+          <span className="font-editorial-serif italic text-white/55">iOS Liquid Glass</span>
           <span>LETRAS SINCRONIZADAS</span>
-          <span className="font-editorial-serif italic text-white/20">60 / 120 FPS</span>
+          <span className="font-editorial-serif italic text-white/55">60 / 120 FPS</span>
           <span>AUDIO ESPACIAL 8D</span>
-          <span className="font-editorial-serif italic text-white/20">100% Local</span>
+          <span className="font-editorial-serif italic text-white/55">100% Local</span>
         </motion.div>
       </div>
 
@@ -289,7 +289,7 @@ export const StudioAnatomyBand: React.FC<StudioAnatomyBandProps> = ({
                 <dd className="font-aesthetic text-[34px] sm:text-[42px] leading-tight text-white tabular-nums mt-1">
                   {spec.v}
                 </dd>
-                <span className="text-[13px] text-white/60 mt-1">{spec.d}</span>
+                <dd className="text-[13px] text-white/60 mt-1">{spec.d}</dd>
               </motion.div>
             ))}
           </dl>
