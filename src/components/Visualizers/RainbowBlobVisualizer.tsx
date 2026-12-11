@@ -56,7 +56,20 @@ import {
 import type { Shockwave, CrystalShard, ApexTrail } from './effects';
 import { useShallow } from 'zustand/react/shallow';
 
-// Preset Vector Logo Styles
+// Formas curadas Liquid Glass para el Void (sin efectos genéricos tipo arcade)
+const CURATED_VOID_FORM_IDS = ['fractal', 'wave', 'spectrum', 'crystal'] as const;
+const CURATED_VOID_FORMS = CURATED_VOID_FORM_IDS.map((id) => {
+  const found = RAINBOW_VOID_EFFECTS.find((fx) => fx.id === id);
+  if (id === 'fractal') {
+    return {
+      id: 'fractal' as const,
+      name: 'Mandala',
+      tag: 'GIRO PURO',
+      desc: 'Geometría orbital limpia en rotación continua con luz ambiental de la portada.',
+    };
+  }
+  return found || RAINBOW_VOID_EFFECTS[0];
+});
 const LOGO_PRESETS = [
   { id: 'ghost', name: 'Fantasma Minimal', icon: Ghost },
   { id: 'pulsar', name: 'Onda Pulsar', icon: Radio },
@@ -374,40 +387,37 @@ export const RainbowBlobVisualizer: React.FC = () => {
       // Resorte elástico con solución analítica: la misma curva a 30, 60 o 144 FPS
       stepKickSpring(kickSpringRef.current, dt);
 
-      // Núcleo del Void reactivo a la música (pulso elástico en kick + graves + energía)
-      const kickNormCore = clamp(kickSpringRef.current.displacement / KICK_MAX_PEAK, 0, 1.35);
-      const scaleReact = clamp(bs.scaleSensitivity ?? 1.0, 0.2, 2.0);
-      const musicPulse = isAudioActive
-        ? clamp((kickNormCore * 0.068 + sBass * 0.036 + sEnergy * 0.014) * scaleReact, 0, 0.13)
-        : 0;
-      const escala = 0.52 + musicPulse;
+      // En Mandala ('fractal') el núcleo permanece sereno y solo gira con fluidez;
+      // en el resto de formas curadas el resplandor ambiental respira con la música sin rebotes bruscos.
+      const isMandalaOnly = blobShape === 'fractal';
+      const escala = 0.52;
       const borderRadius = '50%';
 
       if (circleRef.current) {
-        circleRef.current.style.transform = `scale(${escala.toFixed(4)})`;
+        circleRef.current.style.transform = `scale(${escala})`;
       }
 
       if (haloRef.current) {
         haloRef.current.style.borderRadius = borderRadius;
-        haloRef.current.style.transform = `scale(${(escala * (1 + sBass * 0.025)).toFixed(4)}) rotate(${(angle * 0.45).toFixed(1)}deg)`;
+        haloRef.current.style.transform = `scale(${escala}) rotate(${(angle * 0.35).toFixed(1)}deg)`;
         haloRef.current.style.display = 'block';
         if (isSunset) {
           haloRef.current.style.opacity = `${blobSettings.dhonkioOpacity ?? 0.42}`;
         } else {
           haloRef.current.style.opacity = isAudioActive
-            ? `${Math.min(0.92, 0.30 + sBass * 0.40 + kickEnvRef.current * 0.24).toFixed(3)}`
-            : '0.22';
+            ? `${Math.min(0.84, 0.28 + sBass * 0.34 + (isMandalaOnly ? 0 : kickEnvRef.current * 0.16)).toFixed(3)}`
+            : '0.20';
         }
       }
 
       if (haloGlowRef.current) {
         haloGlowRef.current.style.borderRadius = borderRadius;
-        const glowScale = escala * (1.08 + (isAudioActive ? sBass * 0.22 + kickEnvRef.current * 0.16 : 0));
+        const glowScale = escala * (1.08 + (isAudioActive ? sEnergy * 0.14 : 0));
         haloGlowRef.current.style.transform = `scale(${glowScale.toFixed(4)})`;
         haloGlowRef.current.style.opacity = `${(
           isAudioActive
-            ? Math.min(0.88, 0.28 + sEnergy * 0.38 + kickEnvRef.current * 0.24)
-            : 0.18
+            ? Math.min(0.78, 0.26 + sEnergy * 0.36)
+            : 0.16
         ).toFixed(3)}`;
       }
 
@@ -415,15 +425,15 @@ export const RainbowBlobVisualizer: React.FC = () => {
         if (isSunset) {
           auroraRef.current.style.opacity = '0';
         } else {
-          auroraRef.current.style.transform = `scale(${(1 + sEnergy * 0.04).toFixed(4)})`;
-          auroraRef.current.style.opacity = `${(isAudioActive ? Math.min(0.45, 0.14 + sEnergy * 0.24) : 0.12).toFixed(3)}`;
+          auroraRef.current.style.transform = 'none';
+          auroraRef.current.style.opacity = `${(isAudioActive ? Math.min(0.36, 0.12 + sEnergy * 0.18) : 0.10).toFixed(3)}`;
         }
       }
 
       if (ambientBgRef.current) {
         const bgOpacity = isAudioActive
-          ? Math.min(0.96, 0.48 + sEnergy * 0.30 + kickEnvRef.current * 0.20)
-          : 0.38;
+          ? Math.min(0.92, 0.45 + sEnergy * 0.32)
+          : 0.34;
         ambientBgRef.current.style.opacity = bgOpacity.toFixed(3);
       }
 
@@ -1041,24 +1051,24 @@ export const RainbowBlobVisualizer: React.FC = () => {
     blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
   );
 
-  // Selector minimalista Liquid Glass para cambiar la forma del Void sin perder fluidez ni estética
+  // Selector minimalista Liquid Glass con 4 formas editoriales curadas (Mandala gira limpia sin ruido)
   const [isShapeMenuOpen, setIsShapeMenuOpen] = useState(false);
   const shapePickerRef = useRef<HTMLDivElement>(null);
   const isUiHidden = Boolean(blobSettings.isUiHidden);
   const activeEffectId = isVoidEffectId(blobShape) ? blobShape : DEFAULT_VOID_EFFECT;
-  const activeEffectIndex = Math.max(
+  const activeCuratedIdx = Math.max(
     0,
-    RAINBOW_VOID_EFFECTS.findIndex((fx) => fx.id === activeEffectId)
+    CURATED_VOID_FORMS.findIndex((fx) => fx.id === activeEffectId)
   );
-  const activeEffectMeta = RAINBOW_VOID_EFFECTS[activeEffectIndex] || RAINBOW_VOID_EFFECTS[0];
+  const activeEffectMeta = CURATED_VOID_FORMS[activeCuratedIdx] || CURATED_VOID_FORMS[0];
 
   const cycleVoidShape = useCallback(
     (delta: number) => {
       const nextIdx =
-        (activeEffectIndex + delta + RAINBOW_VOID_EFFECTS.length) % RAINBOW_VOID_EFFECTS.length;
-      setBlobShape(RAINBOW_VOID_EFFECTS[nextIdx].id);
+        (activeCuratedIdx + delta + CURATED_VOID_FORMS.length) % CURATED_VOID_FORMS.length;
+      setBlobShape(CURATED_VOID_FORMS[nextIdx].id);
     },
-    [activeEffectIndex, setBlobShape]
+    [activeCuratedIdx, setBlobShape]
   );
 
   useEffect(() => {
@@ -1214,18 +1224,18 @@ export const RainbowBlobVisualizer: React.FC = () => {
                 transition={{ duration: 0.18, ease: IOS_EASE.out }}
                 role="listbox"
                 aria-label="Formas del visualizador Void"
-                className="mb-2.5 w-[min(92vw,420px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.14] shadow-2xl"
+                className="mb-2.5 w-[min(90vw,320px)] ios-glass-sheet rounded-[24px] p-3 border border-white/[0.12] shadow-2xl"
               >
                 <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-white/[0.08]">
                   <span className="font-aesthetic text-xs font-semibold text-white">
-                    Forma del Void
+                    Geometría del Void
                   </span>
-                  <span className="font-mono text-[10px] text-white/50">
-                    Tecla W · {activeEffectIndex + 1}/{RAINBOW_VOID_EFFECTS.length}
+                  <span className="font-mono text-[10px] text-white/48">
+                    Tecla W
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[240px] overflow-y-auto liquid-glass-scrollbar pr-0.5">
-                  {RAINBOW_VOID_EFFECTS.map((fx) => {
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CURATED_VOID_FORMS.map((fx) => {
                     const selected = fx.id === activeEffectId;
                     return (
                       <button
@@ -1238,18 +1248,18 @@ export const RainbowBlobVisualizer: React.FC = () => {
                           setIsShapeMenuOpen(false);
                         }}
                         title={fx.desc}
-                        className={`rounded-2xl px-2.5 py-2 text-left border transition-all cursor-pointer ios-press ${
+                        className={`rounded-2xl px-3 py-2 text-left border transition-all cursor-pointer ios-press ${
                           selected
                             ? 'ios-pill-active border-transparent'
-                            : 'ios-glass-tile text-white/80 hover:text-white border-white/[0.08]'
+                            : 'ios-glass-tile text-white/82 hover:text-white border-white/[0.08]'
                         }`}
                       >
-                        <div className="text-[11px] font-semibold leading-tight truncate">
+                        <div className="font-aesthetic text-[12px] font-semibold leading-tight truncate">
                           {fx.name}
                         </div>
                         <div
-                          className={`text-[9.5px] font-mono uppercase tracking-wider mt-0.5 truncate ${
-                            selected ? 'text-[#05080f]/65' : 'text-white/45'
+                          className={`text-[10px] font-editorial-serif italic mt-0.5 truncate ${
+                            selected ? 'text-[#05080f]/68' : 'text-white/48'
                           }`}
                         >
                           {fx.tag}

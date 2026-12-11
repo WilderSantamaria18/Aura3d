@@ -45,6 +45,7 @@ import { ambientLightsService } from '../../services/ambientLightsService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
 import { appUpdaterService } from '../../services/appUpdaterService';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
+import { adGuardService } from '../../services/adGuardService';
 import { openAccountConnectModal } from './AccountOnboardingModal';
 import {
   clearAppCache,
@@ -145,6 +146,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [standbyEnabled, setStandbyEnabled] = useState(() => standbyClockService.isEnabled());
   const [lightsCfg, setLightsCfg] = useState(() => ambientLightsService.get());
   const [sponsorBlockOn, setSponsorBlockOn] = useState(() => sponsorBlockService.isEnabled());
+  const [adGuardSnap, setAdGuardSnap] = useState(() => adGuardService.getSnapshot());
   const [cacheStats, setCacheStats] = useState<AppCacheStats | null>(null);
   const [isCleaningCache, setIsCleaningCache] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
@@ -233,6 +235,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
     const u5 = ambientLightsService.subscribe(() => setLightsCfg(ambientLightsService.get()));
     const u6 = sponsorBlockService.subscribe(() => setSponsorBlockOn(sponsorBlockService.isEnabled()));
     const u7 = miniIslandService.subscribe(() => setMiniIslandCfg(miniIslandService.get()));
+    const u8 = adGuardService.subscribe(() => setAdGuardSnap(adGuardService.getSnapshot()));
     return () => {
       u1();
       u2();
@@ -241,6 +244,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       u5();
       u6();
       u7();
+      u8();
     };
   }, []);
 
@@ -835,6 +839,17 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                 </div>
 
                 <div className="pt-1 border-t border-white/[0.08] divide-y divide-white/[0.06]">
+                  <AppleSwitchRow
+                    icon={<Sparkles className="w-4 h-4" />}
+                    title="Bloqueador de anuncios (Spotify Free y YT)"
+                    description={
+                      adGuardSnap.blockedCount > 0
+                        ? `Activo por defecto · ${adGuardSnap.blockedCount} anuncios bloqueados`
+                        : 'Activo por defecto · Reproduce Spotify Free y YouTube sin anuncios'
+                    }
+                    checked={adGuardSnap.enabled}
+                    onToggle={() => adGuardService.setEnabled(!adGuardSnap.enabled)}
+                  />
                   <AppleSwitchRow
                     icon={<Zap className="w-4 h-4" />}
                     title="SponsorBlock en YouTube"

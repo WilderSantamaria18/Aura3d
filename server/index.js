@@ -1395,12 +1395,23 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
       return res.json({ results: playlists, elapsedMs: Date.now() - startedAt });
     }
 
-    // 1. Intento primario ultra-rápido: Direct Web Scraping (~400ms, 6 s de presupuesto máximo)
-    let results = await searchYouTubeDirect(query);
+    // 1. Intento primario ultra-rápido: InnerTube YouTube Music JSON (estilo Square, ~250ms, sin bloqueos HTML ni yt-dlp)
+    let results = [];
+    if (type === 'song' || type === 'songs' || type === 'music') {
+      results = await searchYouTubeMusicInnerTube(query, 15);
+    }
 
-    // 2. Intento secundario: yt-dlp sólo si el scraping no dio nada y queda presupuesto.
-    //    yt-dlp tarda segundos: esperarlo siempre era la causa de que la búsqueda «se demorara
-    //    mucho». Ahora hay un presupuesto global y, si se agota, se responde lo que haya.
+    // 2. Scraping directo de YouTube (~400ms) si no hubo resultados aún
+    if (!results || results.length === 0) {
+      results = await searchYouTubeDirect(query);
+    }
+
+    // 3. Respaldo InnerTube general si el scraping HTML devolvió vacío
+    if (!results || results.length === 0) {
+      results = await searchYouTubeMusicInnerTube(query, 15);
+    }
+
+    // 4. Último recurso: yt-dlp sólo si todo lo anterior falló y queda presupuesto
     const elapsed = Date.now() - startedAt;
     const dlpBudgetMs = YT_SEARCH_BUDGET_MS - elapsed;
     if ((!results || results.length === 0) && dlpBudgetMs > 1500 && fs.existsSync(YTDLP_BIN)) {
@@ -1746,11 +1757,83 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
   }
 });
 
-// ── YouTube Audio Extractor & Real-Time Streamer via yt-dlp ────────────────
+async function searchYouTubeMusicInnerTube(query, limit = 15) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5500);
+    const resp = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36',
+        Origin: 'https://music.youtube.com',
+      },
+      body: JSON.stringify({
+        query,
+        params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D', // Songs filter (Square FILTER_SONG)
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250401.01.00',
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+      }),
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const seen = new Set();
+    const items = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || items.length >= limit) return;
+      const r = node.musicResponsiveListItemRenderer;
+      if (r) {
+        const vid =
+          r.playlistItemData?.videoId ||
+          r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+            ?.playNavigationEndpoint?.watchEndpoint?.videoId;
+        if (vid && vid.length === 11 && !seen.has(vid)) {
+          seen.add(vid);
+          const cols = r.flexColumns || [];
+          const titleRuns = cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+          const subRuns = cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+          const title = titleRuns.map((x) => x.text).join('').trim();
+          const subParts = subRuns.map((x) => x.text).join('').split('•').map((s) => s.trim()).filter(Boolean);
+          const artist = subParts[0] || 'YouTube Music';
+          const durText = subParts.find((p) => /^\d+:\d{2}/.test(p)) || '';
+          const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+          const rawThumb = thumbs[thumbs.length - 1]?.url || '';
+          const thumbnail = rawThumb
+            ? rawThumb.replace(/=w\d+-h\d+/i, '=w480-h480')
+            : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+          if (title) {
+            items.push({
+              id: vid,
+              title,
+              artist,
+              uploader: artist,
+              duration: parseDurationTextToSec(durText),
+              thumbnail,
+              source: 'innertube',
+            });
+          }
+        }
+      }
+      for (const k of Object.keys(node)) walk(node[k]);
+    };
+    walk(data);
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+// ── YouTube Audio Extractor & Real-Time Streamer ───────────────────────────
 /**
- * Metadatos del vídeo. Nunca responde 5xx por un vídeo no disponible: si yt-dlp falla
- * (bloqueado, privado, restringido por edad…) se degrada a oEmbed, que devuelve título,
- * canal y miniatura. Así un vídeo problemático no rompe la carga ni ensucia la consola.
+ * Metadatos del vídeo ultra-rápidos vía InnerTube ANDROID_VR + oEmbed (sin spawnear yt-dlp.exe).
+ * Devuelve título, canal, duración exacta y miniatura en ~200 ms sin errores de bot-check.
  */
 app.get(['/api/youtube/info', '/youtube/info'], async (req, res) => {
   const videoId = (req.query.v || req.query.id || '').toString().trim();
@@ -1761,39 +1844,53 @@ app.get(['/api/youtube/info', '/youtube/info'], async (req, res) => {
   const cached = readInfoCache(videoId);
   if (cached) return res.json(cached);
 
-  const fallbackThumbnail = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+  const fallbackThumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-  // 1. Intento principal con yt-dlp (aporta duración exacta)
-  if (fs.existsSync(YTDLP_BIN)) {
-    try {
-      const url = `https://www.youtube.com/watch?v=${videoId}`;
-      const { stdout } = await execFileAsync(
-        YTDLP_BIN,
-        ['--dump-json', '--no-playlist', url],
-        { timeout: 12000 }
-      );
+  // 1. Intento primario ultra-rápido: InnerTube player (aporta duración exacta sin ejecutar yt-dlp.exe)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      },
+      body: JSON.stringify({
+        videoId,
+        context: {
+          client: {
+            clientName: 'ANDROID_VR',
+            clientVersion: '1.60.19',
+            androidSdkVersion: 32,
+            hl: 'es',
+            gl: 'US',
+          },
+        },
+      }),
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
 
-      const details = JSON.parse(stdout);
-      const uploader = details.uploader || details.channel || details.artist || 'Artista de YouTube';
-      const info = {
-        id: details.id || videoId,
-        title: details.title || 'YouTube Track',
-        // `artist` se mantiene por compatibilidad, pero es el CANAL: el cliente lo usa como uploader.
-        artist: uploader,
-        uploader,
-        duration: Math.round(Number(details.duration) || 0),
-        thumbnail:
-          details.thumbnail ||
-          details.thumbnails?.[details.thumbnails.length - 1]?.url ||
-          fallbackThumbnail,
-        source: 'yt-dlp',
-      };
-
-      writeInfoCache(videoId, info);
-      return res.json(info);
-    } catch (err) {
-      console.warn('[YouTube Info] yt-dlp no pudo leer el vídeo, se usa oEmbed:', err.message);
+    if (playerRes.ok) {
+      const pData = await playerRes.json();
+      const vd = pData?.videoDetails;
+      if (vd && vd.title) {
+        const uploader = vd.author || 'Artista de YouTube';
+        const info = {
+          id: vd.videoId || videoId,
+          title: vd.title,
+          artist: uploader,
+          uploader,
+          duration: Math.round(Number(vd.lengthSeconds) || 0),
+          thumbnail: fallbackThumbnail,
+          source: 'innertube',
+        };
+        writeInfoCache(videoId, info);
+        return res.json(info);
+      }
     }
+  } catch {
+    /* degradar a oEmbed sin ruido */
   }
 
   // 2. Respaldo oficial: oEmbed (título, canal y miniatura sin duración)

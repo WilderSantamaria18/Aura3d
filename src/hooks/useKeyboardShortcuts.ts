@@ -7,7 +7,6 @@ import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { appUpdaterService } from '../services/appUpdaterService';
-import { RAINBOW_VOID_EFFECTS } from '../config/visualPresets';
 
 export const useKeyboardShortcuts = () => {
   // Sin suscripción al store: el estado se lee bajo demanda al pulsar la tecla (0 re-renders).
@@ -162,9 +161,10 @@ export const useKeyboardShortcuts = () => {
         }
 
         case 'CYCLE_VOID_SHAPE': {
-          const curIdx = RAINBOW_VOID_EFFECTS.findIndex((fx) => fx.id === state.blobShape);
-          const nextIdx = (curIdx + 1 + RAINBOW_VOID_EFFECTS.length) % RAINBOW_VOID_EFFECTS.length;
-          state.setBlobShape(RAINBOW_VOID_EFFECTS[nextIdx].id);
+          const curated = ['fractal', 'wave', 'spectrum', 'crystal'] as const;
+          const curIdx = curated.indexOf(state.blobShape as (typeof curated)[number]);
+          const nextIdx = (curIdx + 1) % curated.length;
+          state.setBlobShape(curated[nextIdx]);
           break;
         }
 
