@@ -472,8 +472,16 @@ export const PlaylistSidebar: React.FC = () => {
   }, [showSpotifyQueue, liveSpotifyTracks, youtubeQueue, offlineOnly, offlineIdSet, filterQuery, energyFilter, currentTrack]);
 
   const [autoplayEnabled, setAutoplayEnabled] = useState(() => infiniteRadioService.isEnabled());
+  const [activeRadioSeed, setActiveRadioSeed] = useState(() => infiniteRadioService.getActiveRadioSeed());
   const [isLoadingRadioMix, setIsLoadingRadioMix] = useState(false);
-  useEffect(() => infiniteRadioService.subscribe(() => setAutoplayEnabled(infiniteRadioService.isEnabled())), []);
+  useEffect(
+    () =>
+      infiniteRadioService.subscribe(() => {
+        setAutoplayEnabled(infiniteRadioService.isEnabled());
+        setActiveRadioSeed(infiniteRadioService.getActiveRadioSeed());
+      }),
+    []
+  );
 
   const handleToggleRadioMix = async () => {
     const nextEnabled = !autoplayEnabled;
@@ -481,26 +489,27 @@ export const PlaylistSidebar: React.FC = () => {
     if (isInfiniteRadioActive !== nextEnabled) {
       toggleInfiniteRadio();
     }
-    if (!nextEnabled) return;
+    if (!nextEnabled) {
+      infiniteRadioService.clearActiveRadio();
+      return;
+    }
     const st = usePlayerStore.getState();
-    if (st.activeMusicPlatform !== 'youtube') return;
     const seed = st.currentTrack;
-    if (!seed || seed.sourceType === 'spotify') return;
+    if (!seed) return;
     setIsLoadingRadioMix(true);
     try {
-      const mixTracks = await infiniteRadioService.fetchNextTracks(seed, st.queue, 12);
-      if (mixTracks.length > 0) {
-        const latest = usePlayerStore.getState();
-        if (latest.activeMusicPlatform !== 'youtube') return;
-        const pureQ = latest.queue.filter((t) => t.sourceType !== 'spotify');
-        const existingIds = new Set(
-          pureQ.flatMap((t) => [t.id, t.youtubeId].filter(Boolean))
-        );
-        const fresh = mixTracks.filter((t) => !existingIds.has(t.id) && !existingIds.has(t.youtubeId));
-        if (fresh.length > 0) {
-          latest.setPlatformSessionQueue('youtube', [...pureQ, ...fresh]);
-        }
-      }
+      await infiniteRadioService.startRadioFromTrack(seed);
+    } finally {
+      setIsLoadingRadioMix(false);
+    }
+  };
+
+  const handleRefreshRadioMix = async () => {
+    const seed = usePlayerStore.getState().currentTrack;
+    if (!seed || isLoadingRadioMix) return;
+    setIsLoadingRadioMix(true);
+    try {
+      await infiniteRadioService.startRadioFromTrack(seed);
     } finally {
       setIsLoadingRadioMix(false);
     }
@@ -703,6 +712,48 @@ export const PlaylistSidebar: React.FC = () => {
                         Desactivar
                       </button>
                     </div>
+                  )}
+                  {!showSpotifyQueue && activeRadioSeed && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="rounded-2xl liquify-card px-3 py-2 flex items-center justify-between gap-2 border border-white/[0.14]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-white/[0.10] flex items-center justify-center shrink-0">
+                          <Radio className="w-3.5 h-3.5 text-emerald-300 animate-pulse" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-white truncate">
+                            Radio Mix · {activeRadioSeed.title}
+                          </div>
+                          <div className="text-[10px] text-white/55 truncate">
+                            {youtubeQueue.length} pistas en cola automática
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isLoadingRadioMix}
+                          onClick={() => void handleRefreshRadioMix()}
+                          title="Renovar recomendaciones de esta radio"
+                          aria-label="Renovar radio"
+                          className="w-7 h-7 rounded-full ios-glass-tile flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRadioMix ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => infiniteRadioService.clearActiveRadio()}
+                          title="Ocultar aviso de radio"
+                          aria-label="Ocultar aviso de radio"
+                          className="w-7 h-7 rounded-full ios-glass-tile flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </motion.div>
                   )}
                   {/* Selector de plataforma estrictamente separado: YouTube vs Spotify */}
                   <div className="liquify-card rounded-[18px] p-2.5 flex flex-col gap-2">

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2, Radio, Sparkles, MoreHorizontal, RotateCcw, RotateCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -14,9 +15,12 @@ import { useSpecularHighlight } from '../../hooks/useSpecularHighlight';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
+import { infiniteRadioService } from '../../services/infiniteRadioService';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { episodeProgressService } from '../../services/episodeProgressService';
 import { TrackDetailsModal, type TrackDetailsTab } from '../UI/TrackDetailsModal';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
+import { IOS_SPRING } from '../../motion/iosSprings';
 
 /**
  * Controles de la cápsula inferior.
@@ -92,8 +96,17 @@ export const Controls: React.FC = React.memo(() => {
   } = useSpotifyPlayer();
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
+  const [hasActiveRadio, setHasActiveRadio] = useState(() => Boolean(infiniteRadioService.getActiveRadioSeed()));
   const [detailsTab, setDetailsTab] = useState<TrackDetailsTab | null>(null);
   const playSpecular = useSpecularHighlight();
+
+  useEffect(
+    () =>
+      infiniteRadioService.subscribe(() => {
+        setHasActiveRadio(Boolean(infiniteRadioService.getActiveRadioSeed()));
+      }),
+    []
+  );
 
   // Insignia de calidad en vivo estilo Square
   const qualityBadge = (() => {
@@ -110,35 +123,12 @@ export const Controls: React.FC = React.memo(() => {
     return 'HD';
   })();
 
-  // Radio infinita desde cualquier canción (estilo Square)
+  // Radio infinita desde cualquier canción (estilo Square: reemplaza cola siguiente con Mix RDAMVM)
   const handleStartTrackRadio = useCallback(async () => {
     if (!currentTrack || isStartingRadio) return;
     setIsStartingRadio(true);
     try {
-      let seedYtId = currentTrack.youtubeId;
-      if (!seedYtId) {
-        const serverUrl =
-          (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-          (typeof window !== 'undefined'
-            ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-            : 'http://localhost:4000');
-        const q = `${currentTrack.artist} ${currentTrack.title}`.trim();
-        const res = await fetch(`${serverUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=song`);
-        if (res.ok) {
-          const data = await res.json();
-          seedYtId = data.results?.[0]?.id;
-        }
-      }
-      if (!seedYtId) return;
-      const related = await fetchRelatedTracks(seedYtId, currentTrack.title, currentTrack.artist);
-      if (related && related.length > 0) {
-        const st = usePlayerStore.getState();
-        const existing = new Set([currentTrack.id, currentTrack.youtubeId, seedYtId].filter(Boolean));
-        const fresh = related.filter((t) => !existing.has(t.id) && (!t.youtubeId || !existing.has(t.youtubeId)));
-        if (fresh.length > 0) {
-          st.setQueue([currentTrack, ...fresh], 0);
-        }
-      }
+      await infiniteRadioService.startRadioFromTrack(currentTrack);
     } finally {
       setIsStartingRadio(false);
     }
@@ -148,11 +138,7 @@ export const Controls: React.FC = React.memo(() => {
     if (!currentTrack || isOpeningVideo) return;
     setIsOpeningVideo(true);
     try {
-      const serverUrl =
-        (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-        (typeof window !== 'undefined'
-          ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-          : 'http://localhost:4000');
+      const serverUrl = resolveBackendBaseUrl();
       const q = `${currentTrack.title} ${currentTrack.artist} official music video`;
       const res = await fetch(`${serverUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=video`);
       const data = res.ok ? await res.json().catch(() => null) : null;
@@ -308,51 +294,72 @@ export const Controls: React.FC = React.memo(() => {
           />
         </SwipeableCover>
 
-        <div className="flex-1 min-w-0">
-          <button
-            type="button"
-            onClick={() => currentTrack && setDetailsTab('credits')}
-            disabled={!currentTrack}
-            className="block max-w-full text-left cursor-pointer disabled:cursor-default group/title"
-            title={currentTrack ? 'Ver ficha, créditos y artista' : undefined}
-          >
-            <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight group-hover/title:underline decoration-white/40 underline-offset-2">
-              {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
-            </h4>
-          </button>
-          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-            {currentTrack?.artist && (
+        <div className="flex-1 min-w-0 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={currentTrack?.id || 'idle-track-meta'}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="min-w-0"
+            >
               <button
                 type="button"
-                onClick={() => setDetailsTab('artist')}
-                className="font-editorial-serif italic text-white/70 hover:text-white text-[13.5px] truncate leading-tight cursor-pointer hover:underline decoration-white/35 underline-offset-2 text-left"
-                title={`Ver página de ${currentTrack.artist}`}
+                onClick={() => currentTrack && setDetailsTab('credits')}
+                disabled={!currentTrack}
+                className="block max-w-full text-left cursor-pointer disabled:cursor-default group/title"
+                title={currentTrack ? 'Ver ficha, créditos y artista' : undefined}
               >
-                {currentTrack.artist}
+                <h4 className="font-aesthetic text-white text-[13.5px] sm:text-[14.5px] truncate leading-tight group-hover/title:underline decoration-white/40 underline-offset-2">
+                  {currentTrack ? currentTrack.title : 'Sin pista seleccionada'}
+                </h4>
               </button>
-            )}
-            {qualityBadge && (
-              <span
-                className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75"
-                title="Calidad de audio activa"
-              >
-                {qualityBadge}
-              </span>
-            )}
-          </div>
+              <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                {currentTrack?.artist && (
+                  <button
+                    type="button"
+                    onClick={() => setDetailsTab('artist')}
+                    className="font-editorial-serif italic text-white/70 hover:text-white text-[13.5px] truncate leading-tight cursor-pointer hover:underline decoration-white/35 underline-offset-2 text-left"
+                    title={`Ver página de ${currentTrack.artist}`}
+                  >
+                    {currentTrack.artist}
+                  </button>
+                )}
+                {qualityBadge && (
+                  <span
+                    className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75"
+                    title="Calidad de audio activa"
+                  >
+                    {qualityBadge}
+                  </span>
+                )}
+              </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {currentTrack && (
           <div className="flex items-center gap-0.5 flex-shrink-0">
-            <button
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.84 }}
               onClick={handleToggleHeart}
               className={`dock-btn w-8 h-8 flex-shrink-0 ${isHeartActive ? 'text-rose-400' : 'text-white/55 hover:text-white'}`}
-              title={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              title={isHeartActive ? 'Quitar de favoritos (A)' : 'Agregar a favoritos (A)'}
               aria-label={isHeartActive ? 'Quitar de favoritos' : 'Agregar a favoritos'}
               aria-pressed={isHeartActive}
             >
-              <Heart className={`w-3.5 h-3.5 ${isHeartActive ? 'fill-rose-400' : ''}`} />
-            </button>
+              <motion.span
+                key={isHeartActive ? 'liked' : 'unliked'}
+                initial={isHeartActive ? { scale: 0.7 } : false}
+                animate={{ scale: 1 }}
+                transition={IOS_SPRING.snappy}
+                className="inline-flex"
+              >
+                <Heart className={`w-3.5 h-3.5 ${isHeartActive ? 'fill-rose-400' : ''}`} />
+              </motion.span>
+            </motion.button>
             <button
               type="button"
               onClick={() => openTrackActionSheet(currentTrack)}
@@ -441,12 +448,15 @@ export const Controls: React.FC = React.memo(() => {
             <SkipBack className="w-4 h-4 fill-current" />
           </button>
 
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.91 }}
+            transition={IOS_SPRING.snappy}
             onClick={handlePlayPause}
             onPointerMove={playSpecular.onPointerMove}
             onPointerLeave={playSpecular.onPointerLeave}
-            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-gradient-to-b from-white to-white/90 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.6),0_0_20px_-4px_var(--dock-play-glow),inset_0_1.5px_1px_rgba(255,255,255,0.95)] hover:scale-[1.05] active:scale-[0.93] transition-transform"
+            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-gradient-to-b from-white to-white/90 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.6),0_0_20px_-4px_var(--dock-play-glow),inset_0_1.5px_1px_rgba(255,255,255,0.95)]"
             style={{ ['--dock-play-glow' as string]: `${playGlow}72` }}
             title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
             aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
@@ -456,12 +466,32 @@ export const Controls: React.FC = React.memo(() => {
               primaryColor={palette.primary}
               secondaryColor={palette.secondary}
             />
-            {isPlaying ? (
-              <Pause className="relative z-10 w-4.5 h-4.5 fill-current text-[#05080f]" />
-            ) : (
-              <Play className="relative z-10 w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />
-            )}
-          </button>
+            <AnimatePresence mode="wait" initial={false}>
+              {isPlaying ? (
+                <motion.span
+                  key="pause-ic"
+                  initial={{ scale: 0.65, opacity: 0, rotate: -20 }}
+                  animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                  exit={{ scale: 0.65, opacity: 0, rotate: 20 }}
+                  transition={{ duration: 0.14 }}
+                  className="relative z-10 inline-flex"
+                >
+                  <Pause className="w-4.5 h-4.5 fill-current text-[#05080f]" />
+                </motion.span>
+              ) : (
+                <motion.span
+                  key="play-ic"
+                  initial={{ scale: 0.65, opacity: 0, rotate: 20 }}
+                  animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                  exit={{ scale: 0.65, opacity: 0, rotate: -20 }}
+                  transition={{ duration: 0.14 }}
+                  className="relative z-10 inline-flex"
+                >
+                  <Play className="w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </motion.button>
 
           <button
             type="button"
@@ -507,20 +537,26 @@ export const Controls: React.FC = React.memo(() => {
         <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.055] border border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-10px_rgba(0,0,0,0.65)]">
           <VolumeControl compact />
           {currentTrack && (
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.88 }}
               onClick={() => void handleStartTrackRadio()}
               disabled={isStartingRadio}
-              className="dock-btn w-8 h-8 rounded-full text-white/70 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
-              title="Iniciar Radio similar a esta canción"
+              className={`dock-btn w-8 h-8 rounded-full transition-all ${
+                hasActiveRadio
+                  ? 'is-active bg-emerald-400/20 text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
+                  : 'text-white/70 hover:text-white hover:bg-white/[0.1]'
+              }`}
+              title="Iniciar Radio Mix similar a esta canción (G)"
               aria-label="Radio desde esta canción"
+              aria-pressed={hasActiveRadio}
             >
               {isStartingRadio ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Radio className="w-3.5 h-3.5" />
+                <Radio className={`w-3.5 h-3.5 ${hasActiveRadio ? 'animate-pulse' : ''}`} />
               )}
-            </button>
+            </motion.button>
           )}
           {spotifyActive && isSpotifyPremium && currentTrack && (
             <button

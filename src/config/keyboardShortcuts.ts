@@ -3,52 +3,18 @@ export type ShortcutCategory = 'Navegación' | 'Reproducción' | 'Visualizadores
 export interface KeyboardShortcut {
   id: string;
   category: ShortcutCategory;
-  keys: string[]; // e.g. ['Cmd', 'K'] or ['Space']
+  keys: string[]; // e.g. ['Ctrl', 'K'] or ['Espacio']
   description: string;
-  action: string; // Action ID for dispatcher
+  action: string;
   context?: 'global' | 'playlist' | 'visualizer' | 'modal';
 }
 
 export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
-  // ── Navegación ──
-  {
-    id: 'open-command',
-    category: 'Navegación',
-    keys: ['Cmd', 'K'],
-    description: 'Abrir Paleta de Comandos Universal',
-    action: 'OPEN_COMMAND_PALETTE',
-    context: 'global',
-  },
-  {
-    id: 'open-library',
-    category: 'Navegación',
-    keys: ['B'],
-    description: 'Abrir / Cerrar Biblioteca de Estudio',
-    action: 'TOGGLE_SIDEBAR',
-    context: 'global',
-  },
-  {
-    id: 'open-help',
-    category: 'Navegación',
-    keys: ['?', 'H'],
-    description: 'Mostrar Ayuda y Atajos de Teclado',
-    action: 'OPEN_HELP',
-    context: 'global',
-  },
-  {
-    id: 'close-modal',
-    category: 'Navegación',
-    keys: ['Esc'],
-    description: 'Cerrar modal o panel activo',
-    action: 'CLOSE_MODAL',
-    context: 'global',
-  },
-
   // ── Reproducción ──
   {
     id: 'play-pause',
     category: 'Reproducción',
-    keys: ['Espacio'],
+    keys: ['Espacio', 'K'],
     description: 'Reproducir / Pausar audio',
     action: 'TOGGLE_PLAY',
     context: 'global',
@@ -56,15 +22,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'next-track',
     category: 'Reproducción',
-    keys: ['Cmd', '→'],
-    description: 'Siguiente pista de la lista',
+    keys: ['N', 'Shift+→'],
+    description: 'Siguiente pista de la cola',
     action: 'NEXT_TRACK',
     context: 'global',
   },
   {
     id: 'prev-track',
     category: 'Reproducción',
-    keys: ['Cmd', '←'],
+    keys: ['P', 'Shift+←'],
     description: 'Pista anterior',
     action: 'PREV_TRACK',
     context: 'global',
@@ -83,6 +49,22 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keys: ['←'],
     description: 'Retroceder 5 segundos',
     action: 'SEEK_BACKWARD',
+    context: 'global',
+  },
+  {
+    id: 'seek-10',
+    category: 'Reproducción',
+    keys: ['J', '.'],
+    description: 'Retroceder / Avanzar 10 segundos',
+    action: 'SEEK_BACKWARD',
+    context: 'global',
+  },
+  {
+    id: 'seek-percent',
+    category: 'Reproducción',
+    keys: ['0 – 9'],
+    description: 'Saltar al 0% – 90% de la canción',
+    action: 'SEEK_PERCENT',
     context: 'global',
   },
   {
@@ -109,14 +91,104 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     action: 'TOGGLE_MUTE',
     context: 'global',
   },
+  {
+    id: 'shuffle',
+    category: 'Reproducción',
+    keys: ['S'],
+    description: 'Alternar Aleatorio / Smart Shuffle',
+    action: 'TOGGLE_SHUFFLE',
+    context: 'global',
+  },
+  {
+    id: 'repeat',
+    category: 'Reproducción',
+    keys: ['O', 'Shift+R'],
+    description: 'Alternar Repetición (Off · Todo · Una)',
+    action: 'CYCLE_REPEAT',
+    context: 'global',
+  },
+  {
+    id: 'favorite',
+    category: 'Reproducción',
+    keys: ['A'],
+    description: 'Agregar o quitar de Favoritos (❤️)',
+    action: 'TOGGLE_FAVORITE',
+    context: 'global',
+  },
+  {
+    id: 'start-radio',
+    category: 'Reproducción',
+    keys: ['G'],
+    description: 'Iniciar Radio Mix desde la canción actual',
+    action: 'START_RADIO',
+    context: 'global',
+  },
+
+  // ── Navegación ──
+  {
+    id: 'open-command',
+    category: 'Navegación',
+    keys: ['Ctrl', 'K'],
+    description: 'Abrir Paleta de Comandos Universal',
+    action: 'OPEN_COMMAND_PALETTE',
+    context: 'global',
+  },
+  {
+    id: 'quick-search',
+    category: 'Navegación',
+    keys: ['/'],
+    description: 'Abrir / Cerrar Buscador rápido de música',
+    action: 'TOGGLE_SEARCH',
+    context: 'global',
+  },
+  {
+    id: 'open-library',
+    category: 'Navegación',
+    keys: ['Q', 'B'],
+    description: 'Abrir / Cerrar Cola y Biblioteca',
+    action: 'TOGGLE_SIDEBAR',
+    context: 'global',
+  },
+  {
+    id: 'cover-flow',
+    category: 'Navegación',
+    keys: ['C'],
+    description: 'Abrir / Cerrar Cover Flow 3D',
+    action: 'TOGGLE_COVER_FLOW',
+    context: 'global',
+  },
+  {
+    id: 'open-help',
+    category: 'Navegación',
+    keys: ['?', 'H'],
+    description: 'Mostrar Ayuda y Atajos de Teclado',
+    action: 'OPEN_HELP',
+    context: 'global',
+  },
+  {
+    id: 'close-modal',
+    category: 'Navegación',
+    keys: ['Esc'],
+    description: 'Cerrar modal, panel activo o salir de Modo Galería',
+    action: 'CLOSE_MODAL',
+    context: 'global',
+  },
 
   // ── Visualizadores ──
   {
     id: 'cycle-visualizer',
     category: 'Visualizadores',
     keys: ['V'],
-    description: 'Cambiar modo de visualizador 3D',
+    description: 'Cambiar visualizador (Void · Letras · Cristal)',
     action: 'CYCLE_VISUALIZER',
+    context: 'global',
+  },
+  {
+    id: 'toggle-lyrics',
+    category: 'Visualizadores',
+    keys: ['L'],
+    description: 'Ir al Escenario de Letras sincronizadas',
+    action: 'TOGGLE_LYRICS',
     context: 'global',
   },
   {
@@ -126,30 +198,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     description: 'Alternar modo Pantalla Completa',
     action: 'TOGGLE_FULLSCREEN',
     context: 'global',
-  },
-  {
-    id: 'toggle-lyrics',
-    category: 'Visualizadores',
-    keys: ['L'],
-    description: 'Mostrar / Ocultar Letras sincronizadas',
-    action: 'TOGGLE_LYRICS',
-    context: 'global',
-  },
-  {
-    id: 'screenshot',
-    category: 'Visualizadores',
-    keys: ['Cmd', 'S'],
-    description: 'Capturar Wallpaper Full HD / 4K del visualizador',
-    action: 'CAPTURE_SCREENSHOT',
-    context: 'visualizer',
-  },
-  {
-    id: 'air-instruments',
-    category: 'Visualizadores',
-    keys: ['I'],
-    description: 'Alternar Instrumentos de Aire 3D & VR Tracking',
-    action: 'TOGGLE_AIR_INSTRUMENTS',
-    context: 'visualizer',
   },
   {
     id: 'toggle-theater',
@@ -167,8 +215,24 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     action: 'TOGGLE_ZEN_MODE',
     context: 'global',
   },
+  {
+    id: 'air-instruments',
+    category: 'Visualizadores',
+    keys: ['I'],
+    description: 'Alternar Instrumentos de Aire 3D & VR Tracking',
+    action: 'TOGGLE_AIR_INSTRUMENTS',
+    context: 'visualizer',
+  },
 
-  // ── Edición & Captura ──
+  // ── Edición & Audio ──
+  {
+    id: 'open-eq',
+    category: 'Edición',
+    keys: ['E'],
+    description: 'Abrir / Cerrar Ecualizador Gráfico de 10 Bandas',
+    action: 'TOGGLE_EQUALIZER',
+    context: 'global',
+  },
   {
     id: 'open-recorder',
     category: 'Edición',
@@ -180,17 +244,9 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'open-cards',
     category: 'Edición',
-    keys: ['Cmd', 'Shift', 'C'],
+    keys: ['Ctrl', 'Shift', 'C'],
     description: 'Generar Story Card 9:16 para Instagram',
     action: 'OPEN_CARD_EDITOR',
-    context: 'global',
-  },
-  {
-    id: 'open-eq',
-    category: 'Edición',
-    keys: ['E'],
-    description: 'Abrir Ecualizador Gráfico de 10 Bandas',
-    action: 'TOGGLE_EQUALIZER',
     context: 'global',
   },
 
@@ -198,15 +254,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'open-settings',
     category: 'Sistema',
-    keys: ['Cmd', ','],
-    description: 'Abrir panel de Ajustes y Sistema',
+    keys: ['Ctrl', ','],
+    description: 'Abrir ajustes del visualizador activo',
     action: 'OPEN_SETTINGS',
     context: 'global',
   },
   {
     id: 'ai-mode',
     category: 'Sistema',
-    keys: ['Cmd', 'Shift', 'A'],
+    keys: ['Ctrl', 'Shift', 'A'],
     description: 'Alternar Modo IA / Análisis Armónico',
     action: 'TOGGLE_AI_MODE',
     context: 'global',

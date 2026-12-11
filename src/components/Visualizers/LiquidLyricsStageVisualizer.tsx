@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
@@ -494,7 +493,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const coverKey = currentTrack?.id || `${activeColor}-${secondaryColor}`;
 
   /** Barra de controles siempre oculta por defecto, con exactamente 4 botones Liquid Glass */
-  const renderControlsBar = (_floatingOverlay = false) => {
+  const renderControlsBar = (belowVideo = false) => {
     const handleMouseEnter = () => {
       controlsHoverRef.current = true;
       if (controlsAutoHideTimerRef.current) clearTimeout(controlsAutoHideTimerRef.current);
@@ -509,7 +508,9 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         ref={controlsContainerRef}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className="relative w-full flex flex-col items-center"
+        className={`relative z-[62] w-full flex flex-col items-center pointer-events-auto ${
+          belowVideo ? 'mt-3 sm:mt-4' : ''
+        }`}
       >
         <AnimatePresence mode="wait" initial={false}>
           {controlsHidden ? (
@@ -521,11 +522,16 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               exit={{ opacity: 0, y: 4 }}
               transition={{ duration: 0.18, ease: IOS_EASE.out }}
               onClick={() => setControlsHidden(false)}
-              className="w-8 h-8 rounded-full ios-glass-tile ios-press text-white/55 hover:text-white opacity-40 hover:opacity-100 flex items-center justify-center cursor-pointer transition-opacity"
-              title="Controles de letras"
+              className={`${
+                belowVideo
+                  ? 'h-9 px-3.5 gap-2 ios-glass-chrome text-white/85 hover:text-white opacity-90 hover:opacity-100'
+                  : 'w-8 h-8 ios-glass-tile text-white/55 hover:text-white opacity-45 hover:opacity-100'
+              } rounded-full ios-press flex items-center justify-center cursor-pointer transition-opacity`}
+              title="Controles de letras y video"
               aria-label="Mostrar controles de letras"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
+              {belowVideo && <span className="text-[11px] font-semibold">Controles</span>}
             </motion.button>
           ) : (
             <motion.div
@@ -1269,15 +1275,17 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Escenario Principal (respetando HeaderBar superior y LiquidPlaybackDock inferior) ── */}
       {isCinemaVideo ? (
-        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video amplio centrado */
+        /* MODO CINE / AUTO-AMPLIADO SIN LETRA: Video amplio centrado + controles debajo con separación cómoda */
         <div className="relative z-20 flex-1 w-full max-w-[1440px] mx-auto pt-16 sm:pt-18 pb-32 sm:pb-36 flex flex-col items-center justify-center min-h-0 overflow-hidden">
-          {renderVideoBezel('min(100%, calc((100dvh - 16.5rem) * 16 / 9), 1080px)')}
+          {renderVideoBezel('min(100%, calc((100dvh - 20rem) * 16 / 9), 1020px)')}
+          {renderControlsBar(true)}
         </div>
       ) : isStackedVideo ? (
-        /* MODO ARRIBA (VERTICAL): Video amplio arriba + letras centradas debajo */
+        /* MODO ARRIBA (VERTICAL): Video amplio arriba + controles debajo + letras centradas debajo */
         <div className="relative z-20 flex-1 w-full max-w-[1180px] mx-auto pt-16 sm:pt-18 pb-32 sm:pb-36 flex flex-col items-center justify-between gap-2 min-h-0 overflow-hidden">
           <div className="relative w-full flex flex-col items-center shrink-0">
-            {renderVideoBezel('min(100%, calc((100dvh - 21.5rem) * 16 / 9), 760px)')}
+            {renderVideoBezel('min(100%, calc((100dvh - 24rem) * 16 / 9), 720px)')}
+            {renderControlsBar(true)}
           </div>
           {renderLyricsScroller(true)}
         </div>
@@ -1301,7 +1309,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
               >
                 {isInlineVideoActive ? (
                   <div key="inline-video-wrap" className="relative w-full flex flex-col items-center">
-                    {renderVideoBezel('min(100%, calc((100dvh - 18rem) * 16 / 9))')}
+                    {renderVideoBezel('min(100%, calc((100dvh - 20.5rem) * 16 / 9))')}
+                    {renderControlsBar(true)}
                   </div>
                 ) : (
                   <motion.div
@@ -1342,9 +1351,12 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           </AnimatePresence>
 
           {/* Barra compacta + Portada/Video opcional para móvil (< md) */}
-          <div className="md:hidden relative w-full flex flex-col items-center gap-2.5 shrink-0">
+          <div className="md:hidden relative w-full flex flex-col items-center gap-2 shrink-0">
             {isInlineVideoActive ? (
-              renderVideoBezel('min(100%, 540px)')
+              <>
+                {renderVideoBezel('min(100%, 540px)')}
+                {renderControlsBar(true)}
+              </>
             ) : (
               <div className="w-full max-w-md flex items-center justify-between gap-3 px-3 py-2 rounded-[20px] ios-glass-chrome">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1373,17 +1385,6 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           {renderLyricsScroller(false)}
         </div>
       )}
-
-      {/* Portal raíz (z-[62]) para los controles de letras cuando el video está activo:
-          escapa completamente del stacking context z-20 para quedar SIEMPRE por encima del iframe z-22. */}
-      {isInlineVideoActive &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div className="fixed bottom-[118px] sm:bottom-[132px] inset-x-0 z-[62] px-4 pointer-events-none flex justify-center">
-            <div className="pointer-events-auto">{renderControlsBar(true)}</div>
-          </div>,
-          document.body
-        )}
 
       {/* Estudio de creación y sincronización manual de letras (Liquid-Lyrics CustomSync) */}
       <LyricsSyncEditorModal

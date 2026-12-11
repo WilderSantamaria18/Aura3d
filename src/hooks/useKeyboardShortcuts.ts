@@ -1,89 +1,115 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
+import { useAestheticStore } from '../stores/aestheticStore';
 import { useRecorderStore } from '../store/recorderStore';
 import { useAudioPlayerActions } from './useAudioPlayer';
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
+import { infiniteRadioService } from '../services/infiniteRadioService';
+import { appUpdaterService } from '../services/appUpdaterService';
 
 export const useKeyboardShortcuts = () => {
-  // Sin suscripción al store: con `usePlayerStore()` este hook re-renderizaba toda la app en cada
-  // cambio de currentTime (cada 250 ms) y recreaba los listeners de teclado. El estado se lee al actuar.
-  const { togglePlayPause: engineTogglePlayPause, seek: engineSeek, playNext: engineNext, playPrevious: enginePrev } = useAudioPlayerActions();
-  const { togglePlayPause: spotifyTogglePlayPause, seek: spotifySeek, playNext: spotifyNext, playPrevious: spotifyPrev } = useSpotifyPlayer();
+  // Sin suscripción al store: el estado se lee bajo demanda al pulsar la tecla (0 re-renders).
+  const {
+    togglePlayPause: engineTogglePlayPause,
+    seek: engineSeek,
+    playNext: engineNext,
+    playPrevious: enginePrev,
+  } = useAudioPlayerActions();
+  const {
+    togglePlayPause: spotifyTogglePlayPause,
+    seek: spotifySeek,
+    playNext: spotifyNext,
+    playPrevious: spotifyPrev,
+    setSpotifyShuffle,
+    setSpotifyRepeat,
+    toggleSpotifySaved,
+  } = useSpotifyPlayer();
+
+  const lastNonLyricsModeRef = useRef<'blob' | 'liquid_glass'>('blob');
 
   const dispatchActionImpl = useCallback(
-    (action: string) => {
-    const {
-      visualizerMode,
-      setVisualizerMode,
-      isEqualizerOpen,
-      setEqualizerOpen,
-      isLyricsOpen,
-      setLyricsOpen,
-      isSidebarOpen,
-      setSidebarOpen,
-      setShortcutsModalOpen,
-      toggleShortcutsModal,
-      setCommandPaletteOpen,
-      isLucid,
-      setIsLucid,
-      autoMode,
-      setAutoMode,
-      toggleMute,
-      currentTime,
-      duration,
-      setCurrentTime,
-    } = usePlayerStore.getState();
-      const spotifyActive = isSpotifyActiveSource(usePlayerStore.getState());
+    (action: string, payload?: number) => {
+      const state = usePlayerStore.getState();
+      const {
+        visualizerMode,
+        setVisualizerMode,
+        isEqualizerOpen,
+        setEqualizerOpen,
+        setLyricsOpen,
+        isSidebarOpen,
+        setSidebarOpen,
+        setShortcutsModalOpen,
+        toggleShortcutsModal,
+        setCommandPaletteOpen,
+        isLucid,
+        setIsLucid,
+        autoMode,
+        setAutoMode,
+        toggleMute,
+        toggleShuffle,
+        repeatMode,
+        setRepeatMode,
+        currentTrack,
+        toggleFavorite,
+        toggleMiniPlayer,
+        currentTime,
+        duration,
+        setCurrentTime,
+      } = state;
+      const spotifyActive = isSpotifyActiveSource(state);
+
+      const seekToSec = (targetSec: number) => {
+        const clamped = Math.max(0, Math.min(duration || 300, targetSec));
+        if (spotifyActive) {
+          void spotifySeek(Math.round(clamped * 1000));
+        } else {
+          engineSeek(clamped);
+          setCurrentTime(clamped);
+        }
+      };
+
       switch (action) {
         case 'TOGGLE_PLAY':
-          if (spotifyActive) spotifyTogglePlayPause();
+          if (spotifyActive) void spotifyTogglePlayPause();
           else engineTogglePlayPause();
           break;
 
         case 'NEXT_TRACK':
-          if (spotifyActive) spotifyNext();
+          if (spotifyActive) void spotifyNext();
           else engineNext();
           break;
 
         case 'PREV_TRACK':
-          if (spotifyActive) spotifyPrev();
+          if (spotifyActive) void spotifyPrev();
           else enginePrev();
           break;
 
-        case 'SEEK_FORWARD': {
-          const nextTime = Math.min(duration || 300, currentTime + 5);
-          if (spotifyActive) {
-            spotifySeek(nextTime * 1000);
-          } else {
-            engineSeek(nextTime);
-            setCurrentTime(nextTime);
-          }
+        case 'SEEK_FORWARD':
+          seekToSec(currentTime + (payload ?? 5));
           break;
-        }
 
-        case 'SEEK_BACKWARD': {
-          const prevTime = Math.max(0, currentTime - 5);
-          if (spotifyActive) {
-            spotifySeek(prevTime * 1000);
-          } else {
-            engineSeek(prevTime);
-            setCurrentTime(prevTime);
+        case 'SEEK_BACKWARD':
+          seekToSec(currentTime - (payload ?? 5));
+          break;
+
+        case 'SEEK_PERCENT':
+          if (typeof payload === 'number' && duration > 0) {
+            seekToSec(duration * payload);
           }
           break;
-        }
 
         case 'VOLUME_UP': {
-          const currentVol = usePlayerStore.getState().volume;
+          const currentVol = state.volume;
           const newVol = Math.max(0, Math.min(1, Math.round((currentVol + 0.05) * 100) / 100));
-          usePlayerStore.getState().setVolume(newVol);
+          state.setVolume(newVol);
           break;
         }
 
         case 'VOLUME_DOWN': {
-          const currentVol = usePlayerStore.getState().volume;
+          const currentVol = state.volume;
           const newVol = Math.max(0, Math.min(1, Math.round((currentVol - 0.05) * 100) / 100));
-          usePlayerStore.getState().setVolume(newVol);
+          state.setVolume(newVol);
           break;
         }
 
@@ -91,10 +117,45 @@ export const useKeyboardShortcuts = () => {
           toggleMute();
           break;
 
+        case 'TOGGLE_SHUFFLE': {
+          const nextShuffled = state.shuffleMode !== 'smart';
+          toggleShuffle();
+          if (spotifyActive) {
+            void setSpotifyShuffle(nextShuffled);
+          }
+          break;
+        }
+
+        case 'CYCLE_REPEAT': {
+          const nextMode: 'off' | 'all' | 'one' =
+            repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+          setRepeatMode(nextMode);
+          if (spotifyActive) {
+            void setSpotifyRepeat(nextMode);
+          }
+          break;
+        }
+
+        case 'TOGGLE_FAVORITE':
+          if (currentTrack) {
+            toggleFavorite(currentTrack);
+            if (spotifyActive && currentTrack.spotifyUri) {
+              void toggleSpotifySaved(currentTrack.spotifyUri);
+            }
+          }
+          break;
+
+        case 'START_RADIO':
+          if (currentTrack) {
+            void infiniteRadioService.startRadioFromTrack(currentTrack);
+          }
+          break;
+
         case 'CYCLE_VISUALIZER': {
           const modes = ['blob', 'lyrics_stage', 'liquid_glass'] as const;
           const currentIdx = modes.indexOf(visualizerMode as (typeof modes)[number]);
           const nextMode = modes[(currentIdx + 1) % modes.length];
+          if (nextMode !== 'lyrics_stage') lastNonLyricsModeRef.current = nextMode;
           setVisualizerMode(nextMode);
           break;
         }
@@ -109,9 +170,12 @@ export const useKeyboardShortcuts = () => {
 
         case 'TOGGLE_LYRICS':
           if (visualizerMode === 'lyrics_stage') {
-            usePlayerStore.getState().toggleVisualizerSettings();
+            setVisualizerMode(lastNonLyricsModeRef.current || 'blob');
           } else {
-            setLyricsOpen(!isLyricsOpen);
+            if (visualizerMode === 'blob' || visualizerMode === 'liquid_glass') {
+              lastNonLyricsModeRef.current = visualizerMode;
+            }
+            setVisualizerMode('lyrics_stage');
           }
           break;
 
@@ -119,21 +183,34 @@ export const useKeyboardShortcuts = () => {
           setCommandPaletteOpen(true);
           break;
 
+        case 'TOGGLE_SEARCH':
+          toggleMiniPlayer();
+          break;
+
         case 'TOGGLE_SIDEBAR':
           setSidebarOpen(!isSidebarOpen);
           break;
+
+        case 'TOGGLE_COVER_FLOW': {
+          const aes = useAestheticStore.getState();
+          aes.setCoverFlowOpen(!aes.isCoverFlowOpen);
+          break;
+        }
 
         case 'OPEN_HELP':
           toggleShortcutsModal();
           break;
 
+        case 'OPEN_SETTINGS':
+          state.toggleVisualizerSettings();
+          break;
+
         case 'TOGGLE_AIR_INSTRUMENTS': {
-          const store = usePlayerStore.getState();
-          const next = !store.isAirInstrumentsActive;
-          store.setAirInstrumentsActive(next);
-          if (next && !store.vrMode) {
-            store.setVrTrackingMode('hands');
-            store.setVrMode(true);
+          const next = !state.isAirInstrumentsActive;
+          state.setAirInstrumentsActive(next);
+          if (next && !state.vrMode) {
+            state.setVrTrackingMode('hands');
+            state.setVrMode(true);
           }
           break;
         }
@@ -144,19 +221,25 @@ export const useKeyboardShortcuts = () => {
           setEqualizerOpen(false);
           setCommandPaletteOpen(false);
           setLyricsOpen(false);
-          usePlayerStore.getState().setVisualizerSettingsOpen?.(false);
-          usePlayerStore.getState().setBlobPanelOpen?.(false);
-          usePlayerStore.getState().setAdminModalOpen?.(false);
-          usePlayerStore.getState().setSidebarOpen?.(false);
-          usePlayerStore.getState().setVideoTheaterOpen?.(false);
+          state.setVisualizerSettingsOpen?.(false);
+          state.setBlobPanelOpen?.(false);
+          state.setAdminModalOpen?.(false);
+          state.setSidebarOpen?.(false);
+          state.setVideoTheaterOpen?.(false);
+          state.setMiniPlayerOpen?.(false);
+          useAestheticStore.getState().setCoverFlowOpen(false);
+          appUpdaterService.closeSheet();
+          if (state.blobSettings?.isUiHidden) {
+            state.updateBlobSettings({ isUiHidden: false });
+          }
           break;
 
         case 'TOGGLE_THEATER':
-          usePlayerStore.getState().toggleVideoTheater();
+          state.toggleVideoTheater();
           break;
 
         case 'TOGGLE_ZEN_MODE':
-          usePlayerStore.getState().toggleZenMode();
+          state.toggleZenMode();
           break;
 
         case 'OPEN_RECORDER':
@@ -168,6 +251,7 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'TOGGLE_EQUALIZER':
+          setEqualizerOpen(!isEqualizerOpen);
           break;
 
         case 'TOGGLE_AI_MODE':
@@ -191,6 +275,9 @@ export const useKeyboardShortcuts = () => {
       enginePrev,
       spotifySeek,
       engineSeek,
+      setSpotifyShuffle,
+      setSpotifyRepeat,
+      toggleSpotifySaved,
     ]
   );
 
@@ -199,13 +286,12 @@ export const useKeyboardShortcuts = () => {
     dispatchActionRef.current = dispatchActionImpl;
   }, [dispatchActionImpl]);
 
-  const dispatchAction = useCallback((action: string) => {
-    dispatchActionRef.current(action);
+  const dispatchAction = useCallback((action: string, payload?: number) => {
+    dispatchActionRef.current(action, payload);
   }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // 0. Avoid responding if another event handler already consumed it
       if (e.defaultPrevented) return;
 
       const target = e.target as HTMLElement | null;
@@ -216,22 +302,56 @@ export const useKeyboardShortcuts = () => {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      // 1. Escape: MUST close active modal even if focus is currently in an input (e.g. Help search)
+      // 1. Escape: cierra siempre el modal/panel activo incluso desde un input
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (isInput) {
-          target.blur();
-        }
+        if (isInput) target.blur();
         dispatchAction('CLOSE_MODAL');
         return;
       }
 
-      // 2. Strict input guard: NEVER trigger studio shortcuts when typing in inputs/textareas
-      if (isInput) {
+      // 2. Guardia estricta para inputs de texto
+      if (isInput) return;
+
+      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+      const lowerKey = e.key.toLowerCase();
+
+      // 3. Combinaciones con Cmd / Ctrl
+      if (isCmdOrCtrl) {
+        if (lowerKey === 'k') {
+          e.preventDefault();
+          dispatchAction('OPEN_COMMAND_PALETTE');
+          return;
+        }
+        if (e.key === ',') {
+          e.preventDefault();
+          dispatchAction('OPEN_SETTINGS');
+          return;
+        }
+        if (e.shiftKey && lowerKey === 'c') {
+          e.preventDefault();
+          dispatchAction('OPEN_CARD_EDITOR');
+          return;
+        }
+        if (e.shiftKey && lowerKey === 'a') {
+          e.preventDefault();
+          dispatchAction('TOGGLE_AI_MODE');
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          dispatchAction('NEXT_TRACK');
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          dispatchAction('PREV_TRACK');
+          return;
+        }
         return;
       }
 
-      // 3. Special single-key shortcuts
+      // 4. Ayuda (?) y Espacio (Play/Pause)
       if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
         e.preventDefault();
         dispatchAction('OPEN_HELP');
@@ -244,69 +364,107 @@ export const useKeyboardShortcuts = () => {
         return;
       }
 
-      // 4. Modifier combinations
-      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
-
-      if (isCmdOrCtrl && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        dispatchAction('OPEN_COMMAND_PALETTE');
-        return;
-      }
-
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'c') {
-        e.preventDefault();
-        dispatchAction('OPEN_CARD_EDITOR');
-        return;
-      }
-
-      if (isCmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        dispatchAction('TOGGLE_AI_MODE');
-        return;
-      }
-
-      if (isCmdOrCtrl && e.key === 'ArrowRight') {
-        e.preventDefault();
-        dispatchAction('NEXT_TRACK');
-        return;
-      }
-
-      if (isCmdOrCtrl && e.key === 'ArrowLeft') {
-        e.preventDefault();
-        dispatchAction('PREV_TRACK');
-        return;
-      }
-
-      // 5. Arrow navigation & volume without Cmd/Ctrl
-      if (!isCmdOrCtrl && !e.altKey) {
-        if (e.key === 'ArrowRight') {
+      // 5. Flechas con Shift (Siguiente/Anterior pista) y sin Shift (Adelantar/Retroceder/Volumen)
+      if (!e.altKey) {
+        if (e.shiftKey && e.key === 'ArrowRight') {
           e.preventDefault();
-          dispatchAction('SEEK_FORWARD');
+          dispatchAction('NEXT_TRACK');
           return;
         }
-
-        if (e.key === 'ArrowLeft') {
+        if (e.shiftKey && e.key === 'ArrowLeft') {
           e.preventDefault();
-          dispatchAction('SEEK_BACKWARD');
+          dispatchAction('PREV_TRACK');
           return;
         }
-
-        if (e.key === 'ArrowUp') {
+        if (e.shiftKey && lowerKey === 'r') {
           e.preventDefault();
-          dispatchAction('VOLUME_UP');
+          dispatchAction('CYCLE_REPEAT');
           return;
         }
-
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          dispatchAction('VOLUME_DOWN');
-          return;
+        if (!e.shiftKey) {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            dispatchAction('SEEK_FORWARD', 5);
+            return;
+          }
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            dispatchAction('SEEK_BACKWARD', 5);
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            dispatchAction('VOLUME_UP');
+            return;
+          }
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            dispatchAction('VOLUME_DOWN');
+            return;
+          }
         }
       }
 
-      // 6. Single letter hotkeys (without modifiers)
-      if (!isCmdOrCtrl && !e.altKey && !e.shiftKey) {
-        switch (e.key.toLowerCase()) {
+      // 6. Teclas numéricas 0–9 para saltar al 0%–90% de la pista (estilo YouTube)
+      if (!e.altKey && !e.shiftKey && /^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        dispatchAction('SEEK_PERCENT', Number(e.key) / 10);
+        return;
+      }
+
+      // 7. Atajos de una sola tecla sin modificadores
+      if (!e.altKey && !e.shiftKey) {
+        switch (lowerKey) {
+          case 'k':
+            e.preventDefault();
+            dispatchAction('TOGGLE_PLAY');
+            break;
+          case 'n':
+            e.preventDefault();
+            dispatchAction('NEXT_TRACK');
+            break;
+          case 'p':
+            e.preventDefault();
+            dispatchAction('PREV_TRACK');
+            break;
+          case 'j':
+            e.preventDefault();
+            dispatchAction('SEEK_BACKWARD', 10);
+            break;
+          case ';':
+          case '.':
+            e.preventDefault();
+            dispatchAction('SEEK_FORWARD', 10);
+            break;
+          case 's':
+            e.preventDefault();
+            dispatchAction('TOGGLE_SHUFFLE');
+            break;
+          case 'o':
+            e.preventDefault();
+            dispatchAction('CYCLE_REPEAT');
+            break;
+          case 'a':
+            e.preventDefault();
+            dispatchAction('TOGGLE_FAVORITE');
+            break;
+          case 'g':
+            e.preventDefault();
+            dispatchAction('START_RADIO');
+            break;
+          case '/':
+            e.preventDefault();
+            dispatchAction('TOGGLE_SEARCH');
+            break;
+          case 'q':
+          case 'b':
+            e.preventDefault();
+            dispatchAction('TOGGLE_SIDEBAR');
+            break;
+          case 'c':
+            e.preventDefault();
+            dispatchAction('TOGGLE_COVER_FLOW');
+            break;
           case 'h':
             e.preventDefault();
             dispatchAction('OPEN_HELP');
@@ -314,10 +472,6 @@ export const useKeyboardShortcuts = () => {
           case 'i':
             e.preventDefault();
             dispatchAction('TOGGLE_AIR_INSTRUMENTS');
-            break;
-          case 'b':
-            e.preventDefault();
-            dispatchAction('TOGGLE_SIDEBAR');
             break;
           case 'v':
             e.preventDefault();

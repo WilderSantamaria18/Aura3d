@@ -1,6 +1,14 @@
 import type { Track } from '../types/audio';
+import { resolveBackendBaseUrl } from './desktopBridge';
+import { usePlayerStore } from '../stores/playerStore';
 
 const STORAGE_KEY = 'aura3d_infinite_radio_v1';
+
+export interface ActiveRadioSeed {
+  title: string;
+  artist: string;
+  videoId: string;
+}
 
 let enabled = (() => {
   if (typeof window === 'undefined') return true;
@@ -12,6 +20,7 @@ let enabled = (() => {
   }
 })();
 
+let activeRadioSeed: ActiveRadioSeed | null = null;
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -24,12 +33,7 @@ function notify() {
 }
 
 function getBackendUrl(): string {
-  return (
-    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-    (typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-      : 'http://localhost:4000')
-  );
+  return resolveBackendBaseUrl();
 }
 
 export const infiniteRadioService = {
@@ -48,6 +52,16 @@ export const infiniteRadioService = {
     return enabled;
   },
 
+  getActiveRadioSeed(): ActiveRadioSeed | null {
+    return activeRadioSeed;
+  },
+
+  clearActiveRadio(): void {
+    if (!activeRadioSeed) return;
+    activeRadioSeed = null;
+    notify();
+  },
+
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -57,10 +71,28 @@ export const infiniteRadioService = {
    * Obtiene recomendaciones reales del Mix / Radio oficial de YouTube Music (`RDAMVM`)
    * para la canción actual, evitando duplicar pistas ya presentes en la cola.
    */
-  async fetchNextTracks(seedTrack: Track, existingQueue: Track[], limit = 12): Promise<Track[]> {
-    const seedVid =
+  async fetchNextTracks(seedTrack: Track, existingQueue: Track[], limit = 14): Promise<Track[]> {
+    let seedVid =
       seedTrack.youtubeId ||
       (seedTrack.id?.startsWith('yt_') ? seedTrack.id.replace(/^yt_/, '') : '');
+
+    // Si la pista semilla no tiene youtubeId (ej. Spotify o local), resolverla primero
+    if (!seedVid && (seedTrack.title || seedTrack.artist)) {
+      try {
+        const q = `${seedTrack.artist || ''} ${seedTrack.title || ''}`.trim();
+        const sr = await fetch(
+          `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(q)}&filter=song&limit=3`
+        );
+        if (sr.ok) {
+          const sd = await sr.json();
+          const list = Array.isArray(sd?.results) ? sd.results : Array.isArray(sd?.items) ? sd.items : [];
+          seedVid = list[0]?.id || list[0]?.videoId || '';
+        }
+      } catch {
+        /* continuar con búsqueda por título */
+      }
+    }
+
     const existingIds = new Set(
       existingQueue.flatMap((t) => [t.id, t.youtubeId, t.youtubeId ? `yt_${t.youtubeId}` : ''].filter(Boolean))
     );
@@ -69,7 +101,7 @@ export const infiniteRadioService = {
       existingIds.add(`yt_${seedVid}`);
     }
 
-    // 1. Mix oficial de YouTube Music (RDAMVM<videoId>)
+    // 1. Mix oficial de YouTube Music (RDAMVM<videoId> — 2 páginas estilo Square)
     try {
       const qs = new URLSearchParams({ limit: String(limit) });
       if (seedVid) qs.set('v', seedVid);
@@ -118,17 +150,19 @@ export const infiniteRadioService = {
     if (query.length < 3) return [];
     try {
       const res = await fetch(
-        `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(query)}&limit=8`
+        `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(query)}&limit=10`
       );
       if (!res.ok) return [];
       const data = await res.json();
       const rawList = Array.isArray(data?.results)
         ? data.results
-        : Array.isArray(data?.videos)
-          ? data.videos
-          : Array.isArray(data)
-            ? data
-            : [];
+        : Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.videos)
+            ? data.videos
+            : Array.isArray(data)
+              ? data
+              : [];
 
       const nextTracks: Track[] = [];
       for (const item of rawList) {
@@ -146,11 +180,68 @@ export const infiniteRadioService = {
           sourceType: 'youtube',
           addedAt: Date.now(),
         });
-        if (nextTracks.length >= 6) break;
+        if (nextTracks.length >= 10) break;
       }
       return nextTracks;
     } catch {
       return [];
     }
+  },
+
+  /**
+   * Inicia una Radio estilo Square (`YouTubeQueue` / `startRadio`):
+   * - Conserva la canción semilla sonando en el índice 0 sin interrumpir el audio.
+   * - Reemplaza la cola siguiente con el Mix oficial `RDAMVM` (deduplicado).
+   * - Activa la Radio Infinita para auto-rellenar al acercarse al final de la cola.
+   */
+  async startRadioFromTrack(seedTrack: Track): Promise<{ tracks: Track[]; count: number }> {
+    const st = usePlayerStore.getState();
+    st.setPlaybackStatus('loading', `Creando Radio desde «${seedTrack.title}»…`);
+
+    const mixTracks = await this.fetchNextTracks(seedTrack, [seedTrack], 16);
+    if (mixTracks.length === 0) {
+      st.setPlaybackStatus('idle', 'No se encontraron pistas relacionadas para esta radio.');
+      return { tracks: [], count: 0 };
+    }
+
+    const latest = usePlayerStore.getState();
+    const normalizedSeed: Track =
+      seedTrack.sourceType === 'spotify'
+        ? { ...seedTrack, sourceType: 'youtube', youtubeId: seedTrack.youtubeId || mixTracks[0]?.youtubeId }
+        : seedTrack;
+
+    const radioQueue: Track[] = [normalizedSeed, ...mixTracks];
+
+    // Si estaba en Spotify, cambiar a sesión YouTube manteniendo la canción actual sin corte
+    if (latest.activeMusicPlatform !== 'youtube') {
+      latest.setPlatformSessionQueue('youtube', radioQueue, 0);
+      usePlayerStore.setState({
+        activeMusicPlatform: 'youtube',
+        queue: radioQueue,
+        queueIndex: 0,
+        isInfiniteRadioActive: true,
+        playbackStatus: 'playing',
+        playbackMessage: `Radio Mix · ${mixTracks.length} pistas en cola`,
+      });
+    } else {
+      latest.setPlatformSessionQueue('youtube', radioQueue, 0);
+      usePlayerStore.setState({
+        queue: radioQueue,
+        queueIndex: 0,
+        isInfiniteRadioActive: true,
+        playbackStatus: 'playing',
+        playbackMessage: `Radio Mix · ${mixTracks.length} pistas en cola`,
+      });
+    }
+
+    enabled = true;
+    activeRadioSeed = {
+      title: seedTrack.title,
+      artist: seedTrack.artist || '',
+      videoId: normalizedSeed.youtubeId || '',
+    };
+    notify();
+
+    return { tracks: mixTracks, count: mixTracks.length };
   },
 };

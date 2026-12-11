@@ -20,12 +20,12 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { offlineAudioCache } from '../../services/offlineAudioCache';
 import { streamingPrefsService } from '../../services/streamingPrefsService';
+import { infiniteRadioService } from '../../services/infiniteRadioService';
 import {
   buildBaseTrackCredits,
   buildShareableTrackUrl,
   fetchTrackCredits,
   findTrackCounterpart,
-  getBackendBaseUrl,
   TRACK_ACTION_SHEET_EVENT,
   type TrackCredits,
 } from '../../services/trackCreditsService';
@@ -118,40 +118,14 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
   const handleStartRadio = async () => {
     if (busyAction) return;
     setBusyAction('radio');
-    setStatusMsg('Buscando canciones relacionadas para la radio...');
+    setStatusMsg('Creando Radio Mix oficial…');
     try {
-      const q = `${track.artist} ${track.title} mix radio`;
-      const res = await fetch(
-        `${getBackendBaseUrl()}/api/youtube/search?q=${encodeURIComponent(q)}&limit=10`,
-        { signal: AbortSignal.timeout(7000) }
-      );
-      if (!res.ok) throw new Error('No se pudo conectar al servidor de búsqueda.');
-      const data = (await res.json()) as {
-        items?: Array<{ id?: string; title?: string; artist?: string; channel?: string; thumbnail?: string; duration?: number }>;
-        results?: Array<{ id?: string; title?: string; artist?: string; channel?: string; thumbnail?: string; duration?: number }>;
-      };
-      const rawItems = data.items || data.results || [];
-      const related: Track[] = rawItems
-        .filter((v) => v.id && v.id !== track.youtubeId)
-        .slice(0, 8)
-        .map((v, idx) => ({
-          id: `radio_${v.id}_${idx}`,
-          youtubeId: v.id,
-          title: v.title || 'Pista recomendada',
-          artist: v.artist || v.channel || track.artist,
-          duration: v.duration || 0,
-          coverUrl: v.thumbnail || track.coverUrl,
-          sourceType: 'youtube',
-          addedAt: Date.now() + idx,
-        }));
-
-      if (related.length === 0) {
+      const { count } = await infiniteRadioService.startRadioFromTrack(track);
+      if (count === 0) {
         setStatusMsg('No se encontraron pistas relacionadas en este momento.');
         return;
       }
-
-      related.forEach((item) => addToQueue(item));
-      setStatusMsg(`Radio iniciada: ${related.length} pistas añadidas a la cola.`);
+      setStatusMsg(`Radio iniciada: ${count} pistas listas en la cola.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al iniciar radio';
       setStatusMsg(msg);
