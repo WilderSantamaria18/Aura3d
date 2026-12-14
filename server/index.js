@@ -1395,10 +1395,58 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
       return res.json({ results: playlists, elapsedMs: Date.now() - startedAt });
     }
 
-    // 1. Intento primario ultra-rápido: InnerTube YouTube Music JSON (estilo Square, ~250ms, sin bloqueos HTML ni yt-dlp)
+    // 0. Prioridad cuando el usuario inició sesión con Google: YouTube Data API v3 con `videoEmbeddable=true`
+    // Garantiza resultados incrustables y evita errores 101/150 en el reproductor embebido.
     let results = [];
-    if (type === 'song' || type === 'songs' || type === 'music') {
-      results = await searchYouTubeMusicInnerTube(query, 15);
+    try {
+      const ytAccessToken = await getValidYoutubeAccessToken(req.user?.id || 'default');
+      if (ytAccessToken) {
+        const apiUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+        apiUrl.searchParams.set('part', 'snippet');
+        apiUrl.searchParams.set('type', 'video');
+        apiUrl.searchParams.set('videoEmbeddable', 'true');
+        apiUrl.searchParams.set('maxResults', '15');
+        apiUrl.searchParams.set('q', query);
+        const apiRes = await fetchWithTimeout(
+          apiUrl.toString(),
+          { headers: { Authorization: `Bearer ${ytAccessToken}` } },
+          4500
+        );
+        if (apiRes.ok) {
+          const apiData = await apiRes.json();
+          const items = Array.isArray(apiData?.items) ? apiData.items : [];
+          results = items
+            .filter((it) => it?.id?.videoId)
+            .map((it) => {
+              const vid = it.id.videoId;
+              const snip = it.snippet || {};
+              return {
+                id: vid,
+                title: (snip.title || 'Canción de YouTube')
+                  .replace(/&amp;/g, '&')
+                  .replace(/&#39;/g, "'")
+                  .replace(/&quot;/g, '"'),
+                artist: snip.channelTitle || 'YouTube',
+                duration: 0,
+                thumbnail:
+                  snip.thumbnails?.high?.url ||
+                  snip.thumbnails?.medium?.url ||
+                  `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                url: `https://www.youtube.com/watch?v=${vid}`,
+                embeddable: true,
+              };
+            });
+        }
+      }
+    } catch {
+      /* si falla cuota o red, continuar con InnerTube */
+    }
+
+    // 1. Intento rápido sin sesión / respaldo: InnerTube YouTube Music JSON (~250ms, sin yt-dlp)
+    if (!results || results.length === 0) {
+      if (type === 'song' || type === 'songs' || type === 'music') {
+        results = await searchYouTubeMusicInnerTube(query, 15);
+      }
     }
 
     // 2. Scraping directo de YouTube (~400ms) si no hubo resultados aún
@@ -2135,10 +2183,57 @@ function findCachedAudioFile(videoId) {
   return null;
 }
 
-// Caché en memoria de URLs directas de audio Opus obtenidas vía InnerTube iOS (sin yt-dlp)
+// Caché en memoria de URLs directas de audio Opus obtenidas vía cascada InnerTube estilo Square
+// (ANDROID_VR → TVHTML5_SIMPLY_EMBEDDED_PLAYER → IOS) sin depender de PO Token ni yt-dlp.
 const ytInnerTubeStreamCache = new Map(); // videoId -> { url, mimeType, contentLength, ua, ts }
-const YT_INNERTUBE_IOS_UA =
-  'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+const YT_INNERTUBE_CLIENTS = [
+  {
+    name: 'ANDROID_VR',
+    clientId: '28',
+    version: '1.60.19',
+    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    client: {
+      clientName: 'ANDROID_VR',
+      clientVersion: '1.60.19',
+      deviceMake: 'Oculus',
+      deviceModel: 'Quest 3',
+      androidSdkVersion: 32,
+      osName: 'Android',
+      osVersion: '12L',
+      hl: 'es',
+      gl: 'US',
+    },
+  },
+  {
+    name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+    clientId: '85',
+    version: '2.0',
+    ua: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
+    client: {
+      clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+      clientVersion: '2.0',
+      hl: 'es',
+      gl: 'US',
+    },
+    thirdParty: { embedUrl: 'https://www.youtube.com/' },
+  },
+  {
+    name: 'IOS',
+    clientId: '5',
+    version: '20.10.4',
+    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    client: {
+      clientName: 'IOS',
+      clientVersion: '20.10.4',
+      deviceMake: 'Apple',
+      deviceModel: 'iPhone16,2',
+      osName: 'iPhone',
+      osVersion: '18.3.2.22D82',
+      hl: 'es',
+      gl: 'US',
+    },
+  },
+];
 
 async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
   const cached = ytInnerTubeStreamCache.get(videoId);
@@ -2146,71 +2241,67 @@ async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
     return cached;
   }
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 9000);
-  try {
-    const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': YT_INNERTUBE_IOS_UA,
-        'X-YouTube-Client-Name': '5',
-        'X-YouTube-Client-Version': '20.10.4',
-      },
-      body: JSON.stringify({
-        videoId,
-        context: {
-          client: {
-            clientName: 'IOS',
-            clientVersion: '20.10.4',
-            deviceMake: 'Apple',
-            deviceModel: 'iPhone16,2',
-            osName: 'iPhone',
-            osVersion: '18.3.2.22D82',
-            hl: 'es',
-            gl: 'US',
-          },
+  for (const profile of YT_INNERTUBE_CLIENTS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6500);
+    try {
+      const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': profile.ua,
+          'X-YouTube-Client-Name': profile.clientId,
+          'X-YouTube-Client-Version': profile.version,
         },
-        contentCheckOk: true,
-        racyCheckOk: true,
-      }),
-      signal: ctrl.signal,
-    });
-    if (!r.ok) return null;
-    const data = await r.json();
-    const formats = Array.isArray(data?.streamingData?.adaptiveFormats)
-      ? data.streamingData.adaptiveFormats.filter(
-          (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
-        )
-      : [];
-    if (formats.length === 0) return null;
+        body: JSON.stringify({
+          videoId,
+          context: {
+            client: profile.client,
+            ...(profile.thirdParty ? { thirdParty: profile.thirdParty } : {}),
+          },
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!r.ok) continue;
+      const data = await r.json();
+      if (data?.playabilityStatus?.status && data.playabilityStatus.status !== 'OK') continue;
+      const formats = Array.isArray(data?.streamingData?.adaptiveFormats)
+        ? data.streamingData.adaptiveFormats.filter(
+            (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
+          )
+        : [];
+      if (formats.length === 0) continue;
 
-    // Priorizar WebM/Opus (100 % soportado por Chromium/Electron sin codecs propietarios) de mayor bitrate
-    const opusFormats = formats
-      .filter((f) => /webm|opus/i.test(f.mimeType))
-      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-    const fallbackFormats = formats.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-    const chosen = opusFormats[0] || fallbackFormats[0];
-    if (!chosen?.url) return null;
+      // Priorizar WebM/Opus (100 % soportado por Chromium/Electron sin codecs propietarios) de mayor bitrate
+      const opusFormats = formats
+        .filter((f) => /webm|opus/i.test(f.mimeType))
+        .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      const fallbackFormats = formats.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      const chosen = opusFormats[0] || fallbackFormats[0];
+      if (!chosen?.url) continue;
 
-    const entry = {
-      url: chosen.url,
-      mimeType: chosen.mimeType.split(';')[0].trim() || 'audio/webm',
-      contentLength: Number(chosen.contentLength || 0) || 0,
-      ua: YT_INNERTUBE_IOS_UA,
-      ts: Date.now(),
-    };
-    if (ytInnerTubeStreamCache.size >= 100) {
-      const oldest = ytInnerTubeStreamCache.keys().next().value;
-      if (oldest) ytInnerTubeStreamCache.delete(oldest);
+      const entry = {
+        url: chosen.url,
+        mimeType: chosen.mimeType.split(';')[0].trim() || 'audio/webm',
+        contentLength: Number(chosen.contentLength || 0) || 0,
+        ua: profile.ua,
+        ts: Date.now(),
+      };
+      if (ytInnerTubeStreamCache.size >= 100) {
+        const oldest = ytInnerTubeStreamCache.keys().next().value;
+        if (oldest) ytInnerTubeStreamCache.delete(oldest);
+      }
+      ytInnerTubeStreamCache.set(videoId, entry);
+      return entry;
+    } catch {
+      /* probar siguiente cliente InnerTube */
+    } finally {
+      clearTimeout(timer);
     }
-    ytInnerTubeStreamCache.set(videoId, entry);
-    return entry;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+  return null;
 }
 
 app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
@@ -2707,8 +2798,16 @@ function resolveSpotifyUserKey(userId) {
 }
 
 /**
+ * Mutex por usuario para serializar el refresh de tokens de Spotify.
+ * Spotify rota el `refresh_token`; si dos peticiones refrescan en paralelo, la segunda
+ * recibe `400 invalid_grant` y cierra la sesión. Con esta promesa compartida solo existe
+ * un refresh activo a la vez por usuario.
+ */
+const spotifyRefreshLocks = new Map();
+
+/**
  * Retrieve a valid Spotify Access Token for the user.
- * Automatically refreshes using refresh_token when expired.
+ * Automatically refreshes using refresh_token when expired (serialized via per-user Mutex).
  */
 async function getValidSpotifyToken(userId) {
   const resolvedKey = resolveSpotifyUserKey(userId);
@@ -2722,61 +2821,79 @@ async function getValidSpotifyToken(userId) {
     return tokenData.accessToken;
   }
 
-  // Refresh token with Spotify API (o vía Cloudflare OAuth Worker en modo escritorio sin .env)
-  try {
-    let response;
-    if (!SPOTIFY_CLIENT_ID && OAUTH_WORKER_URL) {
-      response = await fetch(`${OAUTH_WORKER_URL}/spotify/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: tokenData.refreshToken }),
-      });
-    } else {
-      const bodyParams = new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: tokenData.refreshToken,
-        client_id: SPOTIFY_CLIENT_ID,
-      });
-
-      const headers = {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      };
-
-      if (SPOTIFY_CLIENT_SECRET) {
-        headers['Authorization'] =
-          'Basic ' + Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString('base64');
-      }
-
-      response = await fetch('https://accounts.spotify.com/api/token', {
-        method: 'POST',
-        headers,
-        body: bodyParams.toString(),
-      });
-    }
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      console.error('[Spotify Refresh Error]', response.status, errBody);
-      if (response.status === 400 || response.status === 401) {
-        userSpotifyTokens.delete(resolvedKey);
-        saveSpotifyTokensToDisk();
-      }
-      return null;
-    }
-
-    const data = await response.json();
-    tokenData.accessToken = data.access_token;
-    if (data.refresh_token) {
-      tokenData.refreshToken = data.refresh_token;
-    }
-    tokenData.expiresAt = Date.now() + (Number(data.expires_in || 3600) - 60) * 1000;
-    userSpotifyTokens.set(resolvedKey, tokenData);
-    saveSpotifyTokensToDisk();
-    return tokenData.accessToken;
-  } catch (err) {
-    console.error('[Spotify Refresh Exception]', err);
-    return null;
+  // Si ya hay un refresh en curso para este usuario, esperar la misma promesa (Mutex)
+  const existingLock = spotifyRefreshLocks.get(resolvedKey);
+  if (existingLock) {
+    return existingLock;
   }
+
+  const refreshPromise = (async () => {
+    try {
+      const latestData = userSpotifyTokens.get(resolvedKey);
+      if (!latestData || !latestData.refreshToken) return null;
+      if (latestData.accessToken && latestData.expiresAt > Date.now() + 45000) {
+        return latestData.accessToken;
+      }
+
+      let response;
+      if (!SPOTIFY_CLIENT_ID && OAUTH_WORKER_URL) {
+        response = await fetch(`${OAUTH_WORKER_URL}/spotify/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: latestData.refreshToken }),
+        });
+      } else {
+        const bodyParams = new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: latestData.refreshToken,
+          client_id: SPOTIFY_CLIENT_ID,
+        });
+
+        const headers = {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        };
+
+        if (SPOTIFY_CLIENT_SECRET) {
+          headers['Authorization'] =
+            'Basic ' + Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString('base64');
+        }
+
+        response = await fetch('https://accounts.spotify.com/api/token', {
+          method: 'POST',
+          headers,
+          body: bodyParams.toString(),
+        });
+      }
+
+      if (!response.ok) {
+        const errBody = await response.text();
+        console.error('[Spotify Refresh Error]', response.status, errBody);
+        if (response.status === 400 || response.status === 401) {
+          userSpotifyTokens.delete(resolvedKey);
+          saveSpotifyTokensToDisk();
+        }
+        return null;
+      }
+
+      const data = await response.json();
+      latestData.accessToken = data.access_token;
+      if (data.refresh_token) {
+        latestData.refreshToken = data.refresh_token;
+      }
+      latestData.expiresAt = Date.now() + (Number(data.expires_in || 3600) - 60) * 1000;
+      userSpotifyTokens.set(resolvedKey, latestData);
+      saveSpotifyTokensToDisk();
+      return latestData.accessToken;
+    } catch (err) {
+      console.error('[Spotify Refresh Exception]', err);
+      return null;
+    } finally {
+      spotifyRefreshLocks.delete(resolvedKey);
+    }
+  })();
+
+  spotifyRefreshLocks.set(resolvedKey, refreshPromise);
+  return refreshPromise;
 }
 
 /**
@@ -3053,7 +3170,14 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   }
 
   const apiReqStart = Date.now();
-  const result = await spotifyApiRequest(userId, '/me/player/currently-playing');
+  // Consultar `/me/player` para obtener también el dispositivo activo (handoff teléfono ↔ Aura Studio)
+  let result = await spotifyApiRequest(userId, '/me/player');
+  if (result.status === 204 || !result.data || !result.data.item) {
+    const fallbackRes = await spotifyApiRequest(userId, '/me/player/currently-playing');
+    if (fallbackRes.status === 200 && fallbackRes.data?.item) {
+      result = fallbackRes;
+    }
+  }
 
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
@@ -3090,7 +3214,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(204).end();
   }
 
-  const { is_playing, progress_ms, item, context } = result.data;
+  const { is_playing, progress_ms, item, context, device } = result.data;
   const capturedAt = Date.now();
   // Compensar la mitad del RTT entre el servidor y la API de Spotify para evitar desfase acumulado
   const spotifyHalfRttMs = is_playing ? Math.min(250, Math.max(0, Math.round((capturedAt - apiReqStart) * 0.5))) : 0;
@@ -3120,6 +3244,14 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     spotifyUri: item.uri || '',
     spotify_uri: item.uri || '',
     context: context && context.uri ? { type: context.type || '', uri: context.uri } : null,
+    device: device
+      ? {
+          id: device.id || null,
+          name: device.name || '',
+          type: device.type || '',
+          isActive: Boolean(device.is_active),
+        }
+      : null,
     tempo: audioFeatures?.tempo || 124,
     bpm: audioFeatures?.tempo || 124,
     energy: audioFeatures?.energy !== undefined ? audioFeatures.energy : 0.8,
@@ -3820,6 +3952,39 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 });
 
 /**
+ * POST /api/spotify/transfer
+ * Transfiere la reproducción activa al dispositivo Web Playback SDK de Auralis Studio
+ * mediante PUT /v1/me/player ({ device_ids: [deviceId], play: true }).
+ */
+app.post('/api/spotify/transfer', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawDeviceId = req.body?.device_id || (Array.isArray(req.body?.device_ids) ? req.body.device_ids[0] : '');
+  const deviceId = typeof rawDeviceId === 'string' ? rawDeviceId.trim() : '';
+  const play = req.body?.play !== false;
+  if (!deviceId) {
+    return res.status(400).json({ error: 'device_id requerido' });
+  }
+  const result = await spotifyApiRequest(userId, '/me/player', 'PUT', {
+    device_ids: [deviceId],
+    play,
+  });
+  if (result.status >= 200 && result.status < 300) {
+    spotifyCurrentTrackCache.delete(userId);
+    return res.json({ success: true, deviceId });
+  }
+  if (result.status === 403) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'PREMIUM_REQUIRED';
+    return res.json({
+      success: false,
+      restricted: true,
+      premiumRequired: /premium/i.test(String(reason)),
+      reason,
+    });
+  }
+  return res.status(result.status || 500).json(result.data || { error: 'No se pudo transferir reproducción' });
+});
+
+/**
  * POST /api/spotify/play
  * Reanuda la reproducción o reproduce una pista/playlist específica en el dispositivo activo de Spotify
  */
@@ -3862,7 +4027,7 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
     const targetDevice =
       (preferredDeviceId && devices.find((d) => d && d.id === preferredDeviceId)) ||
-      devices.find((d) => d && !d.is_restricted && d.name === 'Auralis Studio') ||
+      devices.find((d) => d && !d.is_restricted && (d.name === 'Aura Studio' || d.name === 'Auralis Studio')) ||
       devices.find((d) => d && !d.is_restricted && d.is_active) ||
       devices.find((d) => d && !d.is_restricted);
     if (targetDevice?.id) {

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { EnhancedLyricLine } from '../types/lyrics';
 import { getPlaybackTime } from '../services/playbackClock';
+import { subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
 import { usePlayerStore } from '../stores/playerStore';
 
@@ -49,10 +50,11 @@ export function getLyricTime(): number {
   const offset = state.lyricsOffset || 0;
   const sourceType = state.currentTrack?.sourceType;
   const isSpotifySource =
-    sourceType === 'spotify' ||
+    (sourceType === 'spotify' && !state.isSpotifyYouTubeFallback) ||
     (state.isSpotifyConnected && !state.currentTrack);
   const isYouTubeSource =
     sourceType === 'youtube' ||
+    Boolean(state.isSpotifyYouTubeFallback) ||
     Boolean(state.currentTrack?.youtubeId) ||
     Boolean(state.currentTrack?.isIframePlayback);
 
@@ -74,9 +76,25 @@ export function useLyricSync(
   const [state, setState] = useState({ line: -1, word: -1 });
 
   useEffect(() => {
+    const clearCssVars = () => {
+      for (const ref of progressTargets) {
+        const el = ref.current;
+        if (el) {
+          el.style.setProperty('--line-progress', '0');
+          el.style.setProperty('--word-progress', '0');
+        }
+      }
+    };
+
+    const unsubReset = subscribeLyricsReset(() => {
+      setState({ line: -1, word: -1 });
+      clearCssVars();
+    });
+
     if (!lines || lines.length === 0) {
       setState({ line: -1, word: -1 });
-      return;
+      clearCssVars();
+      return () => unsubReset();
     }
     let raf = 0;
     let curLine = -2;
@@ -127,7 +145,10 @@ export function useLyricSync(
     };
 
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      unsubReset();
+    };
     // progressTargets son refs estables
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines]);

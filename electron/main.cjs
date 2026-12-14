@@ -57,11 +57,17 @@ let currentZoomFactor = 1.0;
 let isQuitting = false;
 let playbackState = {
   isPlaying: false,
-  title: 'Aura3D Studio',
+  title: 'Auralis Studio',
   artist: '',
+  album: '',
   coverUrl: '',
   currentTime: 0,
   duration: 0,
+  primaryColor: '#7dd3fc',
+  secondaryColor: '#a855f7',
+  accentColor: '#38bdf8',
+  glowColor: 'rgba(125, 211, 252, 0.32)',
+  activeLyric: '',
 };
 const discordRpc = createDiscordRpcManager();
 
@@ -146,7 +152,13 @@ function configureDesktopSession() {
     }
   );
 
-  // Conceder permisos multimedia necesarios para YouTube IFrame, Spotify Web Playback SDK y micrófono
+  // Conceder permisos multimedia necesarios para YouTube IFrame, Spotify Web Playback SDK y micrófono.
+  // NOTA DE DIAGNÓSTICO WIDEVINE CDM:
+  // Aunque aquí se concede `mediaKeySystem`, el binario estándar de Electron (`package.json` usa
+  // Electron oficial sin CastLabs ECS / `widevinecdm.dll` firmado) NO incluye Widevine CDM.
+  // Si el SDK de Spotify intenta reproducir streams EME sin CDM, Chromium dispara
+  // `MEDIA_ELEMENT_ERROR: Format error` (código 4). Por ello el cliente ejecuta `probeWidevineDrm()`
+  // y activa automáticamente el fallback a YouTube en Electron estándar sin romper la cola.
   ses.setPermissionRequestHandler((_webContents, permission, callback) => {
     const allowed = new Set([
       'media',
@@ -405,14 +417,14 @@ let miniIslandPreviewTimer = null;
 function getMiniIslandDimensions(preset) {
   switch (preset) {
     case 'compact':
-      return { width: 356, height: 60 };
+      return { width: 392, height: 60 };
     case 'editorial':
-      return { width: 352, height: 112 };
+      return { width: 404, height: 142 };
     case 'minimal':
-      return { width: 244, height: 60 };
+      return { width: 92, height: 92 };
     case 'island':
     default:
-      return { width: 408, height: 74 };
+      return { width: 432, height: 82 };
   }
 }
 
@@ -982,11 +994,29 @@ function registerIpcHandlers() {
     const prevTrackSig = `${playbackState.title}|${playbackState.artist}|${playbackState.isPlaying}`;
     playbackState = {
       isPlaying: Boolean(nextState.isPlaying),
-      title: typeof nextState.title === 'string' && nextState.title ? nextState.title : 'Aura3D Studio',
+      title: typeof nextState.title === 'string' && nextState.title ? nextState.title : 'Auralis Studio',
       artist: typeof nextState.artist === 'string' ? nextState.artist : '',
+      album: typeof nextState.album === 'string' ? nextState.album : '',
       coverUrl: typeof nextState.coverUrl === 'string' ? nextState.coverUrl : '',
       currentTime: Number(nextState.currentTime) || 0,
       duration: Number(nextState.duration) || 0,
+      primaryColor:
+        typeof nextState.primaryColor === 'string' && nextState.primaryColor
+          ? nextState.primaryColor
+          : playbackState.primaryColor,
+      secondaryColor:
+        typeof nextState.secondaryColor === 'string' && nextState.secondaryColor
+          ? nextState.secondaryColor
+          : playbackState.secondaryColor,
+      accentColor:
+        typeof nextState.accentColor === 'string' && nextState.accentColor
+          ? nextState.accentColor
+          : playbackState.accentColor,
+      glowColor:
+        typeof nextState.glowColor === 'string' && nextState.glowColor
+          ? nextState.glowColor
+          : playbackState.glowColor,
+      activeLyric: typeof nextState.activeLyric === 'string' ? nextState.activeLyric : '',
     };
     const nextTrackSig = `${playbackState.title}|${playbackState.artist}|${playbackState.isPlaying}`;
     if (prevTrackSig !== nextTrackSig) {

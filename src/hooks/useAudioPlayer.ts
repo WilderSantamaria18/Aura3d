@@ -38,7 +38,10 @@ import {
 
 import { ensureGlobalEngineSubscription } from '../services/playbackSubscription';
 import { extractEmbeddedLyricsFromFile, pairSidecarLrcFiles } from '../services/lyrics/localAudioLyrics';
-import { feedPlaybackClock } from '../services/playbackClock';
+import { feedPlaybackClock, positionClock } from '../services/playbackClock';
+import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
+import { setPendingYouTubeStartSeek } from '../services/playback/youtubeSeekGuard';
+import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { activeBlobUrl as activeBlobUrlRef } from '../services/playbackBlob';
 import { fetchRelatedTracks, ytSearchCache, type YouTubeSearchResult } from '../services/youtubeDiscovery';
 import { isAbort } from '../utils/isAbort';
@@ -163,26 +166,53 @@ export const useAudioPlayerActions = () => {
     setAudioUnlocked(true);
   }, [setAudioUnlocked]);
 
+  const isYouTubeIframeTrack = (track: Track | null | undefined): boolean => {
+    if (!track) return false;
+    if (track.isIframePlayback === true) return true;
+    const hasYouTubeId = Boolean(
+      track.youtubeId || (track.id?.startsWith('yt_') && track.id.length > 3)
+    );
+    return Boolean(
+      hasYouTubeId &&
+        track.isIframePlayback !== false &&
+        (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))
+    );
+  };
+
   const play = useCallback(async () => {
     try {
-      await unlockAudio();
       const st = usePlayerStore.getState();
-      if (st.currentTrack?.isIframePlayback) {
+      if (isYouTubeIframeTrack(st.currentTrack)) {
+        void unlockAudio().catch(() => undefined);
+        const videoId =
+          st.currentTrack?.youtubeId ||
+          (st.currentTrack?.id?.startsWith('yt_') ? st.currentTrack.id.replace(/^yt_/, '') : undefined);
+        positionClock.syncSeconds(positionClock.nowSeconds(), true);
         setIsPlaying(true);
         setHasStarted(true);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('aura:youtube-play', { detail: { videoId } }));
+        }
         return;
       }
+      await unlockAudio();
       if (!st.currentTrack && st.queue.length > 0) {
         const first = st.queue[Math.max(0, st.queueIndex)] || st.queue[0];
         if (first) {
           usePlayerStore.setState({ currentTrack: first, hasStarted: true, isPlaying: true });
-          if (!first.isIframePlayback && first.url) {
+          if (isYouTubeIframeTrack(first)) {
+            const vid = first.youtubeId || (first.id?.startsWith('yt_') ? first.id.replace(/^yt_/, '') : undefined);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('aura:youtube-play', { detail: { videoId: vid } }));
+            }
+          } else if (first.url) {
             await audioEngine.loadTrack(first.url, true);
           }
           return;
         }
       }
       await audioEngine.play();
+      positionClock.syncSeconds(positionClock.nowSeconds(), true);
       setIsPlaying(true);
       setHasStarted(true);
     } catch (err) {
@@ -191,7 +221,9 @@ export const useAudioPlayerActions = () => {
   }, [unlockAudio, setIsPlaying, setHasStarted]);
 
   const pause = useCallback(() => {
-    if (usePlayerStore.getState().currentTrack?.isIframePlayback) {
+    const st = usePlayerStore.getState();
+    positionClock.syncSeconds(positionClock.nowSeconds(), false);
+    if (isYouTubeIframeTrack(st.currentTrack)) {
       setIsPlaying(false);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
@@ -216,16 +248,26 @@ export const useAudioPlayerActions = () => {
       const maxDur = state.duration > 0 ? state.duration : Number.POSITIVE_INFINITY;
       const clamped = Math.max(0, Math.min(seconds, maxDur));
       const track = state.currentTrack;
-      // Solo las pistas en modo iframe dependen de `aura:youtube-seek`; las pistas locales,
-      // Spotify autónomas y YouTube rescatadas a stream nativo Opus usan `audioEngine.seek`.
-      const isIframeTrack = Boolean(track && track.isIframePlayback);
+      // Cualquier pista respaldada por YouTube IFrame (incluso si `isIframePlayback` viene `undefined`
+      // desde favoritos/colas/mixes) debe enrutar el seek a `aura:youtube-seek`.
+      const hasYouTubeId = Boolean(
+        track?.youtubeId ||
+          (track?.id?.startsWith('yt_') && track.id.length > 3)
+      );
+      const isIframeTrack = Boolean(
+        track &&
+          (track.isIframePlayback === true ||
+            (hasYouTubeId &&
+              track.isIframePlayback !== false &&
+              (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))))
+      );
 
       if (!isIframeTrack) {
         audioEngine.seek(clamped);
       }
       feedPlaybackClock(clamped, state.isPlaying, true);
       setCurrentTime(clamped);
-      if (isIframeTrack) {
+      if (isIframeTrack && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: clamped } }));
       }
     },
@@ -248,22 +290,52 @@ export const useAudioPlayerActions = () => {
   }, [setIsPlaying, setCurrentTime]);
 
   const playTrack = useCallback(
-    async (track: Track) => {
-      // Token de generación: si mientras esta carga se pide otra canción, esta se descarta
-      // en cada punto de espera. Antes, una carga lenta (stream que agota su tiempo) podía
-      // terminar después y pisar la canción que el usuario acababa de elegir.
+    async (track: Track, startAt = 0) => {
+      // Token de generación global ("el último comando gana"): si mientras esta carga se pide otra
+      // canción (desde buscador, Spotify o cola), esta se descarta en cada punto de espera.
       const generation = ++playTrackGeneration;
+      const store0 = usePlayerStore.getState();
+      const globalGen = store0.nextPlaybackGen();
+      const safeStartAt = Math.max(0, Number.isFinite(startAt) ? startAt : 0);
       const assertCurrent = () => {
-        if (generation !== playTrackGeneration) {
+        if (
+          generation !== playTrackGeneration ||
+          !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)
+        ) {
           throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
         }
       };
       try {
-        setError(null);
+        const ytId =
+          track.youtubeId ||
+          (track.id?.startsWith('yt_') ? track.id.replace(/^yt_/, '') : undefined) ||
+          (track.url ? extractYouTubeId(track.url) : undefined);
+
+        const isYouTube =
+          !track.file &&
+          (track.sourceType === 'youtube' ||
+            Boolean(ytId) ||
+            (typeof track.url === 'string' &&
+              (track.url.includes('youtube.com') || track.url.includes('youtu.be'))));
+
+        const targetBackend = track.file || !isYouTube ? 'local' : 'youtube-iframe';
+
         // Aislar YouTube/Local/Radio de Spotify antes de tocar cola o estado
-        if (track.sourceType !== 'spotify' && usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
-          usePlayerStore.getState().switchMusicPlatform('youtube');
+        if (track.sourceType !== 'spotify' && store0.activeMusicPlatform !== 'youtube') {
+          store0.switchMusicPlatform('youtube');
+          // switchMusicPlatform incrementó playbackGen: conservar el token de esta carga activa
+          usePlayerStore.setState({ playbackGen: globalGen });
         }
+
+        // Exclusión mutua estricta: detener TODOS los demás motores ANTES de cualquier await
+        usePlayerStore.getState().stopAllExcept(targetBackend);
+        if (targetBackend === 'youtube-iframe' && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
+        }
+        resetLyricsForTrack(track.spotifyUri || track.id);
+        positionClock.syncSeconds(safeStartAt, false);
+        void spotifyWebPlaybackService.pause();
+        setError(null);
         setPlaybackStatus('loading', `Preparando ${track.title}…`);
         await unlockAudio();
         assertCurrent();
@@ -277,17 +349,10 @@ export const useAudioPlayerActions = () => {
           }
         }
 
-        const ytId =
-          track.youtubeId ||
-          (track.id?.startsWith('yt_') ? track.id.replace(/^yt_/, '') : undefined) ||
-          (track.url ? extractYouTubeId(track.url) : undefined);
-
-        const isYouTube =
-          track.sourceType === 'youtube' ||
-          Boolean(ytId) ||
-          (typeof track.url === 'string' && (track.url.includes('youtube.com') || track.url.includes('youtu.be')));
-
         if (track.file) {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
+          }
           if (activeBlobUrlRef.current) {
             URL.revokeObjectURL(activeBlobUrlRef.current);
           }
@@ -295,6 +360,7 @@ export const useAudioPlayerActions = () => {
           activeBlobUrlRef.current = blobUrl;
           const loadedDuration = await audioEngine.loadFile(track.file, blobUrl);
           assertCurrent();
+          if (safeStartAt > 0) audioEngine.seek(safeStartAt);
           setDuration(loadedDuration);
           setCurrentTrack({ ...track, url: blobUrl });
         } else if (isYouTube) {
@@ -302,45 +368,22 @@ export const useAudioPlayerActions = () => {
             URL.revokeObjectURL(activeBlobUrlRef.current);
             activeBlobUrlRef.current = null;
           }
-          const isVercel = isVercelDeployment();
-          const hasBackend = isVercel ? false : await hasNativeStreamBackend();
-          assertCurrent();
-          const useIframe = !hasBackend || track.isIframePlayback || (Boolean(track.url) && track.url!.includes('youtube.com'));
-
+          // IFrame Player API como backend principal estable para YouTube (Audio + Video sin cortes
+          // ni MEDIA_ELEMENT_ERROR: Format error por proxys /api/youtube/stream bloqueados).
           const cleanTrack: Track = {
             ...track,
             sourceType: 'youtube',
             youtubeId: ytId || track.youtubeId,
-            isIframePlayback: useIframe,
-            url: useIframe ? undefined : track.url,
+            isIframePlayback: true,
+            url: undefined,
             duration: track.duration || 210,
           };
-
-          if (useIframe) {
-            audioEngine.releaseSources();
-            setDuration(cleanTrack.duration || 210);
-            setCurrentTrack(cleanTrack);
-          } else if (cleanTrack.url) {
-            try {
-              await startStream(cleanTrack.url);
-              assertCurrent();
-              setDuration(audioEngine.getDuration() || cleanTrack.duration || 210);
-              setCurrentTrack(cleanTrack);
-            } catch (loadErr) {
-              if (isAbort(loadErr)) return;
-              cleanTrack.isIframePlayback = true;
-              cleanTrack.url = undefined;
-              audioEngine.releaseSources();
-              usePlayerStore.getState().setAudioError(null);
-              setDuration(cleanTrack.duration || 210);
-              setCurrentTrack(cleanTrack);
-            }
-          } else {
-            cleanTrack.isIframePlayback = true;
-            audioEngine.releaseSources();
-            setDuration(cleanTrack.duration || 210);
-            setCurrentTrack(cleanTrack);
+          audioEngine.releaseSources();
+          if (safeStartAt > 0 && cleanTrack.youtubeId) {
+            setPendingYouTubeStartSeek(cleanTrack.youtubeId, safeStartAt);
           }
+          setDuration(cleanTrack.duration || 210);
+          setCurrentTrack(cleanTrack);
         } else if (track.url) {
           try {
             await audioEngine.loadTrack(track.url, true);
@@ -727,12 +770,19 @@ export const useAudioPlayerActions = () => {
   // ── 2. Local File Ingestion ─────────────────────────────────────────────────
   const loadAudioFile = useCallback(
     async (file: File, sidecarLrcFile?: File) => {
+      const globalGen = usePlayerStore.getState().nextPlaybackGen();
       try {
         setError(null);
         if (usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
           usePlayerStore.getState().switchMusicPlatform('youtube');
+          usePlayerStore.setState({ playbackGen: globalGen });
         }
+        usePlayerStore.getState().stopAllExcept('local');
+        void spotifyWebPlaybackService.pause();
         await unlockAudio();
+        if (!usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+          throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
+        }
 
         const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
         const parts = nameWithoutExt.split(' - ');
@@ -822,11 +872,18 @@ export const useAudioPlayerActions = () => {
   const loadYouTubeTrack = useCallback(
     async (videoId: string, fallbackInfo?: { title?: string; artist?: string; thumbnail?: string }) => {
       const seq = ++youtubeLoadSeq;
+      const globalGen = usePlayerStore.getState().nextPlaybackGen();
       try {
         setError(null);
         if (usePlayerStore.getState().activeMusicPlatform !== 'youtube') {
           usePlayerStore.getState().switchMusicPlatform('youtube');
+          usePlayerStore.setState({ playbackGen: globalGen });
         }
+        // Exclusión mutua estricta: detener Spotify SDK/Connect, audio local y vídeo previo antes de cargar
+        usePlayerStore.getState().stopAllExcept('youtube-iframe');
+        void spotifyWebPlaybackService.pause();
+        resetLyricsForTrack(`yt_${videoId}`);
+        positionClock.syncSeconds(0, false);
         setPlaybackStatus('loading', 'Conectando con YouTube…');
 
         // El motor Web Audio se prepara EN SEGUNDO PLANO: el vídeo de YouTube no depende de él
@@ -841,35 +898,18 @@ export const useAudioPlayerActions = () => {
         const artist = fallbackInfo?.artist || 'YouTube Stream';
         const coverUrl = fallbackInfo?.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 
-        // Si estamos en Vercel o sin backend nativo, se usa directamente el reproductor oficial.
-        // El sondeo de backend tiene presupuesto propio: si tarda, se asume iframe (que es el
-        // camino seguro) en lugar de retrasar la reproducción.
-        const isVercel = isVercelDeployment();
-        const hasBackend = isVercel
-          ? false
-          : await withTimeout(hasNativeStreamBackend(), 1200, false);
-        const streamUrl = `/api/youtube/stream?v=${videoId}`;
-        let useIframe = !hasBackend;
-
-        if (hasBackend) {
-          try {
-            await startStream(streamUrl);
-          } catch (streamErr) {
-            if (isAbort(streamErr)) throw streamErr;
-            console.warn('[useAudioPlayer] Stream directo no disponible, cambiando al reproductor oficial de YouTube:', streamErr);
-            usePlayerStore.getState().setAudioError(null);
-            useIframe = true;
-          }
-        } else {
-          audioEngine.releaseSources();
-        }
-
-        if (useIframe && hasBackend) audioEngine.releaseSources();
+        // Backend principal estable: YouTube IFrame Player API en Electron y Web/Vercel.
+        // Evita MEDIA_ELEMENT_ERROR: Format error al intentar proxificar /api/youtube/stream
+        // y permite cambiar entre Audio ↔ Video en el mismo player sin recargar.
+        audioEngine.releaseSources();
+        const useIframe = true;
 
         // Se pidió otra canción mientras esta cargaba: esta ya no corresponde, no debe pisar a la nueva
-        if (seq !== youtubeLoadSeq) throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
+        if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+          throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
+        }
 
-        const realDur = useIframe ? FALLBACK_YOUTUBE_DURATION : audioEngine.getDuration() || FALLBACK_YOUTUBE_DURATION;
+        const realDur = FALLBACK_YOUTUBE_DURATION;
         setDuration(realDur);
         setCurrentTime(0);
         setIsPlaying(true);
@@ -883,7 +923,7 @@ export const useAudioPlayerActions = () => {
           sourceType: 'youtube',
           youtubeId: videoId,
           isIframePlayback: useIframe,
-          url: useIframe ? undefined : streamUrl,
+          url: undefined,
           coverUrl,
           addedAt: Date.now(),
         };

@@ -215,6 +215,7 @@ export class AudioEngine {
 
   private streamRetries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private suppressNextErrorNotification = false;
   /** Esperas antes de cada reintento de un stream caído (radio, YouTube proxy, URLs remotas) */
   public static readonly STREAM_RETRY_DELAYS_MS = [1500, 4000];
 
@@ -304,6 +305,11 @@ export class AudioEngine {
 
     audio.addEventListener('error', () => {
       if (!this.loadedAudioBuffer) {
+        if (this.suppressNextErrorNotification) {
+          this.suppressNextErrorNotification = false;
+          this.listeners.stateChange.forEach((cb) => cb(false));
+          return;
+        }
         // Fallo de red en un stream: se reintenta solo, sin avisar ni apagar isPlaying
         if (this.scheduleStreamRetry(audio, audio.error?.code)) return;
         this.listeners.stateChange.forEach((cb) => cb(false));
@@ -956,10 +962,15 @@ export class AudioEngine {
     return this.isSystemActive;
   }
 
-  public async loadTrack(url: string, playImmediately = true): Promise<void> {
+  public async loadTrack(
+    url: string,
+    playImmediately = true,
+    options?: { silentError?: boolean }
+  ): Promise<void> {
     const token = ++this.loadToken;
     this.streamRetries = 0;
     this.clearStreamRetry();
+    this.suppressNextErrorNotification = Boolean(options?.silentError);
     await this.init();
     if (token !== this.loadToken) {
       throw new DOMException('Carga reemplazada por otra fuente', 'AbortError');

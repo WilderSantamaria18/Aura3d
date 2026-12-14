@@ -19,9 +19,10 @@ import {
   Music2,
 } from 'lucide-react';
 import { AudioEngine } from '../../services/audioEngine';
+import { positionClock } from '../../services/playbackClock';
+import { usePlaybackLoop } from '../../hooks/usePlaybackLoop';
 import { IOS_SPRING, IOS_EASE, iosPopoverVariants } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from './CoverFlowKawarpBackdrop';
-import { PerimeterGasContourLayer } from '../Effects/PerimeterGasContourLayer';
 import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { IOSSegmentedControl, type IOSSegmentOption } from '../UI/IOSSegmentedControl';
@@ -51,6 +52,8 @@ export interface CoverFlowItem {
 export interface CoverFlowSourceInfo {
   isSpotifyActive: boolean;
   isSpotifyConnected: boolean;
+  activeMusicPlatform?: 'youtube' | 'spotify';
+  isSpotifyYouTubeFallback?: boolean;
   onConnectSpotify?: () => void;
   playlists?: SpotifyPlaylistSummary[];
   activePlaylistId?: string | null;
@@ -264,12 +267,95 @@ const MinimalFlowSpectrum: React.FC<{
 });
 
 /**
+ * Barra de progreso aislada para Cover Flow: lee de PositionClock vía usePlaybackLoop
+ * escribiendo directamente en el DOM (0 re-renders de React por tick en la escena 3D y la cola).
+ */
+const CoverFlowTimelineBar: React.FC<{
+  duration: number;
+  isPlaying: boolean;
+  controlledCurrentTime?: number;
+  onSeekTime?: (time: number) => void;
+}> = React.memo(({ duration, isPlaying, controlledCurrentTime, onSeekTime }) => {
+  const timeLabelRef = useRef<HTMLSpanElement | null>(null);
+  const fillRef = useRef<HTMLSpanElement | null>(null);
+  const lastSecRef = useRef(-1);
+
+  const paint = useCallback(
+    (t: number, d: number) => {
+      const safeDur = d > 0 ? d : duration;
+      const pct = safeDur > 0 ? Math.min(100, Math.max(0, (t / safeDur) * 100)) : 0;
+      if (fillRef.current) {
+        fillRef.current.style.width = `${pct.toFixed(2)}%`;
+      }
+      const sec = Math.floor(Math.max(0, t));
+      if (sec !== lastSecRef.current && timeLabelRef.current) {
+        lastSecRef.current = sec;
+        timeLabelRef.current.textContent = formatClock(t);
+      }
+    },
+    [duration]
+  );
+
+  usePlaybackLoop(
+    (t, d) => {
+      if (typeof controlledCurrentTime === 'number') return;
+      paint(t, d || duration);
+    },
+    isPlaying && typeof controlledCurrentTime !== 'number',
+    20
+  );
+
+  useEffect(() => {
+    if (typeof controlledCurrentTime === 'number') {
+      paint(controlledCurrentTime, duration);
+    }
+  }, [controlledCurrentTime, duration, paint]);
+
+  if (duration <= 0) return null;
+
+  return (
+    <div className="flex items-center gap-2.5">
+      <span
+        ref={timeLabelRef}
+        className="font-mono text-[10.5px] tabular-nums text-white/60 w-9 text-right"
+      >
+        {formatClock(typeof controlledCurrentTime === 'number' ? controlledCurrentTime : positionClock.nowSeconds())}
+      </span>
+      <button
+        type="button"
+        aria-label="Posición de reproducción"
+        onClick={(e) => {
+          if (!onSeekTime || duration <= 0) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+          const target = pct * duration;
+          paint(target, duration);
+          onSeekTime(target);
+        }}
+        className="relative flex-1 h-4 flex items-center cursor-pointer group"
+      >
+        <span className="w-full h-[3.5px] rounded-full bg-white/18 overflow-hidden block">
+          <span
+            ref={fillRef}
+            className="block h-full rounded-full bg-white"
+            style={{ width: '0%' }}
+          />
+        </span>
+      </button>
+      <span className="font-mono text-[10.5px] tabular-nums text-white/60 w-9">
+        {formatClock(duration)}
+      </span>
+    </div>
+  );
+});
+
+/**
  * Reproductor nativo HD sincronizado para archivos de video locales dentro de Cover Flow
  */
 const NativeCoverVideo: React.FC<{
   src: string;
   isPlaying: boolean;
-  currentTime: number;
+  currentTime?: number;
 }> = ({ src, isPlaying, currentTime }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -281,12 +367,19 @@ const NativeCoverVideo: React.FC<{
   }, [isPlaying, src]);
 
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !Number.isFinite(currentTime)) return;
-    if (Math.abs(v.currentTime - currentTime) > 0.6) {
-      v.currentTime = currentTime;
-    }
-  }, [currentTime]);
+    const syncVideo = () => {
+      const v = videoRef.current;
+      const target = typeof currentTime === 'number' ? currentTime : positionClock.nowSeconds();
+      if (!v || !Number.isFinite(target)) return;
+      if (Math.abs(v.currentTime - target) > 0.6) {
+        v.currentTime = target;
+      }
+    };
+    syncVideo();
+    if (typeof currentTime === 'number') return;
+    const timer = window.setInterval(syncVideo, 500);
+    return () => window.clearInterval(timer);
+  }, [currentTime, isPlaying, src]);
 
   return (
     <video
@@ -315,7 +408,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   onPlayItem,
   onSkipNext,
   onSkipPrev,
-  currentTime = 0,
+  currentTime,
   duration = 0,
   onSeekTime,
   sourceInfo,
@@ -717,7 +810,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
   const isOverlay = variant === 'overlay';
   const coverSpreadBase = isOverlay && !showLyricsSplit ? 184 : 140;
   const coverSpreadStep = isOverlay && !showLyricsSplit ? 92 : 74;
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  // Progreso delegado a CoverFlowTimelineBar para evitar re-renders por segundo en el carrusel 3D y la cola
 
   const handlePrevTransport = () => {
     setNavDir(-1);
@@ -1189,26 +1282,25 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         aria-label="Cover Flow Visualizer"
         className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden select-none pointer-events-auto"
       >
-        {/* Fondo Kawarp líquido fundiendo la portada del álbum seleccionado */}
-        <CoverFlowKawarpBackdrop
-          coverUrl={centeredCoverUri}
-          coverKey={centeredItem.id}
-          primaryColor={centeredItem.accent}
-          secondaryColor={centeredItem.secondary}
-          isPlaying={isPlaying}
-          getSignal={getSignal}
-        />
-
-        {/* Gases difuminados contorneando los 4 bordes de la pantalla cuando se detecta música */}
-        <PerimeterGasContourLayer
-          active={isPlaying}
-          primaryColor={centeredItem.accent}
-          secondaryColor={centeredItem.secondary}
-          accentColor="#ffffff"
-          intensity={showVideoStage ? 0.92 : 1.05}
-          zIndexClass="z-[15]"
-          getSignal={getSignal}
-        />
+        {/* Fondo Kawarp líquido + gases: desmontados mientras el video HD está activo para mantener 60 FPS fluidos */}
+        {showVideoStage ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(ellipse 80% 70% at 50% 42%, ${centeredItem.secondary}cc 0%, #05070e 76%)`,
+            }}
+          />
+        ) : (
+          <CoverFlowKawarpBackdrop
+            coverUrl={centeredCoverUri}
+            coverKey={centeredItem.id}
+            primaryColor={centeredItem.accent}
+            secondaryColor={centeredItem.secondary}
+            isPlaying={isPlaying}
+            getSignal={getSignal}
+          />
+        )}
 
         {/* Barra superior iOS Liquid Minimalista + Playlists de Spotify + Lista desplegable */}
         <div className="relative z-[65] flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-8 pt-4 sm:pt-6">
@@ -1219,7 +1311,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 Cover Flow
               </span>
               <span className="text-white/25 hidden sm:inline">·</span>
-              {!sourceInfo?.isSpotifyConnected && sourceInfo?.onConnectSpotify ? (
+              {sourceInfo?.activeMusicPlatform !== 'youtube' && !sourceInfo?.isSpotifyConnected && sourceInfo?.onConnectSpotify ? (
                 <button
                   type="button"
                   onClick={sourceInfo.onConnectSpotify}
@@ -1236,8 +1328,8 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
               )}
             </div>
 
-            {/* Selector de Playlists de Spotify (siempre disponible al estar conectado) */}
-            {sourceInfo?.isSpotifyConnected && (
+            {/* Selector de Playlists de Spotify (visible únicamente cuando la fuente activa es Spotify) */}
+            {sourceInfo?.isSpotifyConnected && sourceInfo?.activeMusicPlatform !== 'youtube' && (
               <div className="relative">
                 <button
                   type="button"
@@ -1501,34 +1593,12 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         {/* Deck de Transporte Minimalista iOS Liquid Glass + Tarjeta Liquify "A continuación" */}
         <div className="relative z-[65] pb-5 sm:pb-7 px-4 sm:px-8 flex items-end justify-center gap-3">
           <div className="glassify-surface rounded-[26px] px-4 sm:px-5 py-2.5 w-full max-w-[460px] flex flex-col gap-2">
-            {duration > 0 && (
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[10.5px] tabular-nums text-white/60 w-9 text-right">
-                  {formatClock(currentTime)}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Posición de reproducción"
-                  onClick={(e) => {
-                    if (!onSeekTime || duration <= 0) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                    onSeekTime(pct * duration);
-                  }}
-                  className="relative flex-1 h-4 flex items-center cursor-pointer group"
-                >
-                  <span className="w-full h-[3.5px] rounded-full bg-white/18 overflow-hidden block">
-                    <span
-                      className="block h-full rounded-full bg-white transition-[width] duration-150"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </span>
-                </button>
-                <span className="font-mono text-[10.5px] tabular-nums text-white/60 w-9">
-                  {formatClock(duration)}
-                </span>
-              </div>
-            )}
+            <CoverFlowTimelineBar
+              duration={duration}
+              isPlaying={isPlaying}
+              controlledCurrentTime={currentTime}
+              onSeekTime={onSeekTime}
+            />
 
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono text-[10.5px] tabular-nums text-white/55 min-w-[54px]">
@@ -1589,8 +1659,18 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                 </button>
               </div>
 
-              <span className="font-mono text-[10px] text-white/55 text-right min-w-[54px] truncate">
-                {showVideoStage ? 'HD VIDEO' : centeredItem.subtitle || 'FLOW'}
+              <span className="font-mono text-[10px] text-white/55 text-right min-w-[54px] truncate inline-flex items-center justify-end gap-1.5">
+                {sourceInfo?.isSpotifyYouTubeFallback && (
+                  <span
+                    className="px-1.5 py-[1px] rounded-full border border-white/[0.14] bg-white/[0.06] text-[8.5px] font-semibold tracking-wider text-white/75"
+                    title="Reproduciendo equivalencia de audio vía YouTube (cuenta Free o entorno sin DRM Spotify)"
+                  >
+                    VIA YT
+                  </span>
+                )}
+                <span className="truncate">
+                  {showVideoStage ? 'HD VIDEO' : centeredItem.subtitle || 'FLOW'}
+                </span>
               </span>
             </div>
           </div>
@@ -1739,6 +1819,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                               src={thumb}
                               alt=""
                               draggable={false}
+                              referrerPolicy="no-referrer"
                               onError={() => handleCoverError(trackItem.coverUrl)}
                               className="w-full h-full object-cover"
                             />

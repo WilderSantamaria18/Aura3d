@@ -20,16 +20,16 @@ import {
   Volume2,
   VolumeX,
   Sparkles,
-  ExternalLink,
+  Maximize2,
   RotateCw,
   AlignLeft,
   PictureInPicture2,
 } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
-import { useAudioPlayer } from '../../hooks/useAudioPlayer';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useLyrics } from '../../hooks/useLyrics';
-import { GlobalYouTubePlayer } from './GlobalYouTubePlayer';
+import { GlobalYouTubePlayer, toggleYouTubeVideoFullscreen } from './GlobalYouTubePlayer';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { audioEngine } from '../../services/audioEngine';
 import { formatClock } from '../../hooks/usePlaybackLoop';
@@ -48,19 +48,57 @@ export const VideoTheaterModal: React.FC = () => {
   return <VideoTheaterContent />;
 };
 
+const TheaterTimelineBar: React.FC<{ accentColor: string; seek: (sec: number) => void }> = React.memo(
+  ({ accentColor, seek }) => {
+    const currentTime = usePlayerStore((s) => s.currentTime);
+    const duration = usePlayerStore((s) => s.duration);
+    const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+    return (
+      <div className="flex items-center gap-3">
+        <span className="text-[11px] font-mono tabular-nums text-white/70 min-w-[38px] text-right">
+          {formatClock(currentTime)}
+        </span>
+
+        <div
+          className="relative flex-1 h-1.5 hover:h-2.5 bg-white/20 hover:bg-white/30 rounded-full cursor-pointer transition-all group/bar"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            if (duration > 0) seek(pct * duration);
+          }}
+        >
+          <div
+            className="h-full rounded-full relative"
+            style={{
+              width: `${progressPercent}%`,
+              backgroundColor: accentColor,
+            }}
+          >
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-md opacity-0 group-hover/bar:opacity-100 transition-opacity" />
+          </div>
+        </div>
+
+        <span className="text-[11px] font-mono tabular-nums text-white/50 min-w-[38px]">
+          {formatClock(duration)}
+        </span>
+      </div>
+    );
+  }
+);
+TheaterTimelineBar.displayName = 'TheaterTimelineBar';
+
 const VideoTheaterContent: React.FC = () => {
   const isVideoTheaterOpen = true;
   const setVideoTheaterOpen = usePlayerStore((s) => s.setVideoTheaterOpen);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const currentTime = usePlayerStore((s) => s.currentTime);
-  const duration = usePlayerStore((s) => s.duration);
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
   const lucidPrimaryColor = usePlayerStore((s) => s.lucidPrimaryColor);
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
 
-  const { togglePlay, playNext, playPrevious, setVolume, toggleMute, seek } = useAudioPlayer();
+  const { togglePlay, playNext, playPrevious, setVolume, toggleMute, seek } = useAudioPlayerActions();
   const { play: spotifyPlay, seek: spotifySeek } = useSpotifyPlayer();
   const { activeLine, lyricsData, activeLineIndex } = useLyrics();
   const [videoSnap, setVideoSnap] = useState<VideoSwitchSnapshot | null>(() => getVideoSwitchSnapshot());
@@ -155,9 +193,10 @@ const VideoTheaterContent: React.FC = () => {
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Audio-reactive ambilight glow scale
-  const [ambScale, setAmbScale] = useState(1);
-  const [ambOpacity, setAmbOpacity] = useState(0.7);
+  // Audio-reactive ambilight glow — mutación directa por ref (0 re-renders de React por frame)
+  const ambilightRef = useRef<HTMLDivElement>(null);
+  const ambScaleRef = useRef(1);
+  const ambOpacityRef = useRef(0.65);
   const animFrameRef = useRef<number>(0);
 
   const accentColor = lucidPrimaryColor || lucidTheme?.primary || '#00f0ff';
@@ -216,33 +255,37 @@ const VideoTheaterContent: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isVideoTheaterOpen, setVideoTheaterOpen, togglePlay]);
 
-  // ── Real-time audio reactive ambilight loop ───────────────────────────────
-  const effectiveAmbScale = isVideoTheaterOpen && ambilightMode === 'reactive' ? ambScale : 1;
-  const effectiveAmbOpacity =
-    isVideoTheaterOpen && ambilightMode === 'reactive'
-      ? ambOpacity
-      : ambilightMode === 'static'
-        ? 0.65
-        : 0;
-
+  // ── Real-time audio reactive ambilight loop (DOM ref directo, ~20 Hz para 0 sobrecarga GPU) ──
   useEffect(() => {
     if (!isVideoTheaterOpen || ambilightMode !== 'reactive') {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (ambilightRef.current) {
+        ambilightRef.current.style.transform = 'scale(1)';
+        ambilightRef.current.style.opacity = ambilightMode === 'static' ? '0.65' : '0';
+      }
       return;
     }
 
     let isMounted = true;
-    const updateGlow = () => {
+    let lastPaint = 0;
+    const updateGlow = (now: number) => {
       if (!isMounted) return;
-      try {
-        const visualData = audioEngine.getRealtimeVisualData();
-        const bassEnergy = visualData.bass || 0;
-        const targetScale = 1 + bassEnergy * 0.22;
-        const targetOpacity = 0.55 + bassEnergy * 0.4;
-        setAmbScale((prev) => prev * 0.85 + targetScale * 0.15);
-        setAmbOpacity((prev) => prev * 0.85 + targetOpacity * 0.15);
-      } catch {
-        /* fallback */
+      if (now - lastPaint >= 48) {
+        lastPaint = now;
+        try {
+          const visualData = audioEngine.getRealtimeVisualData();
+          const bassEnergy = visualData.bass || 0;
+          const targetScale = 1 + bassEnergy * 0.16;
+          const targetOpacity = 0.5 + bassEnergy * 0.32;
+          ambScaleRef.current = ambScaleRef.current * 0.8 + targetScale * 0.2;
+          ambOpacityRef.current = ambOpacityRef.current * 0.8 + targetOpacity * 0.2;
+          if (ambilightRef.current) {
+            ambilightRef.current.style.transform = `scale(${ambScaleRef.current.toFixed(3)})`;
+            ambilightRef.current.style.opacity = ambOpacityRef.current.toFixed(3);
+          }
+        } catch {
+          /* fallback */
+        }
       }
       animFrameRef.current = requestAnimationFrame(updateGlow);
     };
@@ -265,8 +308,6 @@ const VideoTheaterContent: React.FC = () => {
 
   if (!isVideoTheaterOpen) return null;
 
-  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-
   return (
     <>
       {/* Capa 1 (z-80): backdrop + Ambilight, por DEBAJO del vídeo. Se monta en body
@@ -275,37 +316,30 @@ const VideoTheaterContent: React.FC = () => {
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.28 }}
+          transition={{ duration: 0.24 }}
           onClick={() => setVideoTheaterOpen(false)}
           data-youtube-theater-layer="backdrop"
           className="fixed inset-0 z-[80] bg-black/92 select-none"
           aria-hidden="true"
         >
-          {/* ── Reactive Ambilight Halo Layer ── */}
+          {/* ── Reactive Ambilight Halo Layer (1 sola capa GPU ligera) ── */}
           {ambilightMode !== 'off' && (
             <div
-              className={`absolute inset-0 m-auto pointer-events-none transition-transform duration-75 ${
+              ref={ambilightRef}
+              className={`absolute inset-0 m-auto pointer-events-none will-change-transform ${
                 isCroppedSquare
                   ? 'w-[min(86vw,580px,76dvh)] aspect-square'
                   : 'w-[min(94vw,1040px)] aspect-video'
               }`}
               style={{
-                transform: `scale(${effectiveAmbScale})`,
-                opacity: effectiveAmbOpacity,
+                transform: 'scale(1)',
+                opacity: ambilightMode === 'static' ? 0.65 : 0.55,
               }}
             >
-              {/* Primary diffuse chromatic aura */}
               <div
-                className="absolute -inset-10 sm:-inset-16 rounded-[48px] blur-3xl opacity-75"
+                className="absolute -inset-8 sm:-inset-14 rounded-[44px] blur-2xl opacity-70"
                 style={{
-                  background: `radial-gradient(circle, ${accentColor} 0%, rgba(168,85,247,0.3) 60%, transparent 80%)`,
-                }}
-              />
-              {/* Secondary perimeter edge light */}
-              <div
-                className="absolute -inset-4 sm:-inset-8 rounded-[36px] blur-xl opacity-60"
-                style={{
-                  background: `conic-gradient(from 180deg at 50% 50%, ${accentColor} 0deg, #a855f7 120deg, #3b82f6 240deg, ${accentColor} 360deg)`,
+                  background: `radial-gradient(circle, ${accentColor} 0%, rgba(168,85,247,0.25) 58%, transparent 78%)`,
                 }}
               />
             </div>
@@ -344,6 +378,7 @@ const VideoTheaterContent: React.FC = () => {
             <GlobalYouTubePlayer
               showVideoInPlayer={isVideoTheaterOpen}
               interactive={true}
+              showFullscreenButton={!controlsVisible}
               className="absolute inset-0 w-full h-full pointer-events-none"
               borderRadius="24px"
               /* El modal vive en z-[80]: el portal debe quedar por encima o el vídeo se vería
@@ -461,18 +496,17 @@ const VideoTheaterContent: React.FC = () => {
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
 
-              {/* External YouTube link */}
+              {/* Pantalla completa nativa del propio video YouTube (sin enlaces externos a YouTube) */}
               {currentTrack?.youtubeId && (
-                <a
-                  href={`https://www.youtube.com/watch?v=${currentTrack.youtubeId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="dock-btn w-8 h-8 flex items-center justify-center text-white/75 hover:text-white"
-                  title="Abrir en YouTube externo"
-                  aria-label="Abrir en YouTube"
+                <button
+                  type="button"
+                  onClick={toggleYouTubeVideoFullscreen}
+                  className="dock-btn w-8 h-8 flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+                  title="Agrandar video a pantalla completa"
+                  aria-label="Agrandar video a pantalla completa"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
               )}
 
               {/* Exit Cinema Mode */}
@@ -513,37 +547,8 @@ const VideoTheaterContent: React.FC = () => {
               controlsVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
-            {/* Timeline Bar */}
-            <div className="flex items-center gap-3">
-              <span className="text-[11px] font-mono text-white/70 min-w-[38px] text-right">
-                {formatClock(currentTime)}
-              </span>
-
-              {/* Custom Scrub Bar */}
-              <div
-                className="relative flex-1 h-1.5 hover:h-2.5 bg-white/20 hover:bg-white/30 rounded-full cursor-pointer transition-all group/bar"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  if (duration > 0) seek(pct * duration);
-                }}
-              >
-                <div
-                  className="h-full rounded-full transition-all relative"
-                  style={{
-                    width: `${progressPercent}%`,
-                    backgroundColor: accentColor,
-                    boxShadow: `0 0 10px ${accentColor}`,
-                  }}
-                >
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-md opacity-0 group-hover/bar:opacity-100 transition-opacity" />
-                </div>
-              </div>
-
-              <span className="text-[11px] font-mono text-white/50 min-w-[38px]">
-                {formatClock(duration)}
-              </span>
-            </div>
+            {/* Timeline Bar aislada (evita re-renderizar el modal y el video cada frame) */}
+            <TheaterTimelineBar accentColor={accentColor} seek={seek} />
 
             {/* Transport Button Cluster */}
             <div className="flex items-center justify-between px-1">

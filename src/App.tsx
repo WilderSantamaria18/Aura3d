@@ -284,33 +284,6 @@ export const App: React.FC = () => {
     !isKaraokeFullscreen;
   useIdleTimer({ timeout: CINEMA_IDLE_MS, enabled: cinemaEnabled, onIdleChange: setIsUiIdle });
 
-  // Atajos globales: G (Galería), C (Cover Flow), F (Pantalla completa), Esc (Restaurar UI)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-
-      if (e.key === 'g' || e.key === 'G') {
-        e.preventDefault();
-        updateBlobSettings({ isUiHidden: !isUiHidden });
-      } else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        useAestheticStore.getState().toggleCoverFlow();
-      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        if (document.fullscreenElement) void document.exitFullscreen?.();
-        else void document.documentElement.requestFullscreen?.().catch(() => undefined);
-      } else if (e.key === 'Escape' && isUiHidden) {
-        e.preventDefault();
-        updateBlobSettings({ isUiHidden: false });
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isUiHidden, updateBlobSettings]);
-
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -447,12 +420,18 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Post-procesado óptico y Ambilight 25 nodos */}
+      {/* Post-procesado óptico */}
       {hasStarted && !shouldPauseGpuScene && (
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />
           <AmbientGlow />
+        </Suspense>
+      )}
+
+      {/* Capa única global de Ambilight 360 Liquid Glass (Void, Liquid Cover, Letras y Cover Flow) */}
+      {hasStarted && !isPowerSuspended && (
+        <Suspense fallback={null}>
           <Ambilight360Layer />
         </Suspense>
       )}

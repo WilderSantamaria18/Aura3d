@@ -3061,6 +3061,44 @@ input.studio-range::-moz-range-thumb {
   -webkit-backdrop-filter: blur(8px) !important;
 }
 
+/* ── Landing Physical Disc GPU Rotation (pausable fuera de viewport y reduced-motion) ── */
+@keyframes landing-disc-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.landing-disc-spin {
+  animation: landing-disc-rotate 24s linear infinite;
+  will-change: transform;
+}
+
+.landing-disc-spin--cd {
+  animation: landing-disc-rotate 19s linear infinite;
+  will-change: transform;
+}
+
+.landing-disc-spin--reel {
+  animation: landing-disc-rotate 15s linear infinite;
+  will-change: transform;
+}
+
+.landing-disc-paused {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-disc-spin,
+  .landing-disc-spin--cd,
+  .landing-disc-spin--reel {
+    animation: none !important;
+    will-change: auto;
+  }
+}
+
 /* Suspensión de animaciones CSS cuando la app de escritorio está minimizada en bandeja (GPU ~0%) */
 :root[data-power-suspended="1"] *,
 :root[data-power-suspended="1"] *::before,

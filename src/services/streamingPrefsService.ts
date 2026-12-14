@@ -1,6 +1,14 @@
 import { bandwidthWatchService } from './bandwidthWatchService';
 
-export type StreamingQualityMode = 'auto' | 'high' | 'saver';
+export type StreamingQualityMode = 'high' | 'medium' | 'saver' | 'auto';
+
+export interface YouTubeQualityPreference {
+  mode: 'high' | 'medium' | 'saver';
+  preferredOrder: readonly string[];
+  fallback: string;
+  label: string;
+  description: string;
+}
 
 export interface StreamingPrefs {
   qualityMode: StreamingQualityMode;
@@ -11,25 +19,31 @@ export interface StreamingPrefs {
 
 const STORAGE_KEY = 'aura3d_streaming_prefs_v1';
 
+function normalizeQualityMode(q: unknown): StreamingQualityMode {
+  if (q === 'high' || q === 'medium' || q === 'saver') return q;
+  // Migrar valor heredado 'auto' al modo equilibrado 'medium'
+  if (q === 'auto') return 'medium';
+  return 'high';
+}
+
 function loadPrefs(): StreamingPrefs {
   if (typeof window === 'undefined') {
-    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
+    return { qualityMode: 'high', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
+      return { qualityMode: 'high', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
     }
     const parsed = JSON.parse(raw) as Partial<StreamingPrefs>;
-    const q = parsed.qualityMode;
     return {
-      qualityMode: q === 'high' || q === 'saver' || q === 'auto' ? q : 'auto',
+      qualityMode: normalizeQualityMode(parsed.qualityMode),
       offlineOnly: Boolean(parsed.offlineOnly),
       wifiOnlyDownloads: parsed.wifiOnlyDownloads !== false,
       autoCacheFavorites: Boolean(parsed.autoCacheFavorites),
     };
   } catch {
-    return { qualityMode: 'auto', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
+    return { qualityMode: 'high', offlineOnly: false, wifiOnlyDownloads: true, autoCacheFavorites: false };
   }
 }
 
@@ -54,7 +68,7 @@ export const streamingPrefsService = {
   },
 
   setQualityMode(qualityMode: StreamingQualityMode): StreamingPrefs {
-    save({ ...current, qualityMode });
+    save({ ...current, qualityMode: normalizeQualityMode(qualityMode) });
     return { ...current };
   },
 
@@ -73,7 +87,7 @@ export const streamingPrefsService = {
     return { ...current };
   },
 
-  /** Comprueba si las descargas offline están permitidas según red / ahorro de datos (estilo Square). */
+  /** Comprueba si las descargas offline están permitidas según red / ahorro de datos. */
   canDownloadNow(): { allowed: boolean; reason?: string } {
     if (typeof navigator === 'undefined') return { allowed: true };
     if (navigator.onLine === false) {
@@ -97,22 +111,60 @@ export const streamingPrefsService = {
     return () => listeners.delete(fn);
   },
 
-  /** Resuelve la calidad sugerida de YouTube según modo, red y BandwidthWatch real (como Square). */
-  getSuggestedYouTubeQuality(videoVisible: boolean): string {
-    if (current.qualityMode === 'saver') return videoVisible ? 'medium' : 'small';
-    if (current.qualityMode === 'high') return videoVisible ? 'hd1080' : 'large';
+  /**
+   * Devuelve la lista ordenada de niveles YT IFrame API según la calidad elegida:
+   * - `high` (Más alta): 4K / 1440p / 1080p / 720p
+   * - `medium` (Medio): 720p / 480p equilibrado
+   * - `saver` (Ahorro de datos): 360p / 240p ligero
+   */
+  getYouTubeQualityPreference(videoVisible: boolean): YouTubeQualityPreference {
+    const mode = current.qualityMode === 'auto' ? 'medium' : current.qualityMode;
+
+    if (mode === 'high') {
+      return {
+        mode: 'high',
+        preferredOrder: videoVisible
+          ? ['highres', 'hd2160', 'hd1440', 'hd1080', 'hd720', 'large']
+          : ['hd720', 'large', 'medium'],
+        fallback: videoVisible ? 'hd1080' : 'large',
+        label: 'Más alta',
+        description: 'Máxima resolución disponible (1080p / 1440p / 4K)',
+      };
+    }
+
+    if (mode === 'saver') {
+      return {
+        mode: 'saver',
+        preferredOrder: videoVisible ? ['small', 'tiny', 'medium'] : ['tiny', 'small'],
+        fallback: videoVisible ? 'small' : 'tiny',
+        label: 'Ahorro de datos',
+        description: 'Menor consumo de red (240p / 360p), carga instantánea',
+      };
+    }
+
+    // 'medium' (equilibrado; respeta caídas severas de ancho de banda si BandwidthWatch lo detecta)
     const observed = bandwidthWatchService.getCurrentTier();
-    if (observed === 'low') return 'small';
-    if (observed === 'medium') return videoVisible ? 'medium' : 'small';
-    const conn = (navigator as Navigator & {
-      connection?: { effectiveType?: string; saveData?: boolean };
-    }).connection;
-    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') {
-      return 'small';
+    if (observed === 'low') {
+      return {
+        mode: 'medium',
+        preferredOrder: videoVisible ? ['medium', 'small'] : ['small', 'tiny'],
+        fallback: videoVisible ? 'medium' : 'small',
+        label: 'Medio',
+        description: 'Calidad equilibrada (480p / 720p) con carga ágil',
+      };
     }
-    if (conn?.effectiveType === '3g') {
-      return videoVisible ? 'medium' : 'small';
-    }
-    return videoVisible ? 'hd720' : 'medium';
+
+    return {
+      mode: 'medium',
+      preferredOrder: videoVisible ? ['hd720', 'large', 'medium'] : ['medium', 'small'],
+      fallback: videoVisible ? 'hd720' : 'medium',
+      label: 'Medio',
+      description: 'Calidad equilibrada (480p / 720p) con carga ágil',
+    };
+  },
+
+  /** Resuelve la calidad sugerida de YouTube según modo, red y BandwidthWatch real. */
+  getSuggestedYouTubeQuality(videoVisible: boolean): string {
+    return this.getYouTubeQualityPreference(videoVisible).fallback;
   },
 };

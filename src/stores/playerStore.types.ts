@@ -45,6 +45,8 @@ export interface AutoPalette {
 
 export type CameraPreset = 'front' | 'orbit' | 'top' | 'driver' | 'drone';
 export type MusicPlatform = 'youtube' | 'spotify';
+export type ActivePlaybackSource = 'spotify' | 'youtube' | 'local';
+export type SpotifyConnectMode = 'idle' | 'sdk' | 'remote' | 'youtube-fallback';
 
 export interface PlatformSession {
   queue: Track[];
@@ -121,6 +123,7 @@ export interface PlayerState {
 
   // Current track & queue (strictly isolated per platform)
   activeMusicPlatform: MusicPlatform;
+  activeSource: ActivePlaybackSource;
   youtubeSession: PlatformSession;
   spotifySession: PlatformSession;
   switchMusicPlatform: (platform: MusicPlatform) => void;
@@ -131,10 +134,28 @@ export interface PlayerState {
   favorites: Track[];
   playlists: Playlist[];
 
-  // Playback state
+  // Playback state & strict mutual exclusion
   isPlaying: boolean;
   playbackStatus: PlaybackStatus;
   playbackMessage: string | null;
+  activePlaybackBackend: 'youtube-iframe' | 'youtube-stream' | 'spotify-sdk' | 'local' | null;
+  isSpotifyYouTubeFallback: boolean;
+  playbackGen: number;
+  nextPlaybackGen: () => number;
+  isPlaybackGenCurrent: (gen: number) => boolean;
+  stopAllExcept: (
+    activeBackendId: 'youtube-iframe' | 'youtube-stream' | 'spotify-sdk' | 'local' | null
+  ) => void;
+  spotifyConnectMode: SpotifyConnectMode;
+  spotifyActiveDeviceId: string | null;
+  spotifyActiveDeviceName: string | null;
+  spotifyFallbackReason: string | null;
+  setSpotifyConnectStatus: (patch: {
+    mode?: SpotifyConnectMode;
+    deviceId?: string | null;
+    deviceName?: string | null;
+    fallbackReason?: string | null;
+  }) => void;
   currentTime: number;
   duration: number;
   volume: number;

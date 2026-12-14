@@ -1,10 +1,42 @@
 /**
- * spotifyWebPlaybackService — Dispositivo Spotify Connect integrado dentro de Auralis Studio
+ * spotifyWebPlaybackService — Dispositivo Spotify Connect ("Aura Studio") integrado
  * usando el oficial Spotify Web Playback SDK (`https://sdk.scdn.co/spotify-player.js`).
  *
- * Permite reproducir canciones de Spotify Premium directamente desde Auralis sin necesidad
- * de tener abierta la aplicación oficial de Spotify en escritorio o móvil.
+ * - Registra el player con `name: 'Aura Studio'` para aparecer en Spotify móvil/web.
+ * - Verifica soporte real de Widevine CDM y registra diagnóstico explícito si no existe
+ *   (sin fallback silencioso).
+ * - Al recibir `ready`, transfiere con `PUT /v1/me/player` (`{ device_ids: [deviceId], play: false }`).
+ * - Si `player_state_changed` devuelve `null` (handoff al teléfono u otro dispositivo),
+ *   pausa de inmediato cualquier audio local/fallback, detiene el `PositionClock` local
+ *   y pasa a modo control remoto sincronizado sin forzar la vuelta de la pista.
  */
+
+import { detectPlaybackEnv, probeWidevineDrm } from './playback/types';
+import { positionClock } from './playbackClock';
+import { resetLyricsForTrack } from './lyrics/lyricsSyncBus';
+import { usePlayerStore } from '../stores/playerStore';
+import { playbackController } from './playback/playbackController';
+
+export interface SpotifySdkTrack {
+  id?: string | null;
+  uri?: string | null;
+  name?: string;
+  duration_ms?: number;
+  artists?: Array<{ name?: string }>;
+  album?: { name?: string; images?: Array<{ url?: string }> };
+}
+
+export interface SpotifySdkState {
+  paused: boolean;
+  loading?: boolean;
+  position: number;
+  duration: number;
+  track_window?: {
+    current_track?: SpotifySdkTrack | null;
+    previous_tracks?: SpotifySdkTrack[];
+    next_tracks?: SpotifySdkTrack[];
+  };
+}
 
 declare global {
   interface Window {
@@ -24,19 +56,198 @@ interface SpotifySdkPlayer {
   disconnect: () => void;
   addListener: (event: string, cb: (payload: Record<string, unknown>) => void) => void;
   setVolume: (vol: number) => Promise<void>;
+  getCurrentState?: () => Promise<SpotifySdkState | null>;
+  seek?: (positionMs: number) => Promise<void>;
+  pause?: () => Promise<void>;
+  resume?: () => Promise<void>;
   activateElement?: () => Promise<void>;
 }
 
+export const SPOTIFY_SDK_DEVICE_NAME = 'Aura Studio';
 const SDK_SRC = 'https://sdk.scdn.co/spotify-player.js';
+const SDK_POLL_INTERVAL_MS = 250;
 
 let playerInstance: SpotifySdkPlayer | null = null;
 let deviceId: string | null = null;
 let isConnecting = false;
 let sdkScriptLoaded = false;
+let statePollTimer: ReturnType<typeof setInterval> | null = null;
+let lastSdkTrackId: string | null = null;
+let lastSdkPaused = true;
+let lastStoreTimeSyncAt = 0;
+let lastFailureReason: string | null = null;
 const listeners = new Set<() => void>();
 
 function notify() {
   listeners.forEach((fn) => fn());
+}
+
+function stopStatePoll() {
+  if (statePollTimer) {
+    clearInterval(statePollTimer);
+    statePollTimer = null;
+  }
+}
+
+function recordFailureReason(reason: string): void {
+  lastFailureReason = reason;
+  console.warn(`[Spotify SDK] No disponible (${reason}). Se usará Modo YouTube / Sin Spotify Connect.`);
+  usePlayerStore.getState().setSpotifyConnectStatus({
+    fallbackReason: reason,
+  });
+  notify();
+}
+
+function extractCanonicalTrackId(track?: SpotifySdkTrack | null): string | null {
+  if (!track) return null;
+  if (track.uri) return track.uri;
+  if (track.id) return `spotify:track:${track.id}`;
+  return null;
+}
+
+/**
+ * Procesa `player_state_changed` o sondeo `getCurrentState()`.
+ * Exportado para pruebas de handoff (`null` = transferido a otro dispositivo).
+ */
+export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boolean): void {
+  const store = usePlayerStore.getState();
+
+  // Handoff explícito: Spotify transfirió la reproducción a otro dispositivo (ej. teléfono).
+  if (!s) {
+    if (!fromEvent) return;
+    stopStatePoll();
+    positionClock.sync(positionClock.now(), false);
+    if (store.activeMusicPlatform === 'spotify') {
+      console.info(
+        '[Spotify SDK] Handoff detectado (`player_state_changed: null`): Spotify transfirió el audio a otro dispositivo.'
+      );
+      store.stopAllExcept('spotify-sdk');
+      store.setSpotifyConnectStatus({
+        mode: 'remote',
+        fallbackReason: null,
+      });
+      usePlayerStore.setState({
+        isSpotifyYouTubeFallback: false,
+      });
+    }
+    return;
+  }
+
+  if (store.activeMusicPlatform !== 'spotify' || store.isSpotifyYouTubeFallback) return;
+
+  // Asegurar que no suene YouTube ni audio local mientras el SDK de Spotify está activo
+  if (!s.paused) {
+    store.stopAllExcept('spotify-sdk');
+  }
+
+  const sdkTrack = s.track_window?.current_track ?? null;
+  const sdkTrackUri = extractCanonicalTrackId(sdkTrack);
+  const sdkRawId = sdkTrack?.id || null;
+  const currentStoreTrack = store.currentTrack;
+  const storeTrackId = currentStoreTrack?.spotifyUri || currentStoreTrack?.id || null;
+  const storeRawId = currentStoreTrack?.spotifyUri?.replace(/^spotify:track:/, '') || currentStoreTrack?.id || null;
+
+  const trackChanged = Boolean(
+    sdkTrackUri &&
+      sdkTrackUri !== lastSdkTrackId &&
+      sdkTrackUri !== storeTrackId &&
+      (!sdkRawId || sdkRawId !== storeRawId)
+  );
+
+  if (trackChanged && sdkTrackUri) {
+    lastSdkTrackId = sdkTrackUri;
+    // Reset inmediato de letras (índice, suavizado CSS y abort del fetch en curso)
+    resetLyricsForTrack(sdkTrackUri);
+    positionClock.sync(s.position || 0, false);
+
+    const coverUrl = sdkTrack?.album?.images?.[0]?.url || '';
+    const artistNames =
+      Array.isArray(sdkTrack?.artists) && sdkTrack.artists.length > 0
+        ? sdkTrack.artists.map((a) => a.name).filter(Boolean).join(', ')
+        : 'Spotify';
+
+    store.updateFromSpotify({
+      title: sdkTrack?.name || 'Pista de Spotify',
+      artist: artistNames,
+      album: sdkTrack?.album?.name || '',
+      duration: Math.round((s.duration || sdkTrack?.duration_ms || 0) / 1000),
+      coverUrl,
+      spotifyUri: sdkTrackUri,
+      currentTime: (s.position || 0) / 1000,
+      isPlaying: !s.paused,
+      progressMs: s.position || 0,
+    });
+  } else if (sdkTrackUri) {
+    lastSdkTrackId = sdkTrackUri;
+  }
+
+  const isLoading = Boolean(s.loading);
+  const isPlayingNow = !s.paused && !isLoading;
+
+  // En el polling de 250 ms solo re-anclamos cuando NO está cargando/buffering ni pausado
+  if (!fromEvent && (isLoading || s.paused)) {
+    return;
+  }
+
+  positionClock.sync(s.position || 0, isPlayingNow);
+  playbackController.attachBackend('spotify-sdk', false);
+  store.setSpotifyConnectStatus({
+    mode: 'sdk',
+    deviceId: deviceId,
+    deviceName: SPOTIFY_SDK_DEVICE_NAME,
+    fallbackReason: null,
+  });
+
+  const now = performance.now();
+  const stateFlipped = lastSdkPaused !== s.paused;
+  lastSdkPaused = s.paused;
+
+  if (fromEvent || stateFlipped || now - lastStoreTimeSyncAt >= 240) {
+    lastStoreTimeSyncAt = now;
+    const durationSec = s.duration > 0 ? s.duration / 1000 : store.duration;
+    usePlayerStore.setState({
+      currentTime: (s.position || 0) / 1000,
+      duration: durationSec,
+      isPlaying: !s.paused,
+      activePlaybackBackend: 'spotify-sdk',
+      isSpotifyYouTubeFallback: false,
+      playbackStatus: isLoading ? 'loading' : !s.paused ? 'playing' : 'idle',
+    });
+  }
+}
+
+function startStatePoll() {
+  stopStatePoll();
+  if (typeof window === 'undefined') return;
+  statePollTimer = setInterval(() => {
+    if (!playerInstance || !deviceId || document.hidden) return;
+    if (typeof playerInstance.getCurrentState !== 'function') return;
+    const st = usePlayerStore.getState();
+    if (
+      st.activeMusicPlatform !== 'spotify' ||
+      st.isSpotifyYouTubeFallback ||
+      st.spotifyConnectMode === 'remote' ||
+      !st.isPlaying
+    ) {
+      return;
+    }
+
+    void playerInstance
+      .getCurrentState()
+      .then((s) => {
+        if (!s) {
+          handleSdkStateSnapshot(null, true);
+          return;
+        }
+        // Re-anclar el PositionClock SOLO cuando !s.loading && !s.paused
+        if (!s.loading && !s.paused) {
+          handleSdkStateSnapshot(s, false);
+        }
+      })
+      .catch(() => {
+        /* ignorar error transitorio del SDK */
+      });
+  }, SDK_POLL_INTERVAL_MS);
 }
 
 function loadSdkScript(): Promise<boolean> {
@@ -73,9 +284,22 @@ function loadSdkScript(): Promise<boolean> {
   });
 }
 
+export interface EnsureConnectedOptions {
+  /** Callback para transferir la reproducción vía PUT /v1/me/player ({ device_ids: [id], play: false }) */
+  onReadyTransfer?: (deviceId: string, play: boolean) => Promise<void> | void;
+}
+
 export const spotifyWebPlaybackService = {
   getDeviceId(): string | null {
     return deviceId;
+  },
+
+  getDeviceName(): string {
+    return SPOTIFY_SDK_DEVICE_NAME;
+  },
+
+  getFailureReason(): string | null {
+    return lastFailureReason;
   },
 
   isReady(): boolean {
@@ -87,19 +311,43 @@ export const spotifyWebPlaybackService = {
     return () => listeners.delete(fn);
   },
 
-  async ensureConnected(fetchToken: () => Promise<string | null>): Promise<string | null> {
+  async ensureConnected(
+    fetchToken: () => Promise<string | null>,
+    options?: EnsureConnectedOptions
+  ): Promise<string | null> {
     if (deviceId) return deviceId;
     if (isConnecting) return null;
+
+    // Verificar entorno y Widevine DRM real (reportando causa exacta, sin ocultar fallback)
+    const env = await detectPlaybackEnv();
+    if (env.isMobile) {
+      recordFailureReason('Navegador móvil sin soporte Web Playback SDK');
+      return null;
+    }
+    const hasDrm = await probeWidevineDrm();
+    if (!hasDrm) {
+      recordFailureReason(
+        env.isElectron ? 'Electron sin Widevine CDM' : 'Navegador sin DRM Widevine'
+      );
+      return null;
+    }
     isConnecting = true;
 
     try {
       const initialToken = await fetchToken();
-      if (!initialToken) return null;
+      if (!initialToken) {
+        recordFailureReason('Token de sesión Spotify sin permiso streaming');
+        return null;
+      }
 
       const loaded = await loadSdkScript();
-      if (!loaded || !window.Spotify?.Player) return null;
+      if (!loaded || !window.Spotify?.Player) {
+        recordFailureReason('No se pudo cargar Spotify Web Playback SDK');
+        return null;
+      }
 
       if (playerInstance) {
+        stopStatePoll();
         try {
           playerInstance.disconnect();
         } catch {
@@ -109,7 +357,7 @@ export const spotifyWebPlaybackService = {
       }
 
       const player = new window.Spotify.Player({
-        name: 'Auralis Studio',
+        name: SPOTIFY_SDK_DEVICE_NAME,
         volume: 0.85,
         getOAuthToken: (cb) => {
           void fetchToken().then((t) => {
@@ -119,36 +367,77 @@ export const spotifyWebPlaybackService = {
       });
 
       const readyPromise = new Promise<string | null>((resolve) => {
-        const timer = window.setTimeout(() => resolve(null), 7000);
+        const timer = window.setTimeout(() => {
+          recordFailureReason('Tiempo agotado inicializando Spotify SDK');
+          resolve(null);
+        }, 7000);
         player.addListener('ready', (payload) => {
           window.clearTimeout(timer);
           deviceId = typeof payload?.device_id === 'string' ? payload.device_id : null;
+          if (deviceId) {
+            lastFailureReason = null;
+            console.info(`[Spotify SDK] Dispositivo "${SPOTIFY_SDK_DEVICE_NAME}" registrado (${deviceId}).`);
+            usePlayerStore.getState().setSpotifyConnectStatus({
+              deviceId,
+              deviceName: SPOTIFY_SDK_DEVICE_NAME,
+              fallbackReason: null,
+            });
+            startStatePoll();
+            if (options?.onReadyTransfer) {
+              // Registrar como dispositivo activo sin forzar auto-play sobre otro dispositivo
+              void Promise.resolve(options.onReadyTransfer(deviceId, false)).catch(() => undefined);
+            }
+          }
           notify();
           resolve(deviceId);
         });
         player.addListener('not_ready', () => {
           deviceId = null;
+          stopStatePoll();
           notify();
+        });
+        player.addListener('player_state_changed', (payload) => {
+          handleSdkStateSnapshot(payload as unknown as SpotifySdkState | null, true);
         });
         player.addListener('account_error', () => {
           window.clearTimeout(timer);
           deviceId = null;
-          notify();
+          stopStatePoll();
+          recordFailureReason('Cuenta Spotify Free (Spotify SDK requiere Premium)');
           resolve(null);
         });
         player.addListener('authentication_error', () => {
           window.clearTimeout(timer);
           deviceId = null;
-          notify();
+          stopStatePoll();
+          recordFailureReason('Falta permiso streaming en la sesión de Spotify');
           resolve(null);
+        });
+        player.addListener('playback_error', (errPayload) => {
+          console.warn('[Spotify SDK] Error de reproducción DRM/media:', errPayload);
+          const msg =
+            typeof errPayload?.message === 'string' && errPayload.message
+              ? errPayload.message
+              : 'Error de reproducción en Spotify Web Playback SDK';
+          playbackController.reportEvent('spotify-sdk', {
+            type: 'error',
+            code: 'SPOTIFY_SDK_PLAYBACK_ERROR',
+            message: msg,
+            recoverable: true,
+          });
         });
       });
 
       playerInstance = player;
       const ok = await player.connect();
-      if (!ok) return null;
+      if (!ok) {
+        recordFailureReason('No se pudo conectar el reproductor Web Playback SDK');
+        return null;
+      }
       return await readyPromise;
-    } catch {
+    } catch (err) {
+      console.warn('[Spotify SDK] Excepción al conectar:', err);
+      recordFailureReason('Error inesperado al iniciar Spotify SDK');
       return null;
     } finally {
       isConnecting = false;
@@ -163,7 +452,49 @@ export const spotifyWebPlaybackService = {
     }
   },
 
+  async pause(): Promise<void> {
+    stopStatePoll();
+    if (!playerInstance?.pause) return;
+    try {
+      await playerInstance.pause();
+    } catch {
+      /* ignorar */
+    }
+  },
+
+  async resume(): Promise<void> {
+    if (!playerInstance?.resume) return;
+    try {
+      await playerInstance.resume();
+      startStatePoll();
+    } catch {
+      /* ignorar */
+    }
+  },
+
+  async seek(positionMs: number): Promise<boolean> {
+    if (!playerInstance?.seek || usePlayerStore.getState().spotifyConnectMode === 'remote') {
+      return false;
+    }
+    try {
+      await playerInstance.seek(Math.max(0, Math.round(positionMs)));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async setVolume(volume01: number): Promise<void> {
+    if (!playerInstance) return;
+    try {
+      await playerInstance.setVolume(Math.max(0, Math.min(1, volume01)));
+    } catch {
+      /* ignorar */
+    }
+  },
+
   disconnect(): void {
+    stopStatePoll();
     if (playerInstance) {
       try {
         playerInstance.disconnect();
@@ -173,6 +504,14 @@ export const spotifyWebPlaybackService = {
       playerInstance = null;
     }
     deviceId = null;
+    lastSdkTrackId = null;
     notify();
   },
 };
+
+// Exclusión mutua: cuando playerStore.stopAllExcept(...) detiene los demás motores, pausar SDK al instante
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('aura:spotify-stop', () => {
+    void spotifyWebPlaybackService.pause();
+  });
+}

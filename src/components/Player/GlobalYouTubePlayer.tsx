@@ -2,13 +2,21 @@ import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
 import { bandwidthWatchService } from "../../services/bandwidthWatchService";
+import { streamingPrefsService } from "../../services/streamingPrefsService";
 import { resolveBackendBaseUrl } from "../../services/desktopBridge";
 import { sleepTimerService } from "../../services/sleepTimerService";
 import { episodeProgressService } from "../../services/episodeProgressService";
 import { infiniteRadioService } from "../../services/infiniteRadioService";
 import { useAestheticStore } from "../../stores/aestheticStore";
 import { audioEngine } from "../../services/audioEngine";
-import { feedPlaybackClock } from "../../services/playbackClock";
+import { feedPlaybackClock, positionClock } from "../../services/playbackClock";
+import { playbackController } from "../../services/playback/playbackController";
+import {
+  youtubeSeekGuard,
+  setPendingYouTubeStartSeek,
+  consumePendingYouTubeStartSeek,
+} from "../../services/playback/youtubeSeekGuard";
+export { setPendingYouTubeStartSeek };
 import { useAudioPlayerActions } from "../../hooks/useAudioPlayer";
 import { fetchRelatedTracks } from "../../services/youtubeDiscovery";
 import {
@@ -70,7 +78,49 @@ declare global {
 ────────────────────────────────────────────────────────────── */
 const PORTAL_ID = "aura-yt-singleton-portal";
 const MOUNT_ID = "aura-global-youtube-player-mount";
+const SHIELD_ID = "aura-yt-click-shield";
+const FULLSCREEN_BTN_ID = "aura-yt-fullscreen-btn";
 const OFFSCREEN = "translate3d(-9999px, -9999px, 0)";
+
+const MAXIMIZE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+const MINIMIZE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+
+function isPortalFullscreen(): boolean {
+  if (typeof document === "undefined") return false;
+  const portal = document.getElementById(PORTAL_ID);
+  if (!portal) return false;
+  const fsEl =
+    document.fullscreenElement ||
+    (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+  return fsEl === portal;
+}
+
+function syncFullscreenButtonIcon(): void {
+  if (typeof document === "undefined") return;
+  const btn = document.getElementById(FULLSCREEN_BTN_ID);
+  if (!btn) return;
+  const active = isPortalFullscreen();
+  btn.innerHTML = active ? MINIMIZE_SVG : MAXIMIZE_SVG;
+  const label = active ? "Salir de pantalla completa" : "Agrandar video a pantalla completa";
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+}
+
+export function toggleYouTubeVideoFullscreen(): void {
+  if (typeof document === "undefined") return;
+  const el = document.getElementById(PORTAL_ID) as
+    | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+    | null;
+  if (!el) return;
+  if (isPortalFullscreen()) {
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+    void (document.exitFullscreen?.() ?? doc.webkitExitFullscreen?.());
+  } else {
+    void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+  }
+}
+
+let fullscreenListenerInstalled = false;
 
 /** Tiempo máximo para que la API del reproductor esté lista antes de recrearla. */
 const YT_READY_TIMEOUT_MS = 8000;
@@ -94,14 +144,14 @@ let lastPlacedKey = "";
 let portalResumeTimer: ReturnType<typeof setTimeout> | null = null;
 let pauseRecoveryAttempts = 0;
 let prefetchedNextId = "";
-let pendingStartSeek: { videoId: string; seconds: number } | null = null;
+/** Ventana de protección tras pausa explícita del usuario para que el sondeo del iframe no revierta isPlaying=false */
+let userPauseIntentUntil = 0;
 
 let lastFadeInVideoId: string | null = null;
 let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
 const sponsorSegmentsMap = new Map<string, SkipSegment[]>();
 let lastSponsorSkipAt = 0;
 let resumedLongTrackId: string | null = null;
-let pendingSeek: { targetSec: number; setAt: number; until: number; retried: boolean } | null = null;
 
 function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
   if (!player || lastFadeInVideoId === videoId) return;
@@ -140,14 +190,7 @@ function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, vi
   }, 150);
 }
 
-/** Solicita arrancar un videoId concreto exactamente en `seconds` (cambio Canción ↔ Video estilo Square) */
-export function setPendingYouTubeStartSeek(videoId: string, seconds: number) {
-  if (!videoId || !Number.isFinite(seconds) || seconds <= 1) {
-    pendingStartSeek = null;
-    return;
-  }
-  pendingStartSeek = { videoId, seconds: Math.max(0, seconds) };
-}
+/** Solicita arrancar un videoId concreto exactamente en `seconds` (re-exportado desde youtubeSeekGuard) */
 
 function getOrCreatePortal(): HTMLElement {
   let portal = document.getElementById(PORTAL_ID);
@@ -173,9 +216,54 @@ function getOrCreatePortal(): HTMLElement {
     mount.id = MOUNT_ID;
     mount.style.cssText = "width:100%;height:100%;position:relative;";
     portal.appendChild(mount);
+
+    // Escudo transparente que bloquea 100% de clics, clic derecho y botones nativos del iframe de YouTube
+    const shield = document.createElement("div");
+    shield.id = SHIELD_ID;
+    shield.setAttribute("aria-hidden", "true");
+    shield.style.cssText =
+      "position:absolute;inset:0;z-index:4;background:transparent;pointer-events:auto;cursor:default;";
+    const blockEvent = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    shield.addEventListener("click", blockEvent);
+    shield.addEventListener("dblclick", blockEvent);
+    shield.addEventListener("contextmenu", blockEvent);
+    shield.addEventListener("auxclick", blockEvent);
+    shield.addEventListener("mousedown", blockEvent);
+    portal.appendChild(shield);
+
+    // Único botón permitido sobre el vídeo: agrandar/salir de pantalla completa del propio vídeo YouTube
+    const fsBtn = document.createElement("button");
+    fsBtn.id = FULLSCREEN_BTN_ID;
+    fsBtn.type = "button";
+    fsBtn.innerHTML = MAXIMIZE_SVG;
+    fsBtn.setAttribute("aria-label", "Agrandar video a pantalla completa");
+    fsBtn.setAttribute("title", "Agrandar video a pantalla completa");
+    fsBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleYouTubeVideoFullscreen();
+    });
+    portal.appendChild(fsBtn);
+
     document.body.appendChild(portal);
 
-    // Responsive iframe styles: Ensures YouTube video always fills 100% width/height without clipping
+    if (!fullscreenListenerInstalled) {
+      fullscreenListenerInstalled = true;
+      const onFsChange = () => {
+        syncFullscreenButtonIcon();
+        if (!isPortalFullscreen()) {
+          lastPlacedKey = "";
+          applyTopHolder();
+        }
+      };
+      document.addEventListener("fullscreenchange", onFsChange);
+      document.addEventListener("webkitfullscreenchange", onFsChange);
+    }
+
+    // Responsive iframe styles: bloquea interacción interna de YouTube y permite solo el botón Liquid Glass de pantalla completa
     if (!document.getElementById("aura-yt-responsive-style")) {
       const style = document.createElement("style");
       style.id = "aura-yt-responsive-style";
@@ -192,6 +280,54 @@ function getOrCreatePortal(): HTMLElement {
           border-radius: inherit !important;
           object-fit: cover !important;
           display: block !important;
+          pointer-events: none !important;
+        }
+        #${PORTAL_ID}:fullscreen,
+        #${PORTAL_ID}:-webkit-full-screen {
+          transform: none !important;
+          left: 0 !important;
+          top: 0 !important;
+          width: 100vw !important;
+          height: 100vh !important;
+          border-radius: 0 !important;
+          z-index: 2147483647 !important;
+          --yt-crop-width: 100% !important;
+          --yt-crop-left: 0px !important;
+        }
+        #${PORTAL_ID}:fullscreen #${FULLSCREEN_BTN_ID},
+        #${PORTAL_ID}:-webkit-full-screen #${FULLSCREEN_BTN_ID} {
+          display: flex !important;
+        }
+        #${FULLSCREEN_BTN_ID} {
+          position: absolute;
+          right: 12px;
+          bottom: 12px;
+          z-index: 6;
+          width: 36px;
+          height: 36px;
+          border-radius: 9999px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: rgba(255, 255, 255, 0.92);
+          background: rgba(14, 16, 24, 0.56);
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          backdrop-filter: blur(16px) saturate(160%);
+          -webkit-backdrop-filter: blur(16px) saturate(160%);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px -6px rgba(0, 0, 0, 0.65);
+          cursor: pointer;
+          opacity: 0.78;
+          transition: opacity 180ms ease, transform 180ms ease, background-color 180ms ease;
+          pointer-events: auto;
+        }
+        #${FULLSCREEN_BTN_ID}:hover {
+          opacity: 1;
+          transform: scale(1.06);
+          background: rgba(255, 255, 255, 0.18);
+          color: #ffffff;
+        }
+        #${FULLSCREEN_BTN_ID}:active {
+          transform: scale(0.94);
         }
       `;
       document.head.appendChild(style);
@@ -201,24 +337,34 @@ function getOrCreatePortal(): HTMLElement {
 }
 
 /**
- * Garantiza un `<div id="aura-global-youtube-player-mount">` fresco dentro del portal.
- *
- * `YT.Player` sustituye ese `<div>` por un `<iframe>`, y `destroy()` suele eliminar o
- * dejar inutilizable el nodo. Sin recrearlo aquí, cualquier `new YT.Player(MOUNT_ID)`
- * posterior fallaba en silencio y `onReady` dejaba de llegar para el resto de la sesión.
+ * Garantiza un `<div id="aura-global-youtube-player-mount">` fresco dentro del portal
+ * preservando el escudo de bloqueo y el único botón de pantalla completa.
  */
 function ensurePortalMount(resetMount = false): HTMLElement {
   const portal = getOrCreatePortal();
+  const shield = document.getElementById(SHIELD_ID);
   if (resetMount) {
-    portal.innerHTML = "";
+    Array.from(portal.children).forEach((child) => {
+      if (child.id !== SHIELD_ID && child.id !== FULLSCREEN_BTN_ID) {
+        child.remove();
+      }
+    });
   }
   let mount = document.getElementById(MOUNT_ID);
   if (!mount || mount.tagName !== "DIV" || mount.parentElement !== portal) {
-    portal.innerHTML = "";
+    Array.from(portal.children).forEach((child) => {
+      if (child.id !== SHIELD_ID && child.id !== FULLSCREEN_BTN_ID) {
+        child.remove();
+      }
+    });
     mount = document.createElement("div");
     mount.id = MOUNT_ID;
     mount.style.cssText = "width:100%;height:100%;position:relative;";
-    portal.appendChild(mount);
+    if (shield && shield.parentElement === portal) {
+      portal.insertBefore(mount, shield);
+    } else {
+      portal.appendChild(mount);
+    }
   }
   return mount;
 }
@@ -232,6 +378,7 @@ function placePortal(rect: {
   interactive?: boolean;
   zIndex?: number;
   cropScaleX?: number;
+  showFullscreenButton?: boolean;
 }) {
   // Medios píxeles para la posición y enteros para el tamaño: evita iframes borrosos
   const x = Math.round(rect.left * 2) / 2;
@@ -242,10 +389,11 @@ function placePortal(rect: {
   const interactive = rect.interactive !== false;
   const z = rect.zIndex ?? 51;
   const cropX = rect.cropScaleX && rect.cropScaleX > 1.01 ? Math.min(2, rect.cropScaleX) : 1;
-  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}`;
+  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}|${rect.showFullscreenButton !== false}`;
   if (key === lastPlacedKey) return; // sin cambios: no se toca el DOM
   lastPlacedKey = key;
 
+  if (isPortalFullscreen()) return;
   const portal = getOrCreatePortal();
   portal.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   portal.style.width = `${w}px`;
@@ -253,6 +401,10 @@ function placePortal(rect: {
   portal.style.opacity = "1";
   portal.style.borderRadius = radius;
   portal.style.pointerEvents = interactive ? "auto" : "none";
+  const shieldEl = document.getElementById(SHIELD_ID);
+  const fsBtnEl = document.getElementById(FULLSCREEN_BTN_ID);
+  if (shieldEl) shieldEl.style.display = interactive ? "block" : "none";
+  if (fsBtnEl) fsBtnEl.style.display = interactive && rect.showFullscreenButton !== false ? "flex" : "none";
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
@@ -280,6 +432,7 @@ function placePortal(rect: {
       }
     }, 220);
   }
+  applyQuality();
 }
 
 function hidePortal() {
@@ -287,8 +440,13 @@ function hidePortal() {
   const nextKey = keepAlive ? "hidden-keepalive" : "hidden";
   if (lastPlacedKey === nextKey) return;
   lastPlacedKey = nextKey;
+  if (isPortalFullscreen()) return;
   const portal = document.getElementById(PORTAL_ID);
   if (portal) {
+    const shieldEl = document.getElementById(SHIELD_ID);
+    const fsBtnEl = document.getElementById(FULLSCREEN_BTN_ID);
+    if (shieldEl) shieldEl.style.display = "none";
+    if (fsBtnEl) fsBtnEl.style.display = "none";
     portal.style.setProperty("--yt-crop-width", "100%");
     portal.style.setProperty("--yt-crop-left", "0px");
     if (keepAlive) {
@@ -319,6 +477,7 @@ interface HolderEntry {
   interactive: boolean;
   zIndex: number;
   cropScaleX?: number;
+  showFullscreenButton?: boolean;
 }
 
 /**
@@ -412,30 +571,30 @@ function isCurrentVideoEvent(): boolean {
  * arrancado.
  */
 /**
- * Solicita la máxima calidad HD disponible (4K/1440p/1080p/720p) UNA sola vez por video
- * cuando el reproductor es visible, evitando re-buffering repetido y garantizando máxima
- * nitidez tanto en 16:9 completo como en recorte cuadrado 1:1 sin pérdida de resolución.
+ * Aplica la calidad de vídeo elegida en Configuración (`high` = Más alta, `medium` = Medio,
+ * `saver` = Ahorro de datos) sobre el reproductor YouTube IFrame API.
  */
-function applyQuality() {
+function applyQuality(force = false) {
   if (!ytPlayer || !ytPlayerReady || !ytCurrentVideoId) return;
-  if (lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive") return;
-  if (lastQuality === ytCurrentVideoId) return;
+  const isVideoVisible = lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive";
+  const pref = streamingPrefsService.getYouTubeQualityPreference(isVideoVisible);
+  const qualityKey = `${ytCurrentVideoId}:${pref.mode}:${isVideoVisible ? "v" : "a"}`;
+  if (!force && lastQuality === qualityKey) return;
   try {
     const levels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
       ? ytPlayer.getAvailableQualityLevels()
       : [];
-    const preferredOrder = ["highres", "hd2160", "hd1440", "hd1080", "hd720"];
-    const best =
-      preferredOrder.find((q) => levels.includes(q)) ||
-      levels[0] ||
-      "hd1080";
+    const target =
+      pref.preferredOrder.find((q) => levels.includes(q)) ||
+      (pref.mode === "saver" ? levels[levels.length - 1] : levels[0]) ||
+      pref.fallback;
     if (typeof ytPlayer.setPlaybackQualityRange === "function") {
-      ytPlayer.setPlaybackQualityRange(best, best);
+      ytPlayer.setPlaybackQualityRange(target, target);
     }
     if (typeof ytPlayer.setPlaybackQuality === "function") {
-      ytPlayer.setPlaybackQuality(best);
+      ytPlayer.setPlaybackQuality(target);
     }
-    lastQuality = ytCurrentVideoId;
+    lastQuality = qualityKey;
   } catch {
     /* YouTube gestionará automáticamente el ABR si el nivel no está listo aún */
   }
@@ -479,10 +638,10 @@ function createOrUpdatePlayer(_handlers: {
         host: ytHost,
         playerVars: {
           autoplay: 1,
-          controls: 1,
-          disablekb: 0,
+          controls: 0,
+          disablekb: 1,
           enablejsapi: 1,
-          fs: 1,
+          fs: 0,
           iv_load_policy: 3,
           modestbranding: 1,
           playsinline: 1,
@@ -526,19 +685,32 @@ function createOrUpdatePlayer(_handlers: {
             applyQuality();
             const readyDur = e.target.getDuration?.();
             if (readyDur && readyDur > 0) usePlayerStore.getState().setDuration(readyDur);
-            if (pendingStartSeek && pendingStartSeek.videoId === latest.videoId) {
-              const s = pendingStartSeek.seconds;
-              pendingStartSeek = null;
+            const queuedSeek = youtubeSeekGuard.consumePendingOnReady();
+            const startSeek =
+              queuedSeek !== null
+                ? queuedSeek
+                : consumePendingYouTubeStartSeek(latest.videoId);
+            if (startSeek !== null) {
               try {
-                const now = performance.now();
-                pendingSeek = { targetSec: s, setAt: now, until: now + 2200, retried: false };
-                e.target.seekTo?.(s, true);
-                feedPlaybackClock(s, latest.isPlaying, true);
+                if (queuedSeek === null) {
+                  youtubeSeekGuard.requestSeek(startSeek, true);
+                }
+                e.target.seekTo?.(startSeek, true);
+                positionClock.syncSeconds(startSeek, latest.isPlaying);
+                usePlayerStore.getState().setCurrentTime(startSeek);
               } catch {
                 /* ignorar */
               }
             }
-            if (latest.isPlaying) e.target.playVideo();
+            if (latest.isPlaying) {
+              e.target.playVideo();
+            } else if (startSeek !== null) {
+              try {
+                e.target.pauseVideo?.();
+              } catch {
+                /* ignorar */
+              }
+            }
           },
           onStateChange: (e: { data: number; target: any }) => {
             const YTS = window.YT?.PlayerState;
@@ -548,15 +720,28 @@ function createOrUpdatePlayer(_handlers: {
 
             if (e.data === YTS.PLAYING) {
               if (!isCurrent) return; // evento tardío de un vídeo ya reemplazado
+              // Si el usuario pausó explícitamente o buscó estando en pausa, respetar la pausa
+              // en vez de dejar que un evento PLAYING tardío del iframe reanude solo.
+              if (
+                !latest.isPlaying &&
+                (performance.now() < userPauseIntentUntil || youtubeSeekGuard.hasActiveWindow())
+              ) {
+                try {
+                  e.target.pauseVideo?.();
+                } catch {
+                  /* ignorar */
+                }
+                return;
+              }
               pauseRecoveryAttempts = 0;
               if (eventVideoId) bandwidthWatchService.playing(eventVideoId);
               applyQuality();
-              if (pendingStartSeek && pendingStartSeek.videoId === eventVideoId) {
-                const seekSec = pendingStartSeek.seconds;
-                pendingStartSeek = null;
+              const startSecOnPlay = consumePendingYouTubeStartSeek(eventVideoId);
+              if (startSecOnPlay !== null) {
                 try {
-                  e.target.seekTo?.(seekSec, true);
-                  feedPlaybackClock(seekSec, true, true);
+                  youtubeSeekGuard.requestSeek(startSecOnPlay, true);
+                  e.target.seekTo?.(startSecOnPlay, true);
+                  positionClock.syncSeconds(startSecOnPlay, true);
                 } catch {
                   /* ignorar */
                 }
@@ -671,10 +856,18 @@ function createOrUpdatePlayer(_handlers: {
       ytCurrentVideoId = videoId;
       lastQuality = "";
       pauseRecoveryAttempts = 0;
-      pendingSeek = null;
-      feedPlaybackClock(0, latest.isPlaying, true);
-      usePlayerStore.getState().setCurrentTime(0);
-      ytPlayer.loadVideoById(videoId);
+      const startSec = consumePendingYouTubeStartSeek(videoId) ?? 0;
+      youtubeSeekGuard.reset();
+      if (startSec > 0) {
+        youtubeSeekGuard.requestSeek(startSec, true);
+      }
+      positionClock.syncSeconds(startSec, latest.isPlaying);
+      usePlayerStore.getState().setCurrentTime(startSec);
+      if (startSec > 0) {
+        ytPlayer.loadVideoById({ videoId, startSeconds: startSec });
+      } else {
+        ytPlayer.loadVideoById(videoId);
+      }
       if (latest.isPlaying) setTimeout(playSafe, 200);
     } catch {
       /* ignorar */
@@ -730,12 +923,20 @@ export const GlobalYouTubeController: React.FC = () => {
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
 
-  const isYT = Boolean(
-    activeMusicPlatform !== "spotify" &&
-    currentTrack &&
-    currentTrack.isIframePlayback !== false &&
-    (currentTrack.sourceType === "youtube" || Boolean(videoId)) &&
+  const isSpotifyIframeFallback = Boolean(
+    activeMusicPlatform === "spotify" &&
+    currentTrack?.sourceType === "spotify" &&
+    currentTrack.isIframePlayback === true &&
     videoId
+  );
+
+  const isYT = Boolean(
+    currentTrack &&
+    videoId &&
+    (isSpotifyIframeFallback ||
+      (activeMusicPlatform !== "spotify" &&
+        currentTrack.isIframePlayback !== false &&
+        (currentTrack.sourceType === "youtube" || Boolean(videoId))))
   );
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
@@ -751,7 +952,10 @@ export const GlobalYouTubeController: React.FC = () => {
     if (sleepTimerService.consumeEndOfTrack()) return;
     const store = usePlayerStore.getState();
     if (store.activeMusicPlatform === "spotify") {
-      window.dispatchEvent(new CustomEvent("aura:spotify-local-ended"));
+      playbackController.reportEvent("youtube-iframe", {
+        type: "ended",
+        trackId: store.currentTrack?.id,
+      });
       return;
     }
     if (store.activeMusicPlatform !== "youtube") return;
@@ -834,7 +1038,7 @@ export const GlobalYouTubeController: React.FC = () => {
           }
           hidePortal();
           audioEngine.setIframeMode(false);
-          await audioEngine.loadTrack(streamUrl, true);
+          await audioEngine.loadTrack(streamUrl, true, { silentError: true });
           const curAfter = usePlayerStore.getState().currentTrack;
           if (curAfter && curAfter.id === track.id) {
             const realDur = audioEngine.getDuration() || curAfter.duration || 210;
@@ -880,15 +1084,14 @@ export const GlobalYouTubeController: React.FC = () => {
         failedVideoIdsRef.current.ids.push(clean);
       }
 
-      // Evitar bucle infinito si varios candidatos devuelven NOT_EMBEDDABLE (ej. servidor apagado o restricciones de sello)
+      // No saltar arbitrariamente a otra canción distinta: mostrar estado claro al usuario
+      // tras agotar intentos sobre versiones válidas de esta misma pista.
       if (failedVideoIdsRef.current.ids.length >= 3) {
-        usePlayerStore
-          .getState()
-          .setPlaybackStatus('error', 'Este video de YouTube no permite reproducción incrustada. Probando siguiente…');
-        const st = usePlayerStore.getState();
-        if (st.queue.length > 1 && st.queueIndex < st.queue.length - 1) {
-          setTimeout(() => liveHandlers.onEnded(clean), 600);
-        }
+        usePlayerStore.setState({
+          isPlaying: false,
+          playbackStatus: 'unavailable',
+          playbackMessage: `«${track.title}» restringe la reproducción incrustada en YouTube. Puedes reintentar o abrirla en YouTube.`,
+        });
         return;
       }
 
@@ -995,19 +1198,40 @@ export const GlobalYouTubeController: React.FC = () => {
 
   /* ── 3. Play / Pausa ────────────────────────────────────────── */
   useEffect(() => {
-    if (!ytPlayer || !ytPlayerReady || !isYT) return;
+    if (!isYT) return;
+    if (!isPlaying) {
+      latest.isPlaying = false;
+      userPauseIntentUntil = performance.now() + 1800;
+      positionClock.syncSeconds(positionClock.nowSeconds(), false);
+      if (ytPlayer && ytPlayerReady) {
+        try {
+          ytPlayer.pauseVideo?.();
+        } catch {
+          /* ignorar */
+        }
+      }
+      return;
+    }
+
+    latest.isPlaying = true;
+    userPauseIntentUntil = 0;
+    positionClock.syncSeconds(positionClock.nowSeconds(), true);
+    if (!ytPlayer || !ytPlayerReady) {
+      if (videoId && window.YT?.Player) {
+        createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+      }
+      return;
+    }
     try {
       const st = ytPlayer.getPlayerState?.();
       const YTS = window.YT?.PlayerState;
-      if (isPlaying) {
-        if (st !== YTS?.PLAYING && st !== YTS?.BUFFERING) ytPlayer.playVideo();
-      } else if (st === YTS?.PLAYING || st === YTS?.BUFFERING) {
-        ytPlayer.pauseVideo();
+      if (st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {
+        ytPlayer.playVideo?.();
       }
     } catch {
       /* ignorar */
     }
-  }, [isPlaying, isYT]);
+  }, [isPlaying, isYT, videoId]);
 
   /* ── 4. Volumen ─────────────────────────────────────────────── */
   useEffect(() => {
@@ -1019,35 +1243,56 @@ export const GlobalYouTubeController: React.FC = () => {
     }
   }, [volume, isMuted, isYT]);
 
-  /* ── 5. Seek Throttling (evita saturar el iframe y congelar el buffer) ── */
+  /* ── 5. Seek optimista con ventana de confianza (2000 ms) y pendingSeek ── */
   useEffect(() => {
     let lastSeek = 0;
-    let pendingSec: number | null = null;
+    let queuedSec: number | null = null;
     let seekTimer: ReturnType<typeof setTimeout> | null = null;
 
     const doSeek = (sec: number) => {
       const targetId = latest.videoId || ytCurrentVideoId;
       if (!targetId) return;
-      const now = performance.now();
-      feedPlaybackClock(sec, latest.isPlaying, true);
-      usePlayerStore.getState().setCurrentTime(sec);
+      const storeDur = usePlayerStore.getState().duration;
+      const playerDur =
+        ytPlayer && ytPlayerReady && typeof ytPlayer.getDuration === "function"
+          ? Number(ytPlayer.getDuration()) || 0
+          : 0;
+      const knownDur = playerDur > 0 ? playerDur : storeDur > 0 ? storeDur : 0;
+      const safeSec =
+        knownDur > 0 ? Math.max(0, Math.min(knownDur - 0.25, sec)) : Math.max(0, sec);
+      const isReady = Boolean(ytPlayer && ytPlayerReady);
 
-      if (!ytPlayer || !ytPlayerReady) {
-        pendingStartSeek = { videoId: targetId, seconds: sec };
+      lastSeek = performance.now();
+
+      // Actualización optimista inmediata en UI y PositionClock
+      positionClock.syncSeconds(safeSec, latest.isPlaying);
+      usePlayerStore.getState().setCurrentTime(safeSec);
+
+      const { shouldExecuteNow } = youtubeSeekGuard.requestSeek(safeSec, isReady);
+      if (!shouldExecuteNow) {
+        setPendingYouTubeStartSeek(targetId, safeSec);
         return;
       }
 
       try {
-        pendingSeek = { targetSec: sec, setAt: now, until: now + 2200, retried: false };
         const st = ytPlayer.getPlayerState?.();
         const YTS = window.YT?.PlayerState;
         if (st === YTS?.UNSTARTED || st === YTS?.CUED) {
-          ytPlayer.loadVideoById?.({ videoId: targetId, startSeconds: sec });
-          if (latest.isPlaying) setTimeout(playSafe, 180);
+          if (latest.isPlaying) {
+            ytPlayer.loadVideoById?.({ videoId: targetId, startSeconds: safeSec });
+            setTimeout(playSafe, 180);
+          } else if (typeof ytPlayer.cueVideoById === "function") {
+            ytPlayer.cueVideoById({ videoId: targetId, startSeconds: safeSec });
+          } else {
+            ytPlayer.seekTo?.(safeSec, true);
+          }
         } else {
-          ytPlayer.seekTo(sec, true);
+          ytPlayer.seekTo?.(safeSec, true);
           if (latest.isPlaying && st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {
             ytPlayer.playVideo?.();
+          } else if (!latest.isPlaying) {
+            // Mantener pausa tras adelantar/atrasar estando pausado
+            ytPlayer.pauseVideo?.();
           }
         }
       } catch {
@@ -1056,29 +1301,55 @@ export const GlobalYouTubeController: React.FC = () => {
     };
 
     const handler = (e: Event) => {
-      const sec = (e as CustomEvent<{ seconds: number }>).detail?.seconds;
-      if (typeof sec !== "number") return;
+      const detail = (e as CustomEvent<{ seconds?: number } | number>).detail;
+      const sec = typeof detail === "number" ? detail : detail?.seconds;
+      if (typeof sec !== "number" || !Number.isFinite(sec)) return;
       const now = performance.now();
-      feedPlaybackClock(sec, latest.isPlaying, true);
+      positionClock.syncSeconds(sec, latest.isPlaying);
+      usePlayerStore.getState().setCurrentTime(sec);
 
-      if (now - lastSeek > 100) {
-        lastSeek = now;
+      if (now - lastSeek > 60) {
+        if (seekTimer) {
+          clearTimeout(seekTimer);
+          seekTimer = null;
+        }
+        queuedSec = null;
         doSeek(sec);
       } else {
-        pendingSec = sec;
+        queuedSec = sec;
         if (seekTimer) clearTimeout(seekTimer);
         seekTimer = setTimeout(() => {
-          if (pendingSec !== null) {
-            doSeek(pendingSec);
-            pendingSec = null;
+          seekTimer = null;
+          if (queuedSec !== null) {
+            const nextSec = queuedSec;
+            queuedSec = null;
+            doSeek(nextSec);
           }
-        }, 100);
+        }, 65);
+      }
+    };
+
+    const handlePlayEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ videoId?: string } | undefined>).detail;
+      if (detail?.videoId) {
+        latest.videoId = detail.videoId;
+      }
+      latest.isPlaying = true;
+      userPauseIntentUntil = 0;
+      positionClock.syncSeconds(positionClock.nowSeconds(), true);
+      if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
+      try {
+        ytPlayer.playVideo?.();
+      } catch {
+        /* ignorar */
       }
     };
 
     window.addEventListener("aura:youtube-seek", handler);
+    window.addEventListener("aura:youtube-play", handlePlayEvent);
     return () => {
       window.removeEventListener("aura:youtube-seek", handler);
+      window.removeEventListener("aura:youtube-play", handlePlayEvent);
       if (seekTimer) clearTimeout(seekTimer);
     };
   }, []);
@@ -1098,12 +1369,33 @@ export const GlobalYouTubeController: React.FC = () => {
     };
     window.addEventListener("aura:youtube-reload", handleReload);
     const handlePauseEvent = () => {
+      latest.isPlaying = false;
+      userPauseIntentUntil = performance.now() + 1800;
+      positionClock.syncSeconds(positionClock.nowSeconds(), false);
       if (!ytPlayer || !ytPlayerReady) return;
       try {
         ytPlayer.pauseVideo?.();
       } catch {
         /* ignorar */
       }
+    };
+    // Detención dura de exclusividad: corta el vídeo y limpia estado para que jamás
+    // se reanude sobre una pista de Spotify o audio local (evita superposición de audio).
+    const handleStopEvent = () => {
+      latest.videoId = undefined;
+      latest.isPlaying = false;
+      ytCurrentVideoId = "";
+      youtubeSeekGuard.reset();
+      if (ytPlayer && ytPlayerReady) {
+        try {
+          ytPlayer.pauseVideo?.();
+          ytPlayer.stopVideo?.();
+        } catch {
+          /* ignorar */
+        }
+      }
+      hidePortal();
+      audioEngine.setIframeMode(false);
     };
     const handleDjCrossfaderGain = (e: Event) => {
       const factor = (e as CustomEvent<{ factor?: number }>).detail?.factor;
@@ -1117,10 +1409,12 @@ export const GlobalYouTubeController: React.FC = () => {
       }
     };
     window.addEventListener("aura:youtube-pause", handlePauseEvent);
+    window.addEventListener("aura:youtube-stop", handleStopEvent);
     window.addEventListener("aura:dj-crossfader-gain", handleDjCrossfaderGain);
     return () => {
       window.removeEventListener("aura:youtube-reload", handleReload);
       window.removeEventListener("aura:youtube-pause", handlePauseEvent);
+      window.removeEventListener("aura:youtube-stop", handleStopEvent);
       window.removeEventListener("aura:dj-crossfader-gain", handleDjCrossfaderGain);
     };
   }, []);
@@ -1186,7 +1480,7 @@ export const GlobalYouTubeController: React.FC = () => {
 
     let hiddenTicks = 0;
     intervalRef.current = window.setInterval(() => {
-      if (!ytPlayer || !ytPlayerReady) return;
+      if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
       // En segundo plano reducimos el sondeo de 5 Hz a 1 Hz para ahorrar CPU/batería
       if (document.hidden) {
         hiddenTicks += 1;
@@ -1202,13 +1496,44 @@ export const GlobalYouTubeController: React.FC = () => {
         const YTS = window.YT?.PlayerState;
         const isActuallyPlaying = state === YTS?.PLAYING;
 
-        // Si el iframe ya está reproduciendo pero el store quedó desfasado en pausa tras un cambio
-        // de canción, sincronizar inmediatamente para que nunca se congelen la barra ni las letras.
+        // Si el usuario pausó explícitamente, nunca dejar que un tick tardío del iframe
+        // (que tarda ~150 ms en pasar de PLAYING a PAUSED) revierta `isPlaying` a true.
         if (isActuallyPlaying && !latest.isPlaying) {
-          usePlayerStore.getState().setIsPlaying(true);
+          if (now < userPauseIntentUntil || youtubeSeekGuard.hasActiveWindow(now)) {
+            try {
+              ytPlayer.pauseVideo?.();
+            } catch {
+              /* ignorar */
+            }
+            return;
+          }
+          // Solo resincronizar si pasó la ventana de intención de pausa (ej. reanudación externa)
+          return;
         }
         if (!isActuallyPlaying && !latest.isPlaying) {
+          // En pausa, nunca pisar el seek optimista con lecturas viejas: solo aceptar si YouTube
+          // confirma que llegó cerca del objetivo (sin rebotar al vencer el temporizador).
+          const guardState = youtubeSeekGuard.getState();
+          if (
+            typeof t === "number" &&
+            !isNaN(t) &&
+            guardState.seekTarget !== null &&
+            Math.abs(t - guardState.seekTarget) < 1.5
+          ) {
+            youtubeSeekGuard.shouldAcceptTick(t, now);
+            positionClock.syncSeconds(t, false);
+            setCurrentTime(t);
+          }
           return;
+        }
+
+        // Durante BUFFERING inmediatamente después de un seek, extender la ventana optimista
+        // en vez de dejar que un tick viejo previo al salto devuelva la barra hacia atrás.
+        if (state === YTS?.BUFFERING) {
+          const guardState = youtubeSeekGuard.getState();
+          if (guardState.seekTarget !== null && typeof t === "number" && Math.abs(t - guardState.seekTarget) >= 1.5) {
+            youtubeSeekGuard.requestSeek(guardState.seekTarget, true, now);
+          }
         }
 
         const fraction =
@@ -1229,30 +1554,8 @@ export const GlobalYouTubeController: React.FC = () => {
         }
 
         if (typeof t === "number" && !isNaN(t)) {
-          let blockStaleSample = false;
-          if (pendingSeek) {
-            if (Math.abs(t - pendingSeek.targetSec) <= 2.5 || now >= pendingSeek.until) {
-              pendingSeek = null;
-            } else {
-              blockStaleSample = true;
-              if (!pendingSeek.retried && now - pendingSeek.setAt >= 650) {
-                pendingSeek.retried = true;
-                try {
-                  if (state === YTS?.UNSTARTED || state === YTS?.CUED) {
-                    ytPlayer.loadVideoById?.({
-                      videoId: latest.videoId || ytCurrentVideoId,
-                      startSeconds: pendingSeek.targetSec,
-                    });
-                  } else {
-                    ytPlayer.seekTo?.(pendingSeek.targetSec, true);
-                    if (latest.isPlaying) ytPlayer.playVideo?.();
-                  }
-                } catch {
-                  /* ignorar */
-                }
-              }
-            }
-          }
+          const acceptTick = youtubeSeekGuard.shouldAcceptTick(t, now);
+          const blockStaleSample = !acceptTick;
 
           if (!blockStaleSample) {
           // Reloj rápido para las letras (a 60 fps se interpola entre muestras)
@@ -1375,11 +1678,17 @@ export const GlobalYouTubeController: React.FC = () => {
     };
   }, []);
 
-  /* ── 8. Modo iframe para el visualizador ────────────────────── */
+  /* ── 8. Modo iframe para el visualizador + calidad de video reactiva ── */
   useEffect(() => {
     audioEngine.setIframeMode(Boolean(isYT && isPlaying));
     return () => audioEngine.setIframeMode(false);
   }, [isYT, isPlaying]);
+
+  useEffect(() => {
+    return streamingPrefsService.subscribe(() => {
+      applyQuality(true);
+    });
+  }, []);
 
   /* ── 9. Reinicio del registro de vídeos fallidos al cambiar de pista ──
      La vigilancia de arranque (2b) y el pipeline de fallback se encargan de que ningún
@@ -1412,6 +1721,8 @@ export interface GlobalYouTubePlayerProps {
   zIndex?: number;
   /** Recorte horizontal (> 1) para eliminar bandas oscuras laterales en portadas 1:1. */
   cropScaleX?: number;
+  /** Muestra el botón flotante de pantalla completa sobre el portal (por defecto true). */
+  showFullscreenButton?: boolean;
 }
 
 export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
@@ -1421,6 +1732,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   borderRadius = "12px",
   zIndex = 51,
   cropScaleX = 1,
+  showFullscreenButton = true,
 }) => {
   const slotRef = useRef<HTMLDivElement>(null);
   const reactInstanceId = React.useId();
@@ -1473,6 +1785,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
           interactive: effectiveInteractive,
           zIndex: effectiveZIndex,
           cropScaleX,
+          showFullscreenButton,
         });
         applyTopHolder();
         return;
@@ -1481,7 +1794,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     if (activeHolders.delete(instanceId.current)) {
       applyTopHolder();
     }
-  }, [borderRadius, effectiveInteractive, effectiveZIndex, cropScaleX]);
+  }, [borderRadius, effectiveInteractive, effectiveZIndex, cropScaleX, showFullscreenButton]);
 
   /* Mantiene el portal pegado al hueco de mayor z-index: evita conflictos entre MiniPlayer,
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */

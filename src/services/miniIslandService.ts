@@ -7,10 +7,10 @@ export const MINI_ISLAND_PRESETS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { id: 'island', label: 'Isla Dinámica', description: 'Píldora flotante estilo iOS con onda viva' },
-  { id: 'compact', label: 'Barra Compacta', description: 'Barra delgada rectangular con controles' },
-  { id: 'editorial', label: 'Tarjeta Editorial', description: 'Portada cuadrada grande y progreso amplio' },
-  { id: 'minimal', label: 'Solo Controles', description: 'Micro-píldora ultracompacta sin texto' },
+  { id: 'island', label: 'Píldora Dinámica', description: 'Carátula con halo cromático, progreso teñido y controles táctiles' },
+  { id: 'compact', label: 'Barra de Estudio', description: 'Perfil bajo en una línea con scrub inferior integrado' },
+  { id: 'editorial', label: 'Editorial con Letra', description: 'Layout asimétrico con el verso sincronizado en vivo' },
+  { id: 'minimal', label: 'Micro-indicador', description: 'Solo carátula, halo de portada y play/pause al hover' },
 ];
 
 export const MINI_ISLAND_POSITIONS: ReadonlyArray<{

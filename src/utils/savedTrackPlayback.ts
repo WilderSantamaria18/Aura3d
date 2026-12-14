@@ -179,6 +179,22 @@ export function selectBestYouTubeCandidate(
  * El pipeline de fallback necesita **la lista**, no sólo el mejor: así puede probar el
  * candidato 2, 3… sin repetir la búsqueda y sin volver a caer en uno que ya falló.
  */
+export function isSameTrackCandidate(candidate: YouTubePlaybackCandidate, track: Track): boolean {
+  const targetTitle = normalizeTrackText(track.title || '');
+  if (targetTitle.length < 3) return true;
+  const titleCov = tokenCoverage(candidate.title || '', track.title || '');
+  const candTitle = normalizeTrackText(candidate.title || '');
+  if (titleCov >= 0.45 || candTitle.includes(targetTitle) || targetTitle.includes(candTitle)) {
+    return true;
+  }
+  const combined = `${candidate.title || ''} ${candidate.artist || ''}`;
+  const artistCov =
+    track.artist && !GENERIC_ARTISTS.has(track.artist.toLowerCase())
+      ? tokenCoverage(combined, track.artist)
+      : 0;
+  return titleCov >= 0.3 && artistCov >= 0.5;
+}
+
 export function rankYouTubeCandidates(
   candidates: YouTubePlaybackCandidate[],
   track: Track,
@@ -186,12 +202,15 @@ export function rankYouTubeCandidates(
 ): YouTubePlaybackCandidate[] {
   hydrateUnplayableCache();
   const excluded = new Set(excludedIds.map((id) => id.replace(/^yt_/, '')));
-  return candidates
-    .filter((candidate) => {
-      if (!candidate?.id || candidate.type === 'playlist') return false;
-      const cleanId = candidate.id.replace(/^yt_/, '');
-      return !excluded.has(cleanId) && !unplayableVideoIds.has(cleanId);
-    })
+  const eligible = candidates.filter((candidate) => {
+    if (!candidate?.id || candidate.type === 'playlist') return false;
+    const cleanId = candidate.id.replace(/^yt_/, '');
+    return !excluded.has(cleanId) && !unplayableVideoIds.has(cleanId);
+  });
+
+  // Filtrar estrictamente candidatos que correspondan a la misma canción (nunca sustituir por otra ajena)
+  const sameTrack = eligible.filter((candidate) => isSameTrackCandidate(candidate, track));
+  return sameTrack
     .map((candidate) => ({ candidate, score: scoreYouTubeCandidate(candidate, track) }))
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.candidate);

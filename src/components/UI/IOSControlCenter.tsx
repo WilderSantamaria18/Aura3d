@@ -577,9 +577,9 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                       {(
                         [
                           ['off', 'Off'],
-                          ['subtle', 'Sutil'],
-                          ['reactive', 'Reactivo'],
-                          ['studio', 'Studio'],
+                          ['perimeter25', 'Perímetro'],
+                          ['orbit', 'Órbita'],
+                          ['pulse', 'Pulso'],
                         ] as ReadonlyArray<[EdgeLightMode, string]>
                       ).map(([id, label]) => (
                         <button
@@ -809,34 +809,47 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                 )}
               </div>
 
-              {/* 3. Calidad de streaming + Modo solo offline */}
+              {/* 3. Calidad de video YouTube + Streaming y Offline */}
               <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
-                <span className="flex items-center gap-1.5 font-aesthetic text-[13.5px] text-white">
-                  <Wifi className="w-3.5 h-3.5 text-white/75" />
-                  Streaming y Offline
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-aesthetic text-[13.5px] text-white">
+                    <Film className="w-3.5 h-3.5 text-white/75" />
+                    Calidad de video YouTube
+                  </span>
+                  <span className="text-[10.5px] font-mono text-white/55">
+                    {streamingPrefsService.getYouTubeQualityPreference(true).label}
+                  </span>
+                </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['auto', 'Automática'],
-                      ['high', 'Alta (HD)'],
-                      ['saver', 'Ahorro'],
+                      ['high', 'Más alta'],
+                      ['medium', 'Medio'],
+                      ['saver', 'Ahorro datos'],
                     ] as ReadonlyArray<[StreamingQualityMode, string]>
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => streamingPrefsService.setQualityMode(id)}
-                      className={`h-8 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ios-press ${
-                        streamingPrefs.qualityMode === id
-                          ? 'ios-pill-active border-transparent'
-                          : 'ios-glass-tile text-white/75 border-white/[0.09] hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  ).map(([id, label]) => {
+                    const activeQuality =
+                      streamingPrefs.qualityMode === 'auto' ? 'medium' : streamingPrefs.qualityMode;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => streamingPrefsService.setQualityMode(id)}
+                        aria-pressed={activeQuality === id}
+                        className={`h-8 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ios-press ${
+                          activeQuality === id
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/75 border-white/[0.09] hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
+                <p className="text-[11px] text-white/55 leading-snug">
+                  {streamingPrefsService.getYouTubeQualityPreference(true).description}
+                </p>
 
                 <div className="pt-1 border-t border-white/[0.08] divide-y divide-white/[0.06]">
                   <AppleSwitchRow
@@ -1026,7 +1039,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <EyeOff className="w-4 h-4 text-white/80 shrink-0" />
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-semibold text-white truncate">Modo Galería</div>
-                      <div className="text-[10px] text-white/48 truncate">Ocultar UI</div>
+                      <div className="text-[10px] text-white/48 truncate">Ocultar UI (Tecla H)</div>
                     </div>
                   </button>
 

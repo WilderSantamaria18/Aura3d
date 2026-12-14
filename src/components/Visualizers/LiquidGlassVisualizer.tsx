@@ -889,6 +889,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
                     alt={currentTrack.title}
                     draggable={false}
                     decoding="async"
+                    referrerPolicy="no-referrer"
                     onError={() => setFailedCoverUrl(currentTrack.coverUrl || null)}
                     className="w-full h-full object-cover"
                   />
@@ -940,7 +941,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
                 WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent 82%)',
               }}
             >
-              <img src={currentTrack.coverUrl} alt="" draggable={false} className="w-full h-full object-cover" />
+              <img src={currentTrack.coverUrl} alt="" draggable={false} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             </div>
           )}
         </div>

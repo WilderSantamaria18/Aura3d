@@ -6,6 +6,7 @@ import { useAudioPlayerActions } from './useAudioPlayer';
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
 import { infiniteRadioService } from '../services/infiniteRadioService';
+import { positionClock } from '../services/playbackClock';
 import { appUpdaterService } from '../services/appUpdaterService';
 
 export const useKeyboardShortcuts = () => {
@@ -69,6 +70,11 @@ export const useKeyboardShortcuts = () => {
         }
       };
 
+      const liveCurrentTime = () => {
+        const clockSec = positionClock.nowSeconds();
+        return Number.isFinite(clockSec) && clockSec > 0 ? clockSec : currentTime;
+      };
+
       switch (action) {
         case 'TOGGLE_PLAY':
           if (spotifyActive) void spotifyTogglePlayPause();
@@ -86,11 +92,11 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'SEEK_FORWARD':
-          seekToSec(currentTime + (payload ?? 5));
+          seekToSec(liveCurrentTime() + (payload ?? 5));
           break;
 
         case 'SEEK_BACKWARD':
-          seekToSec(currentTime - (payload ?? 5));
+          seekToSec(liveCurrentTime() - (payload ?? 5));
           break;
 
         case 'SEEK_PERCENT':
@@ -250,6 +256,10 @@ export const useKeyboardShortcuts = () => {
           state.toggleZenMode();
           break;
 
+        case 'TOGGLE_UI_HIDDEN':
+          state.updateBlobSettings({ isUiHidden: !state.blobSettings?.isUiHidden });
+          break;
+
         case 'OPEN_RECORDER':
           useRecorderStore.getState().openModal('record');
           break;
@@ -308,7 +318,8 @@ export const useKeyboardShortcuts = () => {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable);
+          target.isContentEditable ||
+          Boolean(target.closest?.('[contenteditable="true"]')));
 
       // 1. Escape: cierra siempre el modal/panel activo incluso desde un input
       if (e.key === 'Escape') {
@@ -475,7 +486,7 @@ export const useKeyboardShortcuts = () => {
             break;
           case 'h':
             e.preventDefault();
-            dispatchAction('OPEN_HELP');
+            dispatchAction('TOGGLE_UI_HIDDEN');
             break;
           case 'i':
             e.preventDefault();

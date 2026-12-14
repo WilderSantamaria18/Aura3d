@@ -1183,14 +1183,24 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Capa 0: Fondo Kawarp vivo de la portada o Color ambiental dinámico ── */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        <CoverFlowKawarpBackdrop
-          coverUrl={coverUrl}
-          coverKey={coverKey}
-          primaryColor={activeColor}
-          secondaryColor={secondaryColor}
-          isPlaying={isPlaying && !isInlineVideoActive}
-          mode={backdropMode}
-        />
+        {isInlineVideoActive ? (
+          /* Mientras el video está activo, sustituimos el canvas WebGL Kawarp por un gradiente estático ligero (0 competencia GPU) */
+          <div
+            className="absolute inset-0 transition-[background] duration-700"
+            style={{
+              background: `radial-gradient(ellipse 70% 60% at 32% 45%, ${activeColor}28 0%, ${secondaryColor}18 46%, #04060d 92%)`,
+            }}
+          />
+        ) : (
+          <CoverFlowKawarpBackdrop
+            coverUrl={coverUrl}
+            coverKey={coverKey}
+            primaryColor={activeColor}
+            secondaryColor={secondaryColor}
+            isPlaying={isPlaying}
+            mode={backdropMode}
+          />
+        )}
         <div
           className="absolute inset-0"
           style={{

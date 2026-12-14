@@ -72,6 +72,11 @@ export interface AuraDesktopApi {
       coverUrl?: string;
       currentTime?: number;
       duration?: number;
+      primaryColor?: string;
+      secondaryColor?: string;
+      accentColor?: string;
+      glowColor?: string;
+      activeLyric?: string;
     }) => void;
   };
   localLibrary: {

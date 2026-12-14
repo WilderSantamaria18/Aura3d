@@ -160,7 +160,7 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'open-help',
     category: 'Navegación',
-    keys: ['?', 'H'],
+    keys: ['?'],
     description: 'Mostrar Ayuda y Atajos de Teclado',
     action: 'OPEN_HELP',
     context: 'global',
@@ -213,6 +213,14 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keys: ['T'],
     description: 'Modo Teatro Panorámico Ambilight',
     action: 'TOGGLE_THEATER',
+    context: 'global',
+  },
+  {
+    id: 'toggle-ui-hidden',
+    category: 'Visualizadores',
+    keys: ['H'],
+    description: 'Ocultar / Mostrar toda la interfaz (Visualizador limpio)',
+    action: 'TOGGLE_UI_HIDDEN',
     context: 'global',
   },
   {

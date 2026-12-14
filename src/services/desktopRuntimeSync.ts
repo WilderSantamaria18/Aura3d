@@ -8,6 +8,8 @@ import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 import { usePlayerStore } from '../stores/playerStore';
 import { youtubeAuthService } from './youtubeAuthService';
 import { miniIslandService } from './miniIslandService';
+import { getActiveLyric, subscribeActiveLyric } from './lyrics/lyricsSyncBus';
+import { getLatestChameleonColors, subscribeChameleonColors } from '../hooks/useChameleonPalette';
 
 let installed = false;
 
@@ -26,10 +28,12 @@ export function installDesktopRuntimeSync(): void {
     window.dispatchEvent(new CustomEvent('aura:desktop-media-command', { detail: cmd }));
   });
 
-  // 2. Reportar cambios de pista, play/pause y progreso hacia Tray, Taskbar, Minibarra superior y Discord RPC
+  // 2. Reportar cambios de pista, play/pause, paleta cromática de portada, verso activo y progreso
+  // hacia Tray, Taskbar, Isla Dinámica Electron y Discord RPC
   let lastProgressPushAt = 0;
   const pushState = () => {
     const st = usePlayerStore.getState();
+    const colors = getLatestChameleonColors();
     lastProgressPushAt = Date.now();
     api.media.updatePlaybackState({
       isPlaying: st.isPlaying,
@@ -39,15 +43,29 @@ export function installDesktopRuntimeSync(): void {
       coverUrl: st.currentTrack?.coverUrl,
       currentTime: st.currentTime,
       duration: st.duration,
+      primaryColor: colors.primary,
+      secondaryColor: colors.secondary,
+      accentColor: colors.accent,
+      glowColor: colors.glow,
+      activeLyric: getActiveLyric(),
     });
   };
   pushState();
+
+  subscribeChameleonColors(() => {
+    pushState();
+  });
+
+  subscribeActiveLyric(() => {
+    pushState();
+  });
 
   usePlayerStore.subscribe((state, prev) => {
     const metaChanged =
       state.isPlaying !== prev.isPlaying ||
       state.currentTrack?.id !== prev.currentTrack?.id ||
       state.currentTrack?.title !== prev.currentTrack?.title ||
+      state.currentTrack?.coverUrl !== prev.currentTrack?.coverUrl ||
       state.duration !== prev.duration;
     if (metaChanged) {
       pushState();

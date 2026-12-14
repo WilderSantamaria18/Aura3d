@@ -76,8 +76,8 @@ export const fetchRelatedTracks = async (
           duration: r.duration || 0,
           sourceType: 'youtube' as const,
           youtubeId: r.id,
-          isIframePlayback: isVercel,
-          url: isVercel ? undefined : `/api/youtube/stream?v=${r.id}`,
+          isIframePlayback: true,
+          url: undefined,
           coverUrl: upgradeCoverUrl(r.thumbnail || `https://i.ytimg.com/vi/${r.id}/sddefault.jpg`),
           addedAt: Date.now(),
         });

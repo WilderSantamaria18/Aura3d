@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useSpotifyPlayer, isSpotifyQueueDetached } from '../../hooks/useSpotifyPlayer';
 import { getTrackCanonicalKey, isSameTrack, isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useLyrics } from '../../hooks/useLyrics';
 import { RADIO_STATIONS } from '../../config/radioStations';
@@ -39,15 +39,16 @@ const StudioCoverFlowContent: React.FC = () => {
   const isCoverFlowOpen = true;
   const setCoverFlowOpen = useAestheticStore((s) => s.setCoverFlowOpen);
 
-  const { queue, favorites, currentTrack, isPlaying, isSpotifyConnected, currentTime, duration } = usePlayerStore(
+  const { queue, favorites, currentTrack, isPlaying, isSpotifyConnected, duration, activeMusicPlatform, isSpotifyYouTubeFallback } = usePlayerStore(
     useShallow((s) => ({
       queue: s.queue,
       favorites: s.favorites,
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
       isSpotifyConnected: s.isSpotifyConnected,
-      currentTime: s.currentTime,
       duration: s.duration,
+      activeMusicPlatform: s.activeMusicPlatform,
+      isSpotifyYouTubeFallback: s.isSpotifyYouTubeFallback,
     }))
   );
 
@@ -96,7 +97,9 @@ const StudioCoverFlowContent: React.FC = () => {
     if (!isSpotifyConnected || refreshedOnOpenRef.current) return;
     refreshedOnOpenRef.current = true;
     void refreshSpotifyPlaylists();
-    void refreshSpotifyQueue();
+    if (!isSpotifyQueueDetached()) {
+      void refreshSpotifyQueue();
+    }
   }, [isCoverFlowOpen, isSpotifyConnected, refreshSpotifyPlaylists, refreshSpotifyQueue]);
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
@@ -402,7 +405,6 @@ const StudioCoverFlowContent: React.FC = () => {
       items={items}
       activeId={currentTrack ? getTrackCanonicalKey(currentTrack) : undefined}
       isPlaying={isPlaying}
-      currentTime={currentTime}
       duration={duration}
       onSeekTime={handleSeek}
       onSkipNext={handleSkipNext}
@@ -410,6 +412,8 @@ const StudioCoverFlowContent: React.FC = () => {
       sourceInfo={{
         isSpotifyActive: spotifyActive,
         isSpotifyConnected,
+        activeMusicPlatform,
+        isSpotifyYouTubeFallback: Boolean(isSpotifyYouTubeFallback && currentTrack?.sourceType === 'spotify'),
         onConnectSpotify: connectSpotify,
         playlists: spotifyPlaylists,
         activePlaylistId: selectedPlaylistId,

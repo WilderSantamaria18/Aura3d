@@ -15,6 +15,7 @@ import { parseEnhancedLRC, plainTextToLines } from '../services/lyrics/lyricsPar
 import { usePlayerStore } from '../stores/playerStore';
 import { resolveBackendBaseUrl } from '../services/desktopBridge';
 import { findActiveLine, getLyricTime } from './useLyricSync';
+import { publishActiveLyric, subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { isAbort } from '../utils/isAbort';
 
 const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'none', isWordSynced: false };
@@ -65,7 +66,30 @@ export const useLyrics = (): UseLyricsResult => {
   const [preferredProvider, setPreferredProvider] = useState<LyricsProviderPreference>('auto');
   const [reloadToken, setReloadToken] = useState(0);
   const [customSyncVersion, setCustomSyncVersion] = useState(0);
+  const [activeLineIndex, setActiveLineIndex] = useState(-1);
   const requestIdRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+
+  // Reseteo síncrono inmediato cuando cualquier backend anuncia cambio de pista
+  // (ej. `player_state_changed` de Spotify SDK o `playTrack` antes del `await`).
+  useEffect(() => {
+    return subscribeLyricsReset(() => {
+      requestIdRef.current += 1;
+      if (activeAbortRef.current) {
+        try {
+          activeAbortRef.current.abort();
+        } catch {
+          /* ignorar */
+        }
+        activeAbortRef.current = null;
+      }
+      setLyricsData(EMPTY_LYRICS);
+      setActiveLineIndex(-1);
+      setStatus('idle');
+      setStatusMessage(null);
+      setLyricsSource(null);
+    });
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -171,12 +195,24 @@ export const useLyrics = (): UseLyricsResult => {
     }
 
     const controller = new AbortController();
+    activeAbortRef.current = controller;
+    const expectedTrackId = currentTrack.id;
+    const expectedSpotifyUri = currentTrack.spotifyUri;
     const requestId = ++requestIdRef.current;
-    const isStale = () => controller.signal.aborted || requestId !== requestIdRef.current;
+    const isStale = () => {
+      if (controller.signal.aborted || requestId !== requestIdRef.current) return true;
+      const latestTrack = usePlayerStore.getState().currentTrack;
+      if (!latestTrack) return true;
+      if (latestTrack.id !== expectedTrackId && (!expectedSpotifyUri || latestTrack.spotifyUri !== expectedSpotifyUri)) {
+        return true;
+      }
+      return false;
+    };
 
     // Limpiar inmediatamente las letras de la canción anterior para evitar que se mezclen
     // o bloqueen el cambio de layout cuando la nueva pista aún carga o no tiene letra.
     setLyricsData(EMPTY_LYRICS);
+    setActiveLineIndex(-1);
     setLyricsSource(null);
     setStatus('loading');
     setStatusMessage(null);
@@ -308,6 +344,9 @@ export const useLyrics = (): UseLyricsResult => {
 
     return () => {
       controller.abort();
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
     };
   }, [lookupKey, reloadToken, customSyncVersion, preferredProvider]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
 
@@ -371,7 +410,6 @@ export const useLyrics = (): UseLyricsResult => {
   }, []);
 
   // Línea activa: sólo se recalcula unas pocas veces por segundo y sólo si hay letra.
-  const [activeLineIndex, setActiveLineIndex] = useState(-1);
   useEffect(() => {
     const lines = lyricsData.lines;
     if (!lines || lines.length === 0) {
@@ -397,6 +435,11 @@ export const useLyrics = (): UseLyricsResult => {
     }
     return null;
   }, [activeLineIndex, lyricsData.lines]);
+
+  // Publicar verso activo en bus ligero para la Isla Dinámica de Electron (sin re-renders extra)
+  useEffect(() => {
+    publishActiveLyric(activeLine?.text ?? '');
+  }, [activeLine?.text]);
 
   const loadLrcFile = useCallback((file: File) => {
     const reader = new FileReader();

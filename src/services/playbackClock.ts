@@ -1,73 +1,87 @@
 /**
- * Reloj de reproducción interpolado.
+ * PositionClock — Reloj de posición centralizado con ancla de tiempo y extrapolación acotada.
  *
- * Los reproductores entregan el tiempo a saltos (audio local ≈ 4 Hz, YouTube cada
- * 100–300 ms). Para animar letras a 60 fps hace falta un reloj continuo: se avanza con
- * performance.now() entre muestras y, cuando llega una nueva, se corrige el error de
- * forma suave (sin saltos hacia atrás). No usa React ni el store: leerlo es gratis.
+ * - `sync(posMs, playing, rate = 1)` guarda `{ pos, at: performance.now(), playing, rate }`.
+ * - `now()` devuelve `playing ? pos + Math.min((performance.now() - at) * rate, 350) : pos`.
+ *
+ * La extrapolación acotada a 350 ms garantiza animación fluida a 60 fps entre muestras
+ * (audio local, YouTube IFrame, Spotify Web Playback SDK cada 250 ms) sin deslizarse ni
+ * adelantarse cuando hay buffering o cambio de pista.
  */
-import { usePlayerStore } from '../stores/playerStore';
 
-interface ClockState {
-  t0: number; // tiempo de reproducción en `stamp`
-  stamp: number; // performance.now() de la última muestra
-  corr: number; // error pendiente de corregir (s)
+export const MAX_EXTRAPOLATION_MS = 350;
+
+export interface PositionAnchor {
+  pos: number; // milisegundos
+  at: number; // performance.now() en ms
   playing: boolean;
-  directUntil: number; // mientras > now, se ignoran las muestras lentas del store
+  rate: number;
 }
 
-const clock: ClockState = { t0: 0, stamp: 0, corr: 0, playing: false, directUntil: 0 };
+export class PositionClock {
+  private anchor: PositionAnchor = {
+    pos: 0,
+    at: 0,
+    playing: false,
+    rate: 1,
+  };
 
-const CORRECTION_S = 0.2; // en cuánto tiempo se absorbe el error de una muestra
-const MAX_EXTRAPOLATE_S = 5; // Spotify se sondea cada ~1.8 s: se sigue avanzando entre muestras sin congelar la letra
+  /** Sincroniza el reloj con una posición confirmada en milisegundos. */
+  sync(posMs: number, playing: boolean, rate = 1, nowMs: number = performance.now()): void {
+    const safePos = Number.isFinite(posMs) ? Math.max(0, posMs) : 0;
+    const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+    this.anchor = {
+      pos: safePos,
+      at: nowMs,
+      playing: Boolean(playing),
+      rate: safeRate,
+    };
+  }
 
-export function getPlaybackTime(now: number = performance.now()): number {
-  const dt = Math.max(0, (now - clock.stamp) / 1000);
-  const correction = clock.corr * Math.min(1, dt / CORRECTION_S);
-  if (!clock.playing) return Math.max(0, clock.t0 + correction);
-  return Math.max(0, clock.t0 + Math.min(dt, MAX_EXTRAPOLATE_S) + correction);
+  /** Sincroniza el reloj usando segundos. */
+  syncSeconds(posSec: number, playing: boolean, rate = 1, nowMs: number = performance.now()): void {
+    this.sync((Number.isFinite(posSec) ? Math.max(0, posSec) : 0) * 1000, playing, rate, nowMs);
+  }
+
+  /** Reinicia el reloj inmediatamente al cambiar de pista o hacer reset duro. */
+  reset(posMs = 0, playing = false, nowMs: number = performance.now()): void {
+    this.sync(posMs, playing, 1, nowMs);
+  }
+
+  /** Posición actual en milisegundos con extrapolación estrictamente acotada a 350 ms. */
+  now(nowMs: number = performance.now()): number {
+    const { pos, at, playing, rate } = this.anchor;
+    if (!playing) return Math.max(0, pos);
+    const elapsed = Math.max(0, nowMs - at);
+    return Math.max(0, pos + Math.min(elapsed * rate, MAX_EXTRAPOLATION_MS));
+  }
+
+  /** Posición actual en segundos. */
+  nowSeconds(nowMs: number = performance.now()): number {
+    return this.now(nowMs) / 1000;
+  }
+
+  /** Instantánea de solo lectura del ancla actual (útil para diagnóstico y tests). */
+  getAnchor(): Readonly<PositionAnchor> {
+    return this.anchor;
+  }
+}
+
+export const positionClock = new PositionClock();
+
+/** Tiempo de reproducción actual en segundos leído del PositionClock único. */
+export function getPlaybackTime(nowMs: number = performance.now()): number {
+  return positionClock.nowSeconds(nowMs);
 }
 
 /**
- * Alimenta el reloj con una muestra real.
- * `direct` = la muestra viene de una fuente rápida (p. ej. el sondeo de YouTube a 100 ms);
- * durante un momento se descartan las muestras del store, que llegan más tarde.
+ * Alimenta el PositionClock con una muestra en segundos (compatible con los llamadores existentes).
  */
-export function feedPlaybackClock(sample: number, playing: boolean, direct = false): void {
-  const now = performance.now();
-  if (!direct && now < clock.directUntil) {
-    // Solo se acepta un cambio de estado (play/pausa), no el tiempo
-    if (playing !== clock.playing) {
-      clock.t0 = getPlaybackTime(now);
-      clock.corr = 0;
-      clock.stamp = now;
-      clock.playing = playing;
-    }
-    return;
-  }
-  const predicted = getPlaybackTime(now);
-  const err = sample - predicted;
-  if (!playing || !clock.playing || Math.abs(err) > 0.4) {
-    // pausa, arranque o salto (seek): se toma la muestra tal cual
-    clock.t0 = sample;
-    clock.corr = 0;
-  } else {
-    // continuidad: se parte de lo predicho y se absorbe el error poco a poco
-    clock.t0 = predicted;
-    clock.corr = err;
-  }
-  clock.stamp = now;
-  clock.playing = playing;
-  if (direct) clock.directUntil = now + 600;
+export function feedPlaybackClock(
+  sampleSec: number,
+  playing: boolean,
+  _direct = false,
+  rate = 1
+): void {
+  positionClock.syncSeconds(sampleSec, playing, rate);
 }
-
-// El store alimenta el reloj para todas las fuentes (audio local, Spotify…)
-let lastTime = Number.NaN;
-let lastPlaying = false;
-usePlayerStore.subscribe((s) => {
-  if (s.currentTime !== lastTime || s.isPlaying !== lastPlaying) {
-    lastTime = s.currentTime;
-    lastPlaying = s.isPlaying;
-    feedPlaybackClock(s.currentTime, s.isPlaying, false);
-  }
-});

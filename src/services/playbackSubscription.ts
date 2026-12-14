@@ -12,6 +12,7 @@ import { activeBlobUrl as activeBlobUrlRef } from './playbackBlob';
 import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
 import { sleepTimerService } from './sleepTimerService';
+import { playbackController } from './playback/playbackController';
 import { installDesktopRuntimeSync } from './desktopRuntimeSync';
 import { youtubeAuthService } from './youtubeAuthService';
 import { resolveBackendBaseUrl } from './desktopBridge';
@@ -41,7 +42,9 @@ export function ensureGlobalEngineSubscription() {
   window.setInterval(() => {
     if (usePlayerStore.getState().isMicActive || audioEngine.isSystemCaptureActive()) {
       const s = usePlayerStore.getState();
-      s.setCurrentTime(s.currentTime + 1);
+      const nextTime = s.currentTime + 1;
+      feedPlaybackClock(nextTime, true, true);
+      s.setCurrentTime(nextTime);
     }
   }, 1000);
 
@@ -74,9 +77,12 @@ export function ensureGlobalEngineSubscription() {
     // 0. Sleep Timer "Al final de esta canción": detiene limpiamente sin crossfade ni salto
     if (sleepTimerService.consumeEndOfTrack()) return;
 
-    // 0.5. Si la pista que terminó es de Spotify reproduciéndose in-app, delegar al controlador Spotify local
+    // 0.5. Si la pista que terminó es de Spotify reproduciéndose in-app, reportar al PlaybackController único
     if (state.activeMusicPlatform === 'spotify') {
-      window.dispatchEvent(new CustomEvent('aura:spotify-local-ended'));
+      playbackController.reportEvent('youtube-stream', {
+        type: 'ended',
+        trackId: state.currentTrack?.id,
+      });
       return;
     }
 
@@ -159,7 +165,7 @@ export function ensureGlobalEngineSubscription() {
       }
 
       try {
-        // Reproducción autónoma de pistas Spotify dentro de Aura3D sin abrir la app de Spotify
+        // Reproducción autónoma de pistas Spotify dentro de Aura3D vía YouTube IFrame (sin Format error)
         if (next.sourceType === 'spotify' && !next.url) {
           usePlayerStore.setState({
             currentTrack: next,
@@ -172,21 +178,21 @@ export function ensureGlobalEngineSubscription() {
             artist: next.artist,
           });
           if (resolved?.videoId) {
-            const directUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(resolved.videoId)}`;
-            await startWithTimeout(() => audioEngine.loadTrack(directUrl, true), STREAM_START_TIMEOUT_MS, () =>
-              audioEngine.releaseSources()
-            );
+            audioEngine.releaseSources();
+            audioEngine.setIframeMode(true);
             const enriched: typeof next = {
               ...next,
-              url: directUrl,
-              isIframePlayback: false,
-              duration: audioEngine.getDuration() || next.duration || 0,
+              youtubeId: resolved.videoId,
+              url: undefined,
+              isIframePlayback: true,
+              duration: next.duration || 210,
             };
             usePlayerStore.setState((s) => ({
               currentTrack: enriched,
               isPlaying: true,
               currentTime: 0,
               duration: enriched.duration,
+              isSpotifyYouTubeFallback: true,
               playbackStatus: 'playing',
               playbackMessage: `Reproduciendo: ${enriched.title}`,
               queue: s.queue.map((q) => (q.id === enriched.id ? enriched : q)),
@@ -195,17 +201,17 @@ export function ensureGlobalEngineSubscription() {
           }
         }
 
-        if (next.isIframePlayback || (!next.url && next.youtubeId)) {
-          next.isIframePlayback = true;
+        if (next.isIframePlayback || next.youtubeId || next.sourceType === 'youtube') {
+          audioEngine.releaseSources();
+          const iframeTrack = { ...next, isIframePlayback: true, url: undefined };
           usePlayerStore.setState({
-            currentTrack: next,
+            currentTrack: iframeTrack,
             isPlaying: true,
             currentTime: 0,
-            duration: next.duration || 180,
+            duration: iframeTrack.duration || 180,
           });
         } else {
-          const streamUrl =
-            next.url || (next.youtubeId ? `/api/youtube/stream?v=${next.youtubeId}` : '');
+          const streamUrl = next.url || '';
           if (streamUrl) {
             try {
               await startWithTimeout(() => audioEngine.loadTrack(streamUrl, true), STREAM_START_TIMEOUT_MS, () =>

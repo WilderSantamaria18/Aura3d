@@ -19,6 +19,7 @@ import {
   Layers,
   AlignCenter,
   ScanLine,
+  EyeOff,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -279,8 +280,20 @@ export const UniversalCommandPalette: React.FC = () => {
       action: () => useAestheticStore.getState().toggleCoverFlow(),
     },
     {
+      id: 'aesthetic_hide_ui',
+      title: 'Ocultar / Mostrar toda la interfaz (Visualizador limpio)',
+      category: 'Visualizadores',
+      icon: EyeOff,
+      shortcut: 'H',
+      badge: usePlayerStore.getState().blobSettings?.isUiHidden ? 'Oculta' : undefined,
+      action: () => {
+        const st = usePlayerStore.getState();
+        st.updateBlobSettings({ isUiHidden: !st.blobSettings?.isUiHidden });
+      },
+    },
+    {
       id: 'aesthetic_edgelight',
-      title: 'Cambiar Modo Edge Lighting 25 Nodos (Perímetro / Órbita / Pulso / Off)',
+      title: 'Cambiar Modo Ambilight 360 (Perímetro / Órbita / Pulso / Off)',
       category: 'Visualizadores',
       icon: ScanLine,
       badge: useAestheticStore.getState().edgeLightMode.toUpperCase(),

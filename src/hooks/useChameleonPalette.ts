@@ -20,6 +20,57 @@ const DEFAULT_PALETTE: ChameleonPalette = {
 
 const TRANSITION_DURATION_MS = 1200;
 
+export interface ChameleonThemeColors {
+  primary: string;
+  secondary: string;
+  accent: string;
+  glow: string;
+}
+
+let latestChameleonColors: ChameleonThemeColors = {
+  primary: DEFAULT_PALETTE.primary,
+  secondary: DEFAULT_PALETTE.secondary,
+  accent: DEFAULT_PALETTE.accent,
+  glow: DEFAULT_PALETTE.glow,
+};
+
+const paletteColorListeners = new Set<(colors: ChameleonThemeColors) => void>();
+
+function notifyChameleonColors(pal: ChameleonPalette): void {
+  if (
+    latestChameleonColors.primary === pal.primary &&
+    latestChameleonColors.secondary === pal.secondary &&
+    latestChameleonColors.accent === pal.accent &&
+    latestChameleonColors.glow === pal.glow
+  ) {
+    return;
+  }
+  latestChameleonColors = {
+    primary: pal.primary,
+    secondary: pal.secondary,
+    accent: pal.accent,
+    glow: pal.glow,
+  };
+  paletteColorListeners.forEach((fn) => {
+    try {
+      fn(latestChameleonColors);
+    } catch {
+      /* ignorar */
+    }
+  });
+}
+
+export function getLatestChameleonColors(): ChameleonThemeColors {
+  return latestChameleonColors;
+}
+
+export function subscribeChameleonColors(fn: (colors: ChameleonThemeColors) => void): () => void {
+  paletteColorListeners.add(fn);
+  return () => {
+    paletteColorListeners.delete(fn);
+  };
+}
+
 function hexToRgbTriplet(hex: string, fallback: [number, number, number]): [number, number, number] {
   const clean = (hex || '').replace('#', '').trim();
   if (clean.length === 3) {
@@ -86,6 +137,9 @@ export const useChameleonPalette = () => {
     extractChameleonPalette(currentTrack?.coverUrl, fallbackPrimary, fallbackSecondary).then(
       (targetPalette) => {
         if (isCancelled) return;
+
+        // Notificar la paleta destino inmediatamente para consumidores de sistema (p. ej. Isla Dinámica Electron)
+        notifyChameleonColors(targetPalette);
 
         // On first mount or identical colors, apply immediately without animation
         if (

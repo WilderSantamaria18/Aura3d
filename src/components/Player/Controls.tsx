@@ -44,6 +44,10 @@ export const Controls: React.FC = React.memo(() => {
     isLucid,
     lucidPrimary,
     isSpotifyConnected,
+    isSpotifyYouTubeFallback,
+    spotifyConnectMode,
+    spotifyActiveDeviceName,
+    spotifyFallbackReason,
     isMiniPlayerOpen,
     toggleMiniPlayer,
     setSidebarOpen,
@@ -64,6 +68,10 @@ export const Controls: React.FC = React.memo(() => {
       isLucid: s.isLucid,
       lucidPrimary: s.lucidTheme.primary,
       isSpotifyConnected: s.isSpotifyConnected,
+      isSpotifyYouTubeFallback: s.isSpotifyYouTubeFallback,
+      spotifyConnectMode: s.spotifyConnectMode,
+      spotifyActiveDeviceName: s.spotifyActiveDeviceName,
+      spotifyFallbackReason: s.spotifyFallbackReason,
       isMiniPlayerOpen: s.isMiniPlayerOpen,
       toggleMiniPlayer: s.toggleMiniPlayer,
       setSidebarOpen: s.setSidebarOpen,
@@ -83,6 +91,7 @@ export const Controls: React.FC = React.memo(() => {
   } = useAudioPlayerActions();
   const {
     isSpotifyPremium,
+    transferToAuraStudio,
     togglePlayPause: spotifyTogglePlayPause,
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
@@ -327,6 +336,41 @@ export const Controls: React.FC = React.memo(() => {
                     {currentTrack.artist}
                   </button>
                 )}
+                {(isSpotifyYouTubeFallback || spotifyConnectMode === 'youtube-fallback') &&
+                  currentTrack?.sourceType === 'spotify' && (
+                    <span
+                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-amber-300/25 bg-amber-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-amber-100/90"
+                      title={
+                        spotifyFallbackReason
+                          ? `Modo YouTube / Sin Spotify Connect (${spotifyFallbackReason})`
+                          : 'Modo YouTube / Sin Spotify Connect'
+                      }
+                    >
+                      Modo YouTube · Sin Spotify Connect
+                    </span>
+                  )}
+                {!isSpotifyYouTubeFallback &&
+                  spotifyConnectMode === 'remote' &&
+                  currentTrack?.sourceType === 'spotify' && (
+                    <button
+                      type="button"
+                      onClick={() => void transferToAuraStudio()}
+                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-white/[0.16] bg-white/[0.07] hover:bg-white/[0.14] text-[9px] font-mono font-semibold tracking-wide text-white/85 cursor-pointer transition-colors"
+                      title={`Reproduciendo en ${spotifyActiveDeviceName || 'otro dispositivo'}. Pulsa para transferir a Aura Studio.`}
+                    >
+                      Remoto · {spotifyActiveDeviceName || 'Spotify'}
+                    </button>
+                  )}
+                {!isSpotifyYouTubeFallback &&
+                  spotifyConnectMode === 'sdk' &&
+                  currentTrack?.sourceType === 'spotify' && (
+                    <span
+                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-emerald-100/90"
+                      title="Escuchando nativamente en Aura Studio (Spotify Connect)"
+                    >
+                      Aura Studio
+                    </span>
+                  )}
                 {qualityBadge && (
                   <span
                     className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75"

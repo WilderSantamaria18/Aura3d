@@ -451,14 +451,36 @@ export const PlaylistSidebar: React.FC = () => {
     }
   };
 
-  // Tab Definitions — Biblioteca limpia: Cola · Favoritos · Listas locales · Radio (Álbumes/Playlists Spotify y DJ viven en sus propios apartados)
+  // Tab Definitions — estrictamente contextuales según la plataforma activa
   const activeQueueCount = showSpotifyQueue ? liveSpotifyTracks.length : youtubeQueue.length;
-  const tabs: TabItem<SidebarTab>[] = [
-    { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
-    { id: 'history', label: 'Recientes', count: historyEntries.length, icon: <Clock className="w-3 h-3" /> },
-    { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
-    { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
-  ];
+  const spotifyHistoryCount = useMemo(
+    () => historyEntries.filter((e) => e.track.sourceType === 'spotify').length,
+    [historyEntries]
+  );
+  const spotifyFavoritesCount = useMemo(
+    () => favorites.filter((f) => f.sourceType === 'spotify').length,
+    [favorites]
+  );
+  const tabs: TabItem<SidebarTab>[] = showSpotifyQueue
+    ? [
+        { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
+        { id: 'history', label: 'Recientes', count: spotifyHistoryCount, icon: <Clock className="w-3 h-3" /> },
+        { id: 'favorites', label: 'Favoritos', count: spotifyFavoritesCount, icon: <Heart className="w-3 h-3" /> },
+      ]
+    : [
+        { id: 'queue', label: 'Cola', count: activeQueueCount, icon: <Music className="w-3 h-3" /> },
+        { id: 'history', label: 'Recientes', count: historyEntries.length, icon: <Clock className="w-3 h-3" /> },
+        { id: 'favorites', label: 'Favoritos', count: favorites.length, icon: <Heart className="w-3 h-3" /> },
+        { id: 'playlists', label: 'Listas', count: playlists.length, icon: <ListMusic className="w-3 h-3" /> },
+      ];
+
+  // Si el usuario cambia a Spotify estando en la pestaña "Listas locales", regresar suavemente a "Cola"
+  useEffect(() => {
+    if (showSpotifyQueue && activeTab === 'playlists') {
+      setActiveTab('queue');
+      setSelectedPlaylistId(null);
+    }
+  }, [showSpotifyQueue, activeTab]);
 
   // Search Filtering
   const filterQuery = debouncedSearch.trim().toLowerCase();
@@ -564,17 +586,17 @@ export const PlaylistSidebar: React.FC = () => {
                 setSidebarOpen(false);
               }
             }}
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
+            onDragEnter={!showSpotifyQueue ? handleDragEnter : undefined}
+            onDragLeave={!showSpotifyQueue ? handleDragLeave : undefined}
+            onDragOver={!showSpotifyQueue ? handleDragOver : undefined}
+            onDrop={!showSpotifyQueue ? handleDrop : undefined}
             role="dialog"
             aria-modal="true"
             aria-label="Biblioteca de Audio de Estudio"
             className="fixed left-4 top-[76px] bottom-4 w-[clamp(308px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-2.5 max-sm:bottom-3 max-sm:top-[68px] max-sm:w-auto"
           >
-            {/* Drag & Drop Visual Overlay Feedback (sin backdrop-blur anidado) */}
-            {isDragging && (
+            {/* Drag & Drop Visual Overlay Feedback (solo en modo YouTube / Local) */}
+            {!showSpotifyQueue && isDragging && (
               <div className="absolute inset-0 z-50 border-2 border-dashed border-white/60 flex items-center justify-center bg-black/82 pointer-events-none">
                 <div className="text-center p-6 rounded-3xl bg-white/[0.06] border border-white/20">
                   <Upload className="w-10 h-10 text-white mx-auto mb-3" />
@@ -592,12 +614,16 @@ export const PlaylistSidebar: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-aesthetic text-white text-[18px] leading-tight flex items-center gap-2">
-                    Cola de Reproducción
-                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.14] text-white/80">
+                    {showSpotifyQueue ? 'Cola de Spotify' : 'Cola de Reproducción'}
+                    <span className="text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.14] text-white/80">
                       {activeQueueCount}
                     </span>
                   </h3>
-                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">Arrastra para reordenar tus canciones</p>
+                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">
+                    {showSpotifyQueue
+                      ? 'Selección autónoma en Auralis · Sin sobrescritura remota'
+                      : 'Arrastra para reordenar tus canciones'}
+                  </p>
                 </div>
               </div>
 
@@ -730,19 +756,23 @@ export const PlaylistSidebar: React.FC = () => {
               </div>
             )}
 
-            {/* Scrollable Track Content List */}
-            <div
+            {/* Scrollable Track Content List — transición suave al alternar Spotify ↔ YouTube */}
+            <motion.div
+              key={`sidebar-platform-${activeMusicPlatform}`}
               ref={scrollContainerRef}
               id={`tabpanel-${activeTab}`}
               role="tabpanel"
               aria-labelledby={`tab-${activeTab}`}
+              initial={{ opacity: 0.45, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               onScroll={() => notifyGlassScrollActivity(140)}
               className="flex-1 overflow-y-auto liquid-glass-scrollbar px-4 py-3 space-y-2"
             >
               {/* TAB 1: QUEUE */}
               {activeTab === 'queue' && (
                 <div className="space-y-2">
-                  {offlineOnly && (
+                  {!showSpotifyQueue && offlineOnly && (
                     <div className="rounded-2xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
                       <span>Modo Solo Offline activo</span>
                       <button
@@ -908,7 +938,10 @@ export const PlaylistSidebar: React.FC = () => {
                                     .slice(idx)
                                     .map((t) => t.spotifyUri || t.id)
                                     .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-                                  void playUri(track.spotifyUri || track.id, null, orderedUris);
+                                  void playUri(track.spotifyUri || track.id, null, orderedUris, {
+                                    track,
+                                    queueTracks: spotifySearchResults.slice(idx),
+                                  });
                                 }}
                                 onToggleFavorite={toggleFavorite}
                               />
@@ -1008,7 +1041,8 @@ export const PlaylistSidebar: React.FC = () => {
                                   void playUri(
                                     track.spotifyUri || track.id,
                                     spotifyContextUri,
-                                    orderedUris
+                                    orderedUris,
+                                    { track, queueTracks: filteredQueue }
                                   );
                                 } else {
                                   void playTrack(track);
@@ -1369,7 +1403,7 @@ export const PlaylistSidebar: React.FC = () => {
                   </div>
                 );
               })()}
-            </div>
+            </motion.div>
 
             {/* Studio Telemetry Footer + Radio Infinita toggle (solo YouTube) */}
             <div className="px-4 py-3 border-t border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2 font-mono tabular-nums text-[11px] text-white/55">

@@ -284,11 +284,16 @@ export const MiniPlayer: React.FC = () => {
     pushRecentSearch(searchQuery || track.title);
     setLoadingTrackId(track.id);
     try {
+      // Exclusión mutua inmediata antes de iniciar nueva pista desde el buscador
+      usePlayerStore.getState().stopAllExcept('spotify-sdk');
       const orderedUris = spotifyResults
         .slice(idx)
         .map((t) => t.spotifyUri || t.id)
         .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-      const ok = await playUri(uri, null, orderedUris);
+      const ok = await playUri(uri, null, orderedUris, {
+        track,
+        queueTracks: spotifyResults.slice(idx),
+      });
       if (ok) {
         setMiniPlayerOpen(false);
       }
@@ -370,6 +375,24 @@ export const MiniPlayer: React.FC = () => {
     pushRecentSearch(searchQuery || item.title);
     setLoadingTrackId(item.id);
     try {
+      // Buscador contextual: si estamos en el entorno de Spotify, reproducir dentro de Spotify
+      // sin mezclar ni cambiar a la cola de YouTube.
+      if (primarySearchPlatform === 'spotify' && isSpotifyConnected) {
+        const matches = await searchSpotifyTracks(`${item.title} ${item.artist}`, 5);
+        if (matches.length > 0) {
+          const top = matches[0];
+          const uri = top.spotifyUri || top.id;
+          const orderedUris = matches
+            .map((t) => t.spotifyUri || t.id)
+            .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+          const ok = await playUri(uri, null, orderedUris, { track: top, queueTracks: matches });
+          if (ok) {
+            setMiniPlayerOpen(false);
+          }
+          return;
+        }
+      }
+
       if (item.youtubeId) {
         const track = await loadYouTubeTrack(item.youtubeId, {
           title: item.title,

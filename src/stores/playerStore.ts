@@ -20,8 +20,15 @@ import {
 import { camelotWheelService } from '../services/camelotWheelService';
 import { offlineAudioCache } from '../services/offlineAudioCache';
 import { buildSessionSnapshotFromState, sessionRestoreService } from '../services/sessionRestoreService';
+import { positionClock } from '../services/playbackClock';
 
-import type { PlayerState, DjCrossfadeCurve, MusicPlatform, PlatformSession } from './playerStore.types';
+import type {
+  PlayerState,
+  DjCrossfadeCurve,
+  MusicPlatform,
+  ActivePlaybackSource,
+  PlatformSession,
+} from './playerStore.types';
 import { DEFAULT_KAWARP_SETTINGS, DEFAULT_LENIS_SETTINGS } from './playerStore.types';
 
 // Se reexportan desde aquí: el resto de la app ya importa estos nombres de playerStore
@@ -37,6 +44,13 @@ const isSpotifyTrack = (track?: Track | null): boolean => track?.sourceType === 
 
 const getPlatformForTrack = (track?: Track | null): MusicPlatform =>
   isSpotifyTrack(track) ? 'spotify' : 'youtube';
+
+const getSourceForTrack = (track?: Track | null): ActivePlaybackSource => {
+  if (!track) return 'youtube';
+  if (track.sourceType === 'spotify') return 'spotify';
+  if (track.sourceType === 'local' || track.file) return 'local';
+  return 'youtube';
+};
 
 const filterQueueForPlatform = (tracks: Track[], platform: MusicPlatform): Track[] =>
   tracks.filter((t) => (platform === 'spotify' ? isSpotifyTrack(t) : !isSpotifyTrack(t)));
@@ -136,6 +150,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentPaletteIndex: 0,
 
   activeMusicPlatform: 'youtube' as MusicPlatform,
+  activeSource: 'youtube' as ActivePlaybackSource,
   youtubeSession: {
     queue: initialYoutubeQueue,
     queueIndex: initialYoutubeIndex,
@@ -155,6 +170,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isPlaying: false,
   playbackStatus: 'idle',
   playbackMessage: null,
+  activePlaybackBackend: null,
+  isSpotifyYouTubeFallback: false,
+  playbackGen: 0,
+  spotifyConnectMode: 'idle',
+  spotifyActiveDeviceId: null,
+  spotifyActiveDeviceName: null,
+  spotifyFallbackReason: null,
   currentTime: 0,
   duration: 0,
   volume: StorageService.getVolume(),
@@ -855,9 +877,71 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setAudioUnlocked: (unlocked) => set({ isAudioUnlocked: unlocked }),
 
+  nextPlaybackGen: () => {
+    const next = get().playbackGen + 1;
+    set({ playbackGen: next });
+    return next;
+  },
+
+  isPlaybackGenCurrent: (gen) => get().playbackGen === gen,
+
+  setSpotifyConnectStatus: (patch) =>
+    set((state) => ({
+      spotifyConnectMode: patch.mode !== undefined ? patch.mode : state.spotifyConnectMode,
+      spotifyActiveDeviceId: patch.deviceId !== undefined ? patch.deviceId : state.spotifyActiveDeviceId,
+      spotifyActiveDeviceName:
+        patch.deviceName !== undefined ? patch.deviceName : state.spotifyActiveDeviceName,
+      spotifyFallbackReason:
+        patch.fallbackReason !== undefined ? patch.fallbackReason : state.spotifyFallbackReason,
+    })),
+
+  /**
+   * Exclusión mutua estricta: detiene y limpia de forma síncrona TODOS los motores de audio
+   * distintos de `activeBackendId` (`youtube-iframe`, `youtube-stream`, `spotify-sdk`, `local`)
+   * antes de cargar o iniciar una pista nueva para eliminar cualquier superposición de audio.
+   */
+  stopAllExcept: (activeBackendId) => {
+    // 1. Detener YouTube IFrame si no es el backend activo
+    if (activeBackendId !== 'youtube-iframe' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
+    }
+
+    // 2. Detener y liberar Web Audio / <audio> local / youtube-stream si no son el backend activo
+    if (activeBackendId !== 'youtube-stream' && activeBackendId !== 'local') {
+      try {
+        audioEngine.releaseSources();
+        audioEngine.setIframeMode(activeBackendId === 'youtube-iframe');
+      } catch {
+        /* ignorar en entornos sin audio */
+      }
+    }
+
+    // 3. Detener Spotify Web Playback SDK y Spotify Connect si no es el backend activo
+    if (activeBackendId !== 'spotify-sdk' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('aura:spotify-stop'));
+    }
+
+    // 4. Desconectar suscripciones de tiempo del motor saliente en PlaybackController
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('aura:playback-detach', { detail: { keep: activeBackendId } })
+      );
+    }
+
+    if (activeBackendId === null) {
+      positionClock.syncSeconds(0, false);
+      set({ activePlaybackBackend: null, isPlaying: false });
+    }
+  },
+
   switchMusicPlatform: (platform) => {
     const state = get();
     if (state.activeMusicPlatform === platform) return;
+
+    // Invalidar cualquier carga en vuelo y detener por completo todos los motores salientes
+    const nextGen = state.playbackGen + 1;
+    set({ playbackGen: nextGen });
+    get().stopAllExcept(null);
 
     const outgoing = state.activeMusicPlatform;
     const outgoingSnap = buildSessionSnapshot(
@@ -874,21 +958,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       platform
     );
 
-    // Al cambiar hacia Spotify, pausar el motor local y el iframe de YouTube inmediatamente.
-    // (Al cambiar hacia YouTube, el observador en useSpotifyPlayer pausa Spotify de forma remota.)
-    if (platform === 'spotify') {
-      try {
-        audioEngine.pause();
-      } catch {
-        /* ignorar en entorno sin audio */
-      }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
-      }
-    }
-
     set({
       activeMusicPlatform: platform,
+      activeSource: incomingSnap.currentTrack ? getSourceForTrack(incomingSnap.currentTrack) : platform,
       youtubeSession: outgoing === 'youtube' ? outgoingSnap : incomingSnap,
       spotifySession: outgoing === 'spotify' ? outgoingSnap : incomingSnap,
       queue: incomingSnap.queue,
@@ -897,6 +969,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       isPlaying: false,
       playbackStatus: 'idle',
       playbackMessage: null,
+      activePlaybackBackend: null,
+      isSpotifyYouTubeFallback: false,
       currentTime: 0,
       duration: incomingSnap.currentTrack?.duration || 0,
       lyricsOffset: getSavedLyricsOffset(incomingSnap.currentTrack?.id),
@@ -946,6 +1020,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const snap = buildSessionSnapshot(state.queue, state.queueIndex, track, targetPlatform);
       return {
         currentTrack: track,
+        activeSource: getSourceForTrack(track),
         lyricsOffset: getSavedLyricsOffset(track.id),
         ...(targetPlatform === 'spotify'
           ? { spotifySession: snap }
