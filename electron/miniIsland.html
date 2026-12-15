@@ -850,7 +850,7 @@
     <div class="stage">
       <!-- ═══════════════ 1. ISLAND (Píldora Dinámica) ═══════════════ -->
       <section class="preset-view" data-view="island" aria-label="Isla Dinámica">
-        <div class="glass-shell island-shell drag-zone">
+        <div class="glass-shell island-shell">
           <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
             <div class="art-img" data-role="cover" aria-hidden="true"></div>
             <div class="art-fallback" aria-hidden="true">
@@ -859,11 +859,11 @@
           </div>
 
           <div class="island-meta">
-            <div class="island-title-row">
+            <div class="island-title-row drag-zone">
               <span class="state-beacon" aria-hidden="true"></span>
               <span class="island-title" data-role="title">Auralis Studio</span>
             </div>
-            <div class="island-artist" data-role="artist">Listo para reproducir</div>
+            <div class="island-artist drag-zone" data-role="artist">Listo para reproducir</div>
             <div class="island-progress-row no-drag">
               <span class="time-mono" data-role="time-current">0:00</span>
               <div class="scrub-track" data-role="scrub" title="Ir a posición">
@@ -898,7 +898,7 @@
 
       <!-- ═══════════════ 2. COMPACT (Barra de Estudio) ═══════════════ -->
       <section class="preset-view" data-view="compact" aria-label="Barra de Estudio">
-        <div class="glass-shell compact-shell drag-zone">
+        <div class="glass-shell compact-shell">
           <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
             <div class="art-img" data-role="cover" aria-hidden="true"></div>
             <div class="art-fallback" aria-hidden="true">
@@ -908,7 +908,7 @@
 
           <span class="state-beacon" aria-hidden="true"></span>
 
-          <div class="compact-line">
+          <div class="compact-line drag-zone">
             <span class="compact-title" data-role="title">Auralis Studio</span>
             <span class="compact-artist" data-role="artist">En espera</span>
           </div>
@@ -936,7 +936,7 @@
 
       <!-- ═══════════════ 3. EDITORIAL (Tarjeta con Letra Viva) ═══════════════ -->
       <section class="preset-view" data-view="editorial" aria-label="Tarjeta Editorial con Letra Viva">
-        <div class="glass-shell editorial-shell drag-zone">
+        <div class="glass-shell editorial-shell">
           <div class="editorial-top">
             <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
               <div class="art-img" data-role="cover" aria-hidden="true"></div>
@@ -947,7 +947,7 @@
 
             <div class="editorial-body">
               <div class="editorial-header">
-                <div class="editorial-track-meta">
+                <div class="editorial-track-meta drag-zone">
                   <span class="state-beacon" aria-hidden="true"></span>
                   <span class="editorial-title" data-role="title">Auralis Studio</span>
                 </div>
@@ -961,7 +961,7 @@
                 </div>
               </div>
 
-              <div class="editorial-lyric-box">
+              <div class="editorial-lyric-box drag-zone">
                 <div class="editorial-lyric is-fallback" data-role="lyric">Listo para reproducir</div>
                 <div class="editorial-sub" data-role="editorial-sub">Auralis Studio</div>
               </div>
@@ -994,7 +994,7 @@
 
       <!-- ═══════════════ 4. MINIMAL (Micro-indicador) ═══════════════ -->
       <section class="preset-view" data-view="minimal" aria-label="Micro-indicador">
-        <div class="minimal-wrap drag-zone">
+        <div class="minimal-wrap">
           <div class="minimal-halo" aria-hidden="true"></div>
           <svg class="minimal-ring" viewBox="0 0 74 74" aria-hidden="true">
             <rect class="minimal-ring-bg" x="2" y="2" width="70" height="70" rx="22" ry="22" />
@@ -1158,10 +1158,23 @@
           updateCovers(typeof state.coverUrl === 'string' ? state.coverUrl : '');
         }
 
-        // Enlazar botones y acciones táctiles
-        document.querySelectorAll('[data-cmd]').forEach((el) => {
-          el.addEventListener('click', (e) => {
+        // Enlazar botones y acciones táctiles (dispara al primer clic incluso en ventana inactiva de Windows)
+        let lastActionMs = 0;
+        const bindInstant = (el, fn) => {
+          const trigger = (e) => {
+            e.preventDefault();
             e.stopPropagation();
+            const now = Date.now();
+            if (now - lastActionMs < 160) return;
+            lastActionMs = now;
+            fn();
+          };
+          el.addEventListener('pointerdown', trigger);
+          el.addEventListener('click', trigger);
+        };
+
+        document.querySelectorAll('[data-cmd]').forEach((el) => {
+          bindInstant(el, () => {
             const cmd = el.getAttribute('data-cmd');
             if (cmd && window.auraIsland?.sendCommand) {
               window.auraIsland.sendCommand(cmd);
@@ -1170,15 +1183,13 @@
         });
 
         document.querySelectorAll('[data-action="restore"]').forEach((el) => {
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
+          bindInstant(el, () => {
             window.auraIsland?.restore?.();
           });
         });
 
         document.querySelectorAll('[data-action="dismiss"]').forEach((el) => {
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
+          bindInstant(el, () => {
             window.auraIsland?.dismiss?.();
           });
         });

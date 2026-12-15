@@ -362,7 +362,30 @@ export type BackgroundAtmosphere =
   | 'caustic_curtain'
   | 'caustic_lens_flare'
   | 'caustic_ripple_grid'
-  | 'caustic_twin_moons';
+  | 'caustic_twin_moons'
+  | 'caustic_trefoil'
+  | 'caustic_infinity'
+  | 'caustic_pearl_cluster'
+  | 'caustic_solar_corona'
+  | 'caustic_zen_stones'
+  | 'caustic_crystal_lotus'
+  | 'caustic_crescent_arch'
+  | 'caustic_teardrop'
+  | 'caustic_butterfly'
+  | 'caustic_orbital_trio'
+  | 'caustic_diamond_cut'
+  | 'caustic_coral_bloom'
+  | 'caustic_chalice'
+  | 'caustic_nebula_core'
+  | 'caustic_comet_drop'
+  | 'caustic_monolith_orb'
+  | 'caustic_mirror_twins'
+  | 'caustic_obsidian_rose'
+  | 'caustic_gravity_well'
+  | 'caustic_crown_glass'
+  | 'caustic_prism_triad'
+  | 'caustic_lagoon'
+  | 'caustic_aurora_orb';
 
 /**
  * Estilo del logo central (encuadre + filtros). Es un conjunto de parámetros, no una imagen horneada:
