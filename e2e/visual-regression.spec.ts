@@ -78,20 +78,6 @@ test.describe('Aura3D Visual Regression Test Suite', () => {
     ).toBe(false);
   });
 
-  test('Equalizer Modal Visual Test', async ({ page }) => {
-    await waitForAppReady(page);
-
-    // Trigger Equalizer modal via keyboard shortcut 'E'
-    await page.keyboard.press('KeyE');
-    const eqDialog = page.locator('[role="dialog"][aria-labelledby="eq-dialog-title"]');
-    await expect(eqDialog).toBeVisible({ timeout: 15000 });
-
-    await expect(page).toHaveScreenshot('equalizer.png', {
-      maxDiffPixelRatio: 0.05,
-      animations: 'disabled',
-    });
-  });
-
   test('Command Palette Visual Test', async ({ page }) => {
     await waitForAppReady(page);
 

@@ -26,21 +26,23 @@ test.describe('Automated WCAG 2.1 AA Accessibility Audits', () => {
     expect(accessibilityScanResults.violations).toEqual([]);
   });
 
-  test('Equalizer Modal should pass WCAG accessibility standards', async ({ page }) => {
+  test('Control Center Modal should pass WCAG accessibility standards', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('aura3d_landing_seen_v1', '1');
+      window.localStorage.setItem('aura3d_account_onboarding_v1', 'done');
+    });
     await page.goto('/');
     await expect(page.locator('#initial-splash')).toBeHidden();
-    await expect(page.locator('main.lp-content')).toBeVisible();
-    await page.waitForFunction(() => (window as Window & { __auraShortcutsReady?: boolean }).__auraShortcutsReady === true);
 
-    // Trigger EQ modal
-    await page.evaluate(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', code: 'KeyE', bubbles: true }));
-    });
-    const eqDialog = page.locator('[role="dialog"][aria-labelledby="eq-dialog-title"]');
-    await expect(eqDialog).toBeVisible({ timeout: 10000 });
+    const settingsBtn = page.locator('button[aria-label="Estilo y ajustes del estudio"]').first();
+    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
+    await settingsBtn.click();
+
+    const controlDialog = page.locator('[role="dialog"][aria-label="Estilo y ajustes del estudio"]');
+    await expect(controlDialog).toBeVisible({ timeout: 10000 });
 
     const modalScanResults = await new AxeBuilder({ page })
-      .include('[role="dialog"][aria-labelledby="eq-dialog-title"]')
+      .include('[role="dialog"][aria-label="Estilo y ajustes del estudio"]')
       .withTags(['wcag2a', 'wcag2aa'])
       .analyze();
 

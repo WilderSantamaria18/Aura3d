@@ -2,25 +2,21 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Aura3D Critical User Flows', () => {
   test.beforeEach(async ({ page }) => {
-    // Disable the Onboarding/Quickstart modal for E2E tests
+    // Entrar directo al estudio sin landing ni modales de bienvenida bloqueantes
     await page.addInitScript(() => {
       window.localStorage.setItem('aura3d_studio_onboarded_v1', 'true');
+      window.localStorage.setItem('aura3d_landing_seen_v1', '1');
+      window.localStorage.setItem('aura3d_account_onboarding_v1', 'done');
     });
     await page.goto('/');
-    // Wait for the app shell to hydrate
     await page.waitForLoadState('domcontentloaded');
-    // La landing dice «Iniciar motor» (antes «INICIAR MOTOR 3D»): se busca sin depender del texto exacto
-    const startButton = page.getByRole('button', { name: /iniciar motor/i }).first();
-    if (await startButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await startButton.click();
-      await page.waitForTimeout(700);
-    }
+    await expect(page.locator('#initial-splash')).toBeHidden({ timeout: 10000 });
   });
 
   test('Audio Controls: Toggle Play, Pause, Next, and Previous', async ({ page }) => {
     // .dock-play es el botón principal; por aria-label chocaba con «Biblioteca y lista de reproducción»
     const playButton = page.locator('button.dock-play');
-    await expect(playButton).toBeVisible();
+    await expect(playButton).toBeVisible({ timeout: 10000 });
 
     // Toggle Play
     await playButton.click();
@@ -44,34 +40,30 @@ test.describe('Aura3D Critical User Flows', () => {
     }
   });
 
-  test('Equalizer: Open modal, select preset, toggle bypass, and close', async ({ page }) => {
-    // Open EQ modal via button or keyboard shortcut
-    const eqButton = page.locator('button[aria-label="Abrir Ecualizador"], button[title="Ecualizador Avanzado"]');
-    if (await eqButton.count() > 0 && await eqButton.first().isVisible()) {
-      await eqButton.first().click();
-    } else {
-      // Trigger with keyboard shortcut 'E'
-      await page.keyboard.press('KeyE');
-    }
+  test('Control Center: Open studio settings, switch video quality, and close', async ({ page }) => {
+    const settingsBtn = page.locator('button[aria-label="Estilo y ajustes del estudio"]').first();
+    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
+    await settingsBtn.click();
 
-    // Modal should be visible
-    const eqDialog = page.locator('div[role="dialog"]');
-    await expect(eqDialog.first()).toBeVisible({ timeout: 5000 });
+    const controlDialog = page.locator('[role="dialog"][aria-label="Estilo y ajustes del estudio"]');
+    await expect(controlDialog).toBeVisible({ timeout: 5000 });
 
-    // Look for preset buttons inside dialog
-    const presetButtons = eqDialog.locator('button');
-    expect(await presetButtons.count()).toBeGreaterThan(0);
+    // Cambiar a pestaña «Salida y Sueño» y probar el selector de calidad de video YouTube
+    const outputTab = controlDialog.getByRole('button', { name: /salida y sueño/i });
+    await expect(outputTab).toBeVisible();
+    await outputTab.click();
 
-    // Toggle Bypass if available
-    const bypassButton = eqDialog.locator('button:has-text("Bypass"), button[aria-label*="bypass"]');
-    if (await bypassButton.count() > 0 && await bypassButton.first().isVisible()) {
-      await bypassButton.first().click();
-      await page.waitForTimeout(200);
-    }
+    const mediumBtn = controlDialog.getByRole('button', { name: 'Medio', exact: true });
+    const highBtn = controlDialog.getByRole('button', { name: 'Más alta', exact: true });
+    await expect(mediumBtn).toBeVisible();
+    await mediumBtn.click();
+    await expect(mediumBtn).toHaveAttribute('aria-pressed', 'true');
+    await highBtn.click();
+    await expect(highBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // Close Modal via Escape or close button
+    // Cerrar con Escape
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await expect(controlDialog).not.toBeVisible({ timeout: 3000 });
   });
 
   test('Universal Command Palette: Open with shortcut, type query, and close', async ({ page }) => {

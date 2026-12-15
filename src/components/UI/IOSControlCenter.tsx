@@ -228,6 +228,17 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     const u1 = glassAppearanceService.subscribe(() => setGlassSettings(glassAppearanceService.get()));
     const u2 = sleepTimerService.subscribe(() => setSleepSnap(sleepTimerService.getSnapshot()));
     const u3 = streamingPrefsService.subscribe(() => setStreamingPrefs(streamingPrefsService.get()));
