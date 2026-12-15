@@ -10,12 +10,16 @@
  */
 
 export const MAX_EXTRAPOLATION_MS = 350;
+/** Extrapolación suave para fuentes con sondeo espaciado (Spotify SDK 250ms / Spotify Connect 1000ms). */
+export const SPOTIFY_SDK_EXTRAPOLATION_MS = 1200;
+export const SPOTIFY_CONNECT_EXTRAPOLATION_MS = 1800;
 
 export interface PositionAnchor {
   pos: number; // milisegundos
   at: number; // performance.now() en ms
   playing: boolean;
   rate: number;
+  maxExtrapolationMs: number;
 }
 
 export class PositionClock {
@@ -24,36 +28,104 @@ export class PositionClock {
     at: 0,
     playing: false,
     rate: 1,
+    maxExtrapolationMs: MAX_EXTRAPOLATION_MS,
   };
 
-  /** Sincroniza el reloj con una posición confirmada en milisegundos. */
-  sync(posMs: number, playing: boolean, rate = 1, nowMs: number = performance.now()): void {
+  /** Sincroniza el reloj con una posición confirmada en milisegundos (anclaje duro: seeks/cambios de pista). */
+  sync(
+    posMs: number,
+    playing: boolean,
+    rate = 1,
+    nowMs: number = performance.now(),
+    maxExtrapolationMs: number = MAX_EXTRAPOLATION_MS
+  ): void {
     const safePos = Number.isFinite(posMs) ? Math.max(0, posMs) : 0;
     const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+    const safeMax = Number.isFinite(maxExtrapolationMs) && maxExtrapolationMs > 0
+      ? maxExtrapolationMs
+      : MAX_EXTRAPOLATION_MS;
     this.anchor = {
       pos: safePos,
       at: nowMs,
       playing: Boolean(playing),
       rate: safeRate,
+      maxExtrapolationMs: safeMax,
     };
   }
 
+  /**
+   * Sincroniza con suavizado de jitter (ideal para sondeos periódicos de Spotify Connect/SDK):
+   * - Evita retrocesos bruscos por fluctuación de RTT (±120 ms) que hacían parpadear las palabras.
+   * - Converge progresivamente si la deriva es moderada (< 480 ms).
+   * - Hace snap inmediato ante seeks reales o cambios de pista (>= 480 ms o cambio de play/pausa).
+   */
+  syncSmooth(
+    posMs: number,
+    playing: boolean,
+    options?: { rate?: number; nowMs?: number; maxExtrapolationMs?: number }
+  ): void {
+    const nowMs = options?.nowMs ?? performance.now();
+    const rate = options?.rate ?? 1;
+    const maxEx = options?.maxExtrapolationMs ?? this.anchor.maxExtrapolationMs ?? MAX_EXTRAPOLATION_MS;
+    const safePos = Number.isFinite(posMs) ? Math.max(0, posMs) : 0;
+
+    if (!playing || !this.anchor.playing) {
+      this.sync(safePos, playing, rate, nowMs, maxEx);
+      return;
+    }
+
+    const predicted = this.now(nowMs);
+    const drift = safePos - predicted;
+
+    // Salto real (seek, skip o desfase grande): anclar directo
+    if (Math.abs(drift) >= 480) {
+      this.sync(safePos, true, rate, nowMs, maxEx);
+      return;
+    }
+
+    // Jitter pequeño de red/SDK (< 95 ms): mantener reloj monotónico sin retroceder la palabra activa
+    if (Math.abs(drift) < 95) {
+      const nudged = drift > 0 ? predicted + drift * 0.2 : predicted;
+      this.sync(nudged, true, rate, nowMs, maxEx);
+      return;
+    }
+
+    // Deriva moderada (95..480 ms): corrección suave (si es negativa leve < 180 ms no retroceder bruscamente)
+    const blended =
+      drift < 0 && Math.abs(drift) < 180
+        ? predicted
+        : predicted + drift * 0.35;
+    this.sync(blended, true, rate, nowMs, maxEx);
+  }
+
   /** Sincroniza el reloj usando segundos. */
-  syncSeconds(posSec: number, playing: boolean, rate = 1, nowMs: number = performance.now()): void {
-    this.sync((Number.isFinite(posSec) ? Math.max(0, posSec) : 0) * 1000, playing, rate, nowMs);
+  syncSeconds(
+    posSec: number,
+    playing: boolean,
+    rate = 1,
+    nowMs: number = performance.now(),
+    maxExtrapolationMs: number = MAX_EXTRAPOLATION_MS
+  ): void {
+    this.sync(
+      (Number.isFinite(posSec) ? Math.max(0, posSec) : 0) * 1000,
+      playing,
+      rate,
+      nowMs,
+      maxExtrapolationMs
+    );
   }
 
   /** Reinicia el reloj inmediatamente al cambiar de pista o hacer reset duro. */
   reset(posMs = 0, playing = false, nowMs: number = performance.now()): void {
-    this.sync(posMs, playing, 1, nowMs);
+    this.sync(posMs, playing, 1, nowMs, MAX_EXTRAPOLATION_MS);
   }
 
-  /** Posición actual en milisegundos con extrapolación estrictamente acotada a 350 ms. */
+  /** Posición actual en milisegundos con extrapolación acotada según la fuente activa. */
   now(nowMs: number = performance.now()): number {
-    const { pos, at, playing, rate } = this.anchor;
+    const { pos, at, playing, rate, maxExtrapolationMs } = this.anchor;
     if (!playing) return Math.max(0, pos);
     const elapsed = Math.max(0, nowMs - at);
-    return Math.max(0, pos + Math.min(elapsed * rate, MAX_EXTRAPOLATION_MS));
+    return Math.max(0, pos + Math.min(elapsed * rate, maxExtrapolationMs));
   }
 
   /** Posición actual en segundos. */
@@ -80,8 +152,16 @@ export function getPlaybackTime(nowMs: number = performance.now()): number {
 export function feedPlaybackClock(
   sampleSec: number,
   playing: boolean,
-  _direct = false,
-  rate = 1
+  direct = false,
+  rate = 1,
+  maxExtrapolationMs: number = MAX_EXTRAPOLATION_MS
 ): void {
-  positionClock.syncSeconds(sampleSec, playing, rate);
+  if (direct) {
+    positionClock.syncSeconds(sampleSec, playing, rate, undefined, maxExtrapolationMs);
+  } else {
+    positionClock.syncSmooth((Number.isFinite(sampleSec) ? Math.max(0, sampleSec) : 0) * 1000, playing, {
+      rate,
+      maxExtrapolationMs,
+    });
+  }
 }

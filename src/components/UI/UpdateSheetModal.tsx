@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { appUpdaterService } from '../../services/appUpdaterService';
+import { appUpdaterService, formatTargetPlatformLabel } from '../../services/appUpdaterService';
 import { getAppBuildDate, isDesktopApp } from '../../services/desktopBridge';
 
 interface UpdateSheetModalProps {
@@ -72,7 +72,8 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
             </div>
             <p className="font-mono tabular-nums text-[11px] text-white/55 mt-1">
               v{snap.currentVersion}
-              {buildDate ? ` · ${buildDate}` : ''} · {desktop ? 'App de Escritorio' : 'Web / PWA'}
+              {buildDate ? ` · ${buildDate}` : ''} · {formatTargetPlatformLabel(snap.targetOs)}
+              {desktop ? ' · Desktop' : ' · Web'}
             </p>
           </div>
           <button
@@ -140,11 +141,18 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
             snap.status === 'ready_to_install') && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-aesthetic text-sm text-white">
-                  Nueva versión v{snap.latestVersion}
-                </span>
+                <div className="min-w-0">
+                  <span className="font-aesthetic text-sm text-white block">
+                    Nueva versión v{snap.latestVersion}
+                  </span>
+                  {snap.assetName && (
+                    <span className="font-mono text-[10px] text-white/50 truncate block">
+                      {snap.assetName}
+                    </span>
+                  )}
+                </div>
                 {snap.sizeBytes > 0 && (
-                  <span className="font-mono tabular-nums text-[11px] text-white/60">
+                  <span className="font-mono tabular-nums text-[11px] text-white/60 shrink-0">
                     {formatMb(snap.sizeBytes)}
                   </span>
                 )}
@@ -203,6 +211,18 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
             <RefreshCw className={`w-3.5 h-3.5 ${snap.status === 'checking' ? 'animate-spin' : ''}`} />
             <span>Buscar</span>
           </button>
+
+          {snap.status === 'available' && snap.alternateDownloadUrl && snap.alternateAssetLabel && (
+            <button
+              type="button"
+              onClick={() => void appUpdaterService.openManualDownload(snap.alternateDownloadUrl)}
+              className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-xs font-semibold text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              title={`Descargar paquete alternativo (${snap.alternateAssetLabel}) para ${formatTargetPlatformLabel(snap.targetOs)}`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{snap.alternateAssetLabel}</span>
+            </button>
+          )}
 
           {(snap.status === 'available' || snap.status === 'failed') && desktop && (
             <button

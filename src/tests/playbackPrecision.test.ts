@@ -6,7 +6,11 @@ vi.hoisted(() => {
   };
 });
 
-import { PositionClock, MAX_EXTRAPOLATION_MS } from '../services/playbackClock';
+import {
+  PositionClock,
+  MAX_EXTRAPOLATION_MS,
+  SPOTIFY_CONNECT_EXTRAPOLATION_MS,
+} from '../services/playbackClock';
 import {
   YouTubeSeekGuard,
   YOUTUBE_SEEK_TRUST_WINDOW_MS,
@@ -47,6 +51,21 @@ describe('PositionClock (extrapolación acotada a 350 ms)', () => {
     clock.reset(0, false, 5000);
     expect(clock.now(6000)).toBe(0);
     expect(clock.nowSeconds(6000)).toBe(0);
+  });
+
+  it('extrapola suavemente en Spotify Connect (hasta 1800ms) y filtra jitter sin retroceder palabras', () => {
+    const clock = new PositionClock();
+    clock.sync(10_000, true, 1, 1000, SPOTIFY_CONNECT_EXTRAPOLATION_MS);
+    // A los 950 ms entre sondeos HTTP de Spotify, sigue avanzando sin congelarse en +350 ms
+    expect(clock.now(1950)).toBe(10_950);
+
+    // Un sondeo con -80 ms de jitter de red NO hace retroceder el reloj hacia atrás
+    clock.syncSmooth(10_870, true, { nowMs: 1950, maxExtrapolationMs: SPOTIFY_CONNECT_EXTRAPOLATION_MS });
+    expect(clock.now(1950)).toBe(10_950);
+
+    // Un seek real (+5 segundos) ancla inmediatamente al nuevo punto
+    clock.syncSmooth(16_000, true, { nowMs: 2000, maxExtrapolationMs: SPOTIFY_CONNECT_EXTRAPOLATION_MS });
+    expect(clock.now(2000)).toBe(16_000);
   });
 });
 

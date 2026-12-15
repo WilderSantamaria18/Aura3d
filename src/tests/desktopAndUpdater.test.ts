@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { compareSemver, isNewerVersion } from '../services/appUpdaterService';
+import {
+  compareSemver,
+  isNewerVersion,
+  selectPlatformReleaseAssets,
+} from '../services/appUpdaterService';
 import { backgroundPowerService } from '../services/backgroundPowerService';
 import {
   buildSessionSnapshotFromState,
@@ -28,6 +32,27 @@ describe('appUpdaterService — Comparación Semver OTA', () => {
     expect(isNewerVersion('1.2.0', '1.1.9')).toBe(true);
     expect(isNewerVersion('1.0.0', '1.0.0')).toBe(false);
     expect(isNewerVersion('0.9.5', '1.0.0')).toBe(false);
+  });
+
+  it('aísla estrictamente instaladores de Windows vs Linux sin mezclarlos', () => {
+    const mixedAssets = [
+      { name: 'Aura3D-Studio-1.0.16-linux-amd64.deb', browser_download_url: 'https://gh/app.deb', size: 100 },
+      { name: 'Aura3D-Studio-1.0.16-linux-x86_64.AppImage', browser_download_url: 'https://gh/app.AppImage', size: 110 },
+      { name: 'Aura3D-Studio-1.0.16-win-x64.exe', browser_download_url: 'https://gh/app.exe', size: 120 },
+      { name: 'Aura3D-Studio-1.0.16-win-x64.zip', browser_download_url: 'https://gh/app-win.zip', size: 115 },
+    ];
+
+    const win = selectPlatformReleaseAssets(mixedAssets, 'windows');
+    expect(win.primary?.name).toBe('Aura3D-Studio-1.0.16-win-x64.exe');
+    expect(win.alternate?.name).toBe('Aura3D-Studio-1.0.16-win-x64.zip');
+
+    const lin = selectPlatformReleaseAssets(mixedAssets, 'linux');
+    expect(lin.primary?.name).toBe('Aura3D-Studio-1.0.16-linux-x86_64.AppImage');
+    expect(lin.alternate?.name).toBe('Aura3D-Studio-1.0.16-linux-amd64.deb');
+
+    // Si un release solo tiene archivos de Linux, Windows devuelve null (jamás descarga .AppImage)
+    const linuxOnly = mixedAssets.slice(0, 2);
+    expect(selectPlatformReleaseAssets(linuxOnly, 'windows').primary).toBeNull();
   });
 });
 

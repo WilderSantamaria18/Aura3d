@@ -23,13 +23,26 @@ export type UpdaterStatus =
   | 'ready_to_install'
   | 'failed';
 
+export type TargetOs = 'windows' | 'linux' | 'macos';
+
+export interface PlatformReleaseAsset {
+  name: string;
+  url: string;
+  size: number;
+  label: string;
+}
+
 export interface UpdaterSnapshot {
   status: UpdaterStatus;
   currentVersion: string;
+  targetOs: TargetOs;
   channel: DesktopUpdateChannel;
   latestVersion: string | null;
   releaseNotes: string;
   downloadUrl: string | null;
+  assetName: string | null;
+  alternateDownloadUrl: string | null;
+  alternateAssetLabel: string | null;
   sizeBytes: number;
   progressPercent: number;
   bytesPerSecond: number;
@@ -39,8 +52,73 @@ export interface UpdaterSnapshot {
 }
 
 const CHANNEL_KEY = 'aura3d_update_channel_v1';
-const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest';
 const GITHUB_RELEASES_LIST_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10';
+
+/** Detecta el sistema operativo real (Electron `process.platform` o navegador) para aislar instaladores. */
+export function detectTargetPlatform(): TargetOs {
+  const desktop = getDesktopApi();
+  if (desktop?.platform === 'linux') return 'linux';
+  if (desktop?.platform === 'darwin') return 'macos';
+  if (desktop?.platform === 'win32') return 'windows';
+
+  if (typeof navigator !== 'undefined') {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const hint = `${nav.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase();
+    if (/mac|darwin|iphone|ipad/.test(hint)) return 'macos';
+    if (/linux|x11|ubuntu|debian|fedora|arch/.test(hint) && !/android/.test(hint)) return 'linux';
+  }
+  return 'windows';
+}
+
+export function formatTargetPlatformLabel(os: TargetOs): string {
+  if (os === 'linux') return 'Linux (x64)';
+  if (os === 'macos') return 'macOS';
+  return 'Windows (x64)';
+}
+
+/**
+ * Filtra estrictamente los instaladores de GitHub Releases para el SO actual:
+ * - Windows: únicamente `.exe` (o `-win-*.zip`), JAMÁS `.AppImage`, `.deb` ni `.dmg`.
+ * - Linux: `.AppImage` (principal) y `.deb` (alternativo), JAMÁS `.exe`, `.msi` ni `.dmg`.
+ * - macOS: únicamente `.dmg` (o `-mac-*.zip`).
+ */
+export function selectPlatformReleaseAssets(
+  assets: ReadonlyArray<{ name?: string; browser_download_url?: string; size?: number }> | undefined,
+  os: TargetOs
+): {
+  primary: PlatformReleaseAsset | null;
+  alternate: PlatformReleaseAsset | null;
+} {
+  const list = Array.isArray(assets) ? assets : [];
+  const toItem = (
+    a: { name?: string; browser_download_url?: string; size?: number } | undefined,
+    label: string
+  ): PlatformReleaseAsset | null =>
+    a && a.name && a.browser_download_url
+      ? { name: a.name, url: a.browser_download_url, size: Number(a.size || 0), label }
+      : null;
+
+  if (os === 'linux') {
+    const appImage = list.find((a) => /\.AppImage$/i.test(a.name || '') && !/\.blockmap$/i.test(a.name || ''));
+    const deb = list.find((a) => /\.deb$/i.test(a.name || ''));
+    const primary = toItem(appImage, 'AppImage') || toItem(deb, '.deb');
+    const alternate = appImage && deb ? toItem(deb, '.deb') : null;
+    return { primary, alternate };
+  }
+
+  if (os === 'macos') {
+    const dmg = list.find((a) => /\.dmg$/i.test(a.name || '') && !/\.blockmap$/i.test(a.name || ''));
+    const macZip = list.find((a) => /mac|darwin/i.test(a.name || '') && /\.zip$/i.test(a.name || ''));
+    return { primary: toItem(dmg, '.dmg') || toItem(macZip, '.zip'), alternate: null };
+  }
+
+  // Windows
+  const exe = list.find((a) => /\.exe$/i.test(a.name || '') && !/\.blockmap$/i.test(a.name || ''));
+  const winZip = list.find((a) => /win/i.test(a.name || '') && /\.zip$/i.test(a.name || ''));
+  const primary = toItem(exe, '.exe') || toItem(winZip, '.zip');
+  const alternate = exe && winZip ? toItem(winZip, '.zip') : null;
+  return { primary, alternate };
+}
 
 function parseSemverParts(raw: string): { core: [number, number, number]; pre: string } {
   const clean = (raw || '').trim().replace(/^v/i, '');
@@ -86,10 +164,14 @@ class AppUpdaterService {
   private snapshot: UpdaterSnapshot = {
     status: 'idle',
     currentVersion: getAppVersion(),
+    targetOs: detectTargetPlatform(),
     channel: loadChannel(),
     latestVersion: null,
     releaseNotes: '',
     downloadUrl: null,
+    assetName: null,
+    alternateDownloadUrl: null,
+    alternateAssetLabel: null,
     sizeBytes: 0,
     progressPercent: 0,
     bytesPerSecond: 0,
@@ -137,12 +219,16 @@ class AppUpdaterService {
         const ver = ev.version || null;
         this.emit({
           status: 'available',
+          targetOs: detectTargetPlatform(),
           latestVersion: ver,
           releaseNotes: ev.notes || '',
           sizeBytes: ev.sizeBytes || 0,
           downloadUrl:
             ev.downloadUrl ||
             (ver ? `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${ver}` : null),
+          assetName: ev.assetName || null,
+          alternateDownloadUrl: ev.alternateDownloadUrl || null,
+          alternateAssetLabel: ev.alternateAssetLabel || null,
           errorMessage: null,
           lastCheckedAt: Date.now(),
         });
@@ -240,63 +326,56 @@ class AppUpdaterService {
         };
 
         const isBeta = this.snapshot.channel === 'beta';
-        const url = isBeta ? GITHUB_RELEASES_LIST_API : GITHUB_RELEASES_LATEST_API;
-        const res = await fetch(url, {
+        const targetOs = detectTargetPlatform();
+        const res = await fetch(GITHUB_RELEASES_LIST_API, {
           headers: { Accept: 'application/vnd.github+json' },
           signal: ctrl.signal,
         });
 
-        let data: GhRelease | null = null;
-        if (res.status === 404) {
-          // Si no hay release estable en /latest, intentar listar releases para evitar error falso
-          const listRes = await fetch(GITHUB_RELEASES_LIST_API, {
-            headers: { Accept: 'application/vnd.github+json' },
-            signal: ctrl.signal,
-          });
-          if (listRes.ok) {
-            const list = (await listRes.json()) as GhRelease[];
-            data =
-              (Array.isArray(list)
-                ? list.find((r) => !r.draft && (isBeta || !r.prerelease))
-                : null) || null;
-          }
-          if (!data) {
-            this.emit({
-              status: 'up_to_date',
-              latestVersion: this.snapshot.currentVersion,
-              errorMessage: null,
-              lastCheckedAt: Date.now(),
-            });
-            return this.getSnapshot();
-          }
-        } else if (!res.ok) {
+        if (!res.ok) {
           throw new Error(`GitHub respondió ${res.status}`);
-        } else if (isBeta) {
-          const list = (await res.json()) as GhRelease[];
-          data = Array.isArray(list) ? list.find((r) => !r.draft) || null : null;
-        } else {
-          data = (await res.json()) as GhRelease;
+        }
+        const list = (await res.json()) as GhRelease[];
+        const eligible = Array.isArray(list)
+          ? list.filter((r) => !r.draft && (isBeta || !r.prerelease))
+          : [];
+
+        // Elegir ÚNICAMENTE el release más reciente que contenga el instalador real para el SO actual
+        let matchedRelease: GhRelease | null = null;
+        let matchedAssets: ReturnType<typeof selectPlatformReleaseAssets> = {
+          primary: null,
+          alternate: null,
+        };
+        for (const rel of eligible) {
+          const picked = selectPlatformReleaseAssets(rel.assets, targetOs);
+          if (picked.primary) {
+            matchedRelease = rel;
+            matchedAssets = picked;
+            break;
+          }
         }
 
-        const latest = (data?.tag_name || '').replace(/^v/i, '').trim();
-        if (!latest || !isNewerVersion(latest, this.snapshot.currentVersion)) {
+        const latest = (matchedRelease?.tag_name || '').replace(/^v/i, '').trim();
+        if (!matchedRelease || !latest || !isNewerVersion(latest, this.snapshot.currentVersion)) {
           this.emit({
             status: 'up_to_date',
+            targetOs,
             latestVersion: latest || this.snapshot.currentVersion,
             errorMessage: null,
             lastCheckedAt: Date.now(),
           });
           return this.getSnapshot();
         }
-        const exeAsset = (data?.assets || []).find((a) =>
-          /\.(?:exe|msi|dmg|appimage|zip)$/i.test(a.name || '')
-        );
         this.emit({
           status: 'available',
+          targetOs,
           latestVersion: latest,
-          releaseNotes: (data?.body || '').trim(),
-          downloadUrl: exeAsset?.browser_download_url || data?.html_url || null,
-          sizeBytes: exeAsset?.size || 0,
+          releaseNotes: (matchedRelease.body || '').trim(),
+          downloadUrl: matchedAssets.primary?.url || matchedRelease.html_url || null,
+          assetName: matchedAssets.primary?.name || null,
+          alternateDownloadUrl: matchedAssets.alternate?.url || null,
+          alternateAssetLabel: matchedAssets.alternate?.label || null,
+          sizeBytes: matchedAssets.primary?.size || 0,
           errorMessage: null,
           lastCheckedAt: Date.now(),
         });
@@ -353,9 +432,11 @@ class AppUpdaterService {
     }
   }
 
-  async openManualDownload(): Promise<void> {
+  async openManualDownload(customUrl?: string | null): Promise<void> {
     const targetUrl =
-      this.snapshot.downloadUrl || 'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
+      customUrl ||
+      this.snapshot.downloadUrl ||
+      'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
     const api = getDesktopApi();
     if (api?.auth?.openExternal) {
       await api.auth.openExternal(targetUrl);

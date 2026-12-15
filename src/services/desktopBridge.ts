@@ -23,6 +23,9 @@ export interface DesktopUpdateEvent {
   notes?: string;
   sizeBytes?: number;
   downloadUrl?: string;
+  assetName?: string;
+  alternateDownloadUrl?: string | null;
+  alternateAssetLabel?: string | null;
   percent?: number;
   bytesPerSecond?: number;
   message?: string;

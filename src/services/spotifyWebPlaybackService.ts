@@ -12,7 +12,10 @@
  */
 
 import { detectPlaybackEnv, probeWidevineDrm } from './playback/types';
-import { positionClock } from './playbackClock';
+import {
+  positionClock,
+  SPOTIFY_SDK_EXTRAPOLATION_MS,
+} from './playbackClock';
 import { resetLyricsForTrack } from './lyrics/lyricsSyncBus';
 import { usePlayerStore } from '../stores/playerStore';
 import { playbackController } from './playback/playbackController';
@@ -163,7 +166,7 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     lastSdkTrackId = sdkTrackUri;
     // Reset inmediato de letras (índice, suavizado CSS y abort del fetch en curso)
     resetLyricsForTrack(sdkTrackUri);
-    positionClock.sync(s.position || 0, false);
+    positionClock.sync(s.position || 0, !s.paused && !s.loading, 1, undefined, SPOTIFY_SDK_EXTRAPOLATION_MS);
 
     const coverUrl = sdkTrack?.album?.images?.[0]?.url || '';
     const artistNames =
@@ -194,7 +197,13 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     return;
   }
 
-  positionClock.sync(s.position || 0, isPlayingNow);
+  if (fromEvent && (s.paused || isLoading || trackChanged)) {
+    positionClock.sync(s.position || 0, isPlayingNow, 1, undefined, SPOTIFY_SDK_EXTRAPOLATION_MS);
+  } else {
+    positionClock.syncSmooth(s.position || 0, isPlayingNow, {
+      maxExtrapolationMs: SPOTIFY_SDK_EXTRAPOLATION_MS,
+    });
+  }
   playbackController.attachBackend('spotify-sdk', false);
   store.setSpotifyConnectStatus({
     mode: 'sdk',

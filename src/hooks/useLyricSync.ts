@@ -60,7 +60,12 @@ export function getLyricTime(): number {
 
   let sourceCompensation = 0;
   if (isSpotifySource) {
-    sourceCompensation = -SPOTIFY_SYNC_COMPENSATION_S;
+    // En Spotify Web Playback SDK nativo ("Aura Studio") el audio sale localmente (latencia de salida local),
+    // mientras que en Spotify Connect remoto compensamos el pequeño buffer de red/dispositivo remoto (~200 ms).
+    sourceCompensation =
+      state.spotifyConnectMode === 'sdk'
+        ? -audioEngine.getOutputLatency()
+        : -SPOTIFY_SYNC_COMPENSATION_S;
   } else if (!isYouTubeSource) {
     // Audio local / radio / demo pasa por Web Audio: compensar latencia real de salida (Bluetooth/WASAPI)
     sourceCompensation = -audioEngine.getOutputLatency();

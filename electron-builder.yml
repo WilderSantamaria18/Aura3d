@@ -7,7 +7,7 @@ directories:
   buildResources: public
 
 asar: true
-compression: maximum
+compression: normal
 electronDist: node_modules/electron/dist
 
 files:

@@ -4,7 +4,11 @@ import { adGuardService } from '../services/adGuardService';
 import { catalogCacheService } from '../services/catalogCacheService';
 import { persistentContextCache } from '../services/persistentContextCache';
 import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
-import { feedPlaybackClock, positionClock } from '../services/playbackClock';
+import {
+  feedPlaybackClock,
+  positionClock,
+  SPOTIFY_CONNECT_EXTRAPOLATION_MS,
+} from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
 import { getDesktopApi, resolveBackendBaseUrl } from '../services/desktopBridge';
@@ -935,7 +939,19 @@ export const useSpotifyPlayer = () => {
           stBeforeUpdate.activePlaybackBackend === 'spotify-sdk' &&
           !stBeforeUpdate.isSpotifyYouTubeFallback;
         if (!otherSourceActive && !sdkOwnsClock) {
-          feedPlaybackClock(reportedProgressMs / 1000, remotePlaying, true);
+          if (uriChanged || !remotePlaying) {
+            positionClock.sync(
+              reportedProgressMs,
+              remotePlaying,
+              1,
+              undefined,
+              SPOTIFY_CONNECT_EXTRAPOLATION_MS
+            );
+          } else {
+            positionClock.syncSmooth(reportedProgressMs, remotePlaying, {
+              maxExtrapolationMs: SPOTIFY_CONNECT_EXTRAPOLATION_MS,
+            });
+          }
         }
 
         const cachedCover = resolveSpotifyCover({
@@ -1608,7 +1624,13 @@ export const useSpotifyPlayer = () => {
         const clampedMs = Math.max(0, Math.round(positionMs));
         const targetSec = clampedMs / 1000;
         lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
+        feedPlaybackClock(
+          targetSec,
+          usePlayerStore.getState().isPlaying,
+          true,
+          1,
+          SPOTIFY_CONNECT_EXTRAPOLATION_MS
+        );
         usePlayerStore.getState().setCurrentTime(targetSec);
         if (spotifyWebPlaybackService.isReady()) {
           const sdkSeeked = await spotifyWebPlaybackService.seek(clampedMs);

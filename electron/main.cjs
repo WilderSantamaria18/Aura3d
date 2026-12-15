@@ -636,30 +636,70 @@ function emitUpdaterEvent(payload) {
   sendToRenderer('aura:updater-event', payload);
 }
 
+function canUseNativeAutoUpdater() {
+  if (!autoUpdater || IS_DEV) return false;
+  // En Linux, electron-updater solo soporta auto-actualización en AppImage (no en paquetes .deb instalados en /opt)
+  if (process.platform === 'linux' && !process.env.APPIMAGE) return false;
+  return true;
+}
+
+function selectPlatformAssetsForMain(assets) {
+  const list = Array.isArray(assets) ? assets : [];
+  if (process.platform === 'linux') {
+    const appImage = list.find((x) => /\.AppImage$/i.test(x?.name || '') && !/\.blockmap$/i.test(x?.name || ''));
+    const deb = list.find((x) => /\.deb$/i.test(x?.name || ''));
+    const isAppImage = Boolean(process.env.APPIMAGE);
+    const primary = isAppImage ? appImage || deb : deb || appImage;
+    const alternate = primary === appImage ? deb : appImage;
+    return {
+      primary: primary || null,
+      alternate: alternate && alternate !== primary ? alternate : null,
+      alternateLabel: alternate && alternate !== primary ? (/\.deb$/i.test(alternate.name || '') ? '.deb' : 'AppImage') : null,
+    };
+  }
+  if (process.platform === 'darwin') {
+    const dmg = list.find((x) => /\.dmg$/i.test(x?.name || '') && !/\.blockmap$/i.test(x?.name || ''));
+    const macZip = list.find((x) => /mac|darwin/i.test(x?.name || '') && /\.zip$/i.test(x?.name || ''));
+    return { primary: dmg || macZip || null, alternate: null, alternateLabel: null };
+  }
+  // Windows: únicamente .exe (o -win-*.zip), jamás .AppImage ni .deb
+  const exe = list.find((x) => /\.exe$/i.test(x?.name || '') && !/\.blockmap$/i.test(x?.name || ''));
+  const winZip = list.find((x) => /win/i.test(x?.name || '') && /\.zip$/i.test(x?.name || ''));
+  return {
+    primary: exe || winZip || null,
+    alternate: exe && winZip ? winZip : null,
+    alternateLabel: exe && winZip ? '.zip' : null,
+  };
+}
+
 async function checkGithubReleaseFallback(channel = 'stable') {
   try {
     const isBeta = channel === 'beta';
-    const url = isBeta
-      ? 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10'
-      : 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases/latest';
-    const res = await fetch(url, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Aura3D-Studio' },
-    });
-    let data = null;
-    if (res.status === 404) {
-      const listRes = await fetch('https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10', {
+    const listRes = await fetch(
+      'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10',
+      {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Aura3D-Studio' },
-      });
-      if (listRes.ok) {
-        const list = await listRes.json();
-        data = Array.isArray(list) ? list.find((r) => !r.draft && (isBeta || !r.prerelease)) : null;
       }
-    } else if (res.ok) {
-      const raw = await res.json();
-      data = isBeta ? (Array.isArray(raw) ? raw.find((r) => !r.draft) : null) : raw;
-    } else {
+    );
+    if (!listRes.ok) {
       emitUpdaterEvent({ type: 'not-available', version: app.getVersion() });
       return;
+    }
+    const rawList = await listRes.json();
+    const eligible = Array.isArray(rawList)
+      ? rawList.filter((r) => !r.draft && (isBeta || !r.prerelease))
+      : [];
+
+    // Elegir ÚNICAMENTE el release más reciente que incluya el binario real para este sistema operativo
+    let data = null;
+    let picked = { primary: null, alternate: null, alternateLabel: null };
+    for (const rel of eligible) {
+      const candidate = selectPlatformAssetsForMain(rel?.assets);
+      if (candidate.primary) {
+        data = rel;
+        picked = candidate;
+        break;
+      }
     }
 
     const latest = String(data?.tag_name || '').replace(/^v/i, '').trim();
@@ -674,24 +714,19 @@ async function checkGithubReleaseFallback(channel = 'stable') {
         break;
       }
     }
-    if (latest && newer) {
-      const assets = Array.isArray(data?.assets) ? data.assets : [];
-      const platformAsset =
-        process.platform === 'linux'
-          ? assets.find((x) => /\.AppImage$/i.test(x?.name || '')) ||
-            assets.find((x) => /\.deb$/i.test(x?.name || ''))
-          : process.platform === 'darwin'
-            ? assets.find((x) => /\.dmg$/i.test(x?.name || ''))
-            : assets.find((x) => /\.exe$/i.test(x?.name || ''));
+    if (data && latest && newer && picked.primary) {
       emitUpdaterEvent({
         type: 'available',
         version: latest,
         notes: String(data?.body || '').trim(),
-        sizeBytes: Number(platformAsset?.size || 0),
+        sizeBytes: Number(picked.primary?.size || 0),
+        assetName: String(picked.primary?.name || ''),
         downloadUrl:
-          platformAsset?.browser_download_url ||
+          picked.primary?.browser_download_url ||
           data?.html_url ||
           `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${latest}`,
+        alternateDownloadUrl: picked.alternate?.browser_download_url || null,
+        alternateAssetLabel: picked.alternateLabel || null,
       });
     } else {
       emitUpdaterEvent({ type: 'not-available', version: current });
@@ -760,11 +795,11 @@ function setupAutoUpdater() {
     });
   });
 
-  // Comprobación automática 5 s después del arranque y cada 30 min (con fallback directo a GitHub Releases)
+  // Comprobación automática 5 s después del arranque y cada 30 min (estrictamente por SO)
   const runAutoCheck = () => {
     if (isQuitting) return;
     const ch = autoUpdater.allowPrerelease ? 'beta' : 'stable';
-    if (!autoUpdater || IS_DEV) {
+    if (!canUseNativeAutoUpdater()) {
       void checkGithubReleaseFallback(ch);
       return;
     }
@@ -937,7 +972,7 @@ function registerIpcHandlers() {
   ipcMain.handle('aura:updater-check', async (_ev, channel) => {
     const ch = channel === 'beta' ? 'beta' : 'stable';
     emitUpdaterEvent({ type: 'checking' });
-    if (!autoUpdater || IS_DEV) {
+    if (!canUseNativeAutoUpdater()) {
       await checkGithubReleaseFallback(ch);
       return;
     }
@@ -954,7 +989,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('aura:updater-download', async () => {
-    if (!autoUpdater || IS_DEV) {
+    if (!canUseNativeAutoUpdater()) {
       const targetUrl =
         lastUpdaterEvent?.downloadUrl || 'https://github.com/WilderSantamaria18/Aura3d/releases/latest';
       await shell.openExternal(targetUrl);
@@ -963,7 +998,10 @@ function registerIpcHandlers() {
         version: lastUpdaterEvent?.version || '',
         notes: lastUpdaterEvent?.notes || '',
         sizeBytes: lastUpdaterEvent?.sizeBytes || 0,
+        assetName: lastUpdaterEvent?.assetName || '',
         downloadUrl: targetUrl,
+        alternateDownloadUrl: lastUpdaterEvent?.alternateDownloadUrl || null,
+        alternateAssetLabel: lastUpdaterEvent?.alternateAssetLabel || null,
       });
       return;
     }
