@@ -48,7 +48,7 @@ class PlaybackController {
   resolveBackendChain(track: Track, env: PlaybackEnv): PlaybackBackend[] {
     const order: PlaybackBackendId[] =
       track.sourceType === 'spotify'
-        ? ['spotify-sdk', 'youtube-stream', 'youtube-iframe']
+        ? ['spotify-sdk']
         : track.file || track.sourceType === 'local' || track.sourceType === 'radio'
           ? ['local']
           : ['youtube-stream', 'youtube-iframe', 'local'];
@@ -121,12 +121,11 @@ class PlaybackController {
       }
     }
 
-    // Último intento controlado con youtube-iframe si existe videoId
-    if (youtubeIframeBackend.canPlay(track, env)) {
-      const isFallback = track.sourceType === 'spotify';
-      this.attachBackend('youtube-iframe', isFallback);
+    // Último intento controlado con youtube-iframe SOLO para pistas no-Spotify
+    if (track.sourceType !== 'spotify' && youtubeIframeBackend.canPlay(track, env)) {
+      this.attachBackend('youtube-iframe', false);
       await youtubeIframeBackend.load(track, options?.startAt ?? 0);
-      return { backendId: 'youtube-iframe', isSpotifyYouTubeFallback: isFallback };
+      return { backendId: 'youtube-iframe', isSpotifyYouTubeFallback: false };
     }
 
     return null;

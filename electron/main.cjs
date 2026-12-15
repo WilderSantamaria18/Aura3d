@@ -21,6 +21,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const {
   app,
+  components,
   BrowserWindow,
   Tray,
   Menu,
@@ -152,24 +153,24 @@ function configureDesktopSession() {
     }
   );
 
-  // Conceder permisos multimedia necesarios para YouTube IFrame, Spotify Web Playback SDK y micrófono.
-  // NOTA DE DIAGNÓSTICO WIDEVINE CDM:
-  // Aunque aquí se concede `mediaKeySystem`, el binario estándar de Electron (`package.json` usa
-  // Electron oficial sin CastLabs ECS / `widevinecdm.dll` firmado) NO incluye Widevine CDM.
-  // Si el SDK de Spotify intenta reproducir streams EME sin CDM, Chromium dispara
-  // `MEDIA_ELEMENT_ERROR: Format error` (código 4). Por ello el cliente ejecuta `probeWidevineDrm()`
-  // y activa automáticamente el fallback a YouTube en Electron estándar sin romper la cola.
+  // Conceder permisos multimedia y EME/Widevine CDM necesarios para YouTube IFrame,
+  // Spotify Web Playback SDK ("Aura Studio" Spotify Connect nativo con Castlabs ECS) y micrófono.
+  const allowedPermissions = new Set([
+    'media',
+    'mediaKeySystem',
+    'fullscreen',
+    'clipboard-read',
+    'clipboard-sanitized-write',
+    'notifications',
+  ]);
   ses.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = new Set([
-      'media',
-      'mediaKeySystem',
-      'fullscreen',
-      'clipboard-read',
-      'clipboard-sanitized-write',
-      'notifications',
-    ]);
-    callback(allowed.has(permission));
+    callback(allowedPermissions.has(permission));
   });
+  if (typeof ses.setPermissionCheckHandler === 'function') {
+    ses.setPermissionCheckHandler((_webContents, permission) => {
+      return allowedPermissions.has(permission);
+    });
+  }
 }
 
 function getWindowStatePath() {
@@ -806,6 +807,7 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      plugins: true, // Requerido por Castlabs Widevine CDM (Spotify Web Playback SDK)
       backgroundThrottling: false, // Mantiene el audio fluido cuando está minimizada en bandeja
       additionalArguments: [
         `--aura-backend-url=http://localhost:${backendPort}`,
@@ -1179,6 +1181,21 @@ app.on('open-url', (ev, url) => {
 });
 
 app.whenReady().then(async () => {
+  // Inicializar Widevine CDM en Castlabs Electron for Content Security antes de abrir la ventana
+  // (con timeout de seguridad para que un arranque sin internet jamás bloquee la app).
+  if (components && typeof components.whenReady === 'function') {
+    try {
+      await Promise.race([
+        components.whenReady(),
+        new Promise((resolve) => setTimeout(resolve, 12000)),
+      ]);
+      if (typeof components.status === 'function') {
+        console.log('[Aura3D Desktop] Widevine CDM components:', JSON.stringify(components.status()));
+      }
+    } catch (err) {
+      logDesktopError('widevine-components', err);
+    }
+  }
   await startEmbeddedBackend();
   configureDesktopSession();
   registerIpcHandlers();

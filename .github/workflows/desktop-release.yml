@@ -25,11 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Electron desktop packaging tools
+      - name: Install Electron (Castlabs ECS + Widevine CDM) & packaging tools
         run: |
           npm install --save electron-updater
-          npm install --save-dev electron electron-builder
-          node -e "console.log('electron:', require('./node_modules/electron/package.json').version, 'updater:', require('./node_modules/electron-updater/package.json').version)"
+          npm install --save-dev "https://github.com/castlabs/electron-releases#v45.5.0+wvcus" electron-builder
+          node -e "const fs=require('fs'); console.log('electron:', require('./node_modules/electron/package.json').version, 'dist:', fs.existsSync('./node_modules/electron/dist'), 'updater:', require('./node_modules/electron-updater/package.json').version)"
 
       - name: Run unit tests
         run: npx vitest run
@@ -40,4 +40,4 @@ jobs:
       - name: Package Windows NSIS installer + differential blockmap & publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --x64 --publish always
+        run: npx electron-builder --win --x64 -c.electronDist=node_modules/electron/dist --publish always

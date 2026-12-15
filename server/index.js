@@ -3952,6 +3952,54 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 });
 
 /**
+ * GET /api/spotify/devices
+ * Lista los dispositivos Spotify Connect disponibles (Aura Studio, teléfono, PC, altavoces).
+ */
+app.get('/api/spotify/devices', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const result = await spotifyApiRequest(userId, '/me/player/devices');
+  if (result.status >= 200 && result.status < 300) {
+    const raw = Array.isArray(result.data?.devices) ? result.data.devices : [];
+    const devices = raw
+      .filter((d) => d && d.id)
+      .map((d) => ({
+        id: d.id,
+        name: d.name || 'Dispositivo Spotify',
+        type: d.type || 'Computer',
+        isActive: Boolean(d.is_active),
+        isRestricted: Boolean(d.is_restricted),
+        volumePercent: typeof d.volume_percent === 'number' ? d.volume_percent : null,
+      }));
+    return res.json({ devices });
+  }
+  return res.status(result.status || 500).json(result.data || { error: 'No se pudieron obtener dispositivos' });
+});
+
+/**
+ * POST /api/spotify/volume
+ * Sincroniza el volumen (0–100) con el dispositivo activo de Spotify Connect.
+ */
+app.post('/api/spotify/volume', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawPct = Number(req.body?.volume_percent);
+  if (!Number.isFinite(rawPct)) {
+    return res.status(400).json({ error: 'volume_percent requerido' });
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
+  const deviceId = typeof req.body?.device_id === 'string' && req.body.device_id.trim()
+    ? `&device_id=${encodeURIComponent(req.body.device_id.trim())}`
+    : '';
+  const result = await spotifyApiRequest(userId, `/me/player/volume?volume_percent=${pct}${deviceId}`, 'PUT');
+  if (result.status >= 200 && result.status < 300) {
+    return res.json({ success: true, volumePercent: pct });
+  }
+  if (result.status === 403 || result.status === 404) {
+    return res.json({ success: false, restricted: true });
+  }
+  return res.status(result.status || 500).json(result.data || { error: 'Error ajustando volumen en Spotify' });
+});
+
+/**
  * POST /api/spotify/transfer
  * Transfiere la reproducción activa al dispositivo Web Playback SDK de Auralis Studio
  * mediante PUT /v1/me/player ({ device_ids: [deviceId], play: true }).
@@ -4013,6 +4061,8 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     return spotifyApiRequest(userId, endpoint, 'PUT', hasBody ? body : null);
   };
 
+  let resolvedDeviceId = preferredDeviceId;
+  let resolvedDeviceName = null;
   let result = await tryPlay(payload, preferredDeviceId);
 
   // Si falló con context_uri + offset.uri (p.ej. track fuera del contexto actual -> 400/403),
@@ -4021,7 +4071,7 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
   }
 
-  // Si Spotify responde 404 (sin dispositivo activo seleccionado), despertar Auralis Web SDK o el primer dispositivo disponible
+  // Si Spotify responde 404 (sin dispositivo activo seleccionado), despertar Aura Studio Web SDK o el primer dispositivo disponible
   if (result.status === 404) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
@@ -4031,6 +4081,8 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
       devices.find((d) => d && !d.is_restricted && d.is_active) ||
       devices.find((d) => d && !d.is_restricted);
     if (targetDevice?.id) {
+      resolvedDeviceId = targetDevice.id;
+      resolvedDeviceName = targetDevice.name || null;
       result = await tryPlay(payload, targetDevice.id);
       if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
         result = await tryPlay({ uris: fallbackList }, targetDevice.id);
@@ -4041,7 +4093,11 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
-    return res.json({ success: true });
+    return res.json({
+      success: true,
+      deviceId: resolvedDeviceId || null,
+      deviceName: resolvedDeviceName || null,
+    });
   }
   // 403 (PREMIUM_REQUIRED / Restriction violated / falta scope streaming):
   // responder 200 con bandera `restricted` para que el cliente haga fallback sin errores rojos 403 en consola.

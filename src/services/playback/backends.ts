@@ -168,7 +168,7 @@ export const youtubeStreamBackend: PlaybackBackend & {
 
 /**
  * 3. Backend Oficial Spotify Web Playback SDK (`spotify-sdk`).
- * Solo habilitado cuando el entorno confirma Premium + Widevine DRM + Desktop Web (no móvil, no Electron sin DRM).
+ * Habilitado en escritorio (Web o Electron Castlabs ECS) cuando el entorno confirma Premium + Widevine DRM.
  */
 const spotifySdkEmitter = createEmitter();
 
@@ -179,7 +179,7 @@ export const spotifySdkBackend: PlaybackBackend & {
 
   canPlay(track: Track, env: PlaybackEnv): boolean {
     if (track.sourceType !== 'spotify') return false;
-    if (!env.isSpotifyPremium || !env.hasWidevineDrm || env.isMobile || env.isElectron) {
+    if (!env.isSpotifyPremium || !env.hasWidevineDrm || env.isMobile) {
       return false;
     }
     return Boolean(track.spotifyUri || track.id?.startsWith('spotify:track:'));

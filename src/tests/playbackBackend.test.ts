@@ -60,12 +60,20 @@ describe('PlaybackBackend & PlaybackController — máquina de estados única', 
     });
   });
 
-  it('canPlay respeta estrictamente el entorno (Electron sin Widevine, Vercel, móvil, Premium)', () => {
+  it('canPlay respeta estrictamente el entorno (Electron con/sin Widevine, Vercel, móvil, Premium)', () => {
     const electronNoDrm: PlaybackEnv = {
       isElectron: true,
       isVercel: false,
       isMobile: false,
       hasWidevineDrm: false,
+      isSpotifyPremium: true,
+      hasNativeStreamBackend: true,
+    };
+    const electronCastlabsDrm: PlaybackEnv = {
+      isElectron: true,
+      isVercel: false,
+      isMobile: false,
+      hasWidevineDrm: true,
       isSpotifyPremium: true,
       hasNativeStreamBackend: true,
     };
@@ -86,8 +94,9 @@ describe('PlaybackBackend & PlaybackController — máquina de estados única', 
       hasNativeStreamBackend: false,
     };
 
-    // spotify-sdk solo en Desktop Web + Widevine + Premium
+    // spotify-sdk habilitado en Desktop Web y Electron Castlabs ECS cuando hay Widevine + Premium
     expect(spotifySdkBackend.canPlay(spTrackWithYt, electronNoDrm)).toBe(false);
+    expect(spotifySdkBackend.canPlay(spTrackWithYt, electronCastlabsDrm)).toBe(true);
     expect(spotifySdkBackend.canPlay(spTrackWithYt, vercelMobile)).toBe(false);
     expect(spotifySdkBackend.canPlay(spTrackWithYt, desktopWebPremiumDrm)).toBe(true);
 
@@ -104,7 +113,7 @@ describe('PlaybackBackend & PlaybackController — máquina de estados única', 
     expect(localAudioBackend.canPlay(localTrack, electronNoDrm)).toBe(true);
   });
 
-  it('fallback automático de Spotify sin Widevine elige youtube-iframe y activa isSpotifyYouTubeFallback', async () => {
+  it('aislamiento estricto Spotify ↔ YouTube: una pista de Spotify sin Widevine jamás hace fallback a YouTube', async () => {
     const vercelFreeEnv: PlaybackEnv = {
       isElectron: false,
       isVercel: true,
@@ -114,17 +123,15 @@ describe('PlaybackBackend & PlaybackController — máquina de estados única', 
       hasNativeStreamBackend: false,
     };
 
+    expect(playbackController.resolveBackendChain(spTrackWithYt, vercelFreeEnv)).toEqual([]);
+
     const result = await playbackController.loadWithFallback(spTrackWithYt, {
       env: vercelFreeEnv,
       startAt: 12,
     });
 
-    expect(result).toEqual({
-      backendId: 'youtube-iframe',
-      isSpotifyYouTubeFallback: true,
-    });
-    expect(usePlayerStore.getState().activePlaybackBackend).toBe('youtube-iframe');
-    expect(usePlayerStore.getState().isSpotifyYouTubeFallback).toBe(true);
+    expect(result).toBeNull();
+    expect(usePlayerStore.getState().isSpotifyYouTubeFallback).toBe(false);
   });
 
   it('actualiza estado y avanza cola únicamente ante eventos confirmados del backend activo', () => {

@@ -816,8 +816,12 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <Film className="w-3.5 h-3.5 text-white/75" />
                     Calidad de video YouTube
                   </span>
-                  <span className="text-[10.5px] font-mono text-white/55">
-                    {streamingPrefsService.getYouTubeQualityPreference(true).label}
+                  <span className="text-[10.5px] font-mono text-white/60">
+                    {(() => {
+                      const prefLabel = streamingPrefsService.getYouTubeQualityPreference(true).label;
+                      const liveQ = streamingPrefsService.getActivePlaybackQuality().label;
+                      return liveQ ? `${prefLabel} · ${liveQ}` : prefLabel;
+                    })()}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">

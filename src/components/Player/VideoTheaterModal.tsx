@@ -21,6 +21,7 @@ import {
   VolumeX,
   Sparkles,
   Maximize2,
+  Minimize2,
   RotateCw,
   AlignLeft,
   PictureInPicture2,
@@ -108,6 +109,23 @@ const VideoTheaterContent: React.FC = () => {
     (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
   const pillarbox = useYouTubePillarbox(isVideoTheaterOpen ? theaterYtId : null);
   const [uncropTheaterId, setUncropTheaterId] = useState<string | null>(null);
+  const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFs = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+      setIsVideoFullscreen(Boolean(fsEl));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
   const isCroppedSquare = Boolean(
     pillarbox.isPillarboxed && theaterYtId && uncropTheaterId !== theaterYtId
   );
@@ -242,6 +260,7 @@ const VideoTheaterContent: React.FC = () => {
     if (!isVideoTheaterOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.fullscreenElement) return;
         setVideoTheaterOpen(false);
       } else if (e.key === ' ' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
@@ -502,10 +521,10 @@ const VideoTheaterContent: React.FC = () => {
                   type="button"
                   onClick={toggleYouTubeVideoFullscreen}
                   className="dock-btn w-8 h-8 flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
-                  title="Agrandar video a pantalla completa"
-                  aria-label="Agrandar video a pantalla completa"
+                  title={isVideoFullscreen ? 'Salir de pantalla completa' : 'Agrandar video a pantalla completa'}
+                  aria-label={isVideoFullscreen ? 'Salir de pantalla completa' : 'Agrandar video a pantalla completa'}
                 >
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  {isVideoFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                 </button>
               )}
 

@@ -7,10 +7,7 @@ import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService
 import { feedPlaybackClock, positionClock } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
-import { getDesktopApi, isDesktopApp, resolveBackendBaseUrl } from '../services/desktopBridge';
-import { hasNativeStreamBackend, isVercelDeployment } from '../utils/backendCapabilities';
-import { youtubeAuthService } from '../services/youtubeAuthService';
-import { playbackController } from '../services/playback/playbackController';
+import { getDesktopApi, resolveBackendBaseUrl } from '../services/desktopBridge';
 import { detectPlaybackEnv } from '../services/playback/types';
 import type { Track } from '../types/audio';
 
@@ -149,15 +146,12 @@ let lastRecentFetchAt = 0;
 let hasFetchedProfile = false;
 let lastPolledUri = '';
 let lastPolledContextUri = '';
-let localSpotifyPlaybackActive = false;
 /**
  * Cuando el usuario selecciona o cambia una canción desde Aura Studio (o activa DJ Fabi),
  * desacoplamos la cola local para que el polling remoto de Spotify JAMÁS la sobrescriba ni corrompa.
  * La cola inicial de Spotify se carga normalmente al conectar.
  */
 let spotifyQueueDetached = false;
-let spotifyPlayGen = 0;
-let prefetchedSpotifyTrackKey = '';
 const spotifyCoverCache = new Map<string, string>();
 
 export function isSpotifyQueueDetached(): boolean {
@@ -212,16 +206,6 @@ export function dedupeSpotifyTracks(tracks: Track[]): Track[] {
   return out;
 }
 
-function isLocalSpotifyAudioMode(): boolean {
-  const st = usePlayerStore.getState();
-  return Boolean(
-    localSpotifyPlaybackActive ||
-      (st.activeMusicPlatform === 'spotify' &&
-        st.currentTrack?.sourceType === 'spotify' &&
-        (Boolean(st.currentTrack?.url) || Boolean(st.currentTrack?.youtubeId)))
-  );
-}
-
 function findSpotifyTrackMeta(trackUri: string, explicitTrack?: Track | null): Track | null {
   if (explicitTrack && (explicitTrack.spotifyUri === trackUri || explicitTrack.id === trackUri)) {
     return explicitTrack;
@@ -241,242 +225,36 @@ function findSpotifyTrackMeta(trackUri: string, explicitTrack?: Track | null): T
 }
 
 /**
- * Reproduce cualquier pista de Spotify directamente dentro de Aura3D Studio usando
- * el motor de audio nativo (InnerTube WebM/Opus → Web Audio API 3D/EQ/Visualizadores)
- * sin necesidad de abrir Spotify Web ni la app de Microsoft Store, manteniendo la cola
- * y metadatos de Spotify estrictamente aislados.
+ * Exclusividad estricta de audio: corta inmediatamente cualquier otro motor (YouTube / local)
+ * ANTES de iniciar Spotify Connect / SDK para que jamás se superpongan ni mezclen plataformas.
  */
+function silenceCompetingAudioForSpotify() {
+  const st = usePlayerStore.getState();
+  st.stopAllExcept('spotify-sdk');
+}
+
 /**
- * Exclusividad estricta de audio: corta inmediatamente cualquier otro motor sonando
- * ANTES de iniciar una pista nueva para que jamás se superpongan dos canciones.
+ * Reporta de forma honesta y accionable cuando Spotify Connect / "Aura Studio" no pudo iniciar,
+ * SIN caer jamás a YouTube (entornos estrictamente separados).
  */
-function silenceCompetingAudio(target: 'spotify-remote' | 'youtube-local') {
+function reportSpotifyPlaybackUnavailable(reason: string, trackTitle?: string) {
   const st = usePlayerStore.getState();
-  if (target === 'spotify-remote') {
-    localSpotifyPlaybackActive = false;
-    st.stopAllExcept('spotify-sdk');
-    return;
-  }
-  // target === 'youtube-local': detener por completo Spotify SDK, Spotify Connect y audio previo
-  st.stopAllExcept('youtube-iframe');
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
-  }
-  void spotifyWebPlaybackService.pause();
-  if (remotePlaying && st.isSpotifyConnected) {
-    remotePlaying = false;
-    void spotifyFetch('/pause', { method: 'POST' }).catch(() => undefined);
-  }
-}
-
-async function playSpotifyTrackLocally(
-  track: Track,
-  contextTracks?: Track[],
-  options?: { startAt?: number; existingGen?: number; fallbackReason?: string | null }
-): Promise<boolean> {
-  const st0 = usePlayerStore.getState();
-  const myGen = options?.existingGen ?? st0.nextPlaybackGen();
-  spotifyPlayGen = myGen;
-  const startAt = Math.max(0, options?.startAt ?? 0);
-  if (st0.activeMusicPlatform !== 'spotify') {
-    st0.switchMusicPlatform('spotify');
-    // switchMusicPlatform incrementó playbackGen: realinear nuestro token para esta carga intencional
-    usePlayerStore.setState({ playbackGen: myGen });
-  }
-  const st = usePlayerStore.getState();
-  // Cortar de inmediato cualquier canción previa (Spotify Connect/SDK, YouTube o local) antes del await
-  silenceCompetingAudio('youtube-local');
-  const reason =
-    options?.fallbackReason ||
-    spotifyWebPlaybackService.getFailureReason() ||
-    (!catalogSnapshot.isPremium
-      ? 'Cuenta Spotify Free (requiere Premium)'
-      : 'Sin dispositivo Spotify Connect activo');
-  console.warn(`[Spotify] Modo YouTube / Sin Spotify Connect activo para «${track.title}» (${reason}).`);
+  const detail = reason.trim() || 'No hay un dispositivo Spotify Connect activo';
+  const userMessage = trackTitle
+    ? `Spotify no pudo reproducir «${trackTitle}»: ${detail}`
+    : `Spotify Connect: ${detail}`;
+  console.warn(`[Spotify Connect] ${userMessage}`);
   st.setSpotifyConnectStatus({
-    mode: 'youtube-fallback',
-    deviceId: null,
-    deviceName: null,
-    fallbackReason: reason,
+    mode: 'idle',
+    fallbackReason: detail,
   });
-  // Regla obligatoria: al elegir una canción desde Aura Studio, desacoplar de la cola remota de Spotify
-  spotifyQueueDetached = true;
-  // Reset inmediato de letras y PositionClock antes de cualquier await (último comando gana)
-  resetLyricsForTrack(track.spotifyUri || track.id);
-  positionClock.syncSeconds(startAt, false);
-  st.setAudioError(null);
-  st.setPlaybackStatus('loading', `Cargando en Modo YouTube (${reason}): ${track.title}…`);
-
-  try {
-    let videoId = track.youtubeId || '';
-    let streamUrl = track.url || '';
-    const resolvedCover = resolveSpotifyCover(track);
-
-    if (!streamUrl && !videoId) {
-      const resolved = await youtubeAuthService.resolveTrackToYouTube({
-        title: track.title,
-        artist: track.artist,
-      });
-      if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-      if (!resolved?.videoId) {
-        st.setPlaybackStatus('error', `No se encontró audio directo para «${track.title}».`);
-        return false;
-      }
-      videoId = resolved.videoId;
-      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(videoId)}`;
-    } else if (!streamUrl && videoId) {
-      streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(videoId)}`;
-    }
-
-    let usedIframeFallback = false;
-    let realDuration = track.duration || 210;
-
-    // Priorizar siempre `youtube-iframe` para equivalencias de YouTube (evita Format error 4
-    // en `<audio src="/api/youtube/stream">`; el stream proxy solo actúa como rescate silencioso
-    // en `GlobalYouTubePlayer` si un video devuelve NOT_EMBEDDABLE).
-    const isDirectNonProxyAudio =
-      Boolean(streamUrl) && !streamUrl.includes('/api/youtube/stream');
-
-    if (videoId && !isDirectNonProxyAudio) {
-      audioEngine.releaseSources();
-      audioEngine.setIframeMode(true);
-      usePlayerStore.getState().setAudioError(null);
-      usedIframeFallback = true;
-    } else if (isDirectNonProxyAudio) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
-      }
-      audioEngine.setIframeMode(false);
-      await Promise.race([
-        audioEngine.loadTrack(streamUrl, true, { silentError: Boolean(videoId) }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('stream_timeout')), 7500)
-        ),
-      ]);
-      if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-      if (startAt > 0) audioEngine.seek(startAt);
-      realDuration = audioEngine.getDuration() || track.duration || 210;
-    } else {
-      throw new Error('No hay fuente de audio disponible para esta pista.');
-    }
-
-    if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-
-    const playableTrack: Track = {
-      ...track,
-      coverUrl:
-        resolvedCover ||
-        (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : track.coverUrl || ''),
-      sourceType: 'spotify',
-      isIframePlayback: usedIframeFallback,
-      youtubeId: videoId || track.youtubeId,
-      url: usedIframeFallback ? '' : streamUrl,
-      duration: realDuration,
-    };
-    cacheSpotifyCover(playableTrack);
-
-    const sourceQueue =
-      contextTracks && contextTracks.length > 0
-        ? contextTracks
-        : st.queue.filter((t) => t.sourceType === 'spotify').length > 0
-          ? st.queue.filter((t) => t.sourceType === 'spotify')
-          : catalogSnapshot.activePlaylistId && catalogSnapshot.playlistTracks.length > 0
-            ? catalogSnapshot.playlistTracks
-            : catalogSnapshot.albumTracks.length > 0
-              ? catalogSnapshot.albumTracks
-              : catalogSnapshot.queueTracks.length > 0
-                ? catalogSnapshot.queueTracks
-                : [playableTrack];
-
-    const dedupedBase = dedupeSpotifyTracks(sourceQueue);
-    const normalizedQueue = dedupedBase.map((item) =>
-      item.id === playableTrack.id ||
-      (Boolean(playableTrack.spotifyUri) && item.spotifyUri === playableTrack.spotifyUri)
-        ? playableTrack
-        : item
-    );
-    let idx = normalizedQueue.findIndex(
-      (item) =>
-        item.id === playableTrack.id ||
-        (Boolean(playableTrack.spotifyUri) && item.spotifyUri === playableTrack.spotifyUri)
-    );
-    if (idx < 0) {
-      normalizedQueue.unshift(playableTrack);
-      idx = 0;
-    }
-
-    localSpotifyPlaybackActive = true;
-    remotePlaying = false;
-    positionClock.syncSeconds(startAt, true);
-
-    const latestStore = usePlayerStore.getState();
-    latestStore.setPlatformSessionQueue('spotify', normalizedQueue, idx);
-    emitCatalogUpdate({ queueTracks: normalizedQueue });
-    playbackController.attachBackend(
-      usedIframeFallback ? 'youtube-iframe' : 'youtube-stream',
-      true
-    );
-    usePlayerStore.setState({
-      currentTrack: playableTrack,
-      duration: realDuration,
-      currentTime: startAt,
-      isPlaying: true,
-      hasStarted: true,
-      isSpotifyYouTubeFallback: true,
-      playbackStatus: 'playing',
-      playbackMessage: `Reproduciendo equivalencia YT: ${playableTrack.title}`,
-    });
-
-    if (usedIframeFallback && typeof window !== 'undefined' && videoId) {
-      if (startAt > 0) {
-        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: startAt } }));
-      }
-      window.dispatchEvent(new CustomEvent('aura:youtube-play', { detail: { videoId } }));
-    }
-
-    // Prefetch silencioso de la siguiente pista en cola para saltos instantáneos
-    const upcoming = normalizedQueue[idx + 1];
-    if (upcoming && !upcoming.youtubeId && !upcoming.url) {
-      const nextKey = upcoming.spotifyUri || upcoming.id;
-      if (nextKey && nextKey !== prefetchedSpotifyTrackKey) {
-        prefetchedSpotifyTrackKey = nextKey;
-        void youtubeAuthService
-          .resolveTrackToYouTube({ title: upcoming.title, artist: upcoming.artist })
-          .then((resolvedNext) => {
-            if (!resolvedNext?.videoId) return;
-            const latestQ = usePlayerStore.getState().queue;
-            const patched = latestQ.map((q) =>
-              (q.spotifyUri || q.id) === nextKey && !q.youtubeId
-                ? { ...q, youtubeId: resolvedNext.videoId }
-                : q
-            );
-            usePlayerStore.setState({ queue: patched });
-          })
-          .catch(() => undefined);
-      }
-    }
-    return true;
-  } catch (err) {
-    if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-    console.warn('[Spotify Direct Playback] Error cargando audio in-app:', err);
-    usePlayerStore
-      .getState()
-      .setPlaybackStatus('error', `No se pudo reproducir «${track.title}» dentro de Auralis.`);
-    return false;
-  }
-}
-
-// Auto-avance continuo guiado únicamente por eventos `ended` del PlaybackController (sin eventos sueltos)
-let spotifyEndedUnsub: (() => void) | null = null;
-if (!spotifyEndedUnsub) {
-  spotifyEndedUnsub = playbackController.onEnded(({ platform }) => {
-    if (platform !== 'spotify' || !isLocalSpotifyAudioMode()) return;
-    const st = usePlayerStore.getState();
-    const nextTrack = st.nextTrack();
-    if (nextTrack) {
-      void playSpotifyTrackLocally(nextTrack, st.queue);
-    }
+  usePlayerStore.setState({
+    isPlaying: false,
+    isSpotifyYouTubeFallback: false,
+    playbackStatus: 'error',
+    playbackMessage: userMessage,
   });
+  st.setAudioError(userMessage);
 }
 
 function emitCatalogUpdate(patch: Partial<SpotifyCatalogSnapshot>) {
@@ -616,11 +394,12 @@ function pauseLocalAndYouTubeForSpotify() {
   if (st.activeMusicPlatform !== 'spotify') {
     st.switchMusicPlatform('spotify');
   }
-  silenceCompetingAudio('spotify-remote');
+  silenceCompetingAudioForSpotify();
 }
 
 let remotePlaying = false;
 let sourceSwitchWatcherInstalled = false;
+let remoteVolumeSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installSourceSwitchWatcher() {
   if (sourceSwitchWatcherInstalled) return;
@@ -629,7 +408,6 @@ function installSourceSwitchWatcher() {
   // Responder de inmediato a `playerStore.stopAllExcept(...)` para cortar cualquier audio Spotify activo
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('aura:spotify-stop', () => {
-      localSpotifyPlaybackActive = false;
       void spotifyWebPlaybackService.pause();
       if (remotePlaying && usePlayerStore.getState().isSpotifyConnected) {
         remotePlaying = false;
@@ -639,6 +417,32 @@ function installSourceSwitchWatcher() {
   }
 
   usePlayerStore.subscribe((state, prev) => {
+    // Sincronización bidireccional de volumen con Spotify Connect (SDK y dispositivo remoto)
+    if (
+      state.isSpotifyConnected &&
+      state.activeMusicPlatform === 'spotify' &&
+      (state.volume !== prev.volume || state.isMuted !== prev.isMuted)
+    ) {
+      const effectiveVol = state.isMuted ? 0 : Math.max(0, Math.min(1, state.volume));
+      if (state.spotifyConnectMode === 'sdk') {
+        void spotifyWebPlaybackService.setVolume(effectiveVol);
+      } else if (state.spotifyConnectMode === 'remote') {
+        if (remoteVolumeSyncTimer) clearTimeout(remoteVolumeSyncTimer);
+        remoteVolumeSyncTimer = setTimeout(() => {
+          remoteVolumeSyncTimer = null;
+          const pct = Math.round(effectiveVol * 100);
+          void spotifyFetch('/volume', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              volume_percent: pct,
+              device_id: usePlayerStore.getState().spotifyActiveDeviceId || undefined,
+            }),
+          }).catch(() => undefined);
+        }, 180);
+      }
+    }
+
     const switchedAwayFromSpotify =
       prev.activeMusicPlatform === 'spotify' && state.activeMusicPlatform !== 'spotify';
     const track = state.currentTrack;
@@ -646,14 +450,11 @@ function installSourceSwitchWatcher() {
       track !== prev.currentTrack && Boolean(track && track.sourceType !== 'spotify');
 
     if (!switchedAwayFromSpotify && !switchedToNonSpotifyTrack) return;
-    if (localSpotifyPlaybackActive) {
-      localSpotifyPlaybackActive = false;
-      if (switchedAwayFromSpotify) {
-        try {
-          audioEngine.releaseSources();
-        } catch {
-          /* ignorar */
-        }
+    if (switchedAwayFromSpotify) {
+      try {
+        audioEngine.releaseSources();
+      } catch {
+        /* ignorar */
       }
     }
     void spotifyWebPlaybackService.pause();
@@ -1016,7 +817,6 @@ export const useSpotifyPlayer = () => {
       catalogCacheService.clear();
       spotifyWebPlaybackService.disconnect();
       spotifyQueueDetached = false;
-      localSpotifyPlaybackActive = false;
       lastPolledUri = '';
       lastPolledContextUri = '';
       setIsLoading(false);
@@ -1026,8 +826,6 @@ export const useSpotifyPlayer = () => {
   const pollCurrentTrack = useCallback(async (force = false) => {
     const storeState = usePlayerStore.getState();
     if (!storeState.isSpotifyConnected || isPollingInFlight) return;
-    // Si Aura3D está reproduciendo la pista de Spotify de forma autónoma in-app, jamás pisar con estado remoto externo
-    if (isLocalSpotifyAudioMode()) return;
     // Aislamiento estricto: cuando el usuario está en YouTube no sondeamos Spotify en segundo plano
     // para evitar que sobrescriba el estado ni consuma red innecesaria.
     if (storeState.activeMusicPlatform !== 'spotify' && !force) return;
@@ -1073,19 +871,9 @@ export const useSpotifyPlayer = () => {
         const nextRemotePlaying = !!(data.isPlaying ?? data.is_playing);
         const isOtherDeviceActive = Boolean(incomingDeviceId && incomingDeviceId !== sdkDeviceId);
 
-        // Si estamos en Modo YouTube (fallback local) y ningún otro dispositivo de Spotify
-        // está reproduciendo activamente, NO pisar el audio/barra local con una pista pausada vieja.
-        if (localSpotifyPlaybackActive && !nextRemotePlaying) {
-          return;
-        }
-
         // Handoff Spotify Connect (ej. el usuario empezó a reproducir desde su teléfono):
-        // pausar al instante cualquier motor local/fallback y pasar a modo control remoto sincronizado.
-        if (isOtherDeviceActive && nextRemotePlaying) {
-          if (localSpotifyPlaybackActive) {
-            localSpotifyPlaybackActive = false;
-            usePlayerStore.getState().stopAllExcept('spotify-sdk');
-          }
+        // reflejar el dispositivo remoto activo para control sincronizado sin interferir.
+        if (isOtherDeviceActive) {
           usePlayerStore.getState().setSpotifyConnectStatus({
             mode: 'remote',
             deviceId: incomingDeviceId,
@@ -1443,19 +1231,29 @@ export const useSpotifyPlayer = () => {
     const id =
       spotifyWebPlaybackService.getDeviceId() ||
       (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
-    if (!id) return false;
+    if (!id) {
+      reportSpotifyPlaybackUnavailable(
+        spotifyWebPlaybackService.getFailureReason() ||
+          'No se pudo activar el dispositivo «Aura Studio». Verifica tu cuenta Spotify Premium o reconecta.'
+      );
+      return false;
+    }
     usePlayerStore.getState().stopAllExcept('spotify-sdk');
     await transferSdkDevice(id, true);
     setTimeout(() => void pollCurrentTrack(true), 320);
     return true;
   }, [fetchSdkAccessToken, transferSdkDevice, pollCurrentTrack]);
 
-  // Registrar "Aura Studio" como dispositivo Spotify Connect nativo (Web Playback SDK)
-  // y transferir con `play: false` tras `ready` (PUT /v1/me/player)
+  // Registrar "Aura Studio" como dispositivo Spotify Connect nativo (Web Playback SDK).
+  // Solo transferimos con `play: false` si no hay otro dispositivo sonando para no interrumpir el celular.
   useEffect(() => {
     if (!isSpotifyConnected) return;
     void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
-      onReadyTransfer: (id, shouldPlay) => transferSdkDevice(id, shouldPlay),
+      onReadyTransfer: (id, shouldPlay) => {
+        if (!remotePlaying) {
+          return transferSdkDevice(id, shouldPlay);
+        }
+      },
     });
   }, [isSpotifyConnected, fetchSdkAccessToken, transferSdkDevice]);
 
@@ -1463,7 +1261,7 @@ export const useSpotifyPlayer = () => {
     const st = usePlayerStore.getState();
     // Si estamos en modo control remoto sincronizado (reproduciendo en el teléfono) y el usuario pulsa Play,
     // reanudar en Spotify Connect sin duplicar audio local.
-    if (st.spotifyConnectMode === 'remote' && !isLocalSpotifyAudioMode()) {
+    if (st.spotifyConnectMode === 'remote') {
       try {
         const res = await spotifyFetch('/play', { method: 'POST' }, { bypassBackoff: true });
         if (res.ok) {
@@ -1477,33 +1275,6 @@ export const useSpotifyPlayer = () => {
         return;
       }
     }
-    if (isLocalSpotifyAudioMode()) {
-      const cur = st.currentTrack;
-      const isYtIframe = Boolean(
-        cur && (cur.isIframePlayback === true || (cur.youtubeId && cur.isIframePlayback !== false && !cur.url))
-      );
-      void spotifyWebPlaybackService.pause();
-      if (isYtIframe && cur?.youtubeId) {
-        positionClock.syncSeconds(positionClock.nowSeconds(), true);
-        usePlayerStore.setState({ isPlaying: true, hasStarted: true });
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('aura:youtube-play', { detail: { videoId: cur.youtubeId } })
-          );
-        }
-        return;
-      }
-      if (cur?.url) {
-        await audioEngine.play().catch(() => undefined);
-        positionClock.syncSeconds(positionClock.nowSeconds(), true);
-        usePlayerStore.setState({ isPlaying: true, hasStarted: true });
-        return;
-      }
-      if (cur) {
-        await playSpotifyTrackLocally(cur);
-        return;
-      }
-    }
     try {
       spotifyWebPlaybackService.activateAudioElement();
       const deviceId =
@@ -1511,21 +1282,17 @@ export const useSpotifyPlayer = () => {
         (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
           onReadyTransfer: (id) => transferSdkDevice(id, false),
         }));
-      if (!deviceId) {
-        const cur = usePlayerStore.getState().currentTrack;
-        if (cur) {
-          await playSpotifyTrackLocally(cur, undefined, {
-            fallbackReason: spotifyWebPlaybackService.getFailureReason(),
-          });
-        }
-        return;
+
+      if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+        await transferSdkDevice(deviceId, false);
       }
+
       const res = await spotifyFetch(
         '/play',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ device_id: deviceId }),
+          body: JSON.stringify(deviceId ? { device_id: deviceId } : {}),
         },
         { bypassBackoff: true }
       );
@@ -1533,49 +1300,33 @@ export const useSpotifyPlayer = () => {
         const data = await res.json().catch(() => ({}));
         if (data?.restricted) {
           const reason = data.premiumRequired
-            ? 'Cuenta Spotify Free (requiere Premium)'
-            : 'Permiso streaming restringido';
-          const cur = usePlayerStore.getState().currentTrack;
-          if (cur) {
-            await playSpotifyTrackLocally(cur, undefined, { fallbackReason: reason });
-            return;
-          }
-          usePlayerStore
-            .getState()
-            .setAudioError(
-              data.premiumRequired
-                ? 'Spotify requiere Premium para reproducción nativa; usando Modo YouTube.'
-                : 'Reconecta Spotify para habilitar reproducción directa en Aura Studio.'
-            );
+            ? 'Spotify Premium requerido para reproducción directa y Spotify Connect'
+            : 'Reconecta tu cuenta Spotify para habilitar permisos de streaming';
+          reportSpotifyPlaybackUnavailable(reason, usePlayerStore.getState().currentTrack?.title);
           return;
         }
-        localSpotifyPlaybackActive = false;
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
+        const usedSdk = Boolean(deviceId && (!data?.deviceId || data.deviceId === deviceId));
         usePlayerStore.getState().setSpotifyConnectStatus({
-          mode: 'sdk',
-          deviceId,
-          deviceName: spotifyWebPlaybackService.getDeviceName(),
+          mode: usedSdk ? 'sdk' : 'remote',
+          deviceId: data?.deviceId || deviceId || usePlayerStore.getState().spotifyActiveDeviceId,
+          deviceName: usedSdk
+            ? spotifyWebPlaybackService.getDeviceName()
+            : data?.deviceName || usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
           fallbackReason: null,
         });
+        usePlayerStore.getState().setAudioError(null);
         setTimeout(() => void pollCurrentTrack(true), 300);
         return;
       }
-      // Sin dispositivo externo abierto (404/403): reproducir en Modo YouTube con aviso claro
-      const cur = usePlayerStore.getState().currentTrack;
-      if (cur && (res.status === 404 || res.status === 403)) {
-        await playSpotifyTrackLocally(cur, undefined, {
-          fallbackReason: `Spotify API devolvió ${res.status}`,
-        });
-      }
+      const fallbackReason =
+        spotifyWebPlaybackService.getFailureReason() ||
+        (res.status === 404
+          ? 'No hay dispositivo Spotify Connect activo. Pulsa «Activar Aura Studio» o abre Spotify en tu celular.'
+          : `Spotify API devolvió ${res.status}`);
+      reportSpotifyPlaybackUnavailable(fallbackReason, usePlayerStore.getState().currentTrack?.title);
     } catch (err) {
-      const cur = usePlayerStore.getState().currentTrack;
-      if (cur) {
-        await playSpotifyTrackLocally(cur, undefined, {
-          fallbackReason: 'Sin conexión a Spotify Connect',
-        });
-        return;
-      }
       reportTransportError('Play', err);
     }
   }, [pollCurrentTrack, reportTransportError, fetchSdkAccessToken, transferSdkDevice]);
@@ -1588,7 +1339,6 @@ export const useSpotifyPlayer = () => {
       localMeta?: { track?: Track; queueTracks?: Track[] }
     ): Promise<boolean> => {
       const myGen = usePlayerStore.getState().nextPlaybackGen();
-      spotifyPlayGen = myGen;
       const targetMeta = findSpotifyTrackMeta(trackUri, localMeta?.track);
       // Desacoplar la cola en cuanto el usuario elige una pista desde Aura Studio
       spotifyQueueDetached = true;
@@ -1596,19 +1346,20 @@ export const useSpotifyPlayer = () => {
       resetLyricsForTrack(trackUri);
       positionClock.syncSeconds(0, false);
 
-      // Si Spotify no está conectado externamente, reproducir en Modo YouTube con exclusividad estricta
-      if (!usePlayerStore.getState().isSpotifyConnected && targetMeta) {
-        return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks, {
-          existingGen: myGen,
-          fallbackReason: 'Spotify no conectado',
-        });
+      // Aislamiento estricto: si Spotify no está conectado, jamás caer a YouTube
+      if (!usePlayerStore.getState().isSpotifyConnected) {
+        reportSpotifyPlaybackUnavailable(
+          'Conecta tu cuenta de Spotify primero para reproducir canciones de Spotify',
+          targetMeta?.title
+        );
+        return false;
       }
 
       // Cortar audio local/YouTube anterior inmediatamente para impedir superposición durante el await
-      silenceCompetingAudio('spotify-remote');
+      silenceCompetingAudioForSpotify();
 
       try {
-        // Asegurar que el estado Premium del perfil esté cargado antes de decidir SDK / Connect vs fallback
+        // Asegurar que el estado Premium del perfil esté cargado antes de decidir SDK / Connect
         if (!hasFetchedProfile) {
           await fetchSpotifyProfileShared();
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
@@ -1671,21 +1422,13 @@ export const useSpotifyPlayer = () => {
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         } else if (!env.hasWidevineDrm) {
           const drmReason = env.isElectron
-            ? 'Electron sin Widevine CDM'
-            : 'Navegador sin Widevine DRM';
+            ? 'Widevine CDM no disponible en esta compilación de escritorio'
+            : 'Navegador sin DRM Widevine';
           usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
         }
 
-        // Si es cuenta Free (no Premium), Spotify API bloquea Connect/SDK (403 PREMIUM_REQUIRED):
-        // usar fallback explícito a Modo YouTube in-app.
-        if (!activeDeviceId && !catalogSnapshot.isPremium && targetMeta) {
-          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks, {
-            existingGen: myGen,
-            fallbackReason: 'Cuenta Spotify Free (requiere Premium)',
-          });
-        }
-
         // Si el SDK de Aura Studio está listo, asegurar transferencia explícita antes de `/play?device_id=...`
+        // para que "Aura Studio" figure activo al instante en Spotify Connect (y controlable desde el celular).
         if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
           await transferSdkDevice(activeDeviceId, false);
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
@@ -1717,17 +1460,25 @@ export const useSpotifyPlayer = () => {
         if (res.ok) {
           const okData = await res.json().catch(() => ({}));
           if (!okData?.restricted) {
-            localSpotifyPlaybackActive = false;
             remotePlaying = true;
             pauseLocalAndYouTubeForSpotify();
+            const usedSdk = Boolean(
+              activeDeviceId && (!okData?.deviceId || okData.deviceId === activeDeviceId)
+            );
             usePlayerStore.getState().setSpotifyConnectStatus({
-              mode: activeDeviceId ? 'sdk' : 'remote',
-              deviceId: activeDeviceId || usePlayerStore.getState().spotifyActiveDeviceId,
-              deviceName: activeDeviceId
+              mode: usedSdk ? 'sdk' : 'remote',
+              deviceId:
+                okData?.deviceId ||
+                activeDeviceId ||
+                usePlayerStore.getState().spotifyActiveDeviceId,
+              deviceName: usedSdk
                 ? spotifyWebPlaybackService.getDeviceName()
-                : usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
+                : okData?.deviceName ||
+                  usePlayerStore.getState().spotifyActiveDeviceName ||
+                  'Spotify Connect',
               fallbackReason: null,
             });
+            usePlayerStore.getState().setAudioError(null);
             if (targetMeta) {
               const normalizedTarget: Track = {
                 ...targetMeta,
@@ -1753,6 +1504,8 @@ export const useSpotifyPlayer = () => {
                 hasStarted: true,
                 isSpotifyYouTubeFallback: false,
                 activePlaybackBackend: 'spotify-sdk',
+                playbackStatus: 'playing',
+                playbackMessage: `Spotify (${usedSdk ? 'Aura Studio' : okData?.deviceName || 'Connect'}): ${normalizedTarget.title}`,
               });
             }
             // Solo refrescar pista actual (NO sobrescribir la cola local desacoplada)
@@ -1761,33 +1514,27 @@ export const useSpotifyPlayer = () => {
             }, 380);
             return true;
           }
-        }
 
-        // Sin app de Spotify abierta (404) o cuenta gratuita (403/restricted):
-        // reproducir la canción en Modo YouTube con diagnóstico explícito en consola y UI.
-        if (targetMeta) {
-          const fallbackReason =
-            spotifyWebPlaybackService.getFailureReason() ||
-            (!activeDeviceId
-              ? 'Sin dispositivo Spotify Connect activo'
-              : `Spotify API devolvió ${res.status}`);
-          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks, {
-            existingGen: myGen,
-            fallbackReason,
-          });
+          const restrictedReason = okData?.premiumRequired
+            ? 'Tu cuenta Spotify es gratuita (Spotify Connect y Aura Studio requieren Spotify Premium)'
+            : 'Reconecta tu cuenta Spotify para habilitar el permiso de streaming';
+          reportSpotifyPlaybackUnavailable(restrictedReason, targetMeta?.title);
+          return false;
         }
 
         const errData = await res.json().catch(() => ({}));
+        const reason =
+          spotifyWebPlaybackService.getFailureReason() ||
+          (res.status === 404
+            ? 'No hay ningún dispositivo Spotify Connect activo. Pulsa «Activar Aura Studio» o abre Spotify en tu celular.'
+            : !catalogSnapshot.isPremium
+              ? 'Spotify Connect requiere cuenta Spotify Premium'
+              : `Spotify API devolvió ${res.status}`);
         console.warn('[Spotify Play URI] Rejected:', res.status, errData);
+        reportSpotifyPlaybackUnavailable(reason, targetMeta?.title);
         return false;
       } catch (err) {
         if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-        if (targetMeta) {
-          return playSpotifyTrackLocally(targetMeta, localMeta?.queueTracks, {
-            existingGen: myGen,
-            fallbackReason: 'Error de red con Spotify Connect',
-          });
-        }
         reportTransportError('Play URI', err);
         return false;
       }
@@ -1798,19 +1545,6 @@ export const useSpotifyPlayer = () => {
   const pause = useCallback(async () => {
     const st = usePlayerStore.getState();
     positionClock.syncSeconds(positionClock.nowSeconds(), false);
-    if (isLocalSpotifyAudioMode()) {
-      const cur = st.currentTrack;
-      const isYtIframe = Boolean(
-        cur && (cur.isIframePlayback === true || (cur.youtubeId && cur.isIframePlayback !== false && !cur.url))
-      );
-      if (isYtIframe && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
-      } else {
-        audioEngine.pause();
-      }
-      usePlayerStore.setState({ isPlaying: false });
-      return;
-    }
 
     // Reflejar la pausa inmediatamente en la UI y pausar SDK nativo si está activo
     usePlayerStore.setState({ isPlaying: false });
@@ -1837,14 +1571,6 @@ export const useSpotifyPlayer = () => {
   }, [pause, play]);
 
   const next = useCallback(async () => {
-    if (isLocalSpotifyAudioMode()) {
-      const st = usePlayerStore.getState();
-      const nextTrack = st.nextTrack();
-      if (nextTrack) {
-        await playSpotifyTrackLocally(nextTrack, st.queue);
-      }
-      return;
-    }
     try {
       const res = await spotifyFetch('/next', { method: 'POST' }, { bypassBackoff: true });
       if (res.ok) {
@@ -1861,14 +1587,6 @@ export const useSpotifyPlayer = () => {
   }, [pollCurrentTrack, reportTransportError]);
 
   const previous = useCallback(async () => {
-    if (isLocalSpotifyAudioMode()) {
-      const st = usePlayerStore.getState();
-      const prevTrack = st.previousTrack();
-      if (prevTrack) {
-        await playSpotifyTrackLocally(prevTrack, st.queue);
-      }
-      return;
-    }
     try {
       const res = await spotifyFetch('/previous', { method: 'POST' }, { bypassBackoff: true });
       if (res.ok) {
@@ -1892,18 +1610,6 @@ export const useSpotifyPlayer = () => {
         lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         feedPlaybackClock(targetSec, usePlayerStore.getState().isPlaying, true);
         usePlayerStore.getState().setCurrentTime(targetSec);
-        if (isLocalSpotifyAudioMode()) {
-          const cur = usePlayerStore.getState().currentTrack;
-          const isYtIframe = Boolean(
-            cur && (cur.isIframePlayback === true || (cur.youtubeId && cur.isIframePlayback !== false && !cur.url))
-          );
-          if (isYtIframe && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: targetSec } }));
-          } else {
-            audioEngine.seek(targetSec);
-          }
-          return;
-        }
         if (spotifyWebPlaybackService.isReady()) {
           const sdkSeeked = await spotifyWebPlaybackService.seek(clampedMs);
           if (sdkSeeked) return;
@@ -2010,46 +1716,20 @@ export const useSpotifyPlayer = () => {
 
   const playSpotifyAlbum = useCallback(
     async (albumUri: string): Promise<boolean> => {
-      const playAlbumLocally = async (): Promise<boolean> => {
-        const albumId = albumUri.replace(/^spotify:album:/, '').trim();
-        let tracks: Track[] =
-          catalogSnapshot.activeAlbumUri === albumUri && catalogSnapshot.albumTracks.length > 0
-            ? catalogSnapshot.albumTracks
-            : [];
-        if (tracks.length === 0 && albumId) {
-          try {
-            const r = await spotifyFetch(`/albums/${encodeURIComponent(albumId)}/tracks`);
-            if (r.ok) {
-              const d = await r.json();
-              const rawList: Record<string, unknown>[] = Array.isArray(d?.tracks) ? d.tracks : [];
-              tracks = rawList
-                .map(normalizeServerSpotifyTrack)
-                .filter((t): t is Track => Boolean(t));
-            }
-          } catch {
-            /* ignorar */
-          }
-        }
-        if (tracks.length > 0) {
-          return playSpotifyTrackLocally(tracks[0], tracks);
-        }
-        return false;
-      };
-
       try {
-        silenceCompetingAudio('spotify-remote');
+        silenceCompetingAudioForSpotify();
         if (!hasFetchedProfile) {
           await fetchSpotifyProfileShared();
         }
         spotifyWebPlaybackService.activateAudioElement();
         let deviceId = spotifyWebPlaybackService.getDeviceId();
-        if (!deviceId && !isDesktopApp() && catalogSnapshot.isPremium) {
+        if (!deviceId && catalogSnapshot.isPremium) {
           deviceId = await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
             onReadyTransfer: transferSdkDevice,
           });
         }
-        if (!deviceId && !catalogSnapshot.isPremium) {
-          return playAlbumLocally();
+        if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+          await transferSdkDevice(deviceId, false);
         }
         const res = await spotifyFetch(
           '/play',
@@ -2065,141 +1745,130 @@ export const useSpotifyPlayer = () => {
           { bypassBackoff: true }
         );
         if (!res.ok) {
-          return playAlbumLocally();
+          reportSpotifyPlaybackUnavailable(
+            spotifyWebPlaybackService.getFailureReason() ||
+              (res.status === 404
+                ? 'No hay dispositivo Spotify Connect activo. Pulsa «Activar Aura Studio» o abre Spotify en tu celular.'
+                : `Spotify API devolvió ${res.status}`)
+          );
+          return false;
         }
-        const data = (await res.json().catch(() => ({}))) as { restricted?: boolean; reason?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          restricted?: boolean;
+          premiumRequired?: boolean;
+          deviceId?: string | null;
+          deviceName?: string | null;
+        };
         if (data?.restricted) {
-          return playAlbumLocally();
+          reportSpotifyPlaybackUnavailable(
+            data.premiumRequired
+              ? 'Spotify Premium requerido para reproducir álbumes por Spotify Connect'
+              : 'Reconecta tu cuenta Spotify para habilitar permisos de streaming'
+          );
+          return false;
         }
-        localSpotifyPlaybackActive = false;
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
+        const usedSdk = Boolean(deviceId && (!data?.deviceId || data.deviceId === deviceId));
+        usePlayerStore.getState().setSpotifyConnectStatus({
+          mode: usedSdk ? 'sdk' : 'remote',
+          deviceId: data?.deviceId || deviceId || usePlayerStore.getState().spotifyActiveDeviceId,
+          deviceName: usedSdk
+            ? spotifyWebPlaybackService.getDeviceName()
+            : data?.deviceName || usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
+          fallbackReason: null,
+        });
         setTimeout(() => {
           void pollCurrentTrack(true);
           void fetchSpotifyQueueShared(true);
         }, 420);
         return true;
       } catch (err) {
-        if (await playAlbumLocally()) return true;
         reportTransportError('Play Album', err);
         return false;
       }
     },
-    [fetchSdkAccessToken, pollCurrentTrack, reportTransportError]
+    [fetchSdkAccessToken, pollCurrentTrack, reportTransportError, transferSdkDevice]
   );
 
   const playSpotifyDJ = useCallback(async (): Promise<boolean> => {
-    // DJ Fabi opera sobre una cola local desacoplada y determinista para evitar colisiones con el polling remoto
     spotifyQueueDetached = true;
-
-    const buildLocalDjPool = async (): Promise<Track[]> => {
-      const storeSpotifyQ = usePlayerStore
-        .getState()
-        .queue.filter((t) => t.sourceType === 'spotify');
-      let pool = dedupeSpotifyTracks([
-        ...catalogSnapshot.playlistTracks,
-        ...catalogSnapshot.recentTracks,
-        ...catalogSnapshot.queueTracks,
-        ...catalogSnapshot.albumTracks,
-        ...storeSpotifyQ,
-      ]);
-
-      if (pool.length < 3) {
-        try {
-          await fetchSpotifyRecentShared(true);
-          pool = dedupeSpotifyTracks([
-            ...pool,
-            ...catalogSnapshot.recentTracks,
-            ...catalogSnapshot.queueTracks,
-          ]);
-        } catch {
-          /* continuar con las pistas disponibles */
-        }
-      }
-
-      // Mezcla tipo DJ sin repetir la pista actual en el índice 0
-      const curId = usePlayerStore.getState().currentTrack?.id;
-      const ordered = [...pool];
-      for (let i = ordered.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
-      }
-      if (ordered.length > 1 && curId && ordered[0].id === curId) {
-        const first = ordered.shift()!;
-        ordered.push(first);
-      }
-      return ordered;
-    };
-
     try {
+      silenceCompetingAudioForSpotify();
+      if (!hasFetchedProfile) {
+        await fetchSpotifyProfileShared();
+      }
       spotifyWebPlaybackService.activateAudioElement();
       const activeDeviceId =
         spotifyWebPlaybackService.getDeviceId() ||
-        (isDesktopApp() ? null : await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken));
+        (catalogSnapshot.isPremium
+          ? await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
+              onReadyTransfer: (id) => transferSdkDevice(id, false),
+            })
+          : null);
 
-      // Si hay SDK Premium real activo, iniciar AI DJ en ese dispositivo explícito sin sobrescribir cola después
-      if (activeDeviceId && catalogSnapshot.isPremium) {
-        const res = await spotifyFetch(
-          '/play',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              context_uri: SPOTIFY_AI_DJ_URI,
-              device_id: activeDeviceId,
-            }),
-          },
-          { bypassBackoff: true }
-        );
-        if (res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { restricted?: boolean };
-          if (!data?.restricted) {
-            localSpotifyPlaybackActive = false;
-            remotePlaying = true;
-            emitCatalogUpdate({ contextUri: SPOTIFY_AI_DJ_URI });
-            pauseLocalAndYouTubeForSpotify();
-            setTimeout(() => {
-              void pollCurrentTrack(true);
-            }, 380);
-            return true;
-          }
-        }
+      if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
+        await transferSdkDevice(activeDeviceId, false);
       }
 
-      // Modo autónomo DJ Fabi in-app (cero bloqueos, transiciones inmediatas sobre cola local estable)
-      const djQueue = await buildLocalDjPool();
-      if (djQueue.length === 0) {
-        usePlayerStore
-          .getState()
-          .setAudioError('DJ Fabi necesita al menos una playlist o canción reciente en tu biblioteca de Spotify.');
+      const res = await spotifyFetch(
+        '/play',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            activeDeviceId
+              ? { context_uri: SPOTIFY_AI_DJ_URI, device_id: activeDeviceId }
+              : { context_uri: SPOTIFY_AI_DJ_URI }
+          ),
+        },
+        { bypassBackoff: true }
+      );
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          restricted?: boolean;
+          premiumRequired?: boolean;
+          deviceId?: string | null;
+          deviceName?: string | null;
+        };
+        if (!data?.restricted) {
+          remotePlaying = true;
+          emitCatalogUpdate({ contextUri: SPOTIFY_AI_DJ_URI });
+          pauseLocalAndYouTubeForSpotify();
+          const usedSdk = Boolean(activeDeviceId && (!data?.deviceId || data.deviceId === activeDeviceId));
+          usePlayerStore.getState().setSpotifyConnectStatus({
+            mode: usedSdk ? 'sdk' : 'remote',
+            deviceId: data?.deviceId || activeDeviceId || usePlayerStore.getState().spotifyActiveDeviceId,
+            deviceName: usedSdk
+              ? spotifyWebPlaybackService.getDeviceName()
+              : data?.deviceName || usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
+            fallbackReason: null,
+          });
+          setTimeout(() => {
+            void pollCurrentTrack(true);
+          }, 380);
+          return true;
+        }
+        reportSpotifyPlaybackUnavailable(
+          data.premiumRequired
+            ? 'DJ de Spotify requiere Spotify Premium'
+            : 'Reconecta tu cuenta Spotify para iniciar DJ'
+        );
         return false;
       }
-
-      emitCatalogUpdate({
-        contextUri: SPOTIFY_AI_DJ_URI,
-        queueTracks: djQueue,
-        queueSource: 'context',
-      });
-      return playSpotifyTrackLocally(djQueue[0], djQueue);
+      reportSpotifyPlaybackUnavailable(
+        spotifyWebPlaybackService.getFailureReason() ||
+          'No hay un dispositivo Spotify Connect activo para iniciar DJ'
+      );
+      return false;
     } catch (err) {
-      const djQueue = await buildLocalDjPool();
-      if (djQueue.length > 0) {
-        emitCatalogUpdate({
-          contextUri: SPOTIFY_AI_DJ_URI,
-          queueTracks: djQueue,
-          queueSource: 'context',
-        });
-        return playSpotifyTrackLocally(djQueue[0], djQueue);
-      }
       reportTransportError('DJ', err);
       return false;
     }
-  }, [fetchSdkAccessToken, pollCurrentTrack, reportTransportError]);
+  }, [fetchSdkAccessToken, pollCurrentTrack, reportTransportError, transferSdkDevice]);
 
   const setSpotifyShuffle = useCallback(
     async (state: boolean) => {
-      // playerStore es la única fuente de verdad de la cola local: no sobrescribir ni reiniciar pista
-      if (isLocalSpotifyAudioMode()) return;
       try {
         await spotifyFetch(
           '/shuffle',

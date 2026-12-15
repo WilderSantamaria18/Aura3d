@@ -2,7 +2,12 @@ import React, { useEffect, useRef, useCallback } from "react";
 import { usePlayerStore } from "../../stores/playerStore";
 import { sponsorBlockService, type SkipSegment } from "../../services/sponsorBlockService";
 import { bandwidthWatchService } from "../../services/bandwidthWatchService";
-import { streamingPrefsService } from "../../services/streamingPrefsService";
+import {
+  streamingPrefsService,
+  computeYouTubeVirtualViewport,
+  type YouTubeVirtualViewport,
+} from "../../services/streamingPrefsService";
+export { computeYouTubeVirtualViewport, type YouTubeVirtualViewport };
 import { resolveBackendBaseUrl } from "../../services/desktopBridge";
 import { sleepTimerService } from "../../services/sleepTimerService";
 import { episodeProgressService } from "../../services/episodeProgressService";
@@ -50,6 +55,7 @@ declare global {
           events?: {
             onReady?: (e: { target: any }) => void;
             onStateChange?: (e: { data: number; target: any }) => void;
+            onPlaybackQualityChange?: (e: { data: string; target: any }) => void;
             onError?: (e: { data: number }) => void;
           };
         }
@@ -85,6 +91,10 @@ const OFFSCREEN = "translate3d(-9999px, -9999px, 0)";
 const MAXIMIZE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
 const MINIMIZE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
 
+let lastPlacedVisualSize: { width: number; height: number; cropX: number } | null = null;
+let lastFsToggleAt = 0;
+let fsIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
 function isPortalFullscreen(): boolean {
   if (typeof document === "undefined") return false;
   const portal = document.getElementById(PORTAL_ID);
@@ -95,28 +105,106 @@ function isPortalFullscreen(): boolean {
   return fsEl === portal;
 }
 
+function getAnyFullscreenElement(): Element | null {
+  if (typeof document === "undefined") return null;
+  return (
+    document.fullscreenElement ||
+    (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+    null
+  );
+}
+
+function syncPortalVirtualViewport(): void {
+  if (typeof document === "undefined") return;
+  const portal = document.getElementById(PORTAL_ID);
+  if (!portal) return;
+
+  const inFs = isPortalFullscreen();
+  const isHidden = !inFs && (lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive");
+  if (isHidden) {
+    portal.style.setProperty("--yt-frame-width", "100%");
+    portal.style.setProperty("--yt-frame-height", "100%");
+    portal.style.setProperty("--yt-frame-scale", "1");
+    portal.style.setProperty("--yt-frame-left", "0px");
+    return;
+  }
+
+  const visualW = inFs
+    ? Math.max(window.innerWidth || 1920, 320)
+    : lastPlacedVisualSize?.width || portal.clientWidth || 640;
+  const visualH = inFs
+    ? Math.max(window.innerHeight || 1080, 180)
+    : lastPlacedVisualSize?.height || portal.clientHeight || 360;
+  const cropX = inFs ? 1 : lastPlacedVisualSize?.cropX || 1;
+
+  const pref = streamingPrefsService.getYouTubeQualityPreference(true);
+  const vp = computeYouTubeVirtualViewport(visualW, visualH, pref.mode, cropX);
+
+  portal.style.setProperty("--yt-frame-width", `${vp.iframeWidthPx}px`);
+  portal.style.setProperty("--yt-frame-height", `${vp.iframeHeightPx}px`);
+  portal.style.setProperty("--yt-frame-scale", vp.scale.toFixed(6));
+  portal.style.setProperty("--yt-frame-left", `${vp.leftPx.toFixed(2)}px`);
+}
+
+function showFullscreenControlsTemporarily(): void {
+  if (typeof document === "undefined") return;
+  const portal = document.getElementById(PORTAL_ID);
+  if (!portal) return;
+  portal.classList.remove("aura-yt-fs-idle");
+  if (fsIdleTimer) clearTimeout(fsIdleTimer);
+  if (isPortalFullscreen()) {
+    fsIdleTimer = setTimeout(() => {
+      fsIdleTimer = null;
+      if (isPortalFullscreen()) {
+        portal.classList.add("aura-yt-fs-idle");
+      }
+    }, 3000);
+  }
+}
+
 function syncFullscreenButtonIcon(): void {
   if (typeof document === "undefined") return;
   const btn = document.getElementById(FULLSCREEN_BTN_ID);
+  const portal = document.getElementById(PORTAL_ID);
   if (!btn) return;
   const active = isPortalFullscreen();
-  btn.innerHTML = active ? MINIMIZE_SVG : MAXIMIZE_SVG;
+  btn.innerHTML = active
+    ? `${MINIMIZE_SVG}<span class="aura-yt-fs-label">Salir pantalla completa</span>`
+    : MAXIMIZE_SVG;
   const label = active ? "Salir de pantalla completa" : "Agrandar video a pantalla completa";
   btn.setAttribute("aria-label", label);
   btn.setAttribute("title", label);
+  if (portal) {
+    if (active) {
+      portal.style.pointerEvents = "auto";
+      showFullscreenControlsTemporarily();
+    } else {
+      portal.classList.remove("aura-yt-fs-idle");
+      if (fsIdleTimer) {
+        clearTimeout(fsIdleTimer);
+        fsIdleTimer = null;
+      }
+    }
+  }
 }
 
 export function toggleYouTubeVideoFullscreen(): void {
   if (typeof document === "undefined") return;
+  const now = performance.now();
+  if (now - lastFsToggleAt < 240) return;
+  lastFsToggleAt = now;
+
   const el = document.getElementById(PORTAL_ID) as
     | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void })
     | null;
   if (!el) return;
-  if (isPortalFullscreen()) {
+  const activeFs = getAnyFullscreenElement();
+  if (activeFs) {
     const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
-    void (document.exitFullscreen?.() ?? doc.webkitExitFullscreen?.());
+    void Promise.resolve(document.exitFullscreen?.() ?? doc.webkitExitFullscreen?.()).catch(() => undefined);
   } else {
-    void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+    el.style.pointerEvents = "auto";
+    void Promise.resolve(el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()).catch(() => undefined);
   }
 }
 
@@ -228,10 +316,20 @@ function getOrCreatePortal(): HTMLElement {
       ev.stopPropagation();
     };
     shield.addEventListener("click", blockEvent);
-    shield.addEventListener("dblclick", blockEvent);
+    shield.addEventListener("dblclick", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // Doble clic en pantalla completa sale de forma inmediata y natural
+      if (isPortalFullscreen()) {
+        toggleYouTubeVideoFullscreen();
+      }
+    });
     shield.addEventListener("contextmenu", blockEvent);
     shield.addEventListener("auxclick", blockEvent);
     shield.addEventListener("mousedown", blockEvent);
+    shield.addEventListener("mousemove", () => {
+      if (isPortalFullscreen()) showFullscreenControlsTemporarily();
+    });
     portal.appendChild(shield);
 
     // Único botón permitido sobre el vídeo: agrandar/salir de pantalla completa del propio vídeo YouTube
@@ -241,6 +339,15 @@ function getOrCreatePortal(): HTMLElement {
     fsBtn.innerHTML = MAXIMIZE_SVG;
     fsBtn.setAttribute("aria-label", "Agrandar video a pantalla completa");
     fsBtn.setAttribute("title", "Agrandar video a pantalla completa");
+    // Bloquear mousedown/pointerdown hacia el escudo para que el botón jamás pierda el clic
+    const stopOnly = (ev: Event) => {
+      ev.stopPropagation();
+    };
+    fsBtn.addEventListener("mousedown", stopOnly);
+    fsBtn.addEventListener("pointerdown", stopOnly);
+    fsBtn.addEventListener("mouseenter", () => {
+      if (isPortalFullscreen()) showFullscreenControlsTemporarily();
+    });
     fsBtn.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -254,16 +361,25 @@ function getOrCreatePortal(): HTMLElement {
       fullscreenListenerInstalled = true;
       const onFsChange = () => {
         syncFullscreenButtonIcon();
-        if (!isPortalFullscreen()) {
+        syncPortalVirtualViewport();
+        if (isPortalFullscreen()) {
+          applyQuality(true);
+        } else {
           lastPlacedKey = "";
           applyTopHolder();
         }
       };
+      const onFsResize = () => {
+        if (isPortalFullscreen()) {
+          syncPortalVirtualViewport();
+        }
+      };
       document.addEventListener("fullscreenchange", onFsChange);
       document.addEventListener("webkitfullscreenchange", onFsChange);
+      window.addEventListener("resize", onFsResize, { passive: true });
     }
 
-    // Responsive iframe styles: bloquea interacción interna de YouTube y permite solo el botón Liquid Glass de pantalla completa
+    // Responsive iframe styles: bloquea interacción interna de YouTube y escala el viewport virtual para ABR real (4K/1080p/720p/240p)
     if (!document.getElementById("aura-yt-responsive-style")) {
       const style = document.createElement("style");
       style.id = "aura-yt-responsive-style";
@@ -273,12 +389,13 @@ function getOrCreatePortal(): HTMLElement {
         #${PORTAL_ID} embed {
           position: absolute !important;
           top: 0 !important;
-          left: var(--yt-crop-left, 0px) !important;
-          width: var(--yt-crop-width, 100%) !important;
-          height: 100% !important;
+          left: var(--yt-frame-left, 0px) !important;
+          width: var(--yt-frame-width, 100%) !important;
+          height: var(--yt-frame-height, 100%) !important;
+          transform: scale(var(--yt-frame-scale, 1)) !important;
+          transform-origin: 0 0 !important;
           border: 0 !important;
-          border-radius: inherit !important;
-          object-fit: cover !important;
+          border-radius: 0 !important;
           display: block !important;
           pointer-events: none !important;
         }
@@ -291,43 +408,80 @@ function getOrCreatePortal(): HTMLElement {
           height: 100vh !important;
           border-radius: 0 !important;
           z-index: 2147483647 !important;
-          --yt-crop-width: 100% !important;
-          --yt-crop-left: 0px !important;
+          pointer-events: auto !important;
+          contain: none !important;
+          will-change: auto !important;
+          isolation: isolate !important;
+        }
+        #${PORTAL_ID}:fullscreen #${SHIELD_ID},
+        #${PORTAL_ID}:-webkit-full-screen #${SHIELD_ID} {
+          display: block !important;
+          pointer-events: auto !important;
         }
         #${PORTAL_ID}:fullscreen #${FULLSCREEN_BTN_ID},
         #${PORTAL_ID}:-webkit-full-screen #${FULLSCREEN_BTN_ID} {
-          display: flex !important;
+          display: inline-flex !important;
+          right: 24px !important;
+          bottom: 24px !important;
+          width: auto !important;
+          min-width: 42px !important;
+          height: 42px !important;
+          padding: 0 16px !important;
+          gap: 8px !important;
+          z-index: 2147483647 !important;
+          pointer-events: auto !important;
+          opacity: 0.96;
+        }
+        #${PORTAL_ID}.aura-yt-fs-idle:fullscreen #${FULLSCREEN_BTN_ID},
+        #${PORTAL_ID}.aura-yt-fs-idle:-webkit-full-screen #${FULLSCREEN_BTN_ID} {
+          opacity: 0.45;
+        }
+        #${PORTAL_ID}.aura-yt-fs-idle:fullscreen #${FULLSCREEN_BTN_ID}:hover,
+        #${PORTAL_ID}.aura-yt-fs-idle:-webkit-full-screen #${FULLSCREEN_BTN_ID}:hover {
+          opacity: 1;
         }
         #${FULLSCREEN_BTN_ID} {
           position: absolute;
           right: 12px;
           bottom: 12px;
-          z-index: 6;
+          z-index: 12;
           width: 36px;
           height: 36px;
           border-radius: 9999px;
           display: flex;
           align-items: center;
           justify-content: center;
-          color: rgba(255, 255, 255, 0.92);
-          background: rgba(14, 16, 24, 0.56);
-          border: 1px solid rgba(255, 255, 255, 0.22);
+          color: rgba(255, 255, 255, 0.94);
+          background: rgba(12, 15, 24, 0.68);
+          border: 1px solid rgba(255, 255, 255, 0.26);
           backdrop-filter: blur(16px) saturate(160%);
           -webkit-backdrop-filter: blur(16px) saturate(160%);
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px -6px rgba(0, 0, 0, 0.65);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px -6px rgba(0, 0, 0, 0.72);
           cursor: pointer;
-          opacity: 0.78;
-          transition: opacity 180ms ease, transform 180ms ease, background-color 180ms ease;
+          opacity: 0.84;
+          transform: translateZ(0);
+          transition: opacity 160ms ease, background-color 160ms ease, border-color 160ms ease;
           pointer-events: auto;
+          user-select: none;
+          -webkit-user-select: none;
+          font-family: system-ui, -apple-system, sans-serif;
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: 0.01em;
+          white-space: nowrap;
+        }
+        #${FULLSCREEN_BTN_ID} svg,
+        #${FULLSCREEN_BTN_ID} span {
+          pointer-events: none !important;
         }
         #${FULLSCREEN_BTN_ID}:hover {
           opacity: 1;
-          transform: scale(1.06);
-          background: rgba(255, 255, 255, 0.18);
+          background: rgba(255, 255, 255, 0.22);
+          border-color: rgba(255, 255, 255, 0.45);
           color: #ffffff;
         }
         #${FULLSCREEN_BTN_ID}:active {
-          transform: scale(0.94);
+          background: rgba(255, 255, 255, 0.30);
         }
       `;
       document.head.appendChild(style);
@@ -408,13 +562,8 @@ function placePortal(rect: {
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
-  if (cropX > 1.01) {
-    portal.style.setProperty("--yt-crop-width", `${(cropX * 100).toFixed(2)}%`);
-    portal.style.setProperty("--yt-crop-left", `${(((1 - cropX) / 2) * 100).toFixed(2)}%`);
-  } else {
-    portal.style.setProperty("--yt-crop-width", "100%");
-    portal.style.setProperty("--yt-crop-left", "0px");
-  }
+  lastPlacedVisualSize = { width: w, height: h, cropX };
+  syncPortalVirtualViewport();
 
   // Al mover o redimensionar el portal hacia un hueco visible, Chromium puede pausar el iframe
   // un instante por composición GPU: un único timer debounced evita re-disparar playVideo en bucle.
@@ -447,8 +596,11 @@ function hidePortal() {
     const fsBtnEl = document.getElementById(FULLSCREEN_BTN_ID);
     if (shieldEl) shieldEl.style.display = "none";
     if (fsBtnEl) fsBtnEl.style.display = "none";
-    portal.style.setProperty("--yt-crop-width", "100%");
-    portal.style.setProperty("--yt-crop-left", "0px");
+    lastPlacedVisualSize = null;
+    portal.style.setProperty("--yt-frame-width", "100%");
+    portal.style.setProperty("--yt-frame-height", "100%");
+    portal.style.setProperty("--yt-frame-scale", "1");
+    portal.style.setProperty("--yt-frame-left", "0px");
     if (keepAlive) {
       // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium
       // y permite que el ABR de YouTube baje el vídeo oculto a 144p/240p conservando audio HD.
@@ -570,31 +722,143 @@ function isCurrentVideoEvent(): boolean {
  * cambiar por unos píxeles y nunca se cambia mientras el vídeo está cargando o recién
  * arrancado.
  */
+let qualityFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let qualityFlushAttemptKey = "";
+const QUALITY_RANK: Record<string, number> = {
+  tiny: 1,
+  small: 2,
+  medium: 3,
+  large: 4,
+  hd720: 5,
+  hd1080: 6,
+  hd1440: 7,
+  hd2160: 8,
+  highres: 9,
+};
+
+function syncReportedYouTubeQuality() {
+  if (!ytPlayer || !ytPlayerReady) return;
+  try {
+    const active = typeof ytPlayer.getPlaybackQuality === "function" ? ytPlayer.getPlaybackQuality() : null;
+    const levels = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
+      ? (ytPlayer.getAvailableQualityLevels() as string[]).filter((q) => q && q !== "auto")
+      : [];
+    streamingPrefsService.setActivePlaybackQuality(typeof active === "string" ? active : null, levels);
+  } catch {
+    /* ignorar */
+  }
+}
+
 /**
  * Aplica la calidad de vídeo elegida en Configuración (`high` = Más alta, `medium` = Medio,
  * `saver` = Ahorro de datos) sobre el reproductor YouTube IFrame API.
+ * Combina viewport virtual (para guiar el ABR de YouTube hasta 1080p/1440p/4K sin tope 720p),
+ * `setPlaybackQualityRange`/`setPlaybackQuality` y vaciado de buffer MSE cuando el usuario cambia
+ * la calidad manualmente desde Configuración.
  */
-function applyQuality(force = false) {
+function applyQuality(force = false, fromUserSettingChange = false) {
+  syncPortalVirtualViewport();
   if (!ytPlayer || !ytPlayerReady || !ytCurrentVideoId) return;
-  const isVideoVisible = lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive";
+  const isVideoVisible =
+    isPortalFullscreen() || (lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive");
   const pref = streamingPrefsService.getYouTubeQualityPreference(isVideoVisible);
   const qualityKey = `${ytCurrentVideoId}:${pref.mode}:${isVideoVisible ? "v" : "a"}`;
   if (!force && lastQuality === qualityKey) return;
   try {
-    const levels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
+    const rawLevels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
       ? ytPlayer.getAvailableQualityLevels()
       : [];
-    const target =
-      pref.preferredOrder.find((q) => levels.includes(q)) ||
-      (pref.mode === "saver" ? levels[levels.length - 1] : levels[0]) ||
-      pref.fallback;
+    const levels = rawLevels.filter((q) => q && q !== "auto");
+
+    let target: string;
+    if (pref.mode === "high") {
+      // Buscar siempre la resolución más alta REAL disponible en el vídeo (4K -> 1440p -> 1080p -> 720p)
+      target = pref.preferredOrder.find((q) => levels.includes(q)) || levels[0] || pref.fallback;
+    } else if (pref.mode === "saver") {
+      target =
+        pref.preferredOrder.find((q) => levels.includes(q)) ||
+        levels[levels.length - 1] ||
+        pref.fallback;
+    } else {
+      target = pref.preferredOrder.find((q) => levels.includes(q)) || pref.fallback;
+    }
+
     if (typeof ytPlayer.setPlaybackQualityRange === "function") {
       ytPlayer.setPlaybackQualityRange(target, target);
     }
     if (typeof ytPlayer.setPlaybackQuality === "function") {
       ytPlayer.setPlaybackQuality(target);
     }
-    lastQuality = qualityKey;
+
+    // Solo congelar `lastQuality` cuando ya conocemos los niveles reales del vídeo;
+    // en `onReady` a veces `levels` llega vacío y debemos reaplicar al iniciar `PLAYING`.
+    if (levels.length > 0) {
+      lastQuality = qualityKey;
+    }
+    syncReportedYouTubeQuality();
+
+    if (qualityFlushTimer) {
+      clearTimeout(qualityFlushTimer);
+      qualityFlushTimer = null;
+    }
+
+    // Si el usuario cambió la calidad desde Configuración (o si en modo "Más alta" YouTube quedó
+    // atascado en <=720p habiendo >=1080p disponible), vaciar el buffer MSE en el mismo segundo exacto
+    // como máximo una vez por vídeo/modo para evitar bucles en redes lentas.
+    const flushKey = `${ytCurrentVideoId}:${pref.mode}`;
+    const shouldVerifyUpgrade =
+      isVideoVisible &&
+      (fromUserSettingChange ||
+        (pref.mode === "high" &&
+          qualityFlushAttemptKey !== flushKey &&
+          levels.some((l) => (QUALITY_RANK[l] ?? 0) >= 6)));
+
+    if (shouldVerifyUpgrade) {
+      const targetVideoId = ytCurrentVideoId;
+      const targetRank = QUALITY_RANK[target] ?? 0;
+      qualityFlushTimer = setTimeout(() => {
+        qualityFlushTimer = null;
+        if (!ytPlayer || !ytPlayerReady || ytCurrentVideoId !== targetVideoId) return;
+        try {
+          const currentQ = String(ytPlayer.getPlaybackQuality?.() || "");
+          const currentRank = QUALITY_RANK[currentQ] ?? 0;
+          const mismatch =
+            (pref.mode === "high" && targetRank >= 6 && currentRank > 0 && currentRank < targetRank) ||
+            (fromUserSettingChange && currentRank > 0 && Math.abs(currentRank - targetRank) >= 1);
+
+          if (mismatch) {
+            qualityFlushAttemptKey = flushKey;
+            const curSec = Math.max(0, Number(ytPlayer.getCurrentTime?.() || 0));
+            const wasPlaying = latest.isPlaying;
+            if (typeof ytPlayer.setPlaybackQualityRange === "function") {
+              ytPlayer.setPlaybackQualityRange(target, target);
+            }
+            if (typeof ytPlayer.setPlaybackQuality === "function") {
+              ytPlayer.setPlaybackQuality(target);
+            }
+            if (curSec > 0.2) {
+              youtubeSeekGuard.requestSeek(curSec, true);
+            }
+            if (wasPlaying) {
+              ytPlayer.loadVideoById?.({
+                videoId: targetVideoId,
+                startSeconds: curSec,
+                suggestedQuality: target,
+              });
+            } else if (typeof ytPlayer.cueVideoById === "function") {
+              ytPlayer.cueVideoById({
+                videoId: targetVideoId,
+                startSeconds: curSec,
+                suggestedQuality: target,
+              });
+            }
+          }
+          syncReportedYouTubeQuality();
+        } catch {
+          /* ignorar */
+        }
+      }, fromUserSettingChange ? 450 : 1200);
+    }
   } catch {
     /* YouTube gestionará automáticamente el ABR si el nivel no está listo aún */
   }
@@ -646,10 +910,14 @@ function createOrUpdatePlayer(_handlers: {
           modestbranding: 1,
           playsinline: 1,
           rel: 0,
+          vq: streamingPrefsService.getSuggestedYouTubeQuality(true),
           origin: typeof window !== "undefined" ? window.location.origin : undefined,
           widget_referrer: typeof window !== "undefined" ? window.location.origin : undefined,
         },
         events: {
+          onPlaybackQualityChange: () => {
+            syncReportedYouTubeQuality();
+          },
           onReady: (e: { target: any }) => {
             if (readyTimer) {
               clearTimeout(readyTimer);
@@ -923,20 +1191,13 @@ export const GlobalYouTubeController: React.FC = () => {
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
 
-  const isSpotifyIframeFallback = Boolean(
-    activeMusicPlatform === "spotify" &&
-    currentTrack?.sourceType === "spotify" &&
-    currentTrack.isIframePlayback === true &&
-    videoId
-  );
-
+  // Aislamiento estricto: YouTube JAMÁS reproduce pistas del entorno Spotify
   const isYT = Boolean(
+    activeMusicPlatform !== "spotify" &&
     currentTrack &&
+    currentTrack.sourceType !== "spotify" &&
     videoId &&
-    (isSpotifyIframeFallback ||
-      (activeMusicPlatform !== "spotify" &&
-        currentTrack.isIframePlayback !== false &&
-        (currentTrack.sourceType === "youtube" || Boolean(videoId))))
+    currentTrack.isIframePlayback !== false
   );
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
@@ -1685,8 +1946,14 @@ export const GlobalYouTubeController: React.FC = () => {
   }, [isYT, isPlaying]);
 
   useEffect(() => {
+    let lastMode = streamingPrefsService.get().qualityMode;
     return streamingPrefsService.subscribe(() => {
-      applyQuality(true);
+      const nextMode = streamingPrefsService.get().qualityMode;
+      if (nextMode !== lastMode) {
+        lastMode = nextMode;
+        lastQuality = "";
+        applyQuality(true, true);
+      }
     });
   }, []);
 

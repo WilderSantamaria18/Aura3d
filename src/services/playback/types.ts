@@ -33,7 +33,9 @@ export interface PlaybackBackend {
 }
 
 let cachedWidevineDrm: boolean | null = null;
+let cachedWidevineFalseAt = 0;
 let widevineProbePromise: Promise<boolean> | null = null;
+const WIDEVINE_RETRY_COOLDOWN_MS = 5000;
 
 export function isMobileUserAgent(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -44,34 +46,47 @@ export function isMobileUserAgent(): boolean {
 
 /**
  * Detecta soporte real de Widevine CDM (requerido por Spotify Web Playback SDK).
- * En Electron estándar (sin Castlabs Widevine) o navegadores móviles devuelve `false`,
- * evitando inicializar el SDK y previniendo `MEDIA_ELEMENT_ERROR: Format error`.
+ * Prueba `navigator.requestMediaKeySystemAccess('com.widevine.alpha', ...)` tanto en navegadores
+ * de escritorio como en Electron (Castlabs ECS incluye Widevine CDM + codecs AAC).
+ * Solo omite en navegadores móviles donde Spotify Web Playback SDK no está soportado.
  */
 export async function probeWidevineDrm(): Promise<boolean> {
-  if (cachedWidevineDrm !== null) return cachedWidevineDrm;
+  if (cachedWidevineDrm === true) return true;
+  if (cachedWidevineDrm === false && Date.now() - cachedWidevineFalseAt < WIDEVINE_RETRY_COOLDOWN_MS) {
+    return false;
+  }
   if (widevineProbePromise) return widevineProbePromise;
 
   widevineProbePromise = (async () => {
     if (typeof navigator === 'undefined' || typeof navigator.requestMediaKeySystemAccess !== 'function') {
       cachedWidevineDrm = false;
+      cachedWidevineFalseAt = Date.now();
       return false;
     }
-    if (isDesktopApp() || isMobileUserAgent()) {
-      // Electron estándar y navegadores móviles no soportan Spotify Web Playback SDK DRM
+    if (isMobileUserAgent()) {
       cachedWidevineDrm = false;
+      cachedWidevineFalseAt = Date.now();
       return false;
     }
     try {
       await navigator.requestMediaKeySystemAccess('com.widevine.alpha', [
         {
           initDataTypes: ['cenc'],
+          audioCapabilities: [
+            { contentType: 'audio/mp4;codecs="mp4a.40.2"', robustness: 'SW_SECURE_CRYPTO' },
+          ],
+        },
+        {
+          initDataTypes: ['cenc'],
           audioCapabilities: [{ contentType: 'audio/mp4;codecs="mp4a.40.2"' }],
         },
       ]);
       cachedWidevineDrm = true;
+      cachedWidevineFalseAt = 0;
       return true;
     } catch {
       cachedWidevineDrm = false;
+      cachedWidevineFalseAt = Date.now();
       return false;
     } finally {
       widevineProbePromise = null;
@@ -83,6 +98,7 @@ export async function probeWidevineDrm(): Promise<boolean> {
 
 export function resetWidevineCacheForTests(): void {
   cachedWidevineDrm = null;
+  cachedWidevineFalseAt = 0;
   widevineProbePromise = null;
 }
 

@@ -336,18 +336,18 @@ export const Controls: React.FC = React.memo(() => {
                     {currentTrack.artist}
                   </button>
                 )}
-                {(isSpotifyYouTubeFallback || spotifyConnectMode === 'youtube-fallback') &&
+                {!isSpotifyYouTubeFallback &&
+                  spotifyConnectMode === 'idle' &&
+                  spotifyFallbackReason &&
                   currentTrack?.sourceType === 'spotify' && (
-                    <span
-                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-amber-300/25 bg-amber-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-amber-100/90"
-                      title={
-                        spotifyFallbackReason
-                          ? `Modo YouTube / Sin Spotify Connect (${spotifyFallbackReason})`
-                          : 'Modo YouTube / Sin Spotify Connect'
-                      }
+                    <button
+                      type="button"
+                      onClick={() => void transferToAuraStudio()}
+                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-amber-300/25 bg-amber-400/[0.08] hover:bg-amber-400/[0.16] text-[9px] font-mono font-semibold tracking-wide text-amber-100/90 cursor-pointer transition-colors"
+                      title={`${spotifyFallbackReason} — Pulsa para activar Aura Studio en Spotify Connect.`}
                     >
-                      Modo YouTube · Sin Spotify Connect
-                    </span>
+                      Activar Aura Studio
+                    </button>
                   )}
                 {!isSpotifyYouTubeFallback &&
                   spotifyConnectMode === 'remote' &&
@@ -366,9 +366,9 @@ export const Controls: React.FC = React.memo(() => {
                   currentTrack?.sourceType === 'spotify' && (
                     <span
                       className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-emerald-100/90"
-                      title="Escuchando nativamente en Aura Studio (Spotify Connect)"
+                      title="Escuchando nativamente en Aura Studio (Spotify Connect sincronizado con tu celular)"
                     >
-                      Aura Studio
+                      Aura Studio · Connect
                     </span>
                   )}
                 {qualityBadge && (

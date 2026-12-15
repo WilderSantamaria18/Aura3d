@@ -14,8 +14,7 @@ import { installConnectivityNotice } from './connectivityNotice';
 import { sleepTimerService } from './sleepTimerService';
 import { playbackController } from './playback/playbackController';
 import { installDesktopRuntimeSync } from './desktopRuntimeSync';
-import { youtubeAuthService } from './youtubeAuthService';
-import { resolveBackendBaseUrl } from './desktopBridge';
+import { spotifyWebPlaybackService } from './spotifyWebPlaybackService';
 
 // ── Global Singleton Subscription (Ensures exactly ONE listener) ───────────
 export function ensureGlobalEngineSubscription() {
@@ -30,7 +29,9 @@ export function ensureGlobalEngineSubscription() {
   // Volumen: una sola suscripción global (antes cada instancia del hook tenía su propio efecto)
   const applyVolume = () => {
     const { volume, isMuted } = usePlayerStore.getState();
-    audioEngine.setVolume(isMuted ? 0 : volume);
+    const effective = isMuted ? 0 : volume;
+    audioEngine.setVolume(effective);
+    void spotifyWebPlaybackService.setVolume(effective);
   };
   applyVolume();
   usePlayerStore.subscribe((state, prev) => {
@@ -165,40 +166,9 @@ export function ensureGlobalEngineSubscription() {
       }
 
       try {
-        // Reproducción autónoma de pistas Spotify dentro de Aura3D vía YouTube IFrame (sin Format error)
-        if (next.sourceType === 'spotify' && !next.url) {
-          usePlayerStore.setState({
-            currentTrack: next,
-            currentTime: 0,
-            playbackStatus: 'loading',
-            playbackMessage: `Cargando ${next.title}…`,
-          });
-          const resolved = await youtubeAuthService.resolveTrackToYouTube({
-            title: next.title,
-            artist: next.artist,
-          });
-          if (resolved?.videoId) {
-            audioEngine.releaseSources();
-            audioEngine.setIframeMode(true);
-            const enriched: typeof next = {
-              ...next,
-              youtubeId: resolved.videoId,
-              url: undefined,
-              isIframePlayback: true,
-              duration: next.duration || 210,
-            };
-            usePlayerStore.setState((s) => ({
-              currentTrack: enriched,
-              isPlaying: true,
-              currentTime: 0,
-              duration: enriched.duration,
-              isSpotifyYouTubeFallback: true,
-              playbackStatus: 'playing',
-              playbackMessage: `Reproduciendo: ${enriched.title}`,
-              queue: s.queue.map((q) => (q.id === enriched.id ? enriched : q)),
-            }));
-            return;
-          }
+        // Aislamiento estricto: las pistas de Spotify se gestionan exclusivamente vía Spotify Connect / SDK
+        if (next.sourceType === 'spotify') {
+          return;
         }
 
         if (next.isIframePlayback || next.youtubeId || next.sourceType === 'youtube') {
