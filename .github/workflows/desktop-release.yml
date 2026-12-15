@@ -23,6 +23,7 @@ jobs:
               gh release create "$TAG" \
                 --repo "${{ github.repository }}" \
                 --title "Aura3D Studio $TAG" \
+                --generate-notes \
                 --notes "Aura3D Studio $TAG para Windows (NSIS/ZIP x64) y Linux (AppImage + deb x64) con Castlabs Widevine CDM y Spotify Connect nativo."
             fi
           fi
