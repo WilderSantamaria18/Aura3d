@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
 import { useLyrics } from '../../hooks/useLyrics';
 import { useLyricSync } from '../../hooks/useLyricSync';
 import { useLiquidLyricsEngine, type LiquidWordToken } from '../../hooks/useLiquidLyricsEngine';
@@ -158,6 +159,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   const { seek: engineSeek } = useAudioPlayerActions();
   const { seek: spotifySeek } = useSpotifyPlayer();
+  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const palette = useChameleonPalette();
 
@@ -202,7 +204,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const liquidModel = useLiquidLyricsEngine(
     syncedEnhancedLines,
     activeLineIndex,
-    isPlaying && isSyncedLyrics,
+    isPlaying && isSyncedLyrics && !isCoverFlowOpen,
     syncRoots,
     'fullscreen'
   );
@@ -224,7 +226,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const youtubeVideoId =
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
-  const pillarbox = useYouTubePillarbox(isInlineVideoActive ? youtubeVideoId : null);
+  const pillarbox = useYouTubePillarbox(isInlineVideoActive && !isCoverFlowOpen ? youtubeVideoId : null);
   const [uncropOverrideId, setUncropOverrideId] = useState<string | null>(null);
   const isCroppedSquare = Boolean(
     pillarbox.isPillarboxed && youtubeVideoId && uncropOverrideId !== youtubeVideoId
@@ -813,8 +815,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
           } rounded-[16px] sm:rounded-[20px] overflow-hidden bg-black`}
         >
           <GlobalYouTubePlayer
-            showVideoInPlayer={true}
-            interactive={!videoBlocked}
+            showVideoInPlayer={!isCoverFlowOpen}
+            interactive={!videoBlocked && !isCoverFlowOpen}
             className="w-full h-full"
             borderRadius="18px"
             zIndex={22}
@@ -1183,8 +1185,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
       {/* ── Capa 0: Fondo Kawarp vivo de la portada o Color ambiental dinámico ── */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        {isInlineVideoActive ? (
-          /* Mientras el video está activo, sustituimos el canvas WebGL Kawarp por un gradiente estático ligero (0 competencia GPU) */
+        {isInlineVideoActive || isCoverFlowOpen ? (
+          /* Mientras el video o Cover Flow están activos, desmontamos Kawarp WebGL (0 competencia GPU) */
           <div
             className="absolute inset-0 transition-[background] duration-700"
             style={{

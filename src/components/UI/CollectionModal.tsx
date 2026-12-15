@@ -330,7 +330,7 @@ const CollectionModalContent: React.FC = () => {
               <div className="min-w-0">
                 <h2 className="font-aesthetic text-white text-[17px] leading-tight truncate">Mi Colección</h2>
                 <p className="font-editorial-serif italic text-[13.5px] text-white/60 truncate">
-                  Recientes, Favoritos, Listas Offline y Radio 24/7
+                  Recientes, Favoritos y Listas Offline
                 </p>
               </div>
             </div>
@@ -350,7 +350,6 @@ const CollectionModalContent: React.FC = () => {
               { id: 'history', label: `Recientes (${historyEntries.length})` },
               { id: 'favorites', label: `Favoritos (${favorites.length})` },
               { id: 'playlists', label: `Listas (${playlists.length})` },
-              { id: 'radio', label: 'Radio 24/7' },
             ]}
             value={activeTab}
             onChange={(tab) => {

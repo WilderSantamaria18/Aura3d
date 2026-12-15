@@ -120,6 +120,83 @@ export function selectPlatformReleaseAssets(
   return { primary, alternate };
 }
 
+export interface ParsedReleaseNotes {
+  summary: string;
+  items: string[];
+}
+
+const DEFAULT_RELEASE_SUMMARY =
+  'Mejoras de rendimiento, estabilidad de reproducción y ajustes visuales.';
+
+function stripMarkdownFormatting(line: string): string {
+  return line
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^[-*•+]\s+/, '')
+    .replace(/^\d+\.\s+/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Convierte el cuerpo Markdown de un GitHub Release en un resumen legible
+ * de una línea y una lista estructurada de mejoras para tarjetas y modales.
+ */
+export function parseReleaseNotes(raw: string, version?: string | null): ParsedReleaseNotes {
+  const cleanRaw = (raw || '').replace(/\r\n/g, '\n').trim();
+  if (!cleanRaw) {
+    const fallback = version
+      ? `Actualización v${version.replace(/^v/i, '')}: ${DEFAULT_RELEASE_SUMMARY.charAt(0).toLowerCase()}${DEFAULT_RELEASE_SUMMARY.slice(1)}`
+      : DEFAULT_RELEASE_SUMMARY;
+    return {
+      summary: DEFAULT_RELEASE_SUMMARY,
+      items: [fallback],
+    };
+  }
+
+  const lines = cleanRaw
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const items: string[] = [];
+  for (const line of lines) {
+    // Omitir separadores horizontales y líneas puramente de metadatos de GitHub (Full Changelog)
+    if (/^[-*_]{3,}$/.test(line)) continue;
+    if (/^full changelog\s*:/i.test(line)) continue;
+    const isHeading = /^#{1,6}\s+/.test(line);
+    const cleaned = stripMarkdownFormatting(line);
+    if (!cleaned || cleaned.length < 4) continue;
+    // Evitar encabezados genéricos vacíos de contexto como "What's Changed" o "Novedades"
+    if (
+      isHeading &&
+      /^(what'?s changed|changelog|novedades|cambios|mejoras|release notes|v?\d+\.\d+\.\d+)$/i.test(
+        cleaned
+      )
+    ) {
+      continue;
+    }
+    if (!items.includes(cleaned)) {
+      items.push(cleaned);
+    }
+    if (items.length >= 8) break;
+  }
+
+  if (items.length === 0) {
+    return {
+      summary: DEFAULT_RELEASE_SUMMARY,
+      items: [DEFAULT_RELEASE_SUMMARY],
+    };
+  }
+
+  const first = items[0];
+  const summary = first.length > 110 ? `${first.slice(0, 107).trimEnd()}…` : first;
+  return { summary, items };
+}
+
 function parseSemverParts(raw: string): { core: [number, number, number]; pre: string } {
   const clean = (raw || '').trim().replace(/^v/i, '');
   const [mainPart, ...preParts] = clean.split('-');
@@ -318,6 +395,7 @@ class AppUpdaterService {
       try {
         type GhRelease = {
           tag_name?: string;
+          name?: string;
           body?: string;
           html_url?: string;
           draft?: boolean;

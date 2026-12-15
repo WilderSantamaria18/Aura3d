@@ -43,7 +43,7 @@ import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
-import { appUpdaterService } from '../../services/appUpdaterService';
+import { appUpdaterService, parseReleaseNotes } from '../../services/appUpdaterService';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
 import { adGuardService } from '../../services/adGuardService';
 import { openAccountConnectModal } from './AccountOnboardingModal';
@@ -60,6 +60,7 @@ import {
 import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
+import { getVizSchema, matchPreset, presetSettings } from '../../config/vizControls';
 
 interface IOSControlCenterProps {
   isOpen: boolean;
@@ -282,6 +283,10 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const {
     currentTrack,
     visualizerMode,
+    blobSettings,
+    cameraPreset,
+    setCameraPreset,
+    setVisualizerSettingsOpen,
     eqBands,
     setEqBandGain,
     lyricsOffset,
@@ -296,6 +301,10 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       visualizerMode: s.visualizerMode,
+      blobSettings: s.blobSettings,
+      cameraPreset: s.cameraPreset,
+      setCameraPreset: s.setCameraPreset,
+      setVisualizerSettingsOpen: s.setVisualizerSettingsOpen,
       eqBands: s.eqBands,
       setEqBandGain: s.setEqBandGain,
       lyricsOffset: s.lyricsOffset,
@@ -312,6 +321,14 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const showLivingBackdropSwitch = !isCoverFlowOpen && visualizerMode === 'blob';
   const showFloatingLyricsSwitch = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
   const hasYouTubeVideo = Boolean(currentTrack?.youtubeId);
+  const activeVizSchema = !isCoverFlowOpen ? getVizSchema(visualizerMode) : null;
+  const activeVizPreset = activeVizSchema
+    ? matchPreset(
+        activeVizSchema,
+        blobSettings as unknown as Record<string, unknown>,
+        cameraPreset
+      )
+    : null;
 
   const handleSelectOutputProfile = (nextId: AudioOutputProfileId) => {
     if (nextId === activeOutput) return;
@@ -352,14 +369,14 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),420px)] max-h-[82dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
+      className="absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),410px)] max-h-[min(76dvh,calc(100dvh-196px))] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
     >
           {/* Cabecera */}
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
             <div className="min-w-0">
-              <h3 className="font-aesthetic text-[17px] text-white leading-tight truncate">Estilo y Ajustes</h3>
+              <h3 className="font-aesthetic text-[17px] text-white leading-tight truncate">Estilos y Escena</h3>
               <p className="font-editorial-serif italic text-[13.5px] text-white/60 mt-0.5 truncate">
-                Cada ajuste aplica cambios visibles al instante
+                Personaliza el cristal, los presets y el fondo
               </p>
             </div>
             <button
@@ -444,7 +461,17 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     {profileDesc}
                   </p>
 
-                  <div className="pt-1 border-t border-white/[0.08]">
+                  <div className="pt-1 border-t border-white/[0.08] divide-y divide-white/[0.08]">
+                    <AppleSwitchRow
+                      icon={<Sparkles className="w-4 h-4" />}
+                      title="Refracción Arcoíris"
+                      description="Borde prismático iridiscente en tarjetas y reproductor"
+                      checked={glassSettings.rainbowEdge}
+                      disabled={glassSettings.liteMode}
+                      onToggle={() =>
+                        glassAppearanceService.update({ rainbowEdge: !glassSettings.rainbowEdge })
+                      }
+                    />
                     <AppleSwitchRow
                       icon={<Moon className="w-4 h-4" />}
                       title="Negro Puro OLED"
@@ -454,6 +481,67 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     />
                   </div>
                 </div>
+
+                {/* A2. Personalización de Escena y Presets del visualizador activo */}
+                {activeVizSchema && activeVizSchema.presets.length > 0 && (
+                  <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-aesthetic text-[13.5px] text-white leading-tight block truncate">
+                          Escena · {activeVizSchema.title}
+                        </span>
+                        <span className="text-[11px] text-white/55 block truncate">
+                          {activeVizPreset ? activeVizPreset.name : 'Personalizado'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          setVisualizerSettingsOpen(true);
+                        }}
+                        className="h-7 px-2.5 rounded-full ios-glass-tile ios-press inline-flex items-center gap-1 text-[10.5px] font-semibold text-white/85 hover:text-white cursor-pointer shrink-0"
+                        title="Abrir panel completo de personalización"
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                        <span>Avanzado</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {activeVizSchema.presets.map((preset) => {
+                        const selected = activeVizPreset?.id === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              updateBlobSettings(presetSettings(activeVizSchema, preset) as never);
+                              if (preset.camera) setCameraPreset(preset.camera);
+                            }}
+                            title={preset.desc}
+                            className={`rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press border ${
+                              selected
+                                ? 'ios-pill-active border-transparent'
+                                : 'ios-glass-tile text-white/82 hover:text-white border-white/[0.08]'
+                            }`}
+                          >
+                            <span className="block text-[11.5px] font-semibold leading-tight truncate">
+                              {preset.name}
+                            </span>
+                            <span
+                              className={`block text-[10px] leading-snug mt-0.5 line-clamp-1 ${
+                                selected ? 'text-[#05080f]/65' : 'text-white/48'
+                              }`}
+                            >
+                              {preset.desc}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* B. Ajuste fino de Cristal */}
                 <div className="liquify-card rounded-[20px] p-3.5 space-y-3">
@@ -1148,39 +1236,81 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
               </div>
 
               {/* 4. Actualizaciones OTA */}
-              <div className="liquify-card rounded-[20px] p-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="flex items-center gap-1.5 font-aesthetic text-[13.5px] text-white">
-                    <Sparkles className="w-3.5 h-3.5 text-white/75" />
-                    Actualizaciones de Aura3D
-                  </span>
-                  <p className="text-[11px] font-mono tabular-nums text-white/55 mt-0.5 truncate">
-                    {updaterSnap.status === 'ready_to_install' && updaterSnap.latestVersion
-                      ? `v${updaterSnap.latestVersion} lista para instalar`
-                      : updaterSnap.status === 'available' && updaterSnap.latestVersion
-                        ? `Nueva v${updaterSnap.latestVersion} disponible`
-                        : `v${getAppVersion()} · ${isDesktopApp() ? 'Escritorio OTA' : 'Web / PWA'}`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    appUpdaterService.openSheet(true);
-                  }}
-                  className={`h-9 px-4 rounded-full text-xs font-semibold shrink-0 cursor-pointer ios-press ${
-                    hasPendingUpdate
-                      ? 'ios-pill-active font-bold'
-                      : 'ios-glass-tile text-white/90 hover:text-white'
-                  }`}
-                >
-                  {updaterSnap.status === 'ready_to_install'
-                    ? 'Instalar'
-                    : updaterSnap.status === 'available'
-                      ? 'Actualizar'
-                      : 'Buscar'}
-                </button>
-              </div>
+              {(() => {
+                const parsedNotes = hasPendingUpdate
+                  ? parseReleaseNotes(updaterSnap.releaseNotes, updaterSnap.latestVersion)
+                  : null;
+                return (
+                  <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="flex items-center gap-1.5 font-aesthetic text-[13.5px] text-white">
+                          <Sparkles className="w-3.5 h-3.5 text-white/75" />
+                          Actualizaciones de Aura3D
+                        </span>
+                        <p className="text-[11px] font-mono tabular-nums text-white/55 mt-0.5 truncate">
+                          {updaterSnap.status === 'ready_to_install' && updaterSnap.latestVersion
+                            ? `v${updaterSnap.latestVersion} lista para instalar`
+                            : updaterSnap.status === 'downloading' && updaterSnap.latestVersion
+                              ? `Descargando v${updaterSnap.latestVersion} (${updaterSnap.progressPercent}%)`
+                              : updaterSnap.status === 'available' && updaterSnap.latestVersion
+                                ? `Nueva v${updaterSnap.latestVersion} disponible`
+                                : `v${getAppVersion()} · ${isDesktopApp() ? 'Escritorio OTA' : 'Web / PWA'}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          appUpdaterService.openSheet(true);
+                        }}
+                        className={`h-9 px-4 rounded-full text-xs font-semibold shrink-0 cursor-pointer ios-press ${
+                          hasPendingUpdate
+                            ? 'ios-pill-active font-bold'
+                            : 'ios-glass-tile text-white/90 hover:text-white'
+                        }`}
+                      >
+                        {updaterSnap.status === 'ready_to_install'
+                          ? 'Instalar'
+                          : updaterSnap.status === 'available'
+                            ? 'Actualizar'
+                            : updaterSnap.status === 'downloading'
+                              ? 'Ver progreso'
+                              : 'Buscar'}
+                      </button>
+                    </div>
+
+                    {hasPendingUpdate && parsedNotes && (
+                      <div
+                        role="status"
+                        className="rounded-[14px] ios-glass-tile p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-white">
+                            {updaterSnap.status === 'ready_to_install'
+                              ? `Actualización v${updaterSnap.latestVersion} lista`
+                              : `Hay una nueva actualización (v${updaterSnap.latestVersion})`}
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums text-white/55">
+                            Novedades
+                          </span>
+                        </div>
+                        <ul className="space-y-1 text-[11px] text-white/75 leading-snug">
+                          {parsedNotes.items.slice(0, 3).map((item, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5">
+                              <span
+                                aria-hidden="true"
+                                className="mt-1.5 w-1 h-1 rounded-full bg-white/60 shrink-0"
+                              />
+                              <span className="line-clamp-2">{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 5. Limpieza de Caché y Memoria RAM */}
               <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">

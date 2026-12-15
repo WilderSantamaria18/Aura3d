@@ -437,7 +437,7 @@ export const Controls: React.FC = React.memo(() => {
 
       {/* Transporte — cápsula táctil estilo iOS 26 Liquid Glass */}
       <div className="flex items-center justify-center">
-        <div className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 rounded-full bg-white/[0.055] border border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-10px_rgba(0,0,0,0.65)]">
+        <div className="aura-transport-cluster inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 rounded-full bg-white/[0.055] border border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-10px_rgba(0,0,0,0.65)]">
           <button
             type="button"
             onClick={handleToggleShuffle}

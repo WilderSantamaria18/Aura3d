@@ -302,13 +302,13 @@
 }
 
 .ios-glass-chrome {
-  backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
-  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.04);
+  backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%)) brightness(1.03);
+  -webkit-backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%)) brightness(1.03);
   background: linear-gradient(
     148deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(var(--album-surface-rgb), 0.44) 48%,
-    rgba(var(--album-surface-rgb), 0.62) 100%
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(var(--album-surface-rgb), 0.68) 44%,
+    rgba(var(--album-surface-rgb), 0.80) 100%
   );
   border: none;
   box-shadow:
@@ -318,29 +318,29 @@
 }
 
 .ios-glass-sheet {
-  backdrop-filter: blur(42px) saturate(195%) brightness(1.02);
-  -webkit-backdrop-filter: blur(42px) saturate(195%) brightness(1.02);
+  backdrop-filter: blur(calc(var(--aura-glass-blur, 32px) + 10px)) saturate(calc(var(--aura-glass-frost, 1.55) * 112%)) brightness(1.02);
+  -webkit-backdrop-filter: blur(calc(var(--aura-glass-blur, 32px) + 10px)) saturate(calc(var(--aura-glass-frost, 1.55) * 112%)) brightness(1.02);
   background: linear-gradient(
     158deg,
-    rgba(255, 255, 255, 0.10) 0%,
-    rgba(var(--album-surface-rgb), 0.60) 42%,
-    rgba(var(--album-surface-rgb), 0.76) 100%
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(var(--album-surface-rgb), 0.78) 42%,
+    rgba(var(--album-surface-rgb), 0.88) 100%
   );
   border: none;
   box-shadow:
-    0 30px 76px -18px rgba(0, 0, 0, 0.80),
-    0 4px 14px rgba(0, 0, 0, 0.36),
+    0 30px 76px -18px rgba(0, 0, 0, 0.82),
+    0 4px 14px rgba(0, 0, 0, 0.38),
     var(--liquify-bevel);
   contain: layout style;
 }
 
-/* Tarjeta interna óptica (sin backdrop-filter anidado, con bisel Liquify) */
+/* Tarjeta interna óptica difuminada (sin backdrop-filter anidado, con bisel Liquify) */
 .liquify-card {
   contain: layout style;
   background: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.06) 0%,
-    rgba(255, 255, 255, 0.025) 100%
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(var(--album-surface-rgb), 0.52) 100%
   );
   box-shadow: var(--liquify-shadow-soft);
   transition:
@@ -501,12 +501,12 @@
   }
 }
 
-/* Tiles internos: NUNCA abren un segundo backdrop-filter anidado */
+/* Tiles internos difuminados: NUNCA abren un segundo backdrop-filter anidado */
 .ios-glass-tile {
   background: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.085) 0%,
-    rgba(255, 255, 255, 0.035) 100%
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(var(--album-surface-rgb), 0.46) 100%
   );
   border: none;
   box-shadow: var(--liquify-shadow-soft);
@@ -2775,12 +2775,12 @@ input.studio-range::-moz-range-thumb {
     pointer-events: none;
   }
   .liquify-refract::before {
-    backdrop-filter: url(#liquify-lens-chrome) blur(var(--liquify-glass-blur, 4px)) saturate(1.45);
-    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+    backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%));
+    -webkit-backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%));
   }
   .liquify-refract-soft::before {
-    backdrop-filter: url(#liquify-glass-lens) blur(var(--liquify-glass-blur, 5px)) brightness(0.88) saturate(1.35);
-    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    backdrop-filter: blur(var(--aura-glass-blur, 28px)) brightness(0.92) saturate(calc(var(--aura-glass-frost, 1.5) * 100%));
+    -webkit-backdrop-filter: blur(var(--aura-glass-blur, 28px)) brightness(0.92) saturate(calc(var(--aura-glass-frost, 1.5) * 100%));
   }
   html.liquify-perf-no-glass .liquify-refract::before,
   html[data-glass-tier="low"] .liquify-refract::before,
@@ -3018,9 +3018,9 @@ input.studio-range::-moz-range-thumb {
 :root[data-glass-custom="1"] .ios-glass-modal,
 :root[data-glass-custom="1"] .liquify-card,
 :root[data-glass-custom="1"] .liquify-lyrics-card {
-  backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
-  -webkit-backdrop-filter: blur(var(--aura-glass-blur, 24px)) saturate(calc(var(--aura-glass-frost, 1.4) * 100%)) !important;
-  background: rgba(10, 14, 24, calc(0.25 + var(--aura-glass-tint, 0.1) * 1.9)) !important;
+  backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%)) !important;
+  -webkit-backdrop-filter: blur(var(--aura-glass-blur, 32px)) saturate(calc(var(--aura-glass-frost, 1.55) * 100%)) !important;
+  background: rgba(10, 14, 24, calc(0.42 + var(--aura-glass-tint, 0.16) * 1.8)) !important;
 }
 
 :root[data-glass-lite="1"] .glass-card,
@@ -3124,4 +3124,85 @@ input.studio-range::-moz-range-thumb {
     rgba(255, 255, 255, 0.22),
     transparent 70%
   );
+}
+
+/* ── Refracción Arcoíris Iridiscente (Perfil Calidad / Toggle Arcoíris en Estilos) ── */
+@property --aura-prism-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 120deg;
+}
+
+@keyframes aura-prism-orbit {
+  from {
+    --aura-prism-angle: 0deg;
+  }
+  to {
+    --aura-prism-angle: 360deg;
+  }
+}
+
+:root[data-glass-rainbow="1"] .aura-dock-capsule,
+:root[data-glass-rainbow="1"] .aura-transport-cluster,
+:root[data-glass-rainbow="1"] .liquify-card,
+:root[data-glass-rainbow="1"] .ios-glass-sheet,
+:root[data-glass-rainbow="1"] .ios-glass-chrome {
+  position: relative;
+}
+
+:root[data-glass-rainbow="1"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"] .liquify-card::after,
+:root[data-glass-rainbow="1"] .ios-glass-sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  z-index: 2;
+  background: conic-gradient(
+    from var(--aura-prism-angle),
+    rgba(125, 211, 252, 0.52) 0deg,
+    rgba(167, 139, 250, 0.50) 72deg,
+    rgba(244, 114, 182, 0.48) 144deg,
+    rgba(251, 191, 36, 0.44) 216deg,
+    rgba(52, 211, 153, 0.48) 288deg,
+    rgba(125, 211, 252, 0.52) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: aura-prism-orbit 11s linear infinite;
+}
+
+:root[data-glass-rainbow="1"] .aura-dock-capsule::after {
+  padding: 1.5px;
+  opacity: 0.92;
+}
+
+:root[data-glass-rainbow="1"] .aura-transport-cluster::after {
+  padding: 1.25px;
+  opacity: 0.85;
+  animation-duration: 8s;
+}
+
+:root[data-glass-rainbow="1"] .liquify-card::after,
+:root[data-glass-rainbow="1"] .ios-glass-sheet::after {
+  opacity: 0.58;
+  animation-duration: 14s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-glass-rainbow="1"] .aura-dock-capsule::after,
+  :root[data-glass-rainbow="1"] .aura-transport-cluster::after,
+  :root[data-glass-rainbow="1"] .liquify-card::after,
+  :root[data-glass-rainbow="1"] .ios-glass-sheet::after {
+    animation: none !important;
+  }
 }

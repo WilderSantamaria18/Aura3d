@@ -456,7 +456,7 @@ export const VisualizerPanel: React.FC = () => {
         }
       }}
       style={{ bottom: insets.bottom, ['--viz-top' as string]: `${insets.top}px` }}
-      className="pointer-events-auto md:top-[var(--viz-top)] fixed inset-x-2 z-40 flex max-h-[54dvh] flex-col rounded-[28px] ios-glass-sheet font-sans text-white md:inset-x-auto md:right-3 md:max-h-none md:w-[364px] overflow-hidden"
+      className="pointer-events-auto md:top-[var(--viz-top)] fixed inset-x-2 z-40 flex max-h-[54dvh] max-w-[calc(100vw-16px)] flex-col rounded-[28px] ios-glass-sheet font-sans text-white md:inset-x-auto md:right-3 md:max-h-none md:w-[min(368px,calc(100vw-24px))] overflow-hidden"
     >
       {/* Cabecera iOS Editorial */}
       <div className="flex items-start justify-between gap-2 px-4 pb-3 pt-4 border-b border-white/[0.08]">
@@ -529,7 +529,7 @@ export const VisualizerPanel: React.FC = () => {
                     {active ? active.name : 'Personalizado'}
                   </span>
                 </div>
-                <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-1.5 md:grid-cols-1">
+                <div role="radiogroup" aria-labelledby="viz-preset-label" className="grid grid-cols-2 gap-1.5">
                   {schema.presets.map((p) => {
                     const selected = active?.id === p.id;
                     return (
@@ -540,19 +540,19 @@ export const VisualizerPanel: React.FC = () => {
                         aria-checked={selected}
                         onClick={() => applyPreset(p.id)}
                         title={p.desc}
-                        className={`flex min-h-[44px] items-center justify-center gap-2 rounded-2xl px-2.5 py-2 text-center transition-all cursor-pointer md:justify-between md:px-3.5 md:text-left ios-press ${focusRing} ${
+                        className={`flex min-h-[52px] items-start justify-between gap-1.5 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press ${focusRing} ${
                           selected
                             ? 'ios-pill-active'
                             : 'ios-glass-tile text-white/82 hover:text-white'
                         }`}
                       >
                         <span className="min-w-0">
-                          <span className="block text-[13px] font-semibold leading-tight">{p.name}</span>
-                          <span className={`hidden text-[11px] leading-tight mt-0.5 md:block ${selected ? 'text-[#05080f]/65' : 'text-white/48'}`}>
+                          <span className="block text-[12px] font-semibold leading-tight truncate">{p.name}</span>
+                          <span className={`block text-[10.5px] leading-snug mt-0.5 line-clamp-2 ${selected ? 'text-[#05080f]/65' : 'text-white/48'}`}>
                             {p.desc}
                           </span>
                         </span>
-                        {selected && <Check aria-hidden="true" className="hidden h-4 w-4 flex-shrink-0 text-[#05080f] md:block" />}
+                        {selected && <Check aria-hidden="true" className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-[#05080f]" />}
                       </button>
                     );
                   })}

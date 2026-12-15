@@ -545,6 +545,8 @@ function placePortal(rect: {
   const cropX = rect.cropScaleX && rect.cropScaleX > 1.01 ? Math.min(2, rect.cropScaleX) : 1;
   const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}|${rect.showFullscreenButton !== false}`;
   if (key === lastPlacedKey) return; // sin cambios: no se toca el DOM
+  const wasHidden =
+    lastPlacedKey === "" || lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive";
   lastPlacedKey = key;
 
   if (isPortalFullscreen()) return;
@@ -565,23 +567,25 @@ function placePortal(rect: {
   lastPlacedVisualSize = { width: w, height: h, cropX };
   syncPortalVirtualViewport();
 
-  // Al mover o redimensionar el portal hacia un hueco visible, Chromium puede pausar el iframe
-  // un instante por composición GPU: un único timer debounced evita re-disparar playVideo en bucle.
-  if (latest.isPlaying && ytPlayerReady && ytPlayer) {
-    if (portalResumeTimer) clearTimeout(portalResumeTimer);
-    portalResumeTimer = setTimeout(() => {
-      portalResumeTimer = null;
-      try {
-        const st = ytPlayer?.getPlayerState?.();
-        if (latest.isPlaying && st === window.YT?.PlayerState?.PAUSED) {
-          ytPlayer?.playVideo?.();
+  // Solo al reaparecer desde estado oculto (no en micro-ajustes de layout) aseguramos que Chromium
+  // no haya suspendido el iframe ni aplicamos calidad repetidamente (evita re-buffering DASH).
+  if (wasHidden) {
+    if (latest.isPlaying && ytPlayerReady && ytPlayer) {
+      if (portalResumeTimer) clearTimeout(portalResumeTimer);
+      portalResumeTimer = setTimeout(() => {
+        portalResumeTimer = null;
+        try {
+          const st = ytPlayer?.getPlayerState?.();
+          if (latest.isPlaying && st === window.YT?.PlayerState?.PAUSED) {
+            ytPlayer?.playVideo?.();
+          }
+        } catch {
+          /* ignorar */
         }
-      } catch {
-        /* ignorar */
-      }
-    }, 220);
+      }, 220);
+    }
+    applyQuality();
   }
-  applyQuality();
 }
 
 function hidePortal() {
@@ -638,6 +642,7 @@ interface HolderEntry {
  * se roben el iframe mutuamente cada 50 ms (causa principal de congelamiento de YouTube).
  */
 const activeHolders = new Map<string, HolderEntry>();
+let pendingHideTimer: ReturnType<typeof setTimeout> | null = null;
 
 function applyTopHolder() {
   let winner: HolderEntry | null = null;
@@ -647,11 +652,25 @@ function applyTopHolder() {
     }
   }
   if (winner) {
+    if (pendingHideTimer) {
+      clearTimeout(pendingHideTimer);
+      pendingHideTimer = null;
+    }
     placePortal(winner);
-  } else {
-    hidePortal();
+    useAestheticStore.getState().setYouTubeVideoVisible(true);
+    return;
   }
-  useAestheticStore.getState().setYouTubeVideoVisible(Boolean(winner));
+  // Pequeña ventana de traspaso (55 ms) para que al pasar el vídeo de Letras → Cover Flow
+  // no se encoja el iframe a 200×112 y vuelva a expandirse (evita reinicio del decodificador GPU).
+  if (!pendingHideTimer) {
+    pendingHideTimer = setTimeout(() => {
+      pendingHideTimer = null;
+      if (activeHolders.size === 0) {
+        hidePortal();
+        useAestheticStore.getState().setYouTubeVideoVisible(false);
+      }
+    }, 55);
+  }
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -762,7 +781,9 @@ function applyQuality(force = false, fromUserSettingChange = false) {
   const isVideoVisible =
     isPortalFullscreen() || (lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive");
   const pref = streamingPrefsService.getYouTubeQualityPreference(isVideoVisible);
-  const qualityKey = `${ytCurrentVideoId}:${pref.mode}:${isVideoVisible ? "v" : "a"}`;
+  // Clave estable por video + preferencia de usuario (sin alternar en traspasos visible ↔ oculto):
+  // evita que abrir el vídeo en Cover Flow tras Letras fuerce un re-buffering DASH de YouTube.
+  const qualityKey = `${ytCurrentVideoId}:${pref.mode}`;
   if (!force && lastQuality === qualityKey) return;
   try {
     const rawLevels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())

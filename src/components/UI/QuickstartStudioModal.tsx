@@ -116,7 +116,7 @@ export const QuickstartStudioModal: React.FC = () => {
           <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
             <span className="flex items-center gap-2.5 text-white/85">
               <Radio className="w-4 h-4 text-white/60 shrink-0" />
-              <span>Conecta Spotify, micrófono en vivo o radio 24/7 desde Fuentes</span>
+              <span>Conecta tu cuenta de Spotify o YouTube y Sala Jam desde Fuentes</span>
             </span>
             <kbd className="font-mono text-[10.5px] text-white/55 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] shrink-0">
               C

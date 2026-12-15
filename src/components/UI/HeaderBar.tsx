@@ -9,14 +9,12 @@ import {
   Maximize,
   Minimize,
   Disc3,
-  Mic,
   Sparkles,
   ChevronDown,
   Layers,
   Radio,
   Droplets,
   Tv,
-  SlidersHorizontal,
   Palette,
   Users,
   FolderHeart,
@@ -28,10 +26,8 @@ const JamRoomModal = lazy(() =>
 );
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, getStudioMood } from '../../stores/aestheticStore';
-import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { youtubeAuthService, type YouTubeAuthStatus } from '../../services/youtubeAuthService';
-import { RADIO_STATIONS } from '../../config/radioStations';
 import { pictureInPictureService } from '../../services/pictureInPictureService';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -71,9 +67,8 @@ export const HeaderBar: React.FC = React.memo(() => {
   const {
     visualizerMode,
     setVisualizerMode,
-    toggleVisualizerSettings,
     isVisualizerSettingsOpen,
-    isMicActive,
+    setVisualizerSettingsOpen,
     isLyricsOpen,
     setLyricsOpen,
     isSidebarOpen,
@@ -88,9 +83,8 @@ export const HeaderBar: React.FC = React.memo(() => {
     useShallow((s) => ({
       visualizerMode: s.visualizerMode,
       setVisualizerMode: s.setVisualizerMode,
-      toggleVisualizerSettings: s.toggleVisualizerSettings,
       isVisualizerSettingsOpen: s.isVisualizerSettingsOpen,
-      isMicActive: s.isMicActive,
+      setVisualizerSettingsOpen: s.setVisualizerSettingsOpen,
       isLyricsOpen: s.isLyricsOpen,
       setLyricsOpen: s.setLyricsOpen,
       isSidebarOpen: s.isSidebarOpen,
@@ -104,7 +98,6 @@ export const HeaderBar: React.FC = React.memo(() => {
     }))
   );
 
-  const { toggleMicrophone, playRadioStation } = useAudioPlayerActions();
   const {
     connectSpotify,
     disconnectSpotify,
@@ -162,6 +155,8 @@ export const HeaderBar: React.FC = React.memo(() => {
     if (activeMenu !== menu) {
       if (isBlobPanelOpen) setBlobPanelOpen(false);
       if (isLyricsOpen) setLyricsOpen(false);
+      if (isVisualizerSettingsOpen) setVisualizerSettingsOpen(false);
+      if (isSidebarOpen) setSidebarOpen(false);
     }
   };
 
@@ -200,10 +195,11 @@ export const HeaderBar: React.FC = React.memo(() => {
   };
 
   const activeMood = getStudioMood(studioMood);
-  const canCustomizeStage = !isCoverFlowOpen && visualizerMode !== 'blob';
-  const activeVizSettings = canCustomizeStage && isVisualizerSettingsOpen;
   const activeStageId = isCoverFlowOpen ? 'coverflow' : visualizerMode;
-  const hasActiveSource = isSpotifyConnected || isMicActive || isPipActive;
+  const hasActiveSource =
+    (activeMusicPlatform === 'spotify' && isSpotifyConnected) ||
+    (activeMusicPlatform === 'youtube' && ytAuth.connected) ||
+    isPipActive;
 
   // Estilo unificado de botones Liquify + Editorial iOS Liquid Glass
   // Cuando el texto está oculto en un breakpoint, el botón mantiene forma circular w-9 h-9 en lugar de un óvalo vacío.
@@ -292,8 +288,8 @@ export const HeaderBar: React.FC = React.memo(() => {
                 }
               }}
               aria-pressed={isCollectionOpen}
-              aria-label="Abrir Mi Colección (Recientes, Favoritos, Listas y Radio)"
-              title="Mi Colección: Recientes, Favoritos, Mis Listas Offline y Radio 24/7"
+              aria-label="Abrir Mi Colección (Recientes, Favoritos y Listas)"
+              title="Mi Colección: Recientes, Favoritos y Mis Listas"
               className={navPillClass(isCollectionOpen, 'md')}
             >
               <FolderHeart className="w-3.5 h-3.5 shrink-0" />
@@ -322,158 +318,14 @@ export const HeaderBar: React.FC = React.memo(() => {
               <Disc3 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">Catálogo</span>
             </button>
-
-            {/* Sala Jam en tiempo real (Watch / Listen Together) */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsJamOpen(true);
-                setActiveMenu(null);
-              }}
-              aria-pressed={Boolean(jamSnap.code)}
-              aria-label="Abrir sala de escucha compartida Jam"
-              title={jamSnap.code ? `En Sala Jam ${jamSnap.code} (${jamSnap.membersCount})` : 'Crear o unirse a una Sala Jam'}
-              className={`${navPillClass(Boolean(jamSnap.code), 'lg')} relative`}
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden lg:inline">{jamSnap.code ? `Jam · ${jamSnap.membersCount}` : 'Jam'}</span>
-              {jamSnap.code && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              )}
-            </button>
-
-            {/* Botón dedicado de Cambio de Servicio (Spotify ↔ YouTube) con transición auténtica */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMenu(null);
-                if (activeMusicPlatform === 'youtube') {
-                  if (isSpotifyConnected) {
-                    triggerPlatformSwitch('spotify');
-                  } else {
-                    void connectSpotify();
-                  }
-                } else {
-                  triggerPlatformSwitch('youtube');
-                }
-              }}
-              aria-label={
-                activeMusicPlatform === 'youtube'
-                  ? isSpotifyConnected
-                    ? 'Cambiar al entorno de Spotify'
-                    : 'Conectar y cambiar a Spotify'
-                  : 'Cambiar al entorno de YouTube'
-              }
-              title={
-                activeMusicPlatform === 'youtube'
-                  ? isSpotifyConnected
-                    ? 'Cambiar a Spotify'
-                    : 'Conectar cuenta de Spotify'
-                  : 'Cambiar a YouTube'
-              }
-              className="h-8 px-2.5 sm:px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[12px] font-semibold text-white/88 hover:text-white cursor-pointer shrink-0 transition-all"
-            >
-              {activeMusicPlatform === 'youtube' ? (
-                <>
-                  <svg className="w-3.5 h-3.5 fill-[#1DB954] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.215.353-.675.466-1.028.25-2.816-1.721-6.36-2.11-10.536-1.157-.403.093-.807-.156-.9-.558-.093-.402.156-.806.558-.9 4.576-1.045 8.492-.6 11.656 1.336.353.216.465.676.25 1.029zm1.467-3.26c-.27.441-.85.578-1.29.308-3.224-1.982-8.139-2.555-11.952-1.398-.496.15-1.026-.134-1.176-.63-.15-.496.134-1.026.63-1.176 4.359-1.323 9.774-.688 13.48 1.589.442.27.579.85.308 1.288zm.135-3.398c-3.864-2.295-10.24-2.508-13.93-1.387-.594.18-1.222-.16-1.402-.754-.18-.594.16-1.222.754-1.402 4.24-1.287 11.28-1.037 15.718 1.597.534.316.708 1.009.392 1.543-.316.534-1.01.708-1.543.392z" />
-                  </svg>
-                  <span className="hidden xl:inline">Spotify</span>
-                </>
-              ) : (
-                <>
-                  <svg className="w-3.5 h-3.5 fill-rose-500 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                  </svg>
-                  <span className="hidden xl:inline">YouTube</span>
-                </>
-              )}
-            </button>
-
-            {/* Botón independiente AI DJ (exclusivo en modo Spotify Premium) */}
-            {activeMusicPlatform === 'spotify' && isSpotifyConnected && isSpotifyPremium && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => handleToggleMenu('dj')}
-                  aria-expanded={activeMenu === 'dj'}
-                  aria-label="Cabina Spotify AI DJ (Premium)"
-                  title="Spotify AI DJ (Fabi / X · Exclusivo Premium)"
-                  className={`${navPillClass(
-                    activeMenu === 'dj' || spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq',
-                    'sm'
-                  )} relative`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">DJ</span>
-                  {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954] shrink-0" />
-                  )}
-                </button>
-
-                {activeMenu === 'dj' && (
-                  <div
-                    role="dialog"
-                    aria-label="Cabina Spotify AI DJ"
-                    className="fixed inset-x-3 top-16 max-w-[310px] sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2.5 sm:w-[304px] ios-glass-sheet rounded-[24px] p-3.5 z-50 text-white"
-                  >
-                    <div className="spotify-mix-monograph rounded-[18px] p-3.5 space-y-3 relative overflow-hidden">
-                      <div className="relative z-10 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-[9.5px] font-mono tracking-[0.14em] uppercase text-white/60">
-                            SPOTIFY PREMIUM · AI DJ
-                          </p>
-                          <h4 className="font-aesthetic text-[16px] text-white leading-tight">
-                            DJ Fabi / X
-                          </h4>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border ${
-                            spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
-                              ? 'bg-[#1DB954]/20 border-[#1DB954]/50 text-[#1DB954]'
-                              : 'bg-white/10 border-white/20 text-white/80'
-                          }`}
-                        >
-                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' ? 'EN VIVO' : 'LISTO'}
-                        </span>
-                      </div>
-                      <p className="relative z-10 text-[11.5px] text-white/70 leading-relaxed">
-                        Mezclas y selección aleatoria inteligente de Spotify sin salir de tu visualizador activo.
-                      </p>
-                      <div className="relative z-10 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void playSpotifyDJ();
-                            setActiveMenu(null);
-                          }}
-                          className="flex-1 h-9 rounded-full bg-white text-[#05080f] text-xs font-bold cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
-                        >
-                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
-                            ? 'Reiniciar DJ'
-                            : 'Iniciar DJ'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void nextSpotify()}
-                          className="h-9 px-3 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold cursor-pointer active:scale-95 transition-all"
-                        >
-                          Siguiente
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </nav>
         </div>
 
         {/* ── 2. CENTRO: Selector Segmentado iOS de Visualizadores ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
-          {/* Desktop (lg+): 4 modos con píldora editorial blanca deslizante */}
+          {/* Desktop amplio (xl+): 4 modos con píldora editorial blanca deslizante */}
           <div
-            className="hidden lg:flex items-center p-0.5 rounded-full liquify-segment-track"
+            className="hidden xl:flex items-center p-0.5 rounded-full liquify-segment-track"
             role="tablist"
             aria-label="Visualizadores"
           >
@@ -516,8 +368,8 @@ export const HeaderBar: React.FC = React.memo(() => {
             })}
           </div>
 
-          {/* Mobile & Tablet (< lg): Botón selector con menú claro */}
-          <div className="relative lg:hidden">
+          {/* Mobile, Tablet y Laptop compacto (< xl): Botón selector con menú claro */}
+          <div className="relative xl:hidden">
             {(() => {
               const currentViz = VISUALIZERS.find((v) => v.id === visualizerMode) || VISUALIZERS[0];
               const VizIcon = isCoverFlowOpen ? Layers : currentViz.icon;
@@ -542,7 +394,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               <div
                 role="menu"
                 aria-label="Seleccionar visualizador"
-                className="fixed inset-x-3 top-16 max-w-[320px] mx-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
+                className="fixed inset-x-3 top-16 max-w-[320px] max-h-[calc(100dvh-190px)] overflow-y-auto liquid-glass-scrollbar mx-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
               >
                 <div className="px-1 pb-2 border-b border-white/[0.08]">
                   <div className="font-aesthetic text-[15px] text-white leading-tight">Visualizadores</div>
@@ -610,40 +462,74 @@ export const HeaderBar: React.FC = React.memo(() => {
           </div>
         </div>
 
-        {/* ── 3. DERECHA: Personalizar · Fuentes · Estilo · Pantalla ── */}
+        {/* ── 3. DERECHA: Servicio · Personalizar · Fuentes/Jam · Ajustes · Pantalla ── */}
         <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
-          {/* Personalizar visualizador activo (solo en modos con panel activo: Letras / Cristal) */}
-          {canCustomizeStage && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMenu(null);
-                toggleVisualizerSettings();
-              }}
-              aria-pressed={activeVizSettings}
-              aria-label="Personalizar visualizador actual"
-              title="Abrir personalización del visualizador actual"
-              className={navPillClass(activeVizSettings, 'xl')}
-            >
-              <SlidersHorizontal className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline">Personalizar</span>
-            </button>
-          )}
+          {/* Cambio rápido de servicio (Spotify ↔ YouTube) agrupado junto a Fuentes */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenu(null);
+              if (activeMusicPlatform === 'youtube') {
+                if (isSpotifyConnected) {
+                  triggerPlatformSwitch('spotify');
+                } else {
+                  void connectSpotify();
+                }
+              } else {
+                triggerPlatformSwitch('youtube');
+              }
+            }}
+            aria-label={
+              activeMusicPlatform === 'youtube'
+                ? isSpotifyConnected
+                  ? 'Cambiar al entorno de Spotify'
+                  : 'Conectar y cambiar a Spotify'
+                : 'Cambiar al entorno de YouTube'
+            }
+            title={
+              activeMusicPlatform === 'youtube'
+                ? isSpotifyConnected
+                  ? 'Cambiar a Spotify'
+                  : 'Conectar cuenta de Spotify'
+                : 'Cambiar a YouTube'
+            }
+            className="h-8 px-2.5 sm:px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer shrink-0 transition-all"
+          >
+            {activeMusicPlatform === 'youtube' ? (
+              <>
+                <svg className="w-3.5 h-3.5 fill-[#1DB954] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.306c-.215.353-.675.466-1.028.25-2.816-1.721-6.36-2.11-10.536-1.157-.403.093-.807-.156-.9-.558-.093-.402.156-.806.558-.9 4.576-1.045 8.492-.6 11.656 1.336.353.216.465.676.25 1.029zm1.467-3.26c-.27.441-.85.578-1.29.308-3.224-1.982-8.139-2.555-11.952-1.398-.496.15-1.026-.134-1.176-.63-.15-.496.134-1.026.63-1.176 4.359-1.323 9.774-.688 13.48 1.589.442.27.579.85.308 1.288zm.135-3.398c-3.864-2.295-10.24-2.508-13.93-1.387-.594.18-1.222-.16-1.402-.754-.18-.594.16-1.222.754-1.402 4.24-1.287 11.28-1.037 15.718 1.597.534.316.708 1.009.392 1.543-.316.534-1.01.708-1.543.392z" />
+                </svg>
+                <span className="hidden lg:inline">Spotify</span>
+              </>
+            ) : (
+              <>
+                <svg className="w-3.5 h-3.5 fill-rose-500 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                </svg>
+                <span className="hidden lg:inline">YouTube</span>
+              </>
+            )}
+          </button>
 
-          {/* Fuentes de audio: Spotify, Micrófono, Radio, PiP */}
+          {/* Fuentes y Sesiones contextuales según entorno activo (Spotify o YouTube) */}
           <div className="relative">
             <button
               type="button"
               onClick={() => handleToggleMenu('sources')}
               aria-haspopup="menu"
               aria-expanded={activeMenu === 'sources'}
-              aria-label="Fuentes de audio"
-              title="Conectar Spotify, Micrófono, Radio 24/7 o Ventana Flotante"
+              aria-label="Fuentes y sesiones"
+              title={
+                activeMusicPlatform === 'spotify'
+                  ? 'Cuenta Spotify, AI DJ, Sala Jam y Ventana Flotante'
+                  : 'Cuenta YouTube, Sala Jam y Ventana Flotante'
+              }
               className={`${navPillClass(activeMenu === 'sources', 'md')} relative`}
             >
               <Radio className="w-4 h-4 shrink-0" />
-              <span className="hidden md:inline">{isSpotifyConnected ? 'Spotify' : 'Fuentes'}</span>
-              {hasActiveSource && (
+              <span className="hidden md:inline">Fuentes</span>
+              {(hasActiveSource || Boolean(jamSnap.code)) && (
                 <span className="w-1.5 h-1.5 rounded-full bg-[#34c759] shrink-0 max-md:absolute max-md:top-1.5 max-md:right-1.5" />
               )}
             </button>
@@ -651,24 +537,50 @@ export const HeaderBar: React.FC = React.memo(() => {
             {activeMenu === 'sources' && (
               <div
                 role="menu"
-                aria-label="Fuentes de audio"
-                className="fixed inset-x-3 top-16 max-w-[320px] ml-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
+                aria-label="Fuentes y sesiones"
+                className="fixed inset-x-3 top-16 max-w-[330px] max-h-[calc(100dvh-196px)] overflow-y-auto liquid-glass-scrollbar ml-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
               >
-                <div className="px-1 pb-2 border-b border-white/[0.08]">
-                  <div className="font-aesthetic text-[15px] text-white leading-tight">Fuentes de Audio</div>
-                  <div className="font-editorial-serif italic text-[13px] text-white/55">Elige desde dónde suena tu música</div>
+                <div className="px-1 pb-2 border-b border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-aesthetic text-[15px] text-white leading-tight">
+                      {activeMusicPlatform === 'spotify' ? 'Sesión Spotify' : 'Sesión YouTube'}
+                    </div>
+                    <div className="font-editorial-serif italic text-[13px] text-white/55 truncate">
+                      {activeMusicPlatform === 'spotify'
+                        ? 'Cuenta, AI DJ y escucha compartida'
+                        : 'Cuenta de Google y escucha compartida'}
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
+                      activeMusicPlatform === 'spotify'
+                        ? 'bg-[#1DB954]/20 text-[#1DB954]'
+                        : 'bg-rose-500/20 text-rose-400'
+                    }`}
+                  >
+                    {activeMusicPlatform === 'spotify' ? 'Spotify' : 'YouTube'}
+                  </span>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  {activeMusicPlatform === 'spotify' && isSpotifyConnected && (
+                  {/* Cuenta de Spotify (solo en entorno Spotify) */}
+                  {activeMusicPlatform === 'spotify' && (
                     <button
                       type="button"
                       onClick={() => {
-                        disconnectSpotify();
-                        triggerPlatformSwitch('youtube');
+                        if (isSpotifyConnected) {
+                          disconnectSpotify();
+                          triggerPlatformSwitch('youtube');
+                        } else {
+                          void connectSpotify();
+                        }
                         setActiveMenu(null);
                       }}
-                      className="flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left bg-white text-[#05080f] border-white"
+                      className={`flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left ${
+                        isSpotifyConnected
+                          ? 'bg-white text-[#05080f] border-white'
+                          : 'ios-glass-tile text-white/85 hover:text-white'
+                      }`}
                     >
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-xl bg-[#1DB954]/20 text-[#1DB954] flex items-center justify-center shrink-0">
@@ -677,107 +589,134 @@ export const HeaderBar: React.FC = React.memo(() => {
                           </svg>
                         </div>
                         <div>
-                          <div className="text-[12.5px] font-semibold">Spotify Conectado</div>
-                          <div className="text-[11px] text-[#05080f]/65">
-                            Pulsa para desconectar Spotify
+                          <div className="text-[12.5px] font-semibold">
+                            {isSpotifyConnected ? 'Spotify Conectado' : 'Conectar Spotify'}
+                          </div>
+                          <div className={`text-[11px] ${isSpotifyConnected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                            {isSpotifyConnected ? 'Pulsa para desconectar Spotify' : 'Inicia sesión para tu biblioteca'}
                           </div>
                         </div>
                       </div>
-                      <span className="w-2 h-2 rounded-full bg-[#1DB954]" />
+                      {isSpotifyConnected && <span className="w-2 h-2 rounded-full bg-[#1DB954] shrink-0" />}
                     </button>
                   )}
 
-                  {activeMusicPlatform === 'youtube' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (ytAuth.connected) {
-                        void youtubeAuthService.logout().then(() => {
-                          setYtAuth((prev) => ({ ...prev, connected: false, user: null }));
-                        });
-                      } else {
-                        void youtubeAuthService.connect().then((res) => {
-                          if (!res.ok && res.error) {
-                            usePlayerStore.getState().setAudioError(res.error);
-                          }
-                        });
-                      }
-                      setActiveMenu(null);
-                    }}
-                    className={`flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left ${
-                      ytAuth.connected
-                        ? 'bg-white text-[#05080f] border-white'
-                        : 'ios-glass-tile text-white/85 hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
-                        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                        </svg>
+                  {/* Cabina Spotify AI DJ (solo cuando Spotify Premium está activo) */}
+                  {activeMusicPlatform === 'spotify' && isSpotifyConnected && isSpotifyPremium && (
+                    <div className="liquify-card rounded-2xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-[#1DB954]/20 text-[#1DB954] flex items-center justify-center shrink-0">
+                            <Sparkles className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="text-[12.5px] font-semibold text-white">Spotify AI DJ (Fabi / X)</div>
+                            <div className="text-[11px] text-white/50">Mezcla inteligente Premium</div>
+                          </div>
+                        </div>
+                        <span className="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#1DB954]/20 text-[#1DB954]">
+                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' ? 'EN VIVO' : 'LISTO'}
+                        </span>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-semibold truncate">
-                          {ytAuth.connected
-                            ? `YouTube · ${ytAuth.user?.name || 'Conectado'}`
-                            : 'Conectar YouTube'}
-                        </div>
-                        <div className={`text-[11px] ${ytAuth.connected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
-                          Sincroniza tus playlists y Me gusta gratis
-                        </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void playSpotifyDJ();
+                            setActiveMenu(null);
+                          }}
+                          className="flex-1 h-8 rounded-full bg-white text-[#05080f] text-[11.5px] font-bold cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
+                        >
+                          {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' ? 'Reiniciar DJ' : 'Iniciar DJ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void nextSpotify()}
+                          className="h-8 px-3 rounded-full ios-glass-tile text-white text-[11.5px] font-semibold cursor-pointer active:scale-95 transition-all"
+                        >
+                          Siguiente
+                        </button>
                       </div>
                     </div>
-                    {ytAuth.connected && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
-                  </button>
                   )}
 
+                  {/* Cuenta de YouTube (solo en entorno YouTube) */}
+                  {activeMusicPlatform === 'youtube' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (ytAuth.connected) {
+                          void youtubeAuthService.logout().then(() => {
+                            setYtAuth((prev) => ({ ...prev, connected: false, user: null }));
+                          });
+                        } else {
+                          void youtubeAuthService.connect().then((res) => {
+                            if (!res.ok && res.error) {
+                              usePlayerStore.getState().setAudioError(res.error);
+                            }
+                          });
+                        }
+                        setActiveMenu(null);
+                      }}
+                      className={`flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left ${
+                        ytAuth.connected
+                          ? 'bg-white text-[#05080f] border-white'
+                          : 'ios-glass-tile text-white/85 hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                          </svg>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-semibold truncate">
+                            {ytAuth.connected
+                              ? `YouTube · ${ytAuth.user?.name || 'Conectado'}`
+                              : 'Conectar YouTube'}
+                          </div>
+                          <div className={`text-[11px] truncate ${ytAuth.connected ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                            {ytAuth.connected ? 'Pulsa para cerrar sesión' : 'Sincroniza tus playlists y Me gusta'}
+                          </div>
+                        </div>
+                      </div>
+                      {ytAuth.connected && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                    </button>
+                  )}
+
+                  {/* Sala Jam en tiempo real */}
                   <button
                     type="button"
                     onClick={() => {
-                      toggleMicrophone();
+                      setIsJamOpen(true);
                       setActiveMenu(null);
                     }}
                     className={`flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl border transition-colors cursor-pointer text-left ${
-                      isMicActive
+                      jamSnap.code
                         ? 'bg-white text-[#05080f] border-white'
                         : 'ios-glass-tile text-white/85 hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
-                        <Mic className="w-4 h-4" />
+                        <Users className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="text-[12.5px] font-semibold">Micrófono</div>
-                        <div className={`text-[11px] ${isMicActive ? 'text-[#05080f]/65' : 'text-white/50'}`}>
-                          Reacciona a tu voz o ambiente
+                        <div className="text-[12.5px] font-semibold">
+                          {jamSnap.code ? `Sala Jam · ${jamSnap.code}` : 'Sala Jam (Escuchar juntos)'}
+                        </div>
+                        <div className={`text-[11px] ${jamSnap.code ? 'text-[#05080f]/65' : 'text-white/50'}`}>
+                          {jamSnap.code
+                            ? `${jamSnap.membersCount} personas conectadas`
+                            : 'Sincroniza música en tiempo real con amigos'}
                         </div>
                       </div>
                     </div>
-                    {isMicActive && <span className="w-2 h-2 rounded-full bg-[#34c759]" />}
+                    {jamSnap.code && <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const synthwaveStation = RADIO_STATIONS.find((s) => s.id === 'radio_vaporwaves') || RADIO_STATIONS[2];
-                      if (synthwaveStation) playRadioStation(synthwaveStation);
-                      setActiveMenu(null);
-                    }}
-                    className="flex items-center justify-between p-2.5 min-h-[46px] rounded-2xl ios-glass-tile text-white/85 hover:text-white transition-colors cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
-                        <Radio className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="text-[12.5px] font-semibold">Radio 24/7</div>
-                        <div className="text-[11px] text-white/50">Emisión continua sin cortes</div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 font-semibold">24/7</span>
-                  </button>
-
+                  {/* Ventana flotante PiP */}
                   <button
                     type="button"
                     onClick={async () => {
@@ -810,19 +749,19 @@ export const HeaderBar: React.FC = React.memo(() => {
             )}
           </div>
 
-          {/* Estilo y Ajustes (Centro de Control iOS unificado) */}
+          {/* Estilo y Personalización (Estilos Liquid Glass + Escena/Fondo del Visualizador + Ajustes) */}
           <div className="relative">
             <button
               type="button"
               onClick={() => handleToggleMenu('control_center')}
               aria-haspopup="dialog"
               aria-expanded={activeMenu === 'control_center'}
-              aria-label="Estilo y ajustes del estudio"
-              title="Estilo de color, Edge Light, Portada Viva, Audio 8D y Rendimiento"
-              className={navPillClass(activeMenu === 'control_center', 'sm')}
+              aria-label="Estilos y personalización"
+              title="Estilos Liquid Glass, presets de escena, fondo, Edge Light y ajustes"
+              className={navPillClass(activeMenu === 'control_center' || isVisualizerSettingsOpen, 'sm')}
             >
               <Palette className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Estilo</span>
+              <span className="hidden sm:inline">Estilos</span>
             </button>
 
             <IOSControlCenter

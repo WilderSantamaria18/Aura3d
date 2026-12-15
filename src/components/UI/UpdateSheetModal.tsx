@@ -10,7 +10,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { appUpdaterService, formatTargetPlatformLabel } from '../../services/appUpdaterService';
+import {
+  appUpdaterService,
+  formatTargetPlatformLabel,
+  parseReleaseNotes,
+} from '../../services/appUpdaterService';
 import { getAppBuildDate, isDesktopApp } from '../../services/desktopBridge';
 
 interface UpdateSheetModalProps {
@@ -158,11 +162,27 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
                 )}
               </div>
 
-              {snap.releaseNotes && (
-                <div className="max-h-36 overflow-y-auto liquid-glass-scrollbar rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3 text-[11.5px] text-white/75 whitespace-pre-wrap leading-relaxed">
-                  {snap.releaseNotes}
-                </div>
-              )}
+              {(() => {
+                const parsed = parseReleaseNotes(snap.releaseNotes, snap.latestVersion);
+                return (
+                  <div className="max-h-40 overflow-y-auto liquid-glass-scrollbar rounded-2xl ios-glass-tile p-3 space-y-2">
+                    <p className="text-[10.5px] font-semibold text-white/85">
+                      Qué mejoras trae esta versión
+                    </p>
+                    <ul className="space-y-1.5 text-[11.5px] text-white/78 leading-relaxed">
+                      {parsed.items.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="mt-1.5 w-1.5 h-1.5 rounded-full bg-white/65 shrink-0"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
 
               {snap.status === 'downloading' && (
                 <div className="space-y-1.5">

@@ -1506,22 +1506,22 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         {showVideoStage ? (
           <motion.div
             key="coverflow-video-stage"
-            initial={{ opacity: 0, scale: 0.97, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.34, ease: IOS_EASE.out }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: IOS_EASE.out }}
             onAnimationComplete={() => {
               window.dispatchEvent(new Event('aura:sync-yt-slot'));
             }}
             className="relative z-20 flex-1 min-h-0 w-full max-w-[1280px] mx-auto px-3 sm:px-8 py-2 sm:py-3 flex flex-col items-center justify-center gap-3 sm:gap-4"
           >
-            {/* Marco cinematográfico responsivo: se recorta automáticamente a 1:1 HD si el vídeo trae bandas oscuras laterales */}
+            {/* Marco cinematográfico ligero sin backdrop-filter ni scale animado para mantener 60 FPS en el decodificador de video */}
             <div
-              className="relative group/cfvideo w-full glassify-surface rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2 transition-[max-width] duration-300 ease-out"
+              className="relative group/cfvideo w-full bg-black/90 border border-white/15 rounded-[22px] sm:rounded-[28px] p-1.5 sm:p-2"
               style={{
                 maxWidth: isCroppedSquare
                   ? 'min(100%, calc(100dvh - 18.5rem), 500px)'
                   : 'min(100%, calc((100dvh - 18.5rem) * 16 / 9), 980px)',
-                boxShadow: `0 30px 80px -20px rgba(0,0,0,0.88), 0 0 42px ${centeredItem.accent}26, var(--liquify-bevel)`,
+                boxShadow: `0 28px 70px -20px rgba(0,0,0,0.88), 0 0 36px ${centeredItem.accent}24`,
               }}
             >
               <div

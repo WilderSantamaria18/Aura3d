@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Download, RotateCw, Sparkles, X } from 'lucide-react';
-import { appUpdaterService } from '../../services/appUpdaterService';
+import { appUpdaterService, parseReleaseNotes } from '../../services/appUpdaterService';
 import { UpdateSheetModal } from './UpdateSheetModal';
 
 /**
@@ -25,6 +25,7 @@ export const UpdateAvailableToast: React.FC = () => {
     Boolean(version) &&
     dismissedVersion !== version &&
     !snap.isSheetOpen;
+  const parsedNotes = shouldShowBanner ? parseReleaseNotes(snap.releaseNotes, version) : null;
 
   return (
     <>
@@ -32,7 +33,7 @@ export const UpdateAvailableToast: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[68px] right-4 z-[88] max-w-[340px] ios-glass-chrome rounded-full pl-3.5 pr-1.5 py-1.5 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
+          className="fixed top-[68px] right-4 z-[88] max-w-[380px] ios-glass-chrome rounded-[22px] pl-3.5 pr-2 py-2 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
         >
           <Sparkles className="w-3.5 h-3.5 text-white/90 shrink-0" />
           <div className="min-w-0 flex-1">
@@ -41,6 +42,11 @@ export const UpdateAvailableToast: React.FC = () => {
                 ? `v${version} lista para instalar`
                 : `Nueva v${version} disponible`}
             </p>
+            {parsedNotes && (
+              <p className="text-[10.5px] text-white/68 leading-snug mt-0.5 line-clamp-1">
+                {parsedNotes.summary}
+              </p>
+            )}
           </div>
           <button
             type="button"

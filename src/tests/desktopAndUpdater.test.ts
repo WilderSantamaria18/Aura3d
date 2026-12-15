@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   compareSemver,
   isNewerVersion,
+  parseReleaseNotes,
   selectPlatformReleaseAssets,
 } from '../services/appUpdaterService';
+import { glassAppearanceService } from '../services/glassAppearanceService';
+import { getVizSchema } from '../config/vizControls';
 import { backgroundPowerService } from '../services/backgroundPowerService';
 import {
   buildSessionSnapshotFromState,
@@ -53,6 +56,36 @@ describe('appUpdaterService — Comparación Semver OTA', () => {
     // Si un release solo tiene archivos de Linux, Windows devuelve null (jamás descarga .AppImage)
     const linuxOnly = mixedAssets.slice(0, 2);
     expect(selectPlatformReleaseAssets(linuxOnly, 'windows').primary).toBeNull();
+  });
+
+  it('parsea notas de GitHub Releases en viñetas limpias y fallback cuando viene vacío', () => {
+    const parsed = parseReleaseNotes(
+      `## What's Changed\n- **Liquid Glass**: difuminado por defecto\n- Video sin lag al cambiar a Cover Flow\nFull Changelog: https://example.com`,
+      '1.0.18'
+    );
+    expect(parsed.items).toEqual([
+      'Liquid Glass: difuminado por defecto',
+      'Video sin lag al cambiar a Cover Flow',
+    ]);
+    expect(parsed.summary).toBe('Liquid Glass: difuminado por defecto');
+
+    const empty = parseReleaseNotes('', '1.0.18');
+    expect(empty.items.length).toBe(1);
+    expect(empty.items[0]).toContain('v1.0.18');
+  });
+});
+
+describe('glassAppearanceService y presets de Letras Líquidas', () => {
+  it('activa Refracción Arcoíris en perfil Calidad y expone 6 presets de escena en Letras Líquidas', () => {
+    const quality = glassAppearanceService.setProfile('quality');
+    expect(quality.rainbowEdge).toBe(true);
+    const perf = glassAppearanceService.setProfile('performance');
+    expect(perf.rainbowEdge).toBe(false);
+    glassAppearanceService.reset();
+
+    const lyricsSchema = getVizSchema('lyrics_stage');
+    expect(lyricsSchema).not.toBeNull();
+    expect(lyricsSchema?.presets.length).toBe(6);
   });
 });
 
