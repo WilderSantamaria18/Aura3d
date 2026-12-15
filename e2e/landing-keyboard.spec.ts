@@ -12,7 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
 async function waitForAppReady(page: Page) {
   await page.goto('/');
   await expect(page.locator('#initial-splash')).toBeHidden();
-  await expect(page.locator('main.lp-content')).toBeVisible();
+  await expect(page.locator('main')).toBeVisible();
   await page.waitForFunction(
     () => (window as Window & { __auraShortcutsReady?: boolean }).__auraShortcutsReady === true,
     undefined,
@@ -35,7 +35,7 @@ test('Enter con el foco en el documento lanza el motor', async ({ page }) => {
   // Esquina superior izquierda: fuera del nav, así que el foco queda en el documento.
   await page.mouse.click(4, 4);
   await page.keyboard.press('Enter');
-  await expect(page.locator('main.lp-content')).toBeHidden({ timeout: 6000 });
+  await expect(page.locator('main')).toBeHidden({ timeout: 6000 });
 });
 
 test('Enter sobre un enlace enfocado no lanza el motor', async ({ page }) => {
@@ -44,7 +44,7 @@ test('Enter sobre un enlace enfocado no lanza el motor', async ({ page }) => {
   await secondary.focus();
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1500);
-  await expect(page.locator('main.lp-content')).toBeVisible();
+  await expect(page.locator('main')).toBeVisible();
 });
 
 test('El indicador de estado se anuncia y el rail es operable con teclado', async ({ page }) => {

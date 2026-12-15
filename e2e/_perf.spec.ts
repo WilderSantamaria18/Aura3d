@@ -77,7 +77,7 @@ test('landing performance harness', async ({ page }) => {
 
   await page.goto('/');
   await page.locator('#initial-splash').waitFor({ state: 'hidden', timeout: 60000 });
-  await page.locator('main.lp-content').waitFor({ state: 'visible', timeout: 60000 });
+  await page.locator('main').waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForTimeout(2500);
   await measure(page, 'LANDING_MOUNT');
 

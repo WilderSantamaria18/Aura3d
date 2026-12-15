@@ -17,7 +17,7 @@ test.describe('Automated WCAG 2.1 AA Accessibility Audits', () => {
   test('Landing / Main Player Screen should have zero critical accessibility violations', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#initial-splash')).toBeHidden();
-    await expect(page.locator('main.lp-content')).toBeVisible();
+    await expect(page.locator('main').first()).toBeVisible();
 
     const accessibilityScanResults = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -52,7 +52,7 @@ test.describe('Automated WCAG 2.1 AA Accessibility Audits', () => {
   test('Universal Command Palette should have proper ARIA attributes and focus trap', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#initial-splash')).toBeHidden();
-    await expect(page.locator('main.lp-content')).toBeVisible();
+    await expect(page.locator('main').first()).toBeVisible();
     await page.waitForFunction(() => (window as Window & { __auraShortcutsReady?: boolean }).__auraShortcutsReady === true);
 
     // Open palette
