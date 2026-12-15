@@ -59,7 +59,7 @@ jobs:
       - name: Package Windows NSIS installer + differential blockmap & publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --x64 -c.electronDist=node_modules/electron/dist --publish always
+        run: npx electron-builder --win --x64 --publish always
 
   build-linux:
     needs: prepare-release
@@ -93,4 +93,4 @@ jobs:
       - name: Package Linux AppImage + deb (x64) & publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --linux AppImage deb --x64 -c.electronDist=node_modules/electron/dist --publish always
+        run: npx electron-builder --linux AppImage deb --x64 --publish always
