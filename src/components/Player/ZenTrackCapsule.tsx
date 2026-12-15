@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Disc, Play, Pause, SkipBack, SkipForward, ChevronUp } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
@@ -82,16 +82,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
     onExpand?.();
   }, [setIsUiIdle, onExpand]);
 
-  const handleDragEnd = useCallback(
-    (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-      if (info.offset.y < -24 || info.velocity.y < -200) {
-        handleRestore();
-      }
-    },
-    [handleRestore]
-  );
-
-  const stopDragPropagation = useCallback((e: React.SyntheticEvent) => {
+  const stopBubble = useCallback((e: React.SyntheticEvent) => {
     e.stopPropagation();
   }, []);
 
@@ -103,10 +94,8 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 14, scale: 0.95 }}
       transition={IOS_SPRING.island}
-      drag="y"
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={{ top: 0.35, bottom: 0.08 }}
-      onDragEnd={handleDragEnd}
+      onPointerDown={stopBubble}
+      onMouseDown={stopBubble}
       className="pointer-events-auto select-none font-sans max-w-[min(95vw,470px)]"
     >
       <div className="aura-dock-capsule ios-glass-chrome liquify-refract rounded-full relative overflow-hidden pl-2 pr-2 py-1.5 h-[56px] flex items-center gap-2 group">
@@ -169,12 +158,12 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
           <MiniSpectrumBars />
         </div>
 
-        {/* Controles directos aislados del drag para clic inmediato */}
+        {/* Controles directos con clic inmediato */}
         <div
-          className="relative z-20 flex items-center gap-0.5 sm:gap-1 shrink-0"
-          onPointerDown={stopDragPropagation}
-          onMouseDown={stopDragPropagation}
-          onTouchStart={stopDragPropagation}
+          className="relative z-30 flex items-center gap-0.5 sm:gap-1 shrink-0"
+          onPointerDown={stopBubble}
+          onMouseDown={stopBubble}
+          onTouchStart={stopBubble}
         >
           <button
             type="button"

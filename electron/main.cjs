@@ -1101,7 +1101,7 @@ function registerIpcHandlers() {
 
   ipcMain.on('aura:mini-island-config', (_ev, nextCfg) => {
     if (!nextCfg || typeof nextCfg !== 'object') return;
-    const validPresets = new Set(['island', 'compact', 'editorial', 'minimal']);
+    const validPresets = new Set(['island', 'compact', 'editorial', 'minimal', 'caustic']);
     const validPositions = new Set(['top-center', 'bottom-center', 'bottom-right']);
     miniIslandConfig = {
       enabled: nextCfg.enabled !== false,

@@ -145,18 +145,22 @@ function syncPortalVirtualViewport(): void {
   const visualW = inFs
     ? Math.max(window.innerWidth || 1920, 320)
     : lastPlacedVisualSize?.width || portal.clientWidth || 640;
-  const visualH = inFs
-    ? Math.max(window.innerHeight || 1080, 180)
-    : lastPlacedVisualSize?.height || portal.clientHeight || 360;
   const cropX = inFs ? 1 : lastPlacedVisualSize?.cropX || 1;
-
-  const pref = streamingPrefsService.getYouTubeQualityPreference(true);
-  const vp = computeYouTubeVirtualViewport(visualW, visualH, pref.mode, cropX);
-
-  portal.style.setProperty("--yt-frame-width", `${vp.iframeWidthPx}px`);
-  portal.style.setProperty("--yt-frame-height", `${vp.iframeHeightPx}px`);
-  portal.style.setProperty("--yt-frame-scale", vp.scale.toFixed(6));
-  portal.style.setProperty("--yt-frame-left", `${vp.leftPx.toFixed(2)}px`);
+  // Con controles nativos de YouTube visibles (engranaje de calidad, play/pausa, pantalla completa),
+  // mantener escala 1:1 nativa para que todos los botones de YouTube sean nítidos y 100 % clicables.
+  if (cropX > 1.01) {
+    const croppedW = Math.round(visualW * cropX);
+    const leftPx = ((1 - cropX) / 2) * visualW;
+    portal.style.setProperty("--yt-frame-width", `${croppedW}px`);
+    portal.style.setProperty("--yt-frame-height", "100%");
+    portal.style.setProperty("--yt-frame-scale", "1");
+    portal.style.setProperty("--yt-frame-left", `${leftPx.toFixed(2)}px`);
+  } else {
+    portal.style.setProperty("--yt-frame-width", "100%");
+    portal.style.setProperty("--yt-frame-height", "100%");
+    portal.style.setProperty("--yt-frame-scale", "1");
+    portal.style.setProperty("--yt-frame-left", "0px");
+  }
 }
 
 function showFullscreenControlsTemporarily(): void {
@@ -318,49 +322,22 @@ function getOrCreatePortal(): HTMLElement {
     mount.style.cssText = "width:100%;height:100%;position:relative;";
     portal.appendChild(mount);
 
-    // Escudo transparente que bloquea 100% de clics, clic derecho y botones nativos del iframe de YouTube
+    // Controles nativos de YouTube habilitados: no bloquear clics sobre el iframe ni ocultar sus botones
     const shield = document.createElement("div");
     shield.id = SHIELD_ID;
     shield.setAttribute("aria-hidden", "true");
     shield.style.cssText =
-      "position:absolute;inset:0;z-index:4;background:transparent;pointer-events:auto;cursor:default;";
-    const blockEvent = (ev: Event) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-    };
-    shield.addEventListener("click", blockEvent);
-    shield.addEventListener("dblclick", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      // Doble clic en pantalla completa sale de forma inmediata y natural
-      if (isPortalFullscreen()) {
-        toggleYouTubeVideoFullscreen();
-      }
-    });
-    shield.addEventListener("contextmenu", blockEvent);
-    shield.addEventListener("auxclick", blockEvent);
-    shield.addEventListener("mousedown", blockEvent);
-    shield.addEventListener("mousemove", () => {
-      if (isPortalFullscreen()) showFullscreenControlsTemporarily();
-    });
+      "position:absolute;inset:0;z-index:4;background:transparent;pointer-events:none;display:none;";
     portal.appendChild(shield);
 
-    // Único botón permitido sobre el vídeo: agrandar/salir de pantalla completa del propio vídeo YouTube
+    // Botón auxiliar de pantalla completa oculto por defecto para no tapar los botones nativos de YouTube (engranaje/fullscreen)
     const fsBtn = document.createElement("button");
     fsBtn.id = FULLSCREEN_BTN_ID;
     fsBtn.type = "button";
     fsBtn.innerHTML = MAXIMIZE_SVG;
     fsBtn.setAttribute("aria-label", "Agrandar video a pantalla completa");
     fsBtn.setAttribute("title", "Agrandar video a pantalla completa");
-    // Bloquear mousedown/pointerdown hacia el escudo para que el botón jamás pierda el clic
-    const stopOnly = (ev: Event) => {
-      ev.stopPropagation();
-    };
-    fsBtn.addEventListener("mousedown", stopOnly);
-    fsBtn.addEventListener("pointerdown", stopOnly);
-    fsBtn.addEventListener("mouseenter", () => {
-      if (isPortalFullscreen()) showFullscreenControlsTemporarily();
-    });
+    fsBtn.style.display = "none";
     fsBtn.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -411,7 +388,7 @@ function getOrCreatePortal(): HTMLElement {
           border: 0 !important;
           border-radius: 0 !important;
           display: block !important;
-          pointer-events: none !important;
+          pointer-events: auto !important;
         }
         #${PORTAL_ID}:fullscreen,
         #${PORTAL_ID}:-webkit-full-screen {
@@ -573,8 +550,8 @@ function placePortal(rect: {
   portal.style.pointerEvents = interactive ? "auto" : "none";
   const shieldEl = document.getElementById(SHIELD_ID);
   const fsBtnEl = document.getElementById(FULLSCREEN_BTN_ID);
-  if (shieldEl) shieldEl.style.display = interactive ? "block" : "none";
-  if (fsBtnEl) fsBtnEl.style.display = interactive && rect.showFullscreenButton !== false ? "flex" : "none";
+  if (shieldEl) shieldEl.style.display = "none";
+  if (fsBtnEl) fsBtnEl.style.display = "none";
   // El z-index lo decide quien aloja el vídeo: el Modo Cine vive en z-[80], así que el
   // portal tiene que quedar por encima o el vídeo se ve detrás del fondo negro con blur.
   portal.style.zIndex = String(z);
@@ -945,10 +922,10 @@ function createOrUpdatePlayer(_handlers: {
         host: ytHost,
         playerVars: {
           autoplay: 1,
-          controls: 0,
-          disablekb: 1,
+          controls: 1,
+          disablekb: 0,
           enablejsapi: 1,
-          fs: 0,
+          fs: 1,
           iv_load_policy: 3,
           modestbranding: 1,
           playsinline: 1,

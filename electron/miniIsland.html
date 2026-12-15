@@ -226,7 +226,15 @@
       button,
       [data-cmd],
       [data-action] {
+        position: relative;
+        z-index: 10;
         -webkit-app-region: no-drag;
+        pointer-events: auto;
+      }
+
+      button svg,
+      button path {
+        pointer-events: none;
       }
 
       /* ── Carátula con borde de luz dinámico ── */
