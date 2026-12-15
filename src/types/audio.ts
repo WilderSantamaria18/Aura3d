@@ -342,6 +342,7 @@ export const LUCID_THEMES: LucidTheme[] = [
 
 export type BackgroundAtmosphere =
   | 'none'
+  | 'obsidian_caustic'
   | 'minimal_wave'
   | 'aurora_veil'
   | 'sunset'
@@ -351,7 +352,17 @@ export type BackgroundAtmosphere =
   | 'radial_burst'
   | 'stardust_drift'
   | 'light_beams'
-  | 'quantum_waves';
+  | 'quantum_waves'
+  | 'caustic_vortex'
+  | 'caustic_prism_arc'
+  | 'caustic_shards'
+  | 'caustic_mercury_drops'
+  | 'caustic_ribbon_helix'
+  | 'caustic_cauldron'
+  | 'caustic_curtain'
+  | 'caustic_lens_flare'
+  | 'caustic_ripple_grid'
+  | 'caustic_twin_moons';
 
 /**
  * Estilo del logo central (encuadre + filtros). Es un conjunto de parámetros, no una imagen horneada:
@@ -403,6 +414,12 @@ export interface BlobCustomSettings {
   backgroundThemeTint?: number;
   // Rainbow Void 2D & Atmospheric Calibration & Dynamics
   backgroundAtmosphere?: BackgroundAtmosphere;
+  /** Nivel de difuminado óptico (px, 0–48) aplicado al fondo reactivo detrás de la portada */
+  atmosphereBlur?: number;
+  /** Mezcla de color de la portada sobre la escultura cáustica (0–1) */
+  atmosphereCoverMix?: number;
+  /** Perfil cromático del filo Fresnel en fondos cáusticos */
+  atmosphereTintMode?: 'fresnel' | 'cover' | 'chrome' | 'sapphire' | 'gold' | 'amethyst';
   atmosphereSpeed?: number;
   atmosphereGlow?: number;
   atmosphereSmoothing?: number;
@@ -501,6 +518,14 @@ export interface BlobCustomSettings {
   lyricsStageShowSleeve?: boolean;
   /** Fondo del escenario de letras: portada difuminada Kawarp o color ambiental dinámico */
   lyricsBackdropMode?: 'kawarp' | 'ambient';
+  lyricsStageTheme?:
+    | 'obsidian_chrome'
+    | 'obsidian_caustic'
+    | 'apple_sing'
+    | 'editorial_magazine'
+    | 'cinema_anamorphic'
+    | 'nocturne_vinyl'
+    | 'master_console';
   // ── Warp Tunnel Visualizer Settings ──
   warpGeometry?: 'octagon' | 'hexagon' | 'triangle' | 'circle' | 'star';
   warpRingCount?: number;

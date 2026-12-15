@@ -28,7 +28,11 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
-import { glassAppearanceService } from '../../services/glassAppearanceService';
+import {
+  glassAppearanceService,
+  GLASS_MATERIAL_PRESETS,
+  type GlassMaterialPreset,
+} from '../../services/glassAppearanceService';
 import {
   MINI_ISLAND_POSITIONS,
   MINI_ISLAND_PRESETS,
@@ -61,6 +65,8 @@ import { standbyClockService } from '../Player/StandbyClockOverlay';
 import { IOSSegmentedControl } from './IOSSegmentedControl';
 import { iosPopoverVariants } from '../../motion/iosSprings';
 import { getVizSchema, matchPreset, presetSettings } from '../../config/vizControls';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
+import { ReactiveBackgroundsSection } from './ReactiveBackgroundsSection';
 
 interface IOSControlCenterProps {
   isOpen: boolean;
@@ -321,6 +327,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const showLivingBackdropSwitch = !isCoverFlowOpen && visualizerMode === 'blob';
   const showFloatingLyricsSwitch = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
   const hasYouTubeVideo = Boolean(currentTrack?.youtubeId);
+  const coverPalette = useChameleonPalette();
   const activeVizSchema = !isCoverFlowOpen ? getVizSchema(visualizerMode) : null;
   const activeVizPreset = activeVizSchema
     ? matchPreset(
@@ -464,14 +471,57 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                   <div className="pt-1 border-t border-white/[0.08] divide-y divide-white/[0.08]">
                     <AppleSwitchRow
                       icon={<Sparkles className="w-4 h-4" />}
-                      title="Refracción Arcoíris"
-                      description="Borde prismático iridiscente en tarjetas y reproductor"
+                      title="Bordes de Cristal"
+                      description="Aplica bisel óptico en tarjetas, reproductor, portadas y vídeos"
                       checked={glassSettings.rainbowEdge}
                       disabled={glassSettings.liteMode}
                       onToggle={() =>
                         glassAppearanceService.update({ rainbowEdge: !glassSettings.rainbowEdge })
                       }
                     />
+                    {glassSettings.rainbowEdge && !glassSettings.liteMode && (
+                      <div className="pt-1.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-white/75 font-medium">Acabado de interfaz</span>
+                          <span className="text-white/55">
+                            {GLASS_MATERIAL_PRESETS.find((p) => p.id === glassSettings.materialPreset)?.label || 'Obsidiana Cáustica'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {GLASS_MATERIAL_PRESETS.map((preset) => {
+                            const selected = glassSettings.materialPreset === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() =>
+                                  glassAppearanceService.update({
+                                    materialPreset: preset.id as GlassMaterialPreset,
+                                    causticBevel: preset.id === 'caustic',
+                                    rainbowEdge: true,
+                                  })
+                                }
+                                title={preset.desc}
+                                className={`flex items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press border ${
+                                  selected
+                                    ? 'ios-pill-active border-transparent'
+                                    : 'ios-glass-tile text-white/85 hover:text-white border-white/[0.08]'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="w-5 h-5 rounded-full shrink-0 border border-white/25"
+                                  style={{ background: preset.swatch }}
+                                />
+                                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">
+                                  {preset.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     <AppleSwitchRow
                       icon={<Moon className="w-4 h-4" />}
                       title="Negro Puro OLED"
@@ -516,7 +566,10 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                             key={preset.id}
                             type="button"
                             onClick={() => {
-                              updateBlobSettings(presetSettings(activeVizSchema, preset) as never);
+                              updateBlobSettings({
+                                ...presetSettings(activeVizSchema, preset),
+                                backgroundAtmosphere: 'none',
+                              } as never);
                               if (preset.camera) setCameraPreset(preset.camera);
                             }}
                             title={preset.desc}
@@ -541,6 +594,16 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                       })}
                     </div>
                   </div>
+                )}
+
+                {/* A3. Fondos Reactivos desplegables + Estudio de Personalización */}
+                {!isCoverFlowOpen && (
+                  <ReactiveBackgroundsSection
+                    blobSettings={blobSettings}
+                    updateBlobSettings={updateBlobSettings}
+                    coverPrimary={coverPalette.primary}
+                    coverSecondary={coverPalette.secondary}
+                  />
                 )}
 
                 {/* B. Ajuste fino de Cristal */}

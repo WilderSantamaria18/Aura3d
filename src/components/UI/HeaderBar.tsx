@@ -232,7 +232,7 @@ export const HeaderBar: React.FC = React.memo(() => {
     >
       <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
         {/* ── 1. IZQUIERDA: Marca + Música ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
+        <div className="relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
           <div className="flex items-center gap-2 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5">
             <div className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
               <Disc3 className="w-4 h-4" style={{ color: activeMood.primary }} />
@@ -322,7 +322,7 @@ export const HeaderBar: React.FC = React.memo(() => {
         </div>
 
         {/* ── 2. CENTRO: Selector Segmentado iOS de Visualizadores ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
+        <div className="relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
           {/* Desktop amplio (xl+): 4 modos con píldora editorial blanca deslizante */}
           <div
             className="hidden xl:flex items-center p-0.5 rounded-full liquify-segment-track"
@@ -463,7 +463,7 @@ export const HeaderBar: React.FC = React.memo(() => {
         </div>
 
         {/* ── 3. DERECHA: Servicio · Personalizar · Fuentes/Jam · Ajustes · Pantalla ── */}
-        <div className="ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
+        <div className="relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
           {/* Cambio rápido de servicio (Spotify ↔ YouTube) agrupado junto a Fuentes */}
           <button
             type="button"

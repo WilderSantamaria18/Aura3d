@@ -7,10 +7,11 @@ export const MINI_ISLAND_PRESETS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { id: 'island', label: 'Píldora Dinámica', description: 'Carátula con halo cromático, progreso teñido y controles táctiles' },
-  { id: 'compact', label: 'Barra de Estudio', description: 'Perfil bajo en una línea con scrub inferior integrado' },
-  { id: 'editorial', label: 'Editorial con Letra', description: 'Layout asimétrico con el verso sincronizado en vivo' },
-  { id: 'minimal', label: 'Micro-indicador', description: 'Solo carátula, halo de portada y play/pause al hover' },
+  { id: 'island', label: 'Cápsula Mercurio', description: 'Píldora obsidiana con borde de cromo líquido animado y Play metálico' },
+  { id: 'compact', label: 'Monolito DAC', description: 'Chasis horizontal de perfil bajo con filamento de progreso inferior' },
+  { id: 'editorial', label: 'Lámina Editorial', description: 'Tarjeta asimétrica con carátula enmarcada y verso en vivo' },
+  { id: 'minimal', label: 'Gota de Cromo', description: 'Carátula flotante con anillo orbital de progreso y control al hover' },
+  { id: 'caustic', label: 'Cáustica OLED', description: 'Cápsula negro puro #000000 con bisel Fresnel dispersivo en las curvas' },
 ];
 
 export const MINI_ISLAND_POSITIONS: ReadonlyArray<{

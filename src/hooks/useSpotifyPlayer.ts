@@ -841,7 +841,12 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
       const incomingContextUri = typeof data.context?.uri === 'string' ? data.context.uri : '';
       const uriChanged = lastPolledUri !== data.spotifyUri;
       const contextChanged = Boolean(incomingContextUri && incomingContextUri !== lastPolledContextUri);
-      if (uriChanged) {
+      const currentStoreTrack = usePlayerStore.getState().currentTrack;
+      const isAlreadyCurrentTrack = Boolean(
+        currentStoreTrack &&
+          (currentStoreTrack.spotifyUri === data.spotifyUri || currentStoreTrack.id === data.spotifyUri)
+      );
+      if (uriChanged && !isAlreadyCurrentTrack) {
         resetLyricsForTrack(data.spotifyUri);
       }
       lastPolledUri = data.spotifyUri;
@@ -1396,7 +1401,12 @@ export const useSpotifyPlayer = () => {
       // Desacoplar la cola en cuanto el usuario elige una pista desde Aura Studio
       spotifyQueueDetached = true;
       // Reset inmediato de letras y PositionClock antes de cualquier await ("el último comando gana")
-      resetLyricsForTrack(trackUri);
+      // Solo resetear letras si la pista elegida es distinta a la que ya está activa en el store
+      const prevTrack = usePlayerStore.getState().currentTrack;
+      if (!prevTrack || (prevTrack.spotifyUri !== trackUri && prevTrack.id !== trackUri)) {
+        resetLyricsForTrack(trackUri);
+      }
+      lastPolledUri = trackUri;
       positionClock.syncSeconds(0, false);
 
       // Aislamiento estricto: si Spotify no está conectado, jamás caer a YouTube

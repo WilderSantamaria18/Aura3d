@@ -3126,66 +3126,81 @@ input.studio-range::-moz-range-thumb {
   );
 }
 
-/* ── Refracción Arcoíris Líquido-Cromo (Dispersión Cromática sobre Obsidiana OLED) ── */
-@property --aura-prism-angle {
+/* ── Cromo Líquido Animado / Dispersión Óptica de Película Delgada (Toda la App) ──
+   IMPORTANTE: NUNCA sobrescribir `position` en clases que pueden ser `fixed` o `absolute`
+   (.ios-glass-sheet, .ios-glass-chrome, .ios-glass-modal), ya que rompe su posicionamiento. */
+@property --chrome-angle {
   syntax: '<angle>';
   inherits: false;
-  initial-value: 118deg;
+  initial-value: 215deg;
 }
 
-@keyframes aura-prism-orbit {
+@keyframes aura-chrome-glide {
   from {
-    --aura-prism-angle: 0deg;
+    --chrome-angle: 215deg;
   }
   to {
-    --aura-prism-angle: 360deg;
+    --chrome-angle: 575deg;
   }
 }
 
 :root[data-glass-rainbow="1"] .aura-dock-capsule,
-:root[data-glass-rainbow="1"] .aura-transport-cluster,
-:root[data-glass-rainbow="1"] .liquify-card,
+:root[data-glass-rainbow="1"] .aura-chrome-pill,
 :root[data-glass-rainbow="1"] .ios-glass-sheet,
-:root[data-glass-rainbow="1"] .ios-glass-chrome {
-  position: relative;
+:root[data-glass-rainbow="1"] .ios-glass-modal {
+  background: linear-gradient(
+    160deg,
+    rgba(24, 26, 34, 0.64) 0%,
+    rgba(10, 11, 16, 0.76) 55%,
+    rgba(16, 18, 24, 0.70) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(var(--aura-glass-blur, 26px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--aura-glass-blur, 26px)) saturate(145%);
+  box-shadow:
+    0 22px 52px -14px rgba(0, 0, 0, 0.86),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
 }
 
-/* Base oscura Glassmorphism sobre negro OLED para máximo contraste con la dispersión cromática */
-:root[data-glass-rainbow="1"] .aura-dock-capsule,
-:root[data-glass-rainbow="1"] .ios-glass-sheet,
 :root[data-glass-rainbow="1"] .liquify-card {
   background: linear-gradient(
-    135deg,
-    rgba(18, 20, 28, 0.80) 0%,
-    rgba(8, 8, 12, 0.84) 55%,
-    rgba(14, 14, 20, 0.78) 100%
+    160deg,
+    rgba(26, 28, 36, 0.62) 0%,
+    rgba(11, 12, 17, 0.74) 100%
   ) !important;
-  border-color: rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  box-shadow:
+    0 12px 28px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* Dispersión cromática tipo película delgada (blanco especular, cian eléctrico, violeta, magenta, amarillo ácido, esmeralda) */
+/* Filo ultrafino de 1px en plata/cromo líquido monocromático (SIN arcoíris) */
 :root[data-glass-rainbow="1"] .aura-dock-capsule::after,
 :root[data-glass-rainbow="1"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"] .aura-cover-chrome::after,
 :root[data-glass-rainbow="1"] .liquify-card::after,
-:root[data-glass-rainbow="1"] .ios-glass-sheet::after {
+:root[data-glass-rainbow="1"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border-radius: inherit;
-  padding: 1.4px;
+  padding: 1px;
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
   background: conic-gradient(
-    from var(--aura-prism-angle),
-    rgba(255, 255, 255, 0.92) 0deg,
-    rgba(0, 240, 255, 0.88) 38deg,
-    rgba(139, 92, 246, 0.82) 86deg,
-    rgba(255, 42, 133, 0.88) 136deg,
-    rgba(255, 122, 0, 0.82) 182deg,
-    rgba(255, 230, 0, 0.86) 222deg,
-    rgba(0, 229, 153, 0.84) 272deg,
-    rgba(10, 12, 18, 0.45) 316deg,
-    rgba(255, 255, 255, 0.92) 360deg
+    from var(--chrome-angle) at 50% 50%,
+    rgba(255, 255, 255, 0.88) 0deg,
+    rgba(218, 226, 240, 0.42) 38deg,
+    rgba(255, 255, 255, 0.10) 92deg,
+    rgba(255, 255, 255, 0.03) 154deg,
+    rgba(225, 232, 244, 0.56) 210deg,
+    rgba(255, 255, 255, 0.24) 246deg,
+    rgba(255, 255, 255, 0.06) 304deg,
+    rgba(255, 255, 255, 0.88) 360deg
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -3195,69 +3210,306 @@ input.studio-range::-moz-range-thumb {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  animation: aura-prism-orbit 10s linear infinite;
+  animation: aura-chrome-glide 16s linear infinite;
+}
+
+/* Preset Bisel Dispersivo: 80 % obsidiana oscura + 2 arcos Fresnel ópticos localizados en 1px–1.5px */
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .liquify-card::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  background: conic-gradient(
+    from var(--chrome-angle) at 50% 50%,
+    rgba(255, 255, 255, 0.05) 0deg,
+    rgba(255, 255, 255, 0.05) 48deg,
+    rgba(139, 92, 246, 0.82) 64deg,
+    rgba(34, 211, 238, 0.92) 78deg,
+    rgba(255, 255, 255, 0.96) 86deg,
+    rgba(251, 146, 60, 0.90) 96deg,
+    rgba(244, 63, 94, 0.68) 108deg,
+    rgba(255, 255, 255, 0.05) 124deg,
+    rgba(255, 255, 255, 0.04) 228deg,
+    rgba(56, 189, 248, 0.76) 244deg,
+    rgba(255, 255, 255, 0.90) 254deg,
+    rgba(251, 146, 60, 0.74) 264deg,
+    rgba(139, 92, 246, 0.50) 276deg,
+    rgba(255, 255, 255, 0.05) 292deg,
+    rgba(255, 255, 255, 0.05) 360deg
+  );
+  animation-duration: 14s;
+}
+
+/* Refuerzo sutil 1.5px en portadas y marco de vídeo cuando Bisel Dispersivo está activo */
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-caustic-bevel="1"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  inset: 0;
+  padding: 1.5px;
+  z-index: 11;
+}
+
+/* Presets de acabado Obsidiana para toda la interfaz (Zafiro Abisal, Oro Obsidiana, Amatista Prisma, Titanio Mate) */
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .liquify-card::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"][data-glass-material="sapphire"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  background: conic-gradient(
+    from var(--chrome-angle) at 50% 50%,
+    rgba(255, 255, 255, 0.04) 0deg,
+    rgba(255, 255, 255, 0.04) 50deg,
+    rgba(59, 130, 246, 0.85) 68deg,
+    rgba(56, 189, 248, 0.96) 82deg,
+    rgba(255, 255, 255, 0.98) 90deg,
+    rgba(99, 102, 241, 0.84) 106deg,
+    rgba(255, 255, 255, 0.04) 126deg,
+    rgba(255, 255, 255, 0.04) 232deg,
+    rgba(56, 189, 248, 0.78) 250deg,
+    rgba(255, 255, 255, 0.90) 260deg,
+    rgba(59, 130, 246, 0.68) 274deg,
+    rgba(255, 255, 255, 0.04) 294deg,
+    rgba(255, 255, 255, 0.04) 360deg
+  );
+  animation-duration: 15s;
+}
+
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .liquify-card::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"][data-glass-material="gold"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  background: conic-gradient(
+    from var(--chrome-angle) at 50% 50%,
+    rgba(255, 255, 255, 0.04) 0deg,
+    rgba(255, 255, 255, 0.04) 50deg,
+    rgba(217, 119, 6, 0.82) 68deg,
+    rgba(251, 191, 36, 0.95) 82deg,
+    rgba(255, 251, 235, 0.98) 90deg,
+    rgba(249, 115, 22, 0.80) 106deg,
+    rgba(255, 255, 255, 0.04) 126deg,
+    rgba(255, 255, 255, 0.04) 232deg,
+    rgba(251, 191, 36, 0.74) 250deg,
+    rgba(255, 251, 235, 0.90) 260deg,
+    rgba(217, 119, 6, 0.62) 274deg,
+    rgba(255, 255, 255, 0.04) 294deg,
+    rgba(255, 255, 255, 0.04) 360deg
+  );
+  animation-duration: 16s;
+}
+
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .liquify-card::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"][data-glass-material="amethyst"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  background: conic-gradient(
+    from var(--chrome-angle) at 50% 50%,
+    rgba(255, 255, 255, 0.04) 0deg,
+    rgba(255, 255, 255, 0.04) 50deg,
+    rgba(168, 85, 247, 0.88) 68deg,
+    rgba(244, 114, 182, 0.92) 82deg,
+    rgba(255, 255, 255, 0.96) 90deg,
+    rgba(192, 132, 252, 0.82) 106deg,
+    rgba(255, 255, 255, 0.04) 126deg,
+    rgba(255, 255, 255, 0.04) 232deg,
+    rgba(244, 114, 182, 0.72) 250deg,
+    rgba(255, 255, 255, 0.88) 260deg,
+    rgba(168, 85, 247, 0.66) 274deg,
+    rgba(255, 255, 255, 0.04) 294deg,
+    rgba(255, 255, 255, 0.04) 360deg
+  );
+  animation-duration: 15s;
+}
+
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .aura-dock-capsule::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .aura-transport-cluster::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .aura-chrome-pill::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .aura-cover-chrome::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .liquify-card::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] .ios-glass-modal::after,
+:root[data-glass-rainbow="1"][data-glass-material="titanium"] #aura-yt-singleton-portal:not(:fullscreen):not(:-webkit-full-screen)::after {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.04) 68%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+  animation: none;
+}
+
+/* Borde estático en cromo plateado para data-glass-lite y prefers-reduced-motion (0 rAF) */
+.aura-prismatic-static-border {
+  box-shadow: inset 0 0 22px -10px rgba(255, 255, 255, 0.14);
+}
+
+.aura-prismatic-static-border::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 215deg at 50% 50%,
+    rgba(255, 255, 255, 0.62) 0deg,
+    rgba(210, 220, 236, 0.22) 90deg,
+    rgba(255, 255, 255, 0.06) 180deg,
+    rgba(220, 228, 240, 0.36) 270deg,
+    rgba(255, 255, 255, 0.62) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+/* Malla atmosférica difuminada GPU-only (solo anima transform y opacity, NUNCA blur) */
+@keyframes aura-mesh-drift-a {
+  0%, 100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translate3d(4%, -3%, 0) scale(1.07);
+    opacity: 0.56;
+  }
+}
+
+@keyframes aura-mesh-drift-b {
+  0%, 100% {
+    transform: translate3d(0%, 0%, 0) scale(1.02);
+    opacity: 0.36;
+  }
+  50% {
+    transform: translate3d(-4%, 3%, 0) scale(0.95);
+    opacity: 0.48;
+  }
+}
+
+.aura-ambient-mesh-blob-a {
+  animation: aura-mesh-drift-a 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aura-ambient-mesh-blob-b {
+  animation: aura-mesh-drift-b 20s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Filo ultrafino de 1px para portadas 3D y Cover Flow */
+:root[data-glass-rainbow="1"] .aura-cover-chrome::after {
+  padding: 1px;
+  opacity: 0.85;
+  animation-duration: 14s;
+}
+
+:root[data-glass-rainbow="1"] .ios-glass-tile {
+  background: rgba(255, 255, 255, 0.075);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+:root[data-glass-rainbow="1"] .ios-glass-tile:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.20);
 }
 
 :root[data-glass-rainbow="1"] .aura-dock-capsule {
   box-shadow:
-    0 24px 58px -14px rgba(0, 0, 0, 0.92),
-    -18px 0 36px -18px rgba(0, 240, 255, 0.32),
-    18px 0 36px -18px rgba(255, 42, 133, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+    0 24px 56px -14px rgba(0, 0, 0, 0.90),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.72) !important;
 }
 
 :root[data-glass-rainbow="1"] .aura-dock-capsule::after {
-  padding: 1.75px;
-  opacity: 0.96;
+  padding: 1px;
+  opacity: 0.92;
+  animation-duration: 13s;
 }
 
 :root[data-glass-rainbow="1"] .aura-transport-cluster {
-  background: rgba(8, 8, 12, 0.78);
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(8, 9, 13, 0.72);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 10px 28px -10px rgba(0, 0, 0, 0.85),
-    0 0 22px -10px rgba(0, 240, 255, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 26px -10px rgba(0, 0, 0, 0.80);
 }
 
 :root[data-glass-rainbow="1"] .aura-transport-cluster::after {
-  padding: 1.4px;
-  opacity: 0.92;
-  animation-duration: 7.5s;
+  padding: 1px;
+  opacity: 0.84;
+  animation-duration: 11s;
 }
 
-/* Halo prismático en el botón Play/Pause activo y la insignia de calidad Hi-Res */
+:root[data-glass-rainbow="1"] .aura-chrome-pill::after {
+  padding: 1px;
+  opacity: 0.78;
+  animation-duration: 16s;
+}
+
+/* Botón Play/Pause: blanco puro de alto contraste sobre obsidiana (sin colores arcoíris) */
 :root[data-glass-rainbow="1"] .dock-play {
+  background: linear-gradient(180deg, #ffffff 0%, #e6eaf2 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  color: #05070c !important;
   box-shadow:
-    0 8px 24px -4px rgba(0, 0, 0, 0.75),
-    -4px 0 18px -2px rgba(0, 240, 255, 0.55),
-    4px 0 18px -2px rgba(255, 42, 133, 0.50),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98) !important;
+    0 8px 22px -4px rgba(0, 0, 0, 0.78),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1) !important;
+}
+
+:root[data-glass-rainbow="1"] .dock-play[data-playing="true"] {
+  background: linear-gradient(180deg, #ffffff 0%, #eef2f8 100%) !important;
+  box-shadow:
+    0 8px 24px -4px rgba(0, 0, 0, 0.82),
+    0 0 18px -4px rgba(255, 255, 255, 0.42),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1) !important;
 }
 
 :root[data-glass-rainbow="1"] .aura-quality-badge {
-  border-color: rgba(0, 240, 255, 0.45) !important;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 240, 255, 0.16) 0%,
-    rgba(139, 92, 246, 0.18) 50%,
-    rgba(255, 42, 133, 0.16) 100%
-  ) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  background: rgba(255, 255, 255, 0.11) !important;
   color: #ffffff !important;
-  text-shadow: 0 0 10px rgba(0, 240, 255, 0.45);
 }
 
 :root[data-glass-rainbow="1"] .liquify-card::after,
-:root[data-glass-rainbow="1"] .ios-glass-sheet::after {
-  padding: 1.2px;
-  opacity: 0.68;
-  animation-duration: 14s;
+:root[data-glass-rainbow="1"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"] .ios-glass-modal::after {
+  padding: 1px;
+  opacity: 0.64;
+  animation-duration: 18s;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-glass-rainbow="1"] .aura-dock-capsule::after,
   :root[data-glass-rainbow="1"] .aura-transport-cluster::after,
+  :root[data-glass-rainbow="1"] .aura-chrome-pill::after,
+  :root[data-glass-rainbow="1"] .aura-cover-chrome::after,
   :root[data-glass-rainbow="1"] .liquify-card::after,
-  :root[data-glass-rainbow="1"] .ios-glass-sheet::after {
+  :root[data-glass-rainbow="1"] .ios-glass-sheet::after,
+  :root[data-glass-rainbow="1"] .ios-glass-modal::after,
+  .aura-ambient-mesh-blob-a,
+  .aura-ambient-mesh-blob-b {
     animation: none !important;
   }
 }

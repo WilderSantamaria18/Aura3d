@@ -215,18 +215,18 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
         }}
       />
 
-      {/* ── 1. Main 3D Holographic Album Sleeve (Clean Cover) ── */}
+      {/* ── 1. Main 3D Holographic Album Sleeve (Prismatic Liquid Glass) ── */}
       <div
         ref={sleeveRef}
-        className={`relative z-10 ${sleeveSizeClass} rounded-[24px] overflow-hidden shadow-2xl border transition-transform duration-200 ease-out will-change-transform`}
+        className={`aura-cover-chrome relative z-10 ${sleeveSizeClass} rounded-2xl overflow-hidden shadow-2xl border transition-transform duration-200 ease-out will-change-transform`}
         style={{
           transform: 'rotateX(0deg) rotateY(0deg) scale(1)',
           transformStyle: 'preserve-3d',
-          borderColor: isHovered ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.18)',
+          borderColor: isHovered ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.14)',
           boxShadow: `
             0 18px 40px -8px rgba(0, 0, 0, 0.85),
-            0 0 24px -4px ${palette.glow},
-            inset 0 1px 1px rgba(255, 255, 255, 0.35)
+            0 0 28px -4px ${palette.glow},
+            inset 0 1px 0 rgba(255, 255, 255, 0.24)
           `,
         }}
       >
@@ -285,17 +285,20 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
           }}
         />
 
-        {/* ── 4. Prismatic Foil Micro-Rainbow Glare ── */}
+        {/* ── 4. Black iOS Chrome Dispersion Sheen ── */}
         <div
-          className="absolute inset-0 pointer-events-none mix-blend-color-dodge"
+          className="absolute inset-0 pointer-events-none mix-blend-screen"
           style={{
-            opacity: 0.15,
-            background: `radial-gradient(
-              ellipse at 50% 50%,
-              rgba(0, 229, 255, 0.5) 0%,
-              rgba(244, 63, 94, 0.35) 45%,
-              rgba(168, 85, 247, 0.25) 70%,
-              transparent 95%
+            opacity: isHovered ? 0.28 : 0.16,
+            transition: 'opacity 260ms ease',
+            background: `linear-gradient(
+              135deg,
+              rgba(255, 255, 255, 0.30) 0%,
+              rgba(77, 166, 255, 0.24) 24%,
+              rgba(183, 123, 255, 0.22) 48%,
+              rgba(255, 122, 217, 0.18) 72%,
+              rgba(255, 213, 132, 0.16) 90%,
+              transparent 100%
             )`,
           }}
         />

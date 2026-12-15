@@ -122,10 +122,23 @@ function syncPortalVirtualViewport(): void {
   const inFs = isPortalFullscreen();
   const isHidden = !inFs && (lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive");
   if (isHidden) {
-    portal.style.setProperty("--yt-frame-width", "100%");
-    portal.style.setProperty("--yt-frame-height", "100%");
-    portal.style.setProperty("--yt-frame-scale", "1");
-    portal.style.setProperty("--yt-frame-left", "0px");
+    // En keepalive oculto, mantener un viewport virtual coherente con la calidad elegida
+    // para que el ABR de YouTube NO contamine el buffer MSE con segmentos de 144p/240p antes de abrir el vídeo.
+    const prefHidden = streamingPrefsService.getYouTubeQualityPreference(true);
+    if (lastPlacedKey === "hidden-keepalive" && prefHidden.mode !== "saver") {
+      const hiddenVirtualW = prefHidden.mode === "high" ? 1920 : 1280;
+      const hiddenVirtualH = prefHidden.mode === "high" ? 1080 : 720;
+      const hiddenScale = 200 / hiddenVirtualW;
+      portal.style.setProperty("--yt-frame-width", `${hiddenVirtualW}px`);
+      portal.style.setProperty("--yt-frame-height", `${hiddenVirtualH}px`);
+      portal.style.setProperty("--yt-frame-scale", hiddenScale.toFixed(6));
+      portal.style.setProperty("--yt-frame-left", "0px");
+    } else {
+      portal.style.setProperty("--yt-frame-width", "100%");
+      portal.style.setProperty("--yt-frame-height", "100%");
+      portal.style.setProperty("--yt-frame-scale", "1");
+      portal.style.setProperty("--yt-frame-left", "0px");
+    }
     return;
   }
 
@@ -363,7 +376,8 @@ function getOrCreatePortal(): HTMLElement {
         syncFullscreenButtonIcon();
         syncPortalVirtualViewport();
         if (isPortalFullscreen()) {
-          applyQuality(true);
+          qualityFlushAttemptKey = "";
+    applyQuality(true);
         } else {
           lastPlacedKey = "";
           applyTopHolder();
@@ -584,7 +598,8 @@ function placePortal(rect: {
         }
       }, 220);
     }
-    applyQuality();
+    qualityFlushAttemptKey = "";
+    applyQuality(true);
   }
 }
 
@@ -601,20 +616,20 @@ function hidePortal() {
     if (shieldEl) shieldEl.style.display = "none";
     if (fsBtnEl) fsBtnEl.style.display = "none";
     lastPlacedVisualSize = null;
-    portal.style.setProperty("--yt-frame-width", "100%");
-    portal.style.setProperty("--yt-frame-height", "100%");
-    portal.style.setProperty("--yt-frame-scale", "1");
-    portal.style.setProperty("--yt-frame-left", "0px");
     if (keepAlive) {
-      // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium
-      // y permite que el ABR de YouTube baje el vídeo oculto a 144p/240p conservando audio HD.
+      // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium.
       portal.style.transform = "translate3d(0px, 0px, 0)";
       portal.style.width = "200px";
       portal.style.height = "112px";
       portal.style.opacity = "0.01";
       portal.style.zIndex = "0";
       portal.style.pointerEvents = "none";
+      syncPortalVirtualViewport();
     } else {
+      portal.style.setProperty("--yt-frame-width", "100%");
+      portal.style.setProperty("--yt-frame-height", "100%");
+      portal.style.setProperty("--yt-frame-scale", "1");
+      portal.style.setProperty("--yt-frame-left", "0px");
       portal.style.transform = OFFSCREEN;
       portal.style.width = "1px";
       portal.style.height = "1px";
@@ -781,9 +796,10 @@ function applyQuality(force = false, fromUserSettingChange = false) {
   const isVideoVisible =
     isPortalFullscreen() || (lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive");
   const pref = streamingPrefsService.getYouTubeQualityPreference(isVideoVisible);
-  // Clave estable por video + preferencia de usuario (sin alternar en traspasos visible ↔ oculto):
-  // evita que abrir el vídeo en Cover Flow tras Letras fuerce un re-buffering DASH de YouTube.
-  const qualityKey = `${ytCurrentVideoId}:${pref.mode}`;
+  // Clave separada por modo visible (:v) vs audio oculto (:a): al abrir vídeo tras escuchar en
+  // segundo plano (200×112), fuerza el salto real de 240p/360p hacia 1080p/1440p/4K, mientras
+  // que en traspasos Letras ↔ Cover Flow (donde siempre está :v) nunca re-buferea.
+  const qualityKey = `${ytCurrentVideoId}:${pref.mode}:${isVideoVisible ? "v" : "a"}`;
   if (!force && lastQuality === qualityKey) return;
   try {
     const rawLevels: string[] = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
@@ -826,31 +842,37 @@ function applyQuality(force = false, fromUserSettingChange = false) {
     // Si el usuario cambió la calidad desde Configuración (o si en modo "Más alta" YouTube quedó
     // atascado en <=720p habiendo >=1080p disponible), vaciar el buffer MSE en el mismo segundo exacto
     // como máximo una vez por vídeo/modo para evitar bucles en redes lentas.
-    const flushKey = `${ytCurrentVideoId}:${pref.mode}`;
+    const flushKey = `${ytCurrentVideoId}:${pref.mode}:${isVideoVisible ? "v" : "a"}`;
+    const targetRank = QUALITY_RANK[target] ?? 0;
     const shouldVerifyUpgrade =
       isVideoVisible &&
       (fromUserSettingChange ||
         (pref.mode === "high" &&
           qualityFlushAttemptKey !== flushKey &&
-          levels.some((l) => (QUALITY_RANK[l] ?? 0) >= 6)));
+          targetRank >= 5));
 
     if (shouldVerifyUpgrade) {
+      if (fromUserSettingChange) {
+        qualityFlushAttemptKey = "";
+      }
       const targetVideoId = ytCurrentVideoId;
-      const targetRank = QUALITY_RANK[target] ?? 0;
       qualityFlushTimer = setTimeout(() => {
         qualityFlushTimer = null;
         if (!ytPlayer || !ytPlayerReady || ytCurrentVideoId !== targetVideoId) return;
         try {
           const currentQ = String(ytPlayer.getPlaybackQuality?.() || "");
           const currentRank = QUALITY_RANK[currentQ] ?? 0;
+          // Cuando el usuario selecciona manualmente la calidad en Ajustes, siempre vaciamos el buffer MSE
+          // en el mismo segundo exacto tras aplicar el nuevo viewport virtual para forzar el salto real de ABR.
           const mismatch =
-            (pref.mode === "high" && targetRank >= 6 && currentRank > 0 && currentRank < targetRank) ||
-            (fromUserSettingChange && currentRank > 0 && Math.abs(currentRank - targetRank) >= 1);
+            fromUserSettingChange ||
+            (pref.mode === "high" && targetRank >= 5 && (currentRank === 0 || currentRank < targetRank));
 
           if (mismatch) {
             qualityFlushAttemptKey = flushKey;
             const curSec = Math.max(0, Number(ytPlayer.getCurrentTime?.() || 0));
             const wasPlaying = latest.isPlaying;
+            syncPortalVirtualViewport();
             if (typeof ytPlayer.setPlaybackQualityRange === "function") {
               ytPlayer.setPlaybackQualityRange(target, target);
             }
@@ -878,7 +900,7 @@ function applyQuality(force = false, fromUserSettingChange = false) {
         } catch {
           /* ignorar */
         }
-      }, fromUserSettingChange ? 450 : 1200);
+      }, fromUserSettingChange ? 180 : 650);
     }
   } catch {
     /* YouTube gestionará automáticamente el ABR si el nivel no está listo aún */
@@ -2010,11 +2032,15 @@ export const GlobalYouTubeController: React.FC = () => {
 
   useEffect(() => {
     let lastMode = streamingPrefsService.get().qualityMode;
+    let lastRev = streamingPrefsService.getQualitySelectionRevision();
     return streamingPrefsService.subscribe(() => {
       const nextMode = streamingPrefsService.get().qualityMode;
-      if (nextMode !== lastMode) {
+      const nextRev = streamingPrefsService.getQualitySelectionRevision();
+      if (nextMode !== lastMode || nextRev !== lastRev) {
         lastMode = nextMode;
+        lastRev = nextRev;
         lastQuality = "";
+        qualityFlushAttemptKey = "";
         applyQuality(true, true);
       }
     });

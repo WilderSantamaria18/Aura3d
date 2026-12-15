@@ -76,16 +76,19 @@ describe('appUpdaterService — Comparación Semver OTA', () => {
 });
 
 describe('glassAppearanceService y presets de Letras Líquidas', () => {
-  it('activa Refracción Arcoíris en perfil Calidad y expone 6 presets de escena en Letras Líquidas', () => {
+  it('activa Cromo Líquido en perfil Calidad, permite Bisel Dispersivo y expone 7 presets de escena en Letras Líquidas', () => {
     const quality = glassAppearanceService.setProfile('quality');
     expect(quality.rainbowEdge).toBe(true);
+    const caustic = glassAppearanceService.update({ causticBevel: true });
+    expect(caustic.causticBevel).toBe(true);
     const perf = glassAppearanceService.setProfile('performance');
     expect(perf.rainbowEdge).toBe(false);
     glassAppearanceService.reset();
 
     const lyricsSchema = getVizSchema('lyrics_stage');
     expect(lyricsSchema).not.toBeNull();
-    expect(lyricsSchema?.presets.length).toBe(6);
+    expect(lyricsSchema?.presets.length).toBe(7);
+    expect(lyricsSchema?.presets.some((p) => p.id === 'obsidian_caustic')).toBe(true);
   });
 });
 

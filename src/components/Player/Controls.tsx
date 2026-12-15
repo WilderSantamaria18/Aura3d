@@ -495,13 +495,14 @@ export const Controls: React.FC = React.memo(() => {
 
           <motion.button
             type="button"
+            data-playing={isPlaying ? 'true' : 'false'}
             whileHover={{ scale: 1.06 }}
             whileTap={{ scale: 0.91 }}
             transition={IOS_SPRING.snappy}
             onClick={handlePlayPause}
             onPointerMove={playSpecular.onPointerMove}
             onPointerLeave={playSpecular.onPointerLeave}
-            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-gradient-to-b from-white to-white/90 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.6),0_0_20px_-4px_var(--dock-play-glow),inset_0_1.5px_1px_rgba(255,255,255,0.95)]"
+            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-white text-[#05070c] shadow-[0_8px_24px_-4px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,1)]"
             style={{ ['--dock-play-glow' as string]: `${playGlow}72` }}
             title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
             aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
@@ -521,7 +522,7 @@ export const Controls: React.FC = React.memo(() => {
                   transition={{ duration: 0.14 }}
                   className="relative z-10 inline-flex"
                 >
-                  <Pause className="w-4.5 h-4.5 fill-current text-[#05080f]" />
+                  <Pause className="w-4.5 h-4.5 fill-current text-[#05070c]" />
                 </motion.span>
               ) : (
                 <motion.span
@@ -532,7 +533,7 @@ export const Controls: React.FC = React.memo(() => {
                   transition={{ duration: 0.14 }}
                   className="relative z-10 inline-flex"
                 >
-                  <Play className="w-4.5 h-4.5 fill-current text-[#05080f] translate-x-0.5" />
+                  <Play className="w-4.5 h-4.5 fill-current text-[#05070c] translate-x-0.5" />
                 </motion.span>
               )}
             </AnimatePresence>

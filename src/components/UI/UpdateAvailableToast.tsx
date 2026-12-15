@@ -33,7 +33,7 @@ export const UpdateAvailableToast: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[68px] right-4 z-[88] max-w-[380px] ios-glass-chrome rounded-[22px] pl-3.5 pr-2 py-2 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
+          className="fixed top-[68px] right-4 z-[88] max-w-[380px] aura-chrome-pill ios-glass-chrome rounded-[22px] pl-3.5 pr-2 py-2 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
         >
           <Sparkles className="w-3.5 h-3.5 text-white/90 shrink-0" />
           <div className="min-w-0 flex-1">

@@ -145,7 +145,7 @@ const NextSongGlassCardInner: React.FC = React.memo(() => {
           onClick={handlePlayNextTrack}
           title={`Reproducir siguiente: ${nextTrack.title} — ${nextTrack.artist}`}
           aria-label={`Siguiente canción: ${nextTrack.title} de ${nextTrack.artist}`}
-          className="fixed bottom-5 right-4 z-40 hidden xl:flex items-center gap-2.5 h-[64px] max-w-[min(220px,calc(50vw-355px))] pl-2 pr-3 rounded-[20px] ios-glass-chrome liquify-refract cursor-pointer text-left select-none group pointer-events-auto"
+          className="fixed bottom-5 right-4 z-40 hidden xl:flex items-center gap-2.5 h-[64px] max-w-[min(220px,calc(50vw-355px))] pl-2 pr-3 rounded-[20px] aura-chrome-pill ios-glass-chrome liquify-refract cursor-pointer text-left select-none group pointer-events-auto"
           style={{ boxShadow: '0 18px 40px -14px rgba(0,0,0,0.72), var(--liquify-shadow)' }}
         >
           {/* Carátula con Liquify Cover Flip / Swipe y bisel especular */}

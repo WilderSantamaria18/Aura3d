@@ -1,4 +1,55 @@
 export type GlassGpuProfile = 'performance' | 'balanced' | 'quality';
+export type GlassMaterialPreset = 'caustic' | 'mercury' | 'sapphire' | 'gold' | 'amethyst' | 'titanium';
+
+export const GLASS_MATERIAL_PRESETS: ReadonlyArray<{
+  id: GlassMaterialPreset;
+  label: string;
+  desc: string;
+  swatch: string;
+}> = [
+  {
+    id: 'caustic',
+    label: 'Obsidiana Cáustica',
+    desc: 'Obsidiana con arcos Fresnel dispersivos',
+    swatch:
+      'conic-gradient(from 40deg, #05060a 0deg, rgba(139,92,246,0.9) 55deg, rgba(34,211,238,0.95) 80deg, #ffffff 95deg, rgba(251,146,60,0.92) 115deg, #05060a 155deg, #05060a 360deg)',
+  },
+  {
+    id: 'mercury',
+    label: 'Cromo Mercurio',
+    desc: 'Plata líquida monocromática de estudio',
+    swatch:
+      'conic-gradient(from 40deg, #06070c 0deg, rgba(255,255,255,0.95) 65deg, rgba(203,213,225,0.5) 110deg, #06070c 170deg, rgba(226,232,240,0.72) 250deg, #06070c 360deg)',
+  },
+  {
+    id: 'sapphire',
+    label: 'Zafiro Abisal',
+    desc: 'Obsidiana nocturna y refracción zafiro',
+    swatch:
+      'conic-gradient(from 40deg, #04060c 0deg, rgba(59,130,246,0.92) 60deg, rgba(56,189,248,0.95) 85deg, #ffffff 100deg, rgba(99,102,241,0.85) 125deg, #04060c 165deg, #04060c 360deg)',
+  },
+  {
+    id: 'gold',
+    label: 'Oro Obsidiana',
+    desc: 'Negro puro con bisel de oro champagne',
+    swatch:
+      'conic-gradient(from 40deg, #050402 0deg, rgba(217,119,6,0.88) 60deg, rgba(251,191,36,0.95) 85deg, #fffbeb 100deg, rgba(249,115,22,0.85) 120deg, #050402 160deg, #050402 360deg)',
+  },
+  {
+    id: 'amethyst',
+    label: 'Amatista Prisma',
+    desc: 'Obsidiana con destello violeta y cuarzo',
+    swatch:
+      'conic-gradient(from 40deg, #06040a 0deg, rgba(168,85,247,0.92) 60deg, rgba(244,114,182,0.92) 85deg, #ffffff 100deg, rgba(192,132,252,0.85) 122deg, #06040a 162deg, #06040a 360deg)',
+  },
+  {
+    id: 'titanium',
+    label: 'Titanio Mate',
+    desc: 'Arquitectónico minimalista sin animación',
+    swatch:
+      'linear-gradient(135deg, #1b1e28 0%, #090b10 48%, rgba(255,255,255,0.28) 50%, #090b10 54%, #05060a 100%)',
+  },
+];
 
 export interface GlassAppearanceSettings {
   profile: GlassGpuProfile;
@@ -8,7 +59,9 @@ export interface GlassAppearanceSettings {
   liteMode: boolean;       // lighter glass for low-end devices
   oledBlack: boolean;      // pure #000000 background for AMOLED
   canvasBackdrop: boolean; // Spotify Canvas-style ambient muted video loop
-  rainbowEdge: boolean;    // Prismatic iridescent rim on cards and playback dock
+  rainbowEdge: boolean;    // Liquid chrome rim on cards and playback dock
+  causticBevel: boolean;   // Localized Fresnel chromatic dispersion glint on curved edges
+  materialPreset: GlassMaterialPreset; // Global obsidian-glass finish preset
 }
 
 export const GLASS_PROFILE_PRESETS: Record<
@@ -31,6 +84,8 @@ export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
   oledBlack: false,
   canvasBackdrop: false,
   rainbowEdge: true,
+  causticBevel: true,
+  materialPreset: 'caustic',
 };
 
 function loadSettings(): GlassAppearanceSettings {
@@ -63,6 +118,21 @@ function loadSettings(): GlassAppearanceSettings {
         typeof parsed.rainbowEdge === 'boolean'
           ? parsed.rainbowEdge
           : inferredProfile !== 'performance',
+      causticBevel:
+        typeof parsed.causticBevel === 'boolean'
+          ? parsed.causticBevel
+          : inferredProfile !== 'performance',
+      materialPreset:
+        parsed.materialPreset === 'caustic' ||
+        parsed.materialPreset === 'mercury' ||
+        parsed.materialPreset === 'sapphire' ||
+        parsed.materialPreset === 'gold' ||
+        parsed.materialPreset === 'amethyst' ||
+        parsed.materialPreset === 'titanium'
+          ? parsed.materialPreset
+          : parsed.causticBevel === false
+            ? 'mercury'
+            : 'caustic',
     };
   } catch {
     return { ...DEFAULT_GLASS_APPEARANCE };
@@ -108,6 +178,12 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
   } else {
     root.removeAttribute('data-glass-rainbow');
   }
+  if (settings.causticBevel && !settings.liteMode) {
+    root.setAttribute('data-caustic-bevel', '1');
+  } else {
+    root.removeAttribute('data-caustic-bevel');
+  }
+  root.setAttribute('data-glass-material', settings.materialPreset || 'caustic');
   root.setAttribute('data-glass-profile', settings.profile);
 }
 

@@ -8,7 +8,7 @@
 
 export type DesktopUpdateChannel = 'stable' | 'beta';
 
-export type MiniIslandPreset = 'island' | 'compact' | 'editorial' | 'minimal';
+export type MiniIslandPreset = 'island' | 'compact' | 'editorial' | 'minimal' | 'caustic';
 export type MiniIslandPosition = 'top-center' | 'bottom-center' | 'bottom-right';
 
 export interface MiniIslandConfig {

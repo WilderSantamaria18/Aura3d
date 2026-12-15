@@ -20,6 +20,21 @@ import { isAbort } from '../utils/isAbort';
 
 const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'none', isWordSynced: false };
 
+/** Caché en memoria compartida entre montajes (cambio de visualizador/preset) para TODOS los proveedores
+ *  (AMLL, BetterLyrics, KuGou, NetEase, YouTube Captions, Local, LRCLIB). Evita pérdidas y recargas al cambiar escena. */
+const RESOLVED_LYRICS_CACHE = new Map<string, { data: EnhancedLyricsData; source: string }>();
+const MAX_RESOLVED_CACHE = 60;
+
+function writeResolvedLyricsCache(key: string, data: EnhancedLyricsData, source: string): void {
+  if (!key || !data || data.lines.length === 0) return;
+  if (RESOLVED_LYRICS_CACHE.has(key)) RESOLVED_LYRICS_CACHE.delete(key);
+  RESOLVED_LYRICS_CACHE.set(key, { data, source });
+  if (RESOLVED_LYRICS_CACHE.size > MAX_RESOLVED_CACHE) {
+    const oldest = RESOLVED_LYRICS_CACHE.keys().next().value;
+    if (oldest) RESOLVED_LYRICS_CACHE.delete(oldest);
+  }
+}
+
 /** Cadencia del cálculo de línea activa. 60 ms (≈ 4 fotogramas) mantiene la letra pegada a la
  *  música sin un bucle de 60 fps: setState solo ocurre cuando cambia el índice. */
 const ACTIVE_LINE_INTERVAL_MS = 60;
@@ -69,11 +84,31 @@ export const useLyrics = (): UseLyricsResult => {
   const [activeLineIndex, setActiveLineIndex] = useState(-1);
   const requestIdRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const activeTrackRef = useRef<{ id?: string; spotifyUri?: string }>({});
+  activeTrackRef.current = {
+    id: currentTrack?.id,
+    spotifyUri: currentTrack?.spotifyUri,
+  };
 
   // Reseteo síncrono inmediato cuando cualquier backend anuncia cambio de pista
   // (ej. `player_state_changed` de Spotify SDK o `playTrack` antes del `await`).
+  // Ignora resets redundantes que apuntan a la MISMA canción que ya está cargada o en curso
+  // para evitar que el polling de Spotify aborte la descarga de letras y la deje vacía.
   useEffect(() => {
-    return subscribeLyricsReset(() => {
+    return subscribeLyricsReset((nextTrackId) => {
+      if (nextTrackId) {
+        const cur = activeTrackRef.current;
+        const cleanNext = nextTrackId.replace(/^spotify:track:/, '');
+        const cleanCurId = (cur.id || '').replace(/^spotify:track:/, '');
+        const cleanCurUri = (cur.spotifyUri || '').replace(/^spotify:track:/, '');
+        if (
+          nextTrackId === cur.id ||
+          nextTrackId === cur.spotifyUri ||
+          (cleanNext && (cleanNext === cleanCurId || cleanNext === cleanCurUri))
+        ) {
+          return;
+        }
+      }
       requestIdRef.current += 1;
       if (activeAbortRef.current) {
         try {
@@ -184,14 +219,29 @@ export const useLyrics = (): UseLyricsResult => {
       return;
     }
 
-    // 2. Caché en memoria: la misma canción no vuelve a consultar LRCLIB en la sesión.
-    const cached = lyricsPipeline.cached(metadata);
-    if (cached && reloadToken === 0 && preferredProvider === 'auto') {
-      setLyricsData(cached);
-      setStatus('loaded');
-      setStatusMessage(null);
-      setLyricsSource('LRCLIB');
-      return;
+    // 2. Caché en memoria unificada (AMLL/BetterLyrics/NetEase/KuGou/YouTube/LRCLIB):
+    // cambiar de visualizador o de preset de escena restaura la letra en 0 ms sin volver a consultar.
+    const resolvedCacheKey = `${metadata.cacheKey}::${preferredProvider}`;
+    if (reloadToken === 0) {
+      const resolvedHit = RESOLVED_LYRICS_CACHE.get(resolvedCacheKey);
+      if (resolvedHit && resolvedHit.data.lines.length > 0) {
+        setLyricsData(resolvedHit.data);
+        setStatus('loaded');
+        setStatusMessage(null);
+        setLyricsSource(resolvedHit.source);
+        return;
+      }
+      if (preferredProvider === 'auto') {
+        const cached = lyricsPipeline.cached(metadata);
+        if (cached && cached.lines.length > 0) {
+          writeResolvedLyricsCache(resolvedCacheKey, cached, 'LRCLIB');
+          setLyricsData(cached);
+          setStatus('loaded');
+          setStatusMessage(null);
+          setLyricsSource('LRCLIB');
+          return;
+        }
+      }
     }
 
     const controller = new AbortController();
@@ -275,6 +325,7 @@ export const useLyrics = (): UseLyricsResult => {
                           : llData.source === 'netease-lrc'
                             ? 'NetEase'
                             : 'Lossless';
+                  writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
                   setLyricsData(parsed);
                   setStatus('loaded');
                   setStatusMessage(null);
@@ -301,6 +352,7 @@ export const useLyrics = (): UseLyricsResult => {
               ? parseEnhancedLRC(embeddedRaw)
               : plainTextToLines(embeddedRaw);
             if (parsedEmbedded.lines.length > 0) {
+              writeResolvedLyricsCache(resolvedCacheKey, parsedEmbedded, 'Local');
               setLyricsData(parsedEmbedded);
               setStatus('loaded');
               setStatusMessage(null);
@@ -322,6 +374,7 @@ export const useLyrics = (): UseLyricsResult => {
           });
           if (isStale()) return;
           if (ytCaptions && ytCaptions.lines.length > 0) {
+            writeResolvedLyricsCache(resolvedCacheKey, ytCaptions, 'YouTube');
             setLyricsData(ytCaptions);
             setStatus('loaded');
             setStatusMessage(null);
@@ -330,6 +383,9 @@ export const useLyrics = (): UseLyricsResult => {
           }
         }
 
+        if (result.status === 'loaded' && result.data.lines.length > 0) {
+          writeResolvedLyricsCache(resolvedCacheKey, result.data, 'LRCLIB');
+        }
         setLyricsData(result.data);
         setStatus(result.status);
         setStatusMessage(result.message ?? null);

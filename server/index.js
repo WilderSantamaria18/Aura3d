@@ -3183,6 +3183,14 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
+  }
+
   // Si Spotify responde con 429 (Too Many Requests) o 503, degradar suavemente con la última pista conocida
   if (result.status === 429 || result.status === 503) {
     if (cached && cached.data) {
@@ -3421,6 +3429,14 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
+  }
+
   const MIX_TRANSITION_RE = /\b(mix|mezcla|transition|transici[oó]n|dj|blend|continuo|continuous|set|sesi[oó]n|nonstop|non-stop|crossfade)\b/i;
 
   const playlists = Array.isArray(result.data?.items)
@@ -3616,6 +3632,14 @@ app.get('/api/spotify/profile', authMiddleware, async (req, res) => {
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
+
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
+  }
   const data = result.data || {};
   res.json({
     id: data.id || '',
@@ -3635,6 +3659,14 @@ app.get('/api/spotify/albums', authMiddleware, async (req, res) => {
   const result = await spotifyApiRequest(userId, '/me/albums?limit=30');
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
   }
   const albums = Array.isArray(result.data?.items)
     ? result.data.items
@@ -3796,6 +3828,14 @@ app.get('/api/spotify/recent', authMiddleware, async (req, res) => {
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
+
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
+  }
   const seen = new Set();
   const tracks = [];
   if (Array.isArray(result.data?.items)) {
@@ -3909,6 +3949,14 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
 
+  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
+  if (result.status === 403) {
+    if (cached && cached.data) {
+      return res.json(cached.data);
+    }
+    return res.status(204).end();
+  }
+
   let rawEntries =
     result.status === 200 && Array.isArray(result.data?.items) ? result.data.items : [];
 
@@ -3971,6 +4019,9 @@ app.get('/api/spotify/devices', authMiddleware, async (req, res) => {
         volumePercent: typeof d.volume_percent === 'number' ? d.volume_percent : null,
       }));
     return res.json({ devices });
+  }
+  if (result.status === 403 || result.status === 404) {
+    return res.json({ devices: [], restricted: true });
   }
   return res.status(result.status || 500).json(result.data || { error: 'No se pudieron obtener dispositivos' });
 });
@@ -4139,11 +4190,19 @@ app.post('/api/spotify/pause', authMiddleware, async (req, res) => {
  */
 app.post('/api/spotify/next', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const result = await spotifyApiRequest(userId, '/me/player/next', 'POST');
+  const deviceId =
+    typeof req.body?.device_id === 'string' && req.body.device_id.trim()
+      ? `?device_id=${encodeURIComponent(req.body.device_id.trim())}`
+      : '';
+  const result = await spotifyApiRequest(userId, `/me/player/next${deviceId}`, 'POST');
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
     return res.json({ success: true });
+  }
+  if (result.status === 403 || result.status === 404) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
+    return res.json({ success: false, restricted: true, reason });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al pasar a la siguiente pista' });
 });
@@ -4154,11 +4213,19 @@ app.post('/api/spotify/next', authMiddleware, async (req, res) => {
  */
 app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const result = await spotifyApiRequest(userId, '/me/player/previous', 'POST');
+  const deviceId =
+    typeof req.body?.device_id === 'string' && req.body.device_id.trim()
+      ? `?device_id=${encodeURIComponent(req.body.device_id.trim())}`
+      : '';
+  const result = await spotifyApiRequest(userId, `/me/player/previous${deviceId}`, 'POST');
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
     return res.json({ success: true });
+  }
+  if (result.status === 403 || result.status === 404) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
+    return res.json({ success: false, restricted: true, reason });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al volver a la pista anterior' });
 });
@@ -4171,10 +4238,18 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const { position_ms } = req.body || {};
   const pos = Math.max(0, Math.round(position_ms || 0));
-  const result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}`, 'PUT');
+  const deviceId =
+    typeof req.body?.device_id === 'string' && req.body.device_id.trim()
+      ? `&device_id=${encodeURIComponent(req.body.device_id.trim())}`
+      : '';
+  const result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}${deviceId}`, 'PUT');
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true, position_ms: pos });
+  }
+  if (result.status === 403 || result.status === 404) {
+    const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
+    return res.json({ success: false, restricted: true, reason, position_ms: pos });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al ajustar posición' });
 });

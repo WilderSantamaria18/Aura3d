@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
-import { Disc, Play, Pause, SkipForward, ChevronUp } from 'lucide-react';
+import { Disc, Play, Pause, SkipBack, SkipForward, ChevronUp } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
@@ -26,9 +26,8 @@ const ZenProgressBar: React.FC = React.memo(() => {
         className="h-full w-full origin-left rounded-full transition-transform duration-200 ease-out"
         style={{
           transform: `scaleX(${progressRatio.toFixed(4)})`,
-          background:
-            'linear-gradient(90deg, #00f0ff 0%, #8b5cf6 28%, #ff2a85 56%, #ffe600 82%, #00e599 94%, #ffffff 100%)',
-          boxShadow: '0 0 10px rgba(0, 240, 255, 0.55)',
+          background: 'linear-gradient(90deg, rgba(210, 220, 235, 0.85) 0%, #ffffff 100%)',
+          boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
         }}
       />
     </div>
@@ -37,18 +36,26 @@ const ZenProgressBar: React.FC = React.memo(() => {
 ZenProgressBar.displayName = 'ZenProgressBar';
 
 /**
- * ZenTrackCapsule — Cápsula Minimizada Black Liquid (Modo Zen / Compacto)
+ * ZenTrackCapsule — Píldora Minimalista Black iOS Chrome (Modo Zen / Compacto)
  *
- * Acabado obsidiana con dispersión cromática de película delgada, carátula limpia,
- * controles directos (Play/Pause + Siguiente) y expansión por toque o arrastre hacia arriba.
+ * Controles interactivos aislados del gesto drag="y" (onPointerDown stopPropagation)
+ * para garantizar respuesta inmediata al primer toque en Anterior, Play/Pause y Siguiente.
  */
 export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onExpand }) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
   const setIsUiIdle = usePlayerStore((s) => s.setIsUiIdle);
-  const { togglePlayPause: engineTogglePlayPause, playNext: enginePlayNext } = useAudioPlayerActions();
-  const { togglePlayPause: spotifyTogglePlayPause, playNext: spotifyPlayNext } = useSpotifyPlayer();
+  const {
+    togglePlayPause: engineTogglePlayPause,
+    playNext: enginePlayNext,
+    playPrevious: enginePlayPrevious,
+  } = useAudioPlayerActions();
+  const {
+    togglePlayPause: spotifyTogglePlayPause,
+    playNext: spotifyPlayNext,
+    playPrevious: spotifyPlayPrevious,
+  } = useSpotifyPlayer();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const handleTogglePlayPause = useCallback(() => {
@@ -60,6 +67,11 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
     if (spotifyActive) spotifyPlayNext();
     else enginePlayNext();
   }, [spotifyActive, spotifyPlayNext, enginePlayNext]);
+
+  const handlePrevious = useCallback(() => {
+    if (spotifyActive) spotifyPlayPrevious();
+    else enginePlayPrevious();
+  }, [spotifyActive, spotifyPlayPrevious, enginePlayPrevious]);
 
   const coverUrl = currentTrack?.coverUrl;
   const title = currentTrack?.title || 'Reproducción en curso';
@@ -79,6 +91,10 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
     [handleRestore]
   );
 
+  const stopDragPropagation = useCallback((e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  }, []);
+
   return (
     <motion.div
       layout
@@ -91,77 +107,91 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={{ top: 0.35, bottom: 0.08 }}
       onDragEnd={handleDragEnd}
-      className="pointer-events-auto select-none font-sans max-w-[min(94vw,420px)]"
+      className="pointer-events-auto select-none font-sans max-w-[min(95vw,470px)]"
     >
-      <div
-        onClick={handleRestore}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleRestore();
-          }
-        }}
-        className="aura-dock-capsule ios-glass-chrome liquify-refract ios-press rounded-full relative overflow-hidden pl-2 pr-2.5 py-1.5 h-[54px] flex items-center gap-2.5 cursor-pointer group"
-        title="Pulsa o desliza hacia arriba para expandir el reproductor"
-      >
+      <div className="aura-dock-capsule ios-glass-chrome liquify-refract rounded-full relative overflow-hidden pl-2 pr-2 py-1.5 h-[56px] flex items-center gap-2 group">
         {/* Brillo especular superior fino */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 inset-x-8 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
         />
 
-        {/* Carátula limpia con bisel óptico (sin agujero de vinilo) */}
-        <motion.div
-          animate={{ scale: isPlaying ? 1 : 0.94 }}
-          transition={IOS_SPRING.snappy}
-          className="relative w-10 h-10 rounded-[13px] overflow-hidden shrink-0 border border-white/18 bg-[#090a0f] shadow-[0_6px_16px_rgba(0,0,0,0.65)] flex items-center justify-center group-hover:scale-[1.04] transition-transform duration-200"
+        {/* Zona táctil izquierda (Portada + Título/Artista) — expande el reproductor */}
+        <button
+          type="button"
+          onClick={handleRestore}
+          className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer rounded-full pr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70"
+          title="Pulsa o desliza hacia arriba para expandir el reproductor"
+          aria-label={`Expandir reproductor: ${title}`}
         >
-          {coverUrl ? (
-            <img
-              src={coverUrl}
-              alt=""
-              decoding="async"
-              className="w-full h-full object-cover select-none pointer-events-none"
-            />
-          ) : (
-            <Disc className="w-4 h-4 text-white/60" />
-          )}
-        </motion.div>
+          <motion.div
+            animate={{ scale: isPlaying ? 1 : 0.94 }}
+            transition={IOS_SPRING.snappy}
+            className="aura-cover-chrome relative w-10 h-10 rounded-[13px] overflow-hidden shrink-0 bg-[#090a0f] shadow-[0_6px_16px_rgba(0,0,0,0.65)] flex items-center justify-center group-hover:scale-[1.04] transition-transform duration-200"
+          >
+            {coverUrl ? (
+              <img
+                src={coverUrl}
+                alt=""
+                decoding="async"
+                className="w-full h-full object-cover select-none pointer-events-none"
+              />
+            ) : (
+              <Disc className="w-4 h-4 text-white/60" />
+            )}
+          </motion.div>
 
-        {/* Tipografía editorial con transición suave al cambiar de pista */}
-        <div className="flex-1 min-w-0 max-w-[160px] sm:max-w-[205px] overflow-hidden">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={currentTrack?.id || 'zen-idle'}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="flex flex-col leading-none min-w-0"
-            >
-              <span className="font-aesthetic text-[13.5px] font-semibold tracking-[-0.02em] text-white truncate">
-                {title}
-              </span>
-              {artist && (
-                <span className="font-editorial-serif italic text-[13px] text-white/65 truncate mt-0.5">
-                  {artist}
+          <div className="flex-1 min-w-0 max-w-[140px] sm:max-w-[190px] overflow-hidden">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={currentTrack?.id || 'zen-idle'}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col leading-none min-w-0"
+              >
+                <span className="font-aesthetic text-[13.5px] font-semibold tracking-[-0.02em] text-white truncate">
+                  {title}
                 </span>
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+                {artist && (
+                  <span className="font-editorial-serif italic text-[13px] text-white/65 truncate mt-0.5">
+                    {artist}
+                  </span>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </button>
 
         {/* Espectro sutil en vivo */}
-        <div className="hidden min-[380px]:flex items-center opacity-80 shrink-0">
+        <div className="hidden sm:flex items-center opacity-80 shrink-0 pointer-events-none">
           <MiniSpectrumBars />
         </div>
 
-        {/* Controles compactos (Play/Pause protagonista + Siguiente) */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Controles directos aislados del drag para clic inmediato */}
+        <div
+          className="relative z-20 flex items-center gap-0.5 sm:gap-1 shrink-0"
+          onPointerDown={stopDragPropagation}
+          onMouseDown={stopDragPropagation}
+          onTouchStart={stopDragPropagation}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePrevious();
+            }}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.12] active:scale-90 transition-all cursor-pointer shrink-0"
+            title="Canción anterior"
+            aria-label="Canción anterior"
+          >
+            <SkipBack className="w-3.5 h-3.5 fill-current" />
+          </button>
+
           <motion.button
             type="button"
+            data-playing={isPlaying ? 'true' : 'false'}
             whileHover={{ scale: 1.07 }}
             whileTap={{ scale: 0.91 }}
             transition={IOS_SPRING.snappy}
@@ -169,7 +199,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
               e.stopPropagation();
               handleTogglePlayPause();
             }}
-            className="dock-play w-9 h-9 rounded-full flex items-center justify-center bg-white text-[#05080f] shadow-[0_6px_18px_-4px_rgba(0,0,0,0.75)] cursor-pointer shrink-0"
+            className="dock-play w-9 h-9 rounded-full flex items-center justify-center bg-white text-[#05070c] shadow-[0_6px_18px_-4px_rgba(0,0,0,0.8)] cursor-pointer shrink-0"
             title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
             aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
           >
@@ -206,22 +236,28 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
               e.stopPropagation();
               handleNext();
             }}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.10] active:scale-90 transition-all cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.12] active:scale-90 transition-all cursor-pointer shrink-0"
             title="Siguiente canción"
             aria-label="Siguiente canción"
           >
             <SkipForward className="w-3.5 h-3.5 fill-current" />
           </button>
 
-          <div
-            aria-hidden="true"
-            className="w-6 h-8 flex items-center justify-center text-white/45 group-hover:text-white/90 group-hover:-translate-y-0.5 transition-all duration-200"
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleRestore();
+            }}
+            className="w-7 h-8 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/[0.10] active:scale-90 transition-all cursor-pointer shrink-0"
+            title="Expandir reproductor"
+            aria-label="Expandir reproductor"
           >
             <ChevronUp className="w-4 h-4" />
-          </div>
+          </button>
         </div>
 
-        {/* Barra de progreso prismática aislada */}
+        {/* Barra de progreso cromo líquido */}
         <ZenProgressBar />
       </div>
     </motion.div>

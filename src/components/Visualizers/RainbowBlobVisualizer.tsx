@@ -55,8 +55,20 @@ import {
 import type { Shockwave, CrystalShard, ApexTrail } from './effects';
 import { useShallow } from 'zustand/react/shallow';
 
-// 4 formas físicas originales (no genéricas) para el escenario Void
+// 6 formas físicas originales (no genéricas) para el escenario Void
 const CURATED_VOID_FORMS = [
+  {
+    id: 'crystal' as const,
+    name: 'Gota Cáustica',
+    tag: 'Obsidiana Dispersiva',
+    desc: 'Vidrio líquido negro con contornos Fresnel de dispersión óptica girando con la luz.',
+  },
+  {
+    id: 'particles' as const,
+    name: 'Cromo Líquido',
+    tag: 'Mercurio & Obsidiana',
+    desc: 'Anillo escultórico de plata fundida y obsidiana pura con reflejo metálico continuo.',
+  },
   {
     id: 'fractal' as const,
     name: 'Vinilo Maestro',
@@ -124,10 +136,10 @@ const followAudioBand = (
 ): number => current + (target - current) * rateForDt(target > current ? attack : release, dt);
 
 const computeScaleFactor = (): number => {
-  if (typeof window === 'undefined') return 0.80;
+  if (typeof window === 'undefined') return 0.96;
   const minDim = Math.min(window.innerWidth, window.innerHeight);
-  // Refined responsive clamp: scales smoothly from 0.38 on small screens to 0.82 on desktop, ensuring negative space and zero viewport crowding
-  return clamp(minDim / 920, 0.38, 0.82);
+  // Escala generosa para que la portada circular del Void sea protagonista sin halo externo
+  return clamp(minDim / 780, 0.48, 1.02);
 };
 
 export const RainbowBlobVisualizer: React.FC = () => {
@@ -511,8 +523,9 @@ export const RainbowBlobVisualizer: React.FC = () => {
           {
             const auraCanvas = auraCanvasRef.current;
             const auraRenderer = auraRendererRef.current;
-            const auraOn = !!auraCanvas && !!auraRenderer && bs.auraEnabled !== false && !isSunset;
-            if (auraCanvas) auraCanvas.style.display = auraOn ? 'block' : 'none';
+            // Halo externo desactivado en Void: el disco y los Fondos Reactivos llevan todo el protagonismo
+            const auraOn = false;
+            if (auraCanvas) auraCanvas.style.display = 'none';
             if (auraOn && auraCanvas && auraRenderer) {
               const st = auraStateRef.current;
               if (auraCanvas.width !== st.res) {
@@ -952,12 +965,12 @@ export const RainbowBlobVisualizer: React.FC = () => {
     ? `radial-gradient(circle at 50% 50%, ${lucidTheme.primary}55 0%, ${lucidTheme.secondary}32 42%, transparent 72%)`
     : `radial-gradient(circle at 50% 50%, ${activeVoidPrimary}58 0%, ${activeVoidSecondary}30 44%, transparent 74%)`;
 
-  const circleDimension = (blobSettings.circleSize || 340) * scaleU;
-  // Fresnel rim ajustado al borde de la lente (sin dona gruesa sobresaliendo)
-  const haloDimension = circleDimension + Math.round(12 * scaleU);
+  const circleDimension = Math.round((blobSettings.circleSize || 380) * scaleU * 1.14);
 
   const activeEffectId = isVoidEffectId(blobShape) ? blobShape : DEFAULT_VOID_EFFECT;
   const isVinylForm = activeEffectId === 'fractal' || liquifyVinylMode;
+  const isCausticDropForm = activeEffectId === 'crystal';
+  const isLiquidChromeForm = activeEffectId === 'particles';
   const isCdPrismForm = activeEffectId === 'spectrum';
   const isReelForm = activeEffectId === 'geometry';
 
@@ -967,7 +980,16 @@ export const RainbowBlobVisualizer: React.FC = () => {
 
     const activeImage = activeLogo.src;
     const discSize = Math.round(
-      circleDimension * (isVinylForm ? 0.62 : isCdPrismForm ? 0.72 : isReelForm ? 0.66 : 0.94)
+      circleDimension *
+        (isVinylForm
+          ? 0.68
+          : isCausticDropForm || isLiquidChromeForm
+            ? 0.84
+            : isCdPrismForm
+              ? 0.78
+              : isReelForm
+                ? 0.72
+                : 0.96)
     );
 
     if (activeImage) {
@@ -994,6 +1016,79 @@ export const RainbowBlobVisualizer: React.FC = () => {
                 style={{
                   background:
                     'conic-gradient(from 32deg, transparent 0deg, rgba(255,255,255,0.16) 24deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.12) 208deg, transparent 242deg)',
+                }}
+              />
+            </div>
+          )}
+
+          {isCausticDropForm && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[46%_54%_52%_48%/48%_46%_54%_52%] animate-[spin_20s_linear_infinite]"
+              style={{
+                animationPlayState: isPlaying ? 'running' : 'paused',
+                background:
+                  'radial-gradient(circle at 38% 36%, rgba(20,22,30,0.92) 0%, rgba(4,4,8,0.97) 58%, rgba(0,0,0,0.99) 100%)',
+                boxShadow:
+                  'inset 0 0 0 1.5px rgba(255,255,255,0.16), 0 18px 46px rgba(0,0,0,0.88)',
+              }}
+            >
+              {/* Filo Fresnel de dispersión óptica localizado en 2 arcos curvos (80 % obsidiana oscura) */}
+              <div
+                className="absolute inset-0 rounded-[inherit]"
+                style={{
+                  padding: '2.5px',
+                  background:
+                    'conic-gradient(from 18deg, rgba(0,0,0,0) 0deg, rgba(0,0,0,0) 36deg, rgba(139,92,246,0.82) 56deg, rgba(34,211,238,0.92) 72deg, rgba(255,255,255,0.95) 82deg, rgba(251,146,60,0.90) 94deg, rgba(244,63,94,0.68) 108deg, rgba(0,0,0,0) 128deg, rgba(0,0,0,0) 224deg, rgba(56,189,248,0.78) 244deg, rgba(255,255,255,0.86) 256deg, rgba(251,146,60,0.72) 268deg, rgba(139,92,246,0.52) 280deg, rgba(0,0,0,0) 300deg, rgba(0,0,0,0) 360deg)',
+                  WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                  WebkitMaskComposite: 'xor',
+                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                  maskComposite: 'exclude',
+                }}
+              />
+              {/* Halo Fresnel interno sutil */}
+              <div
+                className="absolute inset-[7%] rounded-full"
+                style={{
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  background:
+                    'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.08) 0%, transparent 45%)',
+                }}
+              />
+            </div>
+          )}
+
+          {isLiquidChromeForm && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full animate-[spin_16s_linear_infinite]"
+              style={{
+                animationPlayState: isPlaying ? 'running' : 'paused',
+                background:
+                  'radial-gradient(circle at 32% 28%, rgba(28,32,42,0.92) 0%, rgba(5,6,10,0.98) 62%, #000000 100%)',
+                boxShadow:
+                  'inset 0 0 0 1px rgba(255,255,255,0.22), 0 20px 50px rgba(0,0,0,0.90)',
+              }}
+            >
+              {/* Filo metálico de cromo líquido (mercurio especular + obsidiana) */}
+              <div
+                className="absolute inset-0 rounded-full"
+                style={{
+                  padding: '2px',
+                  background:
+                    'conic-gradient(from 40deg, rgba(255,255,255,0.94) 0deg, rgba(210,220,236,0.42) 32deg, rgba(255,255,255,0.04) 88deg, rgba(255,255,255,0.03) 168deg, rgba(235,240,250,0.78) 210deg, rgba(255,255,255,0.22) 248deg, rgba(255,255,255,0.04) 308deg, rgba(255,255,255,0.94) 360deg)',
+                  WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                  WebkitMaskComposite: 'xor',
+                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                  maskComposite: 'exclude',
+                }}
+              />
+              <div
+                className="absolute inset-[7%] rounded-full"
+                style={{
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  background:
+                    'linear-gradient(145deg, rgba(255,255,255,0.12) 0%, transparent 42%, rgba(255,255,255,0.06) 100%)',
                 }}
               />
             </div>
@@ -1270,33 +1365,7 @@ export const RainbowBlobVisualizer: React.FC = () => {
           style={{ width: `${Math.round(700 * scaleU)}px`, height: `${Math.round(700 * scaleU)}px` }}
         />
 
-        {/* Atmospheric Depth Bloom (radial suave sincronizado al álbum, sin blur dinámico por frame) */}
-        <div
-          ref={haloGlowRef}
-          className="absolute rounded-full pointer-events-none mix-blend-screen transform-gpu will-change-transform"
-          style={{
-            width: `${circleDimension * 1.48}px`,
-            height: `${circleDimension * 1.48}px`,
-            background: haloGlowBackground,
-            filter: 'blur(34px)',
-          }}
-        />
-
-        {/* Aro Fresnel Óptico (anillo delgado mecanizado con barrido de luz especular) */}
-        <div
-          ref={haloRef}
-          className="absolute rounded-full pointer-events-none transform-gpu will-change-transform"
-          style={{
-            width: `${haloDimension}px`,
-            height: `${haloDimension}px`,
-            background: haloBackground,
-            WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px))',
-            mask: 'radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px))',
-            filter: 'blur(0.4px)',
-          }}
-        />
-
-        {/* El Círculo Interior (The Void — Apertura Acústica de Obsidiana & Cristal de Zafiro) */}
+        {/* El Círculo Interior (The Void — Portada protagonista sin halo externo) */}
         <div
           ref={circleRef}
           data-void-disc="true"

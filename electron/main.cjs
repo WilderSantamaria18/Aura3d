@@ -423,6 +423,7 @@ function getMiniIslandDimensions(preset) {
       return { width: 404, height: 142 };
     case 'minimal':
       return { width: 92, height: 92 };
+    case 'caustic':
     case 'island':
     default:
       return { width: 432, height: 82 };

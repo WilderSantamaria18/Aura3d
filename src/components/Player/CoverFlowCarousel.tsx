@@ -1005,12 +1005,14 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                   </div>
                 </motion.div>
 
-                {/* Carátula Liquify con inclinación 3D al puntero + pulso musical + barrido especular */}
+                {/* Carátula Black iOS Chrome con inclinación 3D al puntero + pulso musical + barrido cromático */}
                 <div
                   ref={isCenter ? coverPulseRef : undefined}
                   onPointerMove={isCenter ? handleCenterPointerMove : undefined}
                   onPointerLeave={isCenter ? handleCenterPointerLeave : undefined}
-                  className="relative w-full h-full rounded-[25px] overflow-hidden shadow-[0_30px_72px_-16px_rgba(0,0,0,0.90)] transition-transform duration-200 ease-out"
+                  className={`relative w-full h-full rounded-[25px] overflow-hidden shadow-[0_30px_72px_-16px_rgba(0,0,0,0.90)] transition-transform duration-200 ease-out ${
+                    isCenter ? 'aura-cover-chrome' : ''
+                  }`}
                   style={{
                     boxShadow: isCenter
                       ? '0 30px 72px -16px rgba(0,0,0,0.90), var(--liquify-shadow)'
@@ -1043,18 +1045,18 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                     </div>
                   )}
 
-                  {/* Barrido especular direccional al centrar una nueva carátula */}
+                  {/* Barrido especular de cromo líquido al centrar una nueva carátula */}
                   {isCenter && (
                     <motion.div
                       key={`sweep-${item.id}`}
                       aria-hidden="true"
-                      initial={{ x: navDir > 0 ? '-130%' : '130%', opacity: 0.75 }}
-                      animate={{ x: navDir > 0 ? '130%' : '-130%', opacity: 0 }}
-                      transition={{ duration: 0.58, ease: IOS_EASE.out }}
+                      initial={{ x: navDir > 0 ? '-135%' : '135%', opacity: 0.85 }}
+                      animate={{ x: navDir > 0 ? '135%' : '-135%', opacity: 0 }}
+                      transition={{ duration: 0.68, ease: IOS_EASE.out }}
                       className="pointer-events-none absolute inset-y-0 -inset-x-6 skew-x-[-20deg]"
                       style={{
                         background:
-                          'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.26) 48%, rgba(255,255,255,0.06) 62%, transparent 100%)',
+                          'linear-gradient(90deg, transparent 0%, rgba(77,166,255,0.22) 30%, rgba(255,255,255,0.44) 48%, rgba(255,122,217,0.20) 64%, transparent 100%)',
                       }}
                     />
                   )}
@@ -1305,7 +1307,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
         {/* Barra superior iOS Liquid Minimalista + Playlists de Spotify + Lista desplegable */}
         <div className="relative z-[65] flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-8 pt-4 sm:pt-6">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="ios-glass-chrome rounded-full px-3.5 py-1.5 flex items-center gap-2.5 min-w-0">
+            <div className="relative aura-chrome-pill ios-glass-chrome rounded-full px-3.5 py-1.5 flex items-center gap-2.5 min-w-0">
               <Disc3 className="w-4 h-4 text-white/90 shrink-0" />
               <span className="font-aesthetic text-[14.5px] tracking-[-0.02em] text-white whitespace-nowrap">
                 Cover Flow

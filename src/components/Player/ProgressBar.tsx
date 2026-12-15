@@ -12,6 +12,25 @@ import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+/** Garantiza contraste alto sobre el dock obsidiana oscuro elevando luminancia de colores oscuros de portada. */
+function liftCoverColorForContrast(hex: string | undefined, fallback = '#e2e8f0'): string {
+  const clean = (hex || '').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(num)) return fallback;
+  let r = (num >> 16) & 255;
+  let g = (num >> 8) & 255;
+  let b = num & 255;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum < 0.56) {
+    const boost = Math.min(0.68, (0.64 - lum) * 1.18);
+    r = Math.round(r + (255 - r) * boost);
+    g = Math.round(g + (255 - g) * boost);
+    b = Math.round(b + (255 - b) * boost);
+  }
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /**
  * Barra de progreso con onda.
  *
@@ -57,7 +76,10 @@ export const ProgressBar: React.FC = React.memo(() => {
     durationRef.current = effectiveDuration;
   }, [effectiveDuration]);
 
-  const activeColor = isLucid ? lucidPrimary || lucidThemePrimary || palette.primary : palette.primary || '#ffffff';
+  const rawPrimary = isLucid ? lucidPrimary || lucidThemePrimary || palette.primary : palette.primary || '#ffffff';
+  const rawSecondary = palette.accent || palette.secondary || rawPrimary;
+  const activeColor = useMemo(() => liftCoverColorForContrast(rawPrimary, '#f8fafc'), [rawPrimary]);
+  const accentContrastColor = useMemo(() => liftCoverColorForContrast(rawSecondary, '#ffffff'), [rawSecondary]);
   const [rainbowWave, setRainbowWave] = useState(
     () => glassAppearanceService.get().rainbowEdge && !glassAppearanceService.get().liteMode
   );
@@ -104,8 +126,8 @@ export const ProgressBar: React.FC = React.memo(() => {
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = color;
       if (glow) {
-        ctx.shadowColor = rainbowWave ? 'rgba(0, 240, 255, 0.72)' : activeColor;
-        ctx.shadowBlur = rainbowWave ? 8 : 6;
+        ctx.shadowColor = activeColor;
+        ctx.shadowBlur = rainbowWave ? 9 : 7;
       }
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
@@ -117,25 +139,18 @@ export const ProgressBar: React.FC = React.memo(() => {
       }
       ctx.fill();
     };
-    paint(base, 'rgba(255,255,255,0.28)', false);
-    if (rainbowWave) {
-      const playedCtx = played.getContext('2d');
-      const prismGrad = playedCtx?.createLinearGradient(0, 0, w, 0);
-      if (prismGrad) {
-        prismGrad.addColorStop(0, '#00f0ff');
-        prismGrad.addColorStop(0.28, '#8b5cf6');
-        prismGrad.addColorStop(0.54, '#ff2a85');
-        prismGrad.addColorStop(0.78, '#ffe600');
-        prismGrad.addColorStop(0.92, '#00e599');
-        prismGrad.addColorStop(1, '#ffffff');
-        paint(played, prismGrad, true);
-      } else {
-        paint(played, activeColor, true);
-      }
+    paint(base, 'rgba(255,255,255,0.16)', false);
+    const playedCtx = played.getContext('2d');
+    const coverGrad = playedCtx?.createLinearGradient(0, 0, w, 0);
+    if (coverGrad) {
+      coverGrad.addColorStop(0, activeColor);
+      coverGrad.addColorStop(0.72, accentContrastColor);
+      coverGrad.addColorStop(1, '#ffffff');
+      paint(played, coverGrad, true);
     } else {
       paint(played, activeColor, true);
     }
-  }, [waveformData, activeColor, rainbowWave]);
+  }, [waveformData, activeColor, accentContrastColor, rainbowWave]);
 
   useEffect(() => {
     drawWave();
@@ -318,13 +333,13 @@ export const ProgressBar: React.FC = React.memo(() => {
           </span>
         </div>
 
-        {/* Indicador */}
+        {/* Indicador circular luminoso */}
         <div
           ref={thumbRef}
-          className="absolute left-0 top-1/2 -ml-1 w-2 h-2 group-hover:w-2.5 group-hover:h-2.5 group-hover:-ml-[5px] rounded-full pointer-events-none z-20 transition-[width,height,margin] duration-150"
+          className="absolute left-0 top-1/2 -ml-1.5 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 group-hover:-ml-1.5 rounded-full pointer-events-none z-20 transition-[width,height] duration-150"
           style={{
-            backgroundColor: '#fff',
-            boxShadow: `0 0 0 2px ${activeColor}, 0 0 10px ${activeColor}`,
+            backgroundColor: '#ffffff',
+            boxShadow: `0 0 0 2px ${activeColor}, 0 0 12px ${activeColor}`,
             transform: 'translate3d(0,-50%,0)',
           }}
         />

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import { ATMOSPHERE_CATALOG, ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphereMeta } from '../../config/vizAtmosphere';
+import { ATMOSPHERE_CATALOG, ATMOSPHERE_LABELS, ATMOSPHERE_POLICY, getAtmosphereMeta, getDynamicAtmosphereSwatch } from '../../config/vizAtmosphere';
+import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import type { BackgroundAtmosphere } from '../../types/audio';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -325,6 +326,7 @@ export const VisualizerPanel: React.FC = () => {
     }))
   );
 
+  const coverPalette = useChameleonPalette();
   const schema: VizModeSchema | null = getVizSchema(visualizerMode);
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<PanelTabId>('esencial');
@@ -672,22 +674,24 @@ export const VisualizerPanel: React.FC = () => {
               </div>
             </GroupedCard>
 
-            {/* Fondo / Atmósfera */}
+            {/* Fondos Reactivos a la portada */}
             {ATMOSPHERE_POLICY[schema.mode] && (
-              <GroupedCard group={{ id: 'background', title: 'Atmósfera de fondo', controls: [] }} defaultOpen>
+              <GroupedCard group={{ id: 'background', title: 'Fondos Reactivos', controls: [] }} defaultOpen>
                 {(() => {
                   const policy = ATMOSPHERE_POLICY[schema.mode]!;
                   const current = (blobSettings?.backgroundAtmosphere ?? 'none') as BackgroundAtmosphere;
-                  const allIds = ATMOSPHERE_CATALOG.map((item) => item.id);
-                  const options = Array.from(
-                    new Set<BackgroundAtmosphere>(['none', ...policy.recommended, ...allIds, current])
-                  );
+                  const options = ATMOSPHERE_CATALOG.map((item) => item.id);
                   return (
                     <div className="py-1.5">
-                      <div role="radiogroup" aria-label="Atmósfera" className="grid grid-cols-2 gap-1.5">
+                      <div role="radiogroup" aria-label="Fondos Reactivos" className="grid grid-cols-2 gap-1.5">
                         {options.map((o) => {
                           const selected = current === o;
                           const meta = getAtmosphereMeta(o);
+                          const liveSwatch = getDynamicAtmosphereSwatch(
+                            o,
+                            coverPalette.primary,
+                            coverPalette.secondary
+                          );
                           return (
                             <button
                               key={o}
@@ -705,7 +709,7 @@ export const VisualizerPanel: React.FC = () => {
                               <span
                                 aria-hidden="true"
                                 className="w-6 h-6 rounded-lg shrink-0 border border-white/15"
-                                style={{ background: meta.swatch }}
+                                style={{ background: liveSwatch }}
                               />
                               <span className="min-w-0 flex-1">
                                 <span className="block text-[11px] font-semibold leading-tight truncate">

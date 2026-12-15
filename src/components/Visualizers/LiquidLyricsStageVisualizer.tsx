@@ -192,6 +192,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const showSleeve = blobSettings.lyricsStageShowSleeve !== false;
   const backdropMode: 'kawarp' | 'ambient' =
     blobSettings.lyricsBackdropMode === 'ambient' ? 'ambient' : 'kawarp';
+  const stageTheme = blobSettings.lyricsStageTheme || 'apple_sing';
+  const hasCustomAtmosphere = Boolean(
+    blobSettings.backgroundAtmosphere && blobSettings.backgroundAtmosphere !== 'none'
+  );
 
   const fontClass = STAGE_FONTS.find((f) => f.id === stageFont)?.className || 'll-font-editorial';
 
@@ -1183,9 +1187,84 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         className="hidden"
       />
 
-      {/* ── Capa 0: Fondo Kawarp vivo de la portada o Color ambiental dinámico ── */}
+      {/* ── Capa 0: Fondo Kawarp vivo, Obsidiana Cromo Líquido o Atmósfera del Preset ── */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        {isInlineVideoActive || isCoverFlowOpen ? (
+        {hasCustomAtmosphere && !isInlineVideoActive ? (
+          /* Dejar transparente para que AtmosphereBackground (z-[2]) sea totalmente visible */
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 85% 75% at 50% 45%, rgba(4,6,12,0.18) 0%, rgba(4,6,12,0.58) 100%)',
+            }}
+          />
+        ) : stageTheme === 'obsidian_caustic' ? (
+          /* Escena OLED #000000 con lóbulos difuminados de vidrio líquido cáustico en el lateral izquierdo */
+          <div className="absolute inset-0 bg-black overflow-hidden">
+            <div
+              className="aura-ambient-mesh-blob-a absolute -left-24 top-[10%] w-[52vw] h-[52vw] max-w-[640px] max-h-[640px] rounded-[46%_54%_60%_40%/52%_44%_56%_48%]"
+              style={{
+                background:
+                  'radial-gradient(circle at 42% 48%, #000000 0%, #020205 56%, rgba(251,146,60,0.82) 63%, rgba(34,211,238,0.82) 68%, rgba(139,92,246,0.58) 74%, transparent 82%)',
+                filter: 'blur(26px) saturate(128%)',
+              }}
+            />
+            <div
+              className="aura-ambient-mesh-blob-b absolute -left-10 bottom-[-12%] w-[42vw] h-[42vw] max-w-[520px] max-h-[520px] rounded-[58%_42%_48%_52%/44%_58%_42%_56%]"
+              style={{
+                background:
+                  'radial-gradient(circle at 48% 52%, #000000 0%, #020205 52%, rgba(244,63,94,0.62) 60%, rgba(255,255,255,0.42) 64%, rgba(56,189,248,0.72) 69%, transparent 79%)',
+                filter: 'blur(22px) saturate(124%)',
+              }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 68% 66% at 62% 50%, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.88) 100%)',
+              }}
+            />
+          </div>
+        ) : stageTheme === 'obsidian_chrome' ? (
+          /* Ambient Blurred Mesh sobre Negro Obsidiana (#05060A) derivado únicamente de la portada y plata líquida */
+          <div className="absolute inset-0 bg-[#05060A] overflow-hidden">
+            <div
+              className="aura-ambient-mesh-blob-a absolute -top-24 -left-20 w-[52vw] h-[52vw] max-w-[680px] max-h-[680px] rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${activeColor}55 0%, rgba(220, 228, 242, 0.16) 52%, transparent 74%)`,
+                filter: 'blur(90px)',
+              }}
+            />
+            <div
+              className="aura-ambient-mesh-blob-b absolute top-1/4 -right-24 w-[46vw] h-[46vw] max-w-[600px] max-h-[600px] rounded-full"
+              style={{
+                background: `radial-gradient(circle, ${secondaryColor}52 0%, rgba(180, 192, 212, 0.12) 54%, transparent 76%)`,
+                filter: 'blur(90px)',
+              }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 72% 66% at 54% 48%, rgba(5, 6, 10, 0.44) 0%, rgba(5, 6, 10, 0.82) 100%)',
+              }}
+            />
+          </div>
+        ) : stageTheme === 'editorial_magazine' ? (
+          <div
+            className="absolute inset-0 transition-[background] duration-700"
+            style={{
+              background: `radial-gradient(ellipse 68% 58% at 50% 42%, rgba(246,212,162,0.12) 0%, ${secondaryColor}22 46%, #050508 88%)`,
+            }}
+          />
+        ) : stageTheme === 'master_console' ? (
+          <div
+            className="absolute inset-0 transition-[background] duration-700"
+            style={{
+              background: `radial-gradient(ellipse 64% 52% at 24% 50%, ${activeColor}18 0%, #07080d 72%)`,
+            }}
+          />
+        ) : isInlineVideoActive || isCoverFlowOpen ? (
           /* Mientras el video o Cover Flow están activos, desmontamos Kawarp WebGL (0 competencia GPU) */
           <div
             className="absolute inset-0 transition-[background] duration-700"
@@ -1202,6 +1281,18 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             isPlaying={isPlaying}
             mode={backdropMode}
           />
+        )}
+        {stageTheme === 'cinema_anamorphic' && (
+          <>
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-14 sm:h-16 bg-gradient-to-b from-black via-black/90 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-16 sm:h-20 bg-gradient-to-t from-black via-black/90 to-transparent"
+            />
+          </>
         )}
         <div
           className="absolute inset-0"

@@ -165,7 +165,7 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
       <div
         className={`relative w-full h-full ${
           anim === 'flip' ? 'overflow-visible' : 'overflow-hidden'
-        } ${isVinyl ? 'liquify-vinyl-disc' : `${roundedClass} liquify-bevel-frame`}`}
+        } ${isVinyl ? 'liquify-vinyl-disc' : `${roundedClass} liquify-bevel-frame aura-cover-chrome`}`}
         style={{ transformStyle: 'preserve-3d' }}
       >
         <AnimatePresence mode="wait" initial={false}>

@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { AudioEngine } from '../../services/audioEngine';
 import { createHybridAudioEnergySampler } from '../../services/hybridAudioEnergy';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 interface PlumeSeed {
   edge: 0 | 1 | 2 | 3; // 0=top, 1=right, 2=bottom, 3=left
@@ -120,12 +121,37 @@ export const Ambilight360Layer: React.FC = () => {
   const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
 
   const palette = useChameleonPalette();
+  const [isLiteMode, setIsLiteMode] = useState(() => glassAppearanceService.get().liteMode);
+  const [prefersReduced, setPrefersReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+
+  useEffect(
+    () =>
+      glassAppearanceService.subscribe(() => {
+        setIsLiteMode(glassAppearanceService.get().liteMode);
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReduced(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   const shouldRender =
     hasStarted &&
     edgeLightMode !== 'off' &&
     !isYouTubeVideoVisible &&
     !isVideoTheaterOpen;
+
+  const useStaticCssFallback = isLiteMode || prefersReduced;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<{
@@ -166,16 +192,11 @@ export const Ambilight360Layer: React.FC = () => {
   }, [shouldRender, isPlaying, edgeLightMode, palette.primary, palette.secondary]);
 
   useEffect(() => {
-    if (!shouldRender) return;
+    if (!shouldRender || useStaticCssFallback) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
-
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const energySampler = createHybridAudioEnergySampler();
     const plumeOffsets = PLUME_SEEDS.map((p) => p.pos);
@@ -194,13 +215,17 @@ export const Ambilight360Layer: React.FC = () => {
     const ensureSprites = (primary: string, secondary: string, accent: string): HTMLCanvasElement[] => {
       const key = `${primary}|${secondary}|${accent}`;
       if (spritesRef.current.key !== key || spritesRef.current.list.length < 4) {
+        const pRgb = hexToRgb(primary);
+        const sRgb = hexToRgb(secondary);
+        const aRgb = hexToRgb(accent);
+        // Deriva únicamente de la portada activa + blanco especular (sin forzar arcoíris)
         spritesRef.current = {
           key,
           list: [
-            createLiquidSprite(hexToRgb(primary)),
-            createLiquidSprite(hexToRgb(secondary)),
-            createLiquidSprite(hexToRgb(accent)),
-            createLiquidSprite([235, 244, 255]),
+            createLiquidSprite(pRgb),
+            createLiquidSprite(sRgb),
+            createLiquidSprite(aRgb),
+            createLiquidSprite([255, 255, 255]),
           ],
         };
       }
@@ -263,24 +288,6 @@ export const Ambilight360Layer: React.FC = () => {
       ctx.clearRect(0, 0, w, h);
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-
-      if (reducedMotion) {
-        // Alternativa estática real para prefers-reduced-motion: velo perimetral cálido sin movimiento
-        for (const anchor of PULSE_ANCHORS) {
-          drawEllipticalSprite(
-            ctx,
-            sprites[anchor.slot],
-            anchor.x * w,
-            anchor.y * h,
-            anchor.rx * w * 0.78,
-            anchor.ry * h * 0.78,
-            0.22 * tierGain
-          );
-        }
-        ctx.restore();
-        running = false;
-        return;
-      }
 
       breathTime += dt * (0.7 + sig.energy * 1.15);
 
@@ -390,6 +397,23 @@ export const Ambilight360Layer: React.FC = () => {
         }
       }
 
+      // 3. Bisel exterior ultrafino en plata/blanco líquido (sin arcoíris)
+      const bevelAngle = breathTime * 0.24;
+      const bx0 = w * 0.5 + Math.cos(bevelAngle) * w * 0.65;
+      const by0 = h * 0.5 + Math.sin(bevelAngle) * h * 0.65;
+      const bx1 = w - bx0;
+      const by1 = h - by0;
+      const bevelGrad = ctx.createLinearGradient(bx0, by0, bx1, by1);
+      bevelGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      bevelGrad.addColorStop(0.32, 'rgba(218, 226, 240, 0.28)');
+      bevelGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.06)');
+      bevelGrad.addColorStop(0.82, 'rgba(225, 232, 244, 0.34)');
+      bevelGrad.addColorStop(1, 'rgba(255, 255, 255, 0.68)');
+      ctx.globalAlpha = Math.min(0.75, (0.28 + sig.energy * 0.38) * idleRestOpacity * tierGain);
+      ctx.strokeStyle = bevelGrad;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(0.65, 0.65, w - 1.3, h - 1.3);
+
       ctx.restore();
 
       // Pausa inteligente en reposo absoluto para 0 % consumo GPU en pausa
@@ -440,7 +464,7 @@ export const Ambilight360Layer: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       energySampler.reset();
     };
-  }, [shouldRender]);
+  }, [shouldRender, useStaticCssFallback]);
 
   if (!shouldRender) return null;
 
@@ -455,14 +479,18 @@ export const Ambilight360Layer: React.FC = () => {
       data-mode={edgeLightMode}
       className={`fixed inset-0 pointer-events-none select-none overflow-hidden ${zClass}`}
     >
-      <canvas
-        ref={canvasRef}
-        className="w-full h-full block"
-        style={{
-          mixBlendMode: 'screen',
-          transform: 'translateZ(0)',
-        }}
-      />
+      {useStaticCssFallback ? (
+        <div className="aura-prismatic-static-border fixed inset-0 pointer-events-none" />
+      ) : (
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block"
+          style={{
+            mixBlendMode: 'screen',
+            transform: 'translateZ(0)',
+          }}
+        />
+      )}
     </div>
   );
 };

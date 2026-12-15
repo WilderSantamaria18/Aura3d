@@ -116,6 +116,7 @@ function loadPrefs(): StreamingPrefs {
 }
 
 let current: StreamingPrefs = loadPrefs();
+let qualitySelectionRevision = 0;
 const listeners = new Set<() => void>();
 
 function save(next: StreamingPrefs) {
@@ -136,8 +137,13 @@ export const streamingPrefsService = {
   },
 
   setQualityMode(qualityMode: StreamingQualityMode): StreamingPrefs {
+    qualitySelectionRevision += 1;
     save({ ...current, qualityMode: normalizeQualityMode(qualityMode) });
     return { ...current };
+  },
+
+  getQualitySelectionRevision(): number {
+    return qualitySelectionRevision;
   },
 
   setOfflineOnly(offlineOnly: boolean): StreamingPrefs {

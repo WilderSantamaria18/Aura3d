@@ -62,25 +62,58 @@
       }
 
       body[data-preset='island'] .preset-view[data-view='island'],
+      body[data-preset='caustic'] .preset-view[data-view='island'],
       body[data-preset='compact'] .preset-view[data-view='compact'],
       body[data-preset='editorial'] .preset-view[data-view='editorial'],
       body[data-preset='minimal'] .preset-view[data-view='minimal'] {
         display: flex;
       }
 
-      /* ── Material Black Liquid (Obsidiana + Dispersión Cromática Líquido-Cromo) ── */
-      @property --prism-angle {
-        syntax: '<angle>';
-        inherits: false;
-        initial-value: 118deg;
+      /* Preset 5: Cáustica OLED (#000000 puro + arcos Fresnel ópticos localizados) */
+      body[data-preset='caustic'] .glass-shell {
+        background:
+          radial-gradient(95% 110% at 8% 50%, rgba(16, 18, 24, 0.85) 0%, #000000 62%),
+          #000000;
+        box-shadow:
+          0 18px 42px rgba(0, 0, 0, 0.94),
+          inset 0 1px 0 rgba(255, 255, 255, 0.16);
       }
 
-      @keyframes prism-orbit {
+      body[data-preset='caustic'] .glass-shell::after {
+        padding: 1.5px;
+        background: conic-gradient(
+          from var(--chrome-angle) at 50% 50%,
+          rgba(255, 255, 255, 0.04) 0deg,
+          rgba(255, 255, 255, 0.04) 44deg,
+          rgba(139, 92, 246, 0.86) 62deg,
+          rgba(34, 211, 238, 0.95) 76deg,
+          rgba(255, 255, 255, 0.98) 86deg,
+          rgba(251, 146, 60, 0.92) 96deg,
+          rgba(244, 63, 94, 0.72) 110deg,
+          rgba(255, 255, 255, 0.04) 128deg,
+          rgba(255, 255, 255, 0.04) 224deg,
+          rgba(56, 189, 248, 0.80) 242deg,
+          rgba(255, 255, 255, 0.92) 254deg,
+          rgba(251, 146, 60, 0.76) 266deg,
+          rgba(139, 92, 246, 0.54) 280deg,
+          rgba(255, 255, 255, 0.04) 296deg,
+          rgba(255, 255, 255, 0.04) 360deg
+        );
+      }
+
+      /* ── Material Black Liquid Chrome Animado (Obsidiana + Plata Fundida + Dispersión Óptica) ── */
+      @property --chrome-angle {
+        syntax: '<angle>';
+        inherits: false;
+        initial-value: 215deg;
+      }
+
+      @keyframes chrome-glide {
         from {
-          --prism-angle: 0deg;
+          --chrome-angle: 215deg;
         }
         to {
-          --prism-angle: 360deg;
+          --chrome-angle: 575deg;
         }
       }
 
@@ -101,16 +134,15 @@
         height: 100%;
         overflow: hidden;
         background:
-          radial-gradient(110% 110% at 6% 12%, rgba(0, 240, 255, 0.14) 0%, transparent 48%),
-          radial-gradient(100% 115% at 94% 92%, rgba(255, 42, 133, 0.12) 0%, transparent 52%),
-          linear-gradient(145deg, rgba(14, 15, 22, 0.92) 0%, rgba(4, 4, 7, 0.96) 100%);
-        border: 1px solid rgba(255, 255, 255, 0.11);
+          radial-gradient(120% 100% at 8% 0%, rgba(190, 220, 255, 0.14) 0%, transparent 48%),
+          radial-gradient(110% 110% at 94% 100%, rgba(235, 198, 226, 0.11) 0%, transparent 52%),
+          linear-gradient(148deg, rgba(22, 24, 32, 0.90) 0%, rgba(7, 8, 12, 0.95) 58%, rgba(14, 16, 22, 0.92) 100%);
+        border: none;
         box-shadow:
           0 16px 36px rgba(0, 0, 0, 0.78),
-          inset 0 1px 0 rgba(255, 255, 255, 0.24),
-          inset 0 -1px 0 rgba(0, 240, 255, 0.14);
-        backdrop-filter: blur(26px) saturate(1.65);
-        -webkit-backdrop-filter: blur(26px) saturate(1.65);
+          inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        backdrop-filter: blur(26px) saturate(1.45);
+        -webkit-backdrop-filter: blur(26px) saturate(1.45);
         animation: island-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
         transition:
           border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -126,32 +158,31 @@
         border-radius: inherit;
         background: linear-gradient(
           180deg,
-          rgba(255, 255, 255, 0.12) 0%,
-          rgba(255, 255, 255, 0.02) 32%,
-          transparent 58%
+          rgba(255, 255, 255, 0.14) 0%,
+          rgba(255, 255, 255, 0.02) 30%,
+          transparent 56%
         );
       }
 
-      /* Borde prismático iridiscente de película delgada (activo al reproducir) */
+      /* Borde de cromo líquido animado con dispersión óptica localizada en aristas curvas */
       .glass-shell::after {
         content: '';
         position: absolute;
         inset: 0;
         border-radius: inherit;
-        padding: 1.5px;
+        padding: 1px;
         pointer-events: none;
-        z-index: 4;
+        z-index: 2;
         background: conic-gradient(
-          from var(--prism-angle),
-          rgba(255, 255, 255, 0.94) 0deg,
-          rgba(0, 240, 255, 0.88) 40deg,
-          rgba(139, 92, 246, 0.84) 88deg,
-          rgba(255, 42, 133, 0.90) 138deg,
-          rgba(255, 122, 0, 0.82) 182deg,
-          rgba(255, 230, 0, 0.86) 224deg,
-          rgba(0, 229, 153, 0.86) 274deg,
-          rgba(8, 10, 16, 0.45) 318deg,
-          rgba(255, 255, 255, 0.94) 360deg
+          from var(--chrome-angle) at 50% 50%,
+          rgba(255, 255, 255, 0.88) 0deg,
+          rgba(218, 226, 240, 0.42) 42deg,
+          rgba(255, 255, 255, 0.10) 98deg,
+          rgba(255, 255, 255, 0.03) 156deg,
+          rgba(225, 232, 244, 0.56) 212deg,
+          rgba(255, 255, 255, 0.22) 252deg,
+          rgba(255, 255, 255, 0.06) 306deg,
+          rgba(255, 255, 255, 0.88) 360deg
         );
         -webkit-mask:
           linear-gradient(#fff 0 0) content-box,
@@ -161,8 +192,8 @@
           linear-gradient(#fff 0 0) content-box,
           linear-gradient(#fff 0 0);
         mask-composite: exclude;
-        opacity: 0.72;
-        animation: prism-orbit 9s linear infinite;
+        opacity: 0.78;
+        animation: chrome-glide 13s linear infinite;
         animation-play-state: paused;
         transition: opacity 260ms ease;
       }
@@ -174,10 +205,10 @@
 
       .glass-shell:hover {
         box-shadow:
-          0 18px 40px rgba(0, 0, 0, 0.86),
-          -10px 0 24px -12px rgba(0, 240, 255, 0.35),
-          10px 0 24px -12px rgba(255, 42, 133, 0.30),
-          inset 0 1px 0 rgba(255, 255, 255, 0.30);
+          0 18px 40px rgba(0, 0, 0, 0.88),
+          -10px -4px 24px -12px rgba(176, 216, 255, 0.30),
+          10px 4px 24px -12px rgba(242, 194, 224, 0.24),
+          inset 0 1px 0 rgba(255, 255, 255, 0.34);
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -191,7 +222,10 @@
         -webkit-app-region: drag;
       }
 
-      .no-drag {
+      .no-drag,
+      button,
+      [data-cmd],
+      [data-action] {
         -webkit-app-region: no-drag;
       }
 
@@ -294,17 +328,15 @@
         width: 34px;
         height: 34px;
         border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.88);
-        background: linear-gradient(180deg, #ffffff 0%, #e8ecf5 100%);
+        border: 1px solid rgba(255, 255, 255, 0.94);
+        background: linear-gradient(180deg, #ffffff 0%, #e4eaf4 100%);
         color: #05070c;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
         box-shadow:
-          0 6px 16px rgba(0, 0, 0, 0.56),
-          -3px 0 14px -2px rgba(0, 240, 255, 0.48),
-          3px 0 14px -2px rgba(255, 42, 133, 0.42),
+          0 6px 16px rgba(0, 0, 0, 0.65),
           inset 0 1px 0 rgba(255, 255, 255, 1);
         transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease;
       }
@@ -312,9 +344,8 @@
       .btn-play:hover {
         transform: scale(1.07);
         box-shadow:
-          0 8px 20px rgba(0, 0, 0, 0.65),
-          -4px 0 18px -1px rgba(0, 240, 255, 0.62),
-          4px 0 18px -1px rgba(255, 42, 133, 0.56),
+          0 8px 20px rgba(0, 0, 0, 0.75),
+          0 0 14px -2px rgba(255, 255, 255, 0.42),
           inset 0 1px 0 rgba(255, 255, 255, 1);
       }
 
@@ -375,16 +406,8 @@
         transform-origin: left center;
         transform: scaleX(var(--progress));
         border-radius: 999px;
-        background: linear-gradient(
-          90deg,
-          #00f0ff 0%,
-          #8b5cf6 28%,
-          #ff2a85 56%,
-          #ffe600 82%,
-          #00e599 94%,
-          #ffffff 100%
-        );
-        box-shadow: 0 0 8px rgba(0, 240, 255, 0.52);
+        background: linear-gradient(90deg, rgba(210, 220, 236, 0.86) 0%, #ffffff 100%);
+        box-shadow: 0 0 8px rgba(255, 255, 255, 0.48);
         transition: transform 240ms linear;
       }
 
@@ -470,11 +493,12 @@
          PRESET 2: COMPACT — Barra de Estudio horizontal
          ═══════════════════════════════════════════════════════════ */
       .compact-shell {
-        border-radius: 16px;
+        border-radius: 13px;
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 8px 10px 8px 8px;
+        padding: 7px 11px 9px 8px;
+        background: linear-gradient(180deg, rgba(18, 20, 26, 0.95) 0%, rgba(6, 7, 10, 0.98) 100%);
       }
 
       .compact-shell .art-frame {
@@ -646,6 +670,8 @@
         display: flex;
         align-items: center;
         gap: 10px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
       }
 
       .editorial-scrub-wrap {
@@ -677,21 +703,27 @@
         position: absolute;
         inset: -3px;
         border-radius: 24px;
-        background: radial-gradient(
-          circle at 50% 50%,
-          rgba(var(--cover-primary-rgb), 0.56) 0%,
-          rgba(var(--cover-secondary-rgb), 0.28) 54%,
-          transparent 74%
+        background: conic-gradient(
+          from var(--chrome-angle) at 50% 50%,
+          rgba(255, 255, 255, 0.55) 0deg,
+          rgba(168, 218, 255, 0.45) 60deg,
+          rgba(204, 184, 255, 0.38) 130deg,
+          rgba(246, 212, 162, 0.35) 210deg,
+          rgba(240, 184, 216, 0.38) 280deg,
+          rgba(255, 255, 255, 0.55) 360deg
         );
-        filter: blur(8px);
-        opacity: 0.48;
+        filter: blur(9px);
+        opacity: 0.42;
         pointer-events: none;
+        animation: chrome-glide 12s linear infinite;
+        animation-play-state: paused;
         transition: opacity 320ms ease, transform 320ms ease;
       }
 
       body.playing .minimal-halo {
-        opacity: 0.85;
-        transform: scale(1.04);
+        opacity: 0.78;
+        transform: scale(1.05);
+        animation-play-state: running;
       }
 
       .minimal-ring {
@@ -711,11 +743,12 @@
 
       .minimal-ring-fill {
         fill: none;
-        stroke: var(--cover-primary);
+        stroke: #d6e4f8;
         stroke-width: 2.4;
         stroke-linecap: round;
         stroke-dasharray: 214;
         stroke-dashoffset: 214;
+        filter: drop-shadow(0 0 4px rgba(168, 218, 255, 0.65));
         transition: stroke-dashoffset 260ms linear, stroke 320ms ease;
       }
 
@@ -1057,7 +1090,7 @@
 
         function renderState(state) {
           if (!state || typeof state !== 'object') return;
-          const preset = ['island', 'compact', 'editorial', 'minimal'].includes(state.preset)
+          const preset = ['island', 'compact', 'editorial', 'minimal', 'caustic'].includes(state.preset)
             ? state.preset
             : 'island';
           document.body.dataset.preset = preset;
