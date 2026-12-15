@@ -12,7 +12,6 @@ import { activeBlobUrl as activeBlobUrlRef } from './playbackBlob';
 import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
 import { sleepTimerService } from './sleepTimerService';
-import { playbackController } from './playback/playbackController';
 import { installDesktopRuntimeSync } from './desktopRuntimeSync';
 import { spotifyWebPlaybackService } from './spotifyWebPlaybackService';
 
@@ -50,6 +49,8 @@ export function ensureGlobalEngineSubscription() {
   }, 1000);
 
   audioEngine.onTimeUpdate((currentTime, duration) => {
+    // Aislamiento estricto: mientras Spotify está activo, <audio> local nunca pisa reloj ni barra
+    if (usePlayerStore.getState().activeMusicPlatform === 'spotify') return;
     feedPlaybackClock(currentTime, usePlayerStore.getState().isPlaying, true);
     usePlayerStore.setState({
       currentTime,
@@ -58,6 +59,8 @@ export function ensureGlobalEngineSubscription() {
   });
 
   audioEngine.onStateChange((isPlaying) => {
+    // Aislamiento estricto: releaseSources() al pasar a Spotify jamás debe voltear `isPlaying` de Spotify
+    if (usePlayerStore.getState().activeMusicPlatform === 'spotify') return;
     usePlayerStore.setState((state) => ({
       isPlaying,
       hasStarted: isPlaying ? true : state.hasStarted,
@@ -78,12 +81,8 @@ export function ensureGlobalEngineSubscription() {
     // 0. Sleep Timer "Al final de esta canción": detiene limpiamente sin crossfade ni salto
     if (sleepTimerService.consumeEndOfTrack()) return;
 
-    // 0.5. Si la pista que terminó es de Spotify reproduciéndose in-app, reportar al PlaybackController único
+    // 0.5. Aislamiento estricto: <audio> local nunca dispara avances de cola cuando Spotify está activo
     if (state.activeMusicPlatform === 'spotify') {
-      playbackController.reportEvent('youtube-stream', {
-        type: 'ended',
-        trackId: state.currentTrack?.id,
-      });
       return;
     }
 

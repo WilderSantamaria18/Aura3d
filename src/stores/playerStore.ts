@@ -934,14 +934,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
 
-  switchMusicPlatform: (platform) => {
+  switchMusicPlatform: (platform, options) => {
     const state = get();
     if (state.activeMusicPlatform === platform) return;
 
     // Invalidar cualquier carga en vuelo y detener por completo todos los motores salientes
     const nextGen = state.playbackGen + 1;
     set({ playbackGen: nextGen });
-    get().stopAllExcept(null);
+    const keepBackend = options?.keepBackend ?? null;
+    get().stopAllExcept(keepBackend);
 
     const outgoing = state.activeMusicPlatform;
     const outgoingSnap = buildSessionSnapshot(

@@ -126,7 +126,10 @@ export interface PlayerState {
   activeSource: ActivePlaybackSource;
   youtubeSession: PlatformSession;
   spotifySession: PlatformSession;
-  switchMusicPlatform: (platform: MusicPlatform) => void;
+  switchMusicPlatform: (
+    platform: MusicPlatform,
+    options?: { keepBackend?: 'youtube-iframe' | 'youtube-stream' | 'spotify-sdk' | 'local' | null }
+  ) => void;
   setPlatformSessionQueue: (platform: MusicPlatform, tracks: Track[], queueIndex?: number) => void;
   currentTrack: Track | null;
   queue: Track[];

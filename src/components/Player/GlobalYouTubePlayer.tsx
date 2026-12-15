@@ -1388,9 +1388,22 @@ export const GlobalYouTubeController: React.FC = () => {
   /* ── 2. Crear/actualizar el reproductor al cambiar el video ─── */
   useEffect(() => {
     if (!isYT || !videoId) {
+      if (portalResumeTimer) {
+        clearTimeout(portalResumeTimer);
+        portalResumeTimer = null;
+      }
+      if (qualityFlushTimer) {
+        clearTimeout(qualityFlushTimer);
+        qualityFlushTimer = null;
+      }
+      if (ytFadeInTimer) {
+        clearInterval(ytFadeInTimer);
+        ytFadeInTimer = null;
+      }
       if (ytPlayer && ytPlayerReady) {
         try {
-          ytPlayer.pauseVideo();
+          ytPlayer.pauseVideo?.();
+          ytPlayer.stopVideo?.();
         } catch {
           /* ignorar */
         }
@@ -1398,6 +1411,15 @@ export const GlobalYouTubeController: React.FC = () => {
       hidePortal();
       audioEngine.setIframeMode(false);
       return;
+    }
+    if (ytPlayer && ytPlayerReady) {
+      try {
+        ytPlayer.unMute?.();
+        const stVol = usePlayerStore.getState();
+        ytPlayer.setVolume?.(stVol.isMuted ? 0 : Math.round(stVol.volume * 100));
+      } catch {
+        /* ignorar */
+      }
     }
     errorRetries = {};
     bandwidthWatchService.loading(videoId);
@@ -1640,15 +1662,35 @@ export const GlobalYouTubeController: React.FC = () => {
         /* ignorar */
       }
     };
-    // Detención dura de exclusividad: corta el vídeo y limpia estado para que jamás
-    // se reanude sobre una pista de Spotify o audio local (evita superposición de audio).
+    // Detención dura de exclusividad: corta el vídeo, cancela timers/sesiones en vuelo y silencia
+    // el iframe para que jamás se reanude o superponga sobre una pista de Spotify o audio local.
     const handleStopEvent = () => {
       latest.videoId = undefined;
       latest.isPlaying = false;
       ytCurrentVideoId = "";
+      pauseRecoveryAttempts = 99;
       youtubeSeekGuard.reset();
+      if (portalResumeTimer) {
+        clearTimeout(portalResumeTimer);
+        portalResumeTimer = null;
+      }
+      if (qualityFlushTimer) {
+        clearTimeout(qualityFlushTimer);
+        qualityFlushTimer = null;
+      }
+      if (ytFadeInTimer) {
+        clearInterval(ytFadeInTimer);
+        ytFadeInTimer = null;
+      }
+      try {
+        getActiveYouTubeSession()?.cancel();
+      } catch {
+        /* ignorar */
+      }
       if (ytPlayer && ytPlayerReady) {
         try {
+          ytPlayer.mute?.();
+          ytPlayer.setVolume?.(0);
           ytPlayer.pauseVideo?.();
           ytPlayer.stopVideo?.();
         } catch {

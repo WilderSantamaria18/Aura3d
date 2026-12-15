@@ -79,7 +79,33 @@ let lastSdkTrackId: string | null = null;
 let lastSdkPaused = true;
 let lastStoreTimeSyncAt = 0;
 let lastFailureReason: string | null = null;
+let hasSilencedCompetingForSdk = false;
 const listeners = new Set<() => void>();
+
+type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlayer | null };
+
+function disconnectExistingSdkPlayers(): void {
+  stopStatePoll();
+  hasSilencedCompetingForSdk = false;
+  const globalPlayer =
+    typeof window !== 'undefined'
+      ? (window as WindowWithSdkSingleton).__auraSpotifySdkPlayer ?? null
+      : null;
+  const targets = new Set<SpotifySdkPlayer>();
+  if (playerInstance) targets.add(playerInstance);
+  if (globalPlayer) targets.add(globalPlayer);
+  for (const inst of targets) {
+    try {
+      inst.disconnect();
+    } catch {
+      /* ignorar */
+    }
+  }
+  playerInstance = null;
+  if (typeof window !== 'undefined') {
+    (window as WindowWithSdkSingleton).__auraSpotifySdkPlayer = null;
+  }
+}
 
 function notify() {
   listeners.forEach((fn) => fn());
@@ -119,6 +145,7 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   if (!s) {
     if (!fromEvent) return;
     stopStatePoll();
+    hasSilencedCompetingForSdk = false;
     positionClock.sync(positionClock.now(), false);
     if (store.activeMusicPlatform === 'spotify') {
       console.info(
@@ -137,15 +164,17 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   }
 
   // Si el usuario eligió "Aura Studio" desde su teléfono/Spotify Connect y empezó a reproducir,
-  // cambiar automáticamente al entorno Spotify y silenciar YouTube para que funcione en sincronía real.
+  // cambiar automáticamente al entorno Spotify conservando el backend `spotify-sdk` (sin pausarse a sí mismo).
   if (store.activeMusicPlatform !== 'spotify') {
     if (s.paused) return;
-    store.switchMusicPlatform('spotify');
-  }
-
-  // Asegurar que no suene YouTube ni audio local mientras el SDK de Spotify está activo
-  if (!s.paused) {
+    hasSilencedCompetingForSdk = true;
+    store.switchMusicPlatform('spotify', { keepBackend: 'spotify-sdk' });
+  } else if (!s.paused && !hasSilencedCompetingForSdk) {
+    // Silenciar YouTube y audio local UNA SOLA VEZ al iniciar reproducción SDK (nunca cada 250 ms)
+    hasSilencedCompetingForSdk = true;
     store.stopAllExcept('spotify-sdk');
+  } else if (s.paused) {
+    hasSilencedCompetingForSdk = false;
   }
 
   const sdkTrack = s.track_window?.current_track ?? null;
@@ -362,15 +391,7 @@ export const spotifyWebPlaybackService = {
           return null;
         }
 
-        if (playerInstance) {
-          stopStatePoll();
-          try {
-            playerInstance.disconnect();
-          } catch {
-            /* ignorar */
-          }
-          playerInstance = null;
-        }
+        disconnectExistingSdkPlayers();
 
         const storeVol = usePlayerStore.getState();
         const initialVol = storeVol.isMuted ? 0 : Math.max(0, Math.min(1, storeVol.volume ?? 0.85));
@@ -460,6 +481,9 @@ export const spotifyWebPlaybackService = {
         });
 
         playerInstance = player;
+        if (typeof window !== 'undefined') {
+          (window as WindowWithSdkSingleton).__auraSpotifySdkPlayer = player;
+        }
         const ok = await player.connect();
         if (!ok) {
           recordFailureReason('No se pudo conectar el reproductor Web Playback SDK');
@@ -528,15 +552,7 @@ export const spotifyWebPlaybackService = {
   },
 
   disconnect(): void {
-    stopStatePoll();
-    if (playerInstance) {
-      try {
-        playerInstance.disconnect();
-      } catch {
-        /* ignorar */
-      }
-      playerInstance = null;
-    }
+    disconnectExistingSdkPlayers();
     deviceId = null;
     lastSdkTrackId = null;
     notify();

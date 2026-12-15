@@ -136,4 +136,53 @@ describe('Spotify Web Playback SDK ("Aura Studio") y handoff a otro dispositivo'
       Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
     }
   });
+
+  it('switchMusicPlatform("spotify", { keepBackend: "spotify-sdk" }) corta YouTube sin auto-pausar Spotify y el sondeo 250ms no dispara stopAllExcept repetido', () => {
+    usePlayerStore.setState({
+      activeMusicPlatform: 'youtube',
+      activeSource: 'youtube',
+      isPlaying: true,
+    });
+
+    const events: string[] = [];
+    const fakeWindow = {
+      dispatchEvent: (ev: Event) => {
+        events.push(ev.type);
+        return true;
+      },
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true });
+    try {
+      const playingSnap = {
+        paused: false,
+        loading: false,
+        position: 5000,
+        duration: 180000,
+        track_window: {
+          current_track: {
+            id: 'trk1',
+            uri: 'spotify:track:trk1',
+            name: 'Cancion 1',
+            duration_ms: 180000,
+            artists: [{ name: 'Artista' }],
+            album: { name: 'Album', images: [] },
+          },
+        },
+      };
+
+      // Primer evento de reproducción desde Spotify SDK estando en YouTube: cambia a Spotify y silencia YouTube sin enviar aura:spotify-stop
+      handleSdkStateSnapshot(playingSnap, true);
+      expect(usePlayerStore.getState().activeMusicPlatform).toBe('spotify');
+      expect(events.filter((e) => e === 'aura:youtube-stop').length).toBe(1);
+      expect(events).not.toContain('aura:spotify-stop');
+
+      // Sondeos sucesivos de 250ms no deben repetir aura:youtube-stop ni disparar releaseSources 4 veces por segundo
+      handleSdkStateSnapshot({ ...playingSnap, position: 5250 }, false);
+      handleSdkStateSnapshot({ ...playingSnap, position: 5500 }, false);
+      expect(events.filter((e) => e === 'aura:youtube-stop').length).toBe(1);
+    } finally {
+      Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+    }
+  });
 });

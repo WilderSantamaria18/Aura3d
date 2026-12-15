@@ -164,11 +164,15 @@ export const useMediaSession = () => {
     window.addEventListener('aura:desktop-media-command', handleDesktopMediaCommand);
 
     const apply = () => {
-      const { currentTrack, isPlaying, currentTime, duration } = usePlayerStore.getState();
+      const { currentTrack, isPlaying, currentTime, duration, activePlaybackBackend } =
+        usePlayerStore.getState();
 
-      // Mantener activo el carrier sub-audible de nivel superior siempre que haya reproducción activa
-      // (Web Audio API, YouTube IFrame o Spotify) para que Windows SMTC muestre "Aura3D Studio".
-      const needsSmtcBridge = Boolean(isPlaying && currentTrack);
+      // Mantener activo el carrier sub-audible SOLO cuando no hay audio HTML5/SDK nativo directo
+      // (p. ej. YouTube IFrame o Spotify Connect en teléfono) para que Windows SMTC muestre la canción
+      // sin reproducir un segundo <audio> innecesario sobre el Web Playback SDK de Spotify.
+      const needsSmtcBridge = Boolean(
+        isPlaying && currentTrack && activePlaybackBackend !== 'spotify-sdk'
+      );
       syncSmtcKeepAlive(needsSmtcBridge);
 
       const key = mediaSessionKey(currentTrack);
