@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useMemo, useEffect } from 'react';
+import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -8,6 +8,7 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
 import { waveformService } from '../../services/waveformService';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -57,6 +58,17 @@ export const ProgressBar: React.FC = React.memo(() => {
   }, [effectiveDuration]);
 
   const activeColor = isLucid ? lucidPrimary || lucidThemePrimary || palette.primary : palette.primary || '#ffffff';
+  const [rainbowWave, setRainbowWave] = useState(
+    () => glassAppearanceService.get().rainbowEdge && !glassAppearanceService.get().liteMode
+  );
+  useEffect(
+    () =>
+      glassAppearanceService.subscribe(() => {
+        const g = glassAppearanceService.get();
+        setRainbowWave(Boolean(g.rainbowEdge && !g.liteMode));
+      }),
+    []
+  );
 
   const waveformData = useMemo(() => {
     const trackKey = currentTrack ? `${currentTrack.id || currentTrack.title}_${currentTrack.artist}` : 'auralis_studio_default';
@@ -85,15 +97,15 @@ export const ProgressBar: React.FC = React.memo(() => {
     const gap = Math.max(1, Math.round(w / n) * 0.28);
     const bw = Math.max(1.2, (w - gap * (n - 1)) / n);
 
-    const paint = (canvas: HTMLCanvasElement, color: string, glow: boolean) => {
+    const paint = (canvas: HTMLCanvasElement, color: string | CanvasGradient, glow: boolean) => {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = color;
       if (glow) {
-        ctx.shadowColor = activeColor;
-        ctx.shadowBlur = 6;
+        ctx.shadowColor = rainbowWave ? 'rgba(0, 240, 255, 0.72)' : activeColor;
+        ctx.shadowBlur = rainbowWave ? 8 : 6;
       }
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
@@ -105,9 +117,25 @@ export const ProgressBar: React.FC = React.memo(() => {
       }
       ctx.fill();
     };
-    paint(base, 'rgba(255,255,255,0.30)', false);
-    paint(played, activeColor, true);
-  }, [waveformData, activeColor]);
+    paint(base, 'rgba(255,255,255,0.28)', false);
+    if (rainbowWave) {
+      const playedCtx = played.getContext('2d');
+      const prismGrad = playedCtx?.createLinearGradient(0, 0, w, 0);
+      if (prismGrad) {
+        prismGrad.addColorStop(0, '#00f0ff');
+        prismGrad.addColorStop(0.28, '#8b5cf6');
+        prismGrad.addColorStop(0.54, '#ff2a85');
+        prismGrad.addColorStop(0.78, '#ffe600');
+        prismGrad.addColorStop(0.92, '#00e599');
+        prismGrad.addColorStop(1, '#ffffff');
+        paint(played, prismGrad, true);
+      } else {
+        paint(played, activeColor, true);
+      }
+    } else {
+      paint(played, activeColor, true);
+    }
+  }, [waveformData, activeColor, rainbowWave]);
 
   useEffect(() => {
     drawWave();

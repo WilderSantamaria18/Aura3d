@@ -72,7 +72,7 @@ export const FloatingLyricsStrip: React.FC = () => {
     <div
       aria-live="polite"
       className={`fixed left-0 right-0 z-30 pointer-events-none select-none flex justify-center px-4 sm:px-6 text-center transition-[bottom] duration-300 ease-out ${
-        isCompactDock ? 'bottom-20 sm:bottom-24' : 'bottom-[154px] sm:bottom-[168px]'
+        isCompactDock ? 'bottom-20 sm:bottom-24' : 'bottom-[168px] md:bottom-[158px]'
       }`}
     >
       <div className="max-w-[min(90vw,680px)] w-full flex flex-col items-center">

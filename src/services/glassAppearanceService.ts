@@ -16,7 +16,7 @@ export const GLASS_PROFILE_PRESETS: Record<
   Pick<GlassAppearanceSettings, 'blurPx' | 'tintOpacity' | 'frostLevel' | 'liteMode' | 'rainbowEdge'>
 > = {
   performance: { blurPx: 10, tintOpacity: 0.24, frostLevel: 1.05, liteMode: true, rainbowEdge: false },
-  balanced: { blurPx: 32, tintOpacity: 0.16, frostLevel: 1.55, liteMode: false, rainbowEdge: false },
+  balanced: { blurPx: 32, tintOpacity: 0.16, frostLevel: 1.55, liteMode: false, rainbowEdge: true },
   quality: { blurPx: 40, tintOpacity: 0.18, frostLevel: 1.85, liteMode: false, rainbowEdge: true },
 };
 
@@ -30,7 +30,7 @@ export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
   liteMode: false,
   oledBlack: false,
   canvasBackdrop: false,
-  rainbowEdge: false,
+  rainbowEdge: true,
 };
 
 function loadSettings(): GlassAppearanceSettings {
@@ -62,7 +62,7 @@ function loadSettings(): GlassAppearanceSettings {
       rainbowEdge:
         typeof parsed.rainbowEdge === 'boolean'
           ? parsed.rainbowEdge
-          : inferredProfile === 'quality',
+          : inferredProfile !== 'performance',
     };
   } catch {
     return { ...DEFAULT_GLASS_APPEARANCE };

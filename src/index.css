@@ -3126,11 +3126,11 @@ input.studio-range::-moz-range-thumb {
   );
 }
 
-/* ── Refracción Arcoíris Iridiscente (Perfil Calidad / Toggle Arcoíris en Estilos) ── */
+/* ── Refracción Arcoíris Líquido-Cromo (Dispersión Cromática sobre Obsidiana OLED) ── */
 @property --aura-prism-angle {
   syntax: '<angle>';
   inherits: false;
-  initial-value: 120deg;
+  initial-value: 118deg;
 }
 
 @keyframes aura-prism-orbit {
@@ -3150,6 +3150,20 @@ input.studio-range::-moz-range-thumb {
   position: relative;
 }
 
+/* Base oscura Glassmorphism sobre negro OLED para máximo contraste con la dispersión cromática */
+:root[data-glass-rainbow="1"] .aura-dock-capsule,
+:root[data-glass-rainbow="1"] .ios-glass-sheet,
+:root[data-glass-rainbow="1"] .liquify-card {
+  background: linear-gradient(
+    135deg,
+    rgba(18, 20, 28, 0.80) 0%,
+    rgba(8, 8, 12, 0.84) 55%,
+    rgba(14, 14, 20, 0.78) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+/* Dispersión cromática tipo película delgada (blanco especular, cian eléctrico, violeta, magenta, amarillo ácido, esmeralda) */
 :root[data-glass-rainbow="1"] .aura-dock-capsule::after,
 :root[data-glass-rainbow="1"] .aura-transport-cluster::after,
 :root[data-glass-rainbow="1"] .liquify-card::after,
@@ -3158,17 +3172,20 @@ input.studio-range::-moz-range-thumb {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.25px;
+  padding: 1.4px;
   pointer-events: none;
   z-index: 2;
   background: conic-gradient(
     from var(--aura-prism-angle),
-    rgba(125, 211, 252, 0.52) 0deg,
-    rgba(167, 139, 250, 0.50) 72deg,
-    rgba(244, 114, 182, 0.48) 144deg,
-    rgba(251, 191, 36, 0.44) 216deg,
-    rgba(52, 211, 153, 0.48) 288deg,
-    rgba(125, 211, 252, 0.52) 360deg
+    rgba(255, 255, 255, 0.92) 0deg,
+    rgba(0, 240, 255, 0.88) 38deg,
+    rgba(139, 92, 246, 0.82) 86deg,
+    rgba(255, 42, 133, 0.88) 136deg,
+    rgba(255, 122, 0, 0.82) 182deg,
+    rgba(255, 230, 0, 0.86) 222deg,
+    rgba(0, 229, 153, 0.84) 272deg,
+    rgba(10, 12, 18, 0.45) 316deg,
+    rgba(255, 255, 255, 0.92) 360deg
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -3178,23 +3195,61 @@ input.studio-range::-moz-range-thumb {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  animation: aura-prism-orbit 11s linear infinite;
+  animation: aura-prism-orbit 10s linear infinite;
+}
+
+:root[data-glass-rainbow="1"] .aura-dock-capsule {
+  box-shadow:
+    0 24px 58px -14px rgba(0, 0, 0, 0.92),
+    -18px 0 36px -18px rgba(0, 240, 255, 0.32),
+    18px 0 36px -18px rgba(255, 42, 133, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
 }
 
 :root[data-glass-rainbow="1"] .aura-dock-capsule::after {
-  padding: 1.5px;
-  opacity: 0.92;
+  padding: 1.75px;
+  opacity: 0.96;
+}
+
+:root[data-glass-rainbow="1"] .aura-transport-cluster {
+  background: rgba(8, 8, 12, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 28px -10px rgba(0, 0, 0, 0.85),
+    0 0 22px -10px rgba(0, 240, 255, 0.34);
 }
 
 :root[data-glass-rainbow="1"] .aura-transport-cluster::after {
-  padding: 1.25px;
-  opacity: 0.85;
-  animation-duration: 8s;
+  padding: 1.4px;
+  opacity: 0.92;
+  animation-duration: 7.5s;
+}
+
+/* Halo prismático en el botón Play/Pause activo y la insignia de calidad Hi-Res */
+:root[data-glass-rainbow="1"] .dock-play {
+  box-shadow:
+    0 8px 24px -4px rgba(0, 0, 0, 0.75),
+    -4px 0 18px -2px rgba(0, 240, 255, 0.55),
+    4px 0 18px -2px rgba(255, 42, 133, 0.50),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98) !important;
+}
+
+:root[data-glass-rainbow="1"] .aura-quality-badge {
+  border-color: rgba(0, 240, 255, 0.45) !important;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 240, 255, 0.16) 0%,
+    rgba(139, 92, 246, 0.18) 50%,
+    rgba(255, 42, 133, 0.16) 100%
+  ) !important;
+  color: #ffffff !important;
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.45);
 }
 
 :root[data-glass-rainbow="1"] .liquify-card::after,
 :root[data-glass-rainbow="1"] .ios-glass-sheet::after {
-  opacity: 0.58;
+  padding: 1.2px;
+  opacity: 0.68;
   animation-duration: 14s;
 }
 

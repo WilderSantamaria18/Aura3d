@@ -63,7 +63,7 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
             transition={IOS_SPRING.island}
             onMouseEnter={() => setIsDockHovered(true)}
             onMouseLeave={() => setIsDockHovered(false)}
-            className="aura-dock aura-dock-capsule w-[min(94vw,672px)] max-w-full px-3 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1 pointer-events-auto ios-glass-chrome liquify-refract rounded-[24px] group/capsule select-none relative overflow-visible"
+            className="aura-dock aura-dock-capsule w-[min(96vw,740px)] max-w-full px-2.5 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1 pointer-events-auto ios-glass-chrome liquify-refract rounded-[24px] group/capsule select-none relative overflow-visible"
             style={{
               borderTopColor: 'rgba(255, 255, 255, 0.28)',
               borderRightColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',

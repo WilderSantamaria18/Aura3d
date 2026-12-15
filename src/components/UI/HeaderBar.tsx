@@ -394,7 +394,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               <div
                 role="menu"
                 aria-label="Seleccionar visualizador"
-                className="fixed inset-x-3 top-16 max-w-[320px] max-h-[calc(100dvh-190px)] overflow-y-auto liquid-glass-scrollbar mx-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
+                className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-[min(calc(100vw-24px),320px)] max-h-[min(74dvh,calc(100dvh-196px))] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
               >
                 <div className="px-1 pb-2 border-b border-white/[0.08]">
                   <div className="font-aesthetic text-[15px] text-white leading-tight">Visualizadores</div>
@@ -538,7 +538,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               <div
                 role="menu"
                 aria-label="Fuentes y sesiones"
-                className="fixed inset-x-3 top-16 max-w-[330px] max-h-[calc(100dvh-196px)] overflow-y-auto liquid-glass-scrollbar ml-auto sm:mx-0 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80 ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
+                className="absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),340px)] max-h-[min(74dvh,calc(100dvh-196px))] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[24px] p-3.5 z-50 flex flex-col gap-2 text-white"
               >
                 <div className="px-1 pb-2 border-b border-white/[0.08] flex items-center justify-between gap-2">
                   <div className="min-w-0">

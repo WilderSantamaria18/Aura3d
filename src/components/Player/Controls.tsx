@@ -280,7 +280,7 @@ export const Controls: React.FC = React.memo(() => {
   const playGlow = isLucid ? lucidPrimary : autoMode ? autoPrimary : palette.primary || '#ffffff';
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 w-full select-none">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.15fr)_auto_minmax(0,0.85fr)] items-center gap-x-3 gap-y-1.5 w-full select-none">
       {/* Pista actual */}
       <div className="flex items-center gap-2.5 min-w-0">
         <SwipeableCover
@@ -365,7 +365,7 @@ export const Controls: React.FC = React.memo(() => {
                   spotifyConnectMode === 'sdk' &&
                   currentTrack?.sourceType === 'spotify' && (
                     <span
-                      className="shrink-0 inline-flex items-center px-2 py-[1px] rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-emerald-100/90"
+                      className="shrink-0 hidden sm:inline-flex items-center px-2 py-[1px] rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] text-[9px] font-mono font-semibold tracking-wide text-emerald-100/90"
                       title="Escuchando nativamente en Aura Studio (Spotify Connect sincronizado con tu celular)"
                     >
                       Aura Studio · Connect
@@ -373,7 +373,7 @@ export const Controls: React.FC = React.memo(() => {
                   )}
                 {qualityBadge && (
                   <span
-                    className="shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.12] bg-white/[0.06] text-[8.5px] font-mono font-bold tracking-wider text-white/75"
+                    className="aura-quality-badge shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.14] bg-white/[0.07] text-[8.5px] font-mono font-bold tracking-wider text-white/80"
                     title="Calidad de audio activa"
                   >
                     {qualityBadge}
@@ -417,8 +417,8 @@ export const Controls: React.FC = React.memo(() => {
           </div>
         )}
 
-        {/* Móvil: volumen y buscador (Cover Flow vive en la barra de visualizadores) */}
-        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+        {/* Móvil / Tablet compacta (< md): volumen y buscador */}
+        <div className="flex md:hidden items-center gap-1.5 shrink-0">
           <VolumeControl />
           <button
             type="button"
@@ -578,7 +578,7 @@ export const Controls: React.FC = React.memo(() => {
       </div>
 
       {/* Acciones derecha — cápsula simétrica iOS Liquid Glass */}
-      <div className="hidden sm:flex justify-end items-center min-w-0">
+      <div className="hidden md:flex justify-end items-center min-w-0">
         <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.055] border border-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_-10px_rgba(0,0,0,0.65)]">
           <VolumeControl compact />
           {currentTrack && (
