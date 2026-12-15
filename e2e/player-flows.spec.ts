@@ -49,7 +49,7 @@ test.describe('Aura3D Critical User Flows', () => {
     await expect(controlDialog).toBeVisible({ timeout: 5000 });
 
     // Cambiar a pestaña «Salida y Sueño» y probar el selector de calidad de video YouTube
-    const outputTab = controlDialog.getByRole('button', { name: /salida y sueño/i });
+    const outputTab = controlDialog.getByRole('tab', { name: /salida y sueño/i });
     await expect(outputTab).toBeVisible();
     await outputTab.click();
 

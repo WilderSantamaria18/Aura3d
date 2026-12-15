@@ -352,7 +352,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 w-auto sm:w-[420px] max-h-[84dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
+      className="absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),420px)] max-h-[82dvh] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
     >
           {/* Cabecera */}
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">

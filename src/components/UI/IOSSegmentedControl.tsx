@@ -62,12 +62,12 @@ export function IOSSegmentedControl<T extends string>({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(opt.id)}
-            className={`relative flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${
+            className={`relative flex items-center justify-center overflow-hidden cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50 ${
               useEqualGrid ? 'w-full min-w-0' : 'shrink-0'
             } ${
               isStacked
                 ? 'flex-col gap-1 py-2 px-1.5 rounded-[14px] min-h-[46px]'
-                : `gap-1.5 h-8 sm:h-9 ${useEqualGrid ? 'px-2.5' : 'px-3.5'} rounded-full whitespace-nowrap`
+                : `gap-1.5 h-8 sm:h-9 ${useEqualGrid ? 'px-1.5 sm:px-2.5' : 'px-3.5'} rounded-full whitespace-nowrap`
             } ${isActive ? 'text-[#05080f] font-semibold' : 'text-white/68 hover:text-white font-medium'}`}
           >
             {isActive && (
