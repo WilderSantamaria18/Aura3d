@@ -70,10 +70,22 @@ mac:
   icon: public/icon-512.png
 
 linux:
-  category: Audio
+  category: Audio;AudioVideo;Music
+  maintainer: Wilder Santamaria <wilder@auralis.studio>
+  desktop:
+    entry:
+      Name: Aura3D Studio
+      Comment: Reproductor de música 3D con Spotify Connect, YouTube y letras sincronizadas
+      StartupWMClass: aura3d-studio
   target:
-    - AppImage
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
   icon: public/icon-512.png
+  artifactName: Aura3D-Studio-${version}-${os}-${arch}.${ext}
 
 protocols:
   - name: Aura3D Studio Link

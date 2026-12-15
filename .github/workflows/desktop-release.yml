@@ -10,7 +10,25 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure GitHub Release exists for tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" == v* ]]; then
+            if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release create "$TAG" \
+                --repo "${{ github.repository }}" \
+                --title "Aura3D Studio $TAG" \
+                --notes "Aura3D Studio $TAG para Windows (NSIS/ZIP x64) y Linux (AppImage + deb x64) con Castlabs Widevine CDM y Spotify Connect nativo."
+            fi
+          fi
+
   build-windows:
+    needs: prepare-release
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -29,7 +47,8 @@ jobs:
         run: |
           npm install --save electron-updater
           npm install --save-dev "https://github.com/castlabs/electron-releases#v45.5.0+wvcus" electron-builder
-          node -e "const fs=require('fs'); console.log('electron:', require('./node_modules/electron/package.json').version, 'dist:', fs.existsSync('./node_modules/electron/dist'), 'updater:', require('./node_modules/electron-updater/package.json').version)"
+          node ./node_modules/electron/install.js
+          node -e "const fs=require('fs'); const ok=fs.existsSync('./node_modules/electron/dist/electron.exe'); console.log('electron:', require('./node_modules/electron/package.json').version, 'exe:', ok, 'updater:', require('./node_modules/electron-updater/package.json').version); if(!ok) process.exit(1);"
 
       - name: Run unit tests
         run: npx vitest run
@@ -41,3 +60,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --x64 -c.electronDist=node_modules/electron/dist --publish always
+
+  build-linux:
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Electron (Castlabs ECS + Widevine CDM) & packaging tools
+        run: |
+          npm install --save electron-updater
+          npm install --save-dev "https://github.com/castlabs/electron-releases#v45.5.0+wvcus" electron-builder
+          node ./node_modules/electron/install.js
+          node -e "const fs=require('fs'); const ok=fs.existsSync('./node_modules/electron/dist/electron'); console.log('electron:', require('./node_modules/electron/package.json').version, 'bin:', ok, 'updater:', require('./node_modules/electron-updater/package.json').version); if(!ok) process.exit(1);"
+
+      - name: Run unit tests
+        run: npx vitest run
+
+      - name: Build frontend bundle
+        run: npm run build
+
+      - name: Package Linux AppImage + deb (x64) & publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --linux AppImage deb --x64 -c.electronDist=node_modules/electron/dist --publish always

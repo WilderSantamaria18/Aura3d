@@ -606,20 +606,26 @@ function refreshTrayMenu() {
 }
 
 function createTray() {
-  const iconCandidates = [
-    path.join(app.getAppPath(), 'public', 'icon-192.png'),
-    path.join(app.getAppPath(), 'dist', 'icon-192.png'),
-  ];
-  const iconPath = iconCandidates.find((p) => fs.existsSync(p));
-  const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
-  tray = new Tray(icon.isEmpty() ? icon : icon.resize({ width: 16, height: 16 }));
-  tray.on('double-click', () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
-  refreshTrayMenu();
+  try {
+    const iconCandidates = [
+      path.join(app.getAppPath(), 'public', 'icon-192.png'),
+      path.join(app.getAppPath(), 'dist', 'icon-192.png'),
+    ];
+    const iconPath = iconCandidates.find((p) => fs.existsSync(p));
+    const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+    tray = new Tray(icon.isEmpty() ? icon : icon.resize({ width: 16, height: 16 }));
+    tray.on('double-click', () => {
+      if (mainWindow) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+    refreshTrayMenu();
+  } catch (err) {
+    // En entornos Linux sin bandeja/AppIndicator, continuar normalmente sin bloquear el arranque
+    logDesktopError('tray-init', err);
+    tray = null;
+  }
 }
 
 let lastUpdaterEvent = null;
@@ -669,16 +675,21 @@ async function checkGithubReleaseFallback(channel = 'stable') {
       }
     }
     if (latest && newer) {
-      const exeAsset = Array.isArray(data?.assets)
-        ? data.assets.find((x) => /\.exe$/i.test(x?.name || ''))
-        : null;
+      const assets = Array.isArray(data?.assets) ? data.assets : [];
+      const platformAsset =
+        process.platform === 'linux'
+          ? assets.find((x) => /\.AppImage$/i.test(x?.name || '')) ||
+            assets.find((x) => /\.deb$/i.test(x?.name || ''))
+          : process.platform === 'darwin'
+            ? assets.find((x) => /\.dmg$/i.test(x?.name || ''))
+            : assets.find((x) => /\.exe$/i.test(x?.name || ''));
       emitUpdaterEvent({
         type: 'available',
         version: latest,
         notes: String(data?.body || '').trim(),
-        sizeBytes: Number(exeAsset?.size || 0),
+        sizeBytes: Number(platformAsset?.size || 0),
         downloadUrl:
-          exeAsset?.browser_download_url ||
+          platformAsset?.browser_download_url ||
           data?.html_url ||
           `https://github.com/WilderSantamaria18/Aura3d/releases/tag/v${latest}`,
       });
