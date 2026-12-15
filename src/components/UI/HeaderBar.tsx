@@ -756,7 +756,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               onClick={() => handleToggleMenu('control_center')}
               aria-haspopup="dialog"
               aria-expanded={activeMenu === 'control_center'}
-              aria-label="Estilos y personalización"
+              aria-label="Estilo y ajustes del estudio"
               title="Estilos Liquid Glass, presets de escena, fondo, Edge Light y ajustes"
               className={navPillClass(activeMenu === 'control_center' || isVisualizerSettingsOpen, 'sm')}
             >
