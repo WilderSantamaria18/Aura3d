@@ -278,21 +278,19 @@ export const MiniPlayer: React.FC = () => {
     }
   };
 
-  const handleSelectSpotifyTrack = async (track: Track, idx: number) => {
+  const handleSelectSpotifyTrack = async (track: Track, _idx: number) => {
     const uri = track.spotifyUri || track.id;
     if (!uri) return;
     pushRecentSearch(searchQuery || track.title);
     setLoadingTrackId(track.id);
     try {
-      // Exclusión mutua inmediata antes de iniciar nueva pista desde el buscador
+      // Exclusión mutua inmediata antes de iniciar nueva pista desde el buscador.
+      // Enviamos SOLO la pista elegida (`[uri]`) con `contextUri: null` para evitar reproducir
+      // en bucle los demás resultados de búsqueda o heredar la playlist anterior.
       usePlayerStore.getState().stopAllExcept('spotify-sdk');
-      const orderedUris = spotifyResults
-        .slice(idx)
-        .map((t) => t.spotifyUri || t.id)
-        .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-      const ok = await playUri(uri, null, orderedUris, {
+      const ok = await playUri(uri, null, [uri], {
         track,
-        queueTracks: spotifyResults.slice(idx),
+        queueTracks: [track],
       });
       if (ok) {
         setMiniPlayerOpen(false);

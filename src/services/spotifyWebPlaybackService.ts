@@ -80,6 +80,9 @@ let lastSdkPaused = true;
 let lastStoreTimeSyncAt = 0;
 let lastFailureReason: string | null = null;
 let hasSilencedCompetingForSdk = false;
+let rapidTrackChanges: number[] = [];
+let rapidLoopBreakerUntil = 0;
+let recentPlaybackErrors: number[] = [];
 const listeners = new Set<() => void>();
 
 type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlayer | null };
@@ -191,7 +194,46 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
       (!sdkRawId || sdkRawId !== storeRawId)
   );
 
+  const nowTs = Date.now();
+  if (nowTs < rapidLoopBreakerUntil) {
+    if (!s.paused && (s.position || 0) < 1500) {
+      void playerInstance?.pause?.().catch?.(() => undefined);
+      return;
+    }
+    if ((s.position || 0) >= 1500) {
+      rapidLoopBreakerUntil = 0;
+    }
+  }
+
   if (trackChanged && sdkTrackUri) {
+    // Cortacircuitos estilo Square WebSdkPlayer: si el SDK salta > 3 pistas en < 2.5 s sin reproducir
+    // (posición < 1.5 s), pausar inmediatamente y bloquear eventos residuales por 4 s para cortar cualquier bucle.
+    if ((s.position || 0) < 1500 && !s.paused) {
+      rapidTrackChanges = [...rapidTrackChanges.filter((t) => nowTs - t < 2500), nowTs];
+      if (rapidTrackChanges.length >= 4) {
+        rapidTrackChanges = [];
+        rapidLoopBreakerUntil = nowTs + 4000;
+        const breakerMsg =
+          'Spotify SDK detectó saltos rápidos sin decodificar audio (posible falta de Widevine). Usa Spotify Connect en tu celular o reconecta.';
+        console.warn('[Spotify SDK] Bucle rápido de canciones detectado — pausando SDK para detener skips.');
+        void playerInstance?.pause?.().catch?.(() => undefined);
+        stopStatePoll();
+        positionClock.sync(0, false);
+        store.setSpotifyConnectStatus({
+          mode: 'remote',
+          fallbackReason: breakerMsg,
+        });
+        usePlayerStore.setState({
+          isPlaying: false,
+          playbackStatus: 'error',
+          playbackMessage: breakerMsg,
+        });
+        return;
+      }
+    } else {
+      rapidTrackChanges = [];
+    }
+
     lastSdkTrackId = sdkTrackUri;
     // Reset inmediato de letras (índice, suavizado CSS y abort del fetch en curso)
     resetLyricsForTrack(sdkTrackUri);
@@ -471,6 +513,33 @@ export const spotifyWebPlaybackService = {
               typeof errPayload?.message === 'string' && errPayload.message
                 ? errPayload.message
                 : 'Error de reproducción en Spotify Web Playback SDK';
+            // Patrón Square WebSdkPlayer.kt: pausar inmediatamente el SDK ante playback_error
+            // para evitar que Spotify salte en bucle 15 canciones seguidas una tras otra.
+            void player.pause?.().catch?.(() => undefined);
+            stopStatePoll();
+            positionClock.sync(positionClock.now(), false);
+
+            const nowErr = Date.now();
+            recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 6000), nowErr];
+            if (recentPlaybackErrors.length >= 2) {
+              // Error DRM/codec repetido: desconectar este dispositivo SDK roto para que Spotify Connect
+              // pueda usar el teléfono/app de escritorio sin quedarse atrapado en este dispositivo.
+              recentPlaybackErrors = [];
+              deviceId = null;
+              disconnectExistingSdkPlayers();
+              recordFailureReason(msg);
+              usePlayerStore.getState().setSpotifyConnectStatus({
+                mode: 'remote',
+                deviceId: null,
+                fallbackReason: msg,
+              });
+            }
+
+            usePlayerStore.setState({
+              isPlaying: false,
+              playbackStatus: 'error',
+              playbackMessage: msg,
+            });
             playbackController.reportEvent('spotify-sdk', {
               type: 'error',
               code: 'SPOTIFY_SDK_PLAYBACK_ERROR',

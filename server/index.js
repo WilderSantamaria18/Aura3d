@@ -4482,15 +4482,20 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
   }
 
-  // Si Spotify responde 404 (sin dispositivo activo seleccionado), despertar Aura Studio Web SDK o el primer dispositivo disponible
-  if (result.status === 404) {
+  // Si Spotify responde 404 (sin dispositivo activo o device_id obsoleto) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED,
+  // buscar otro dispositivo Spotify Connect disponible (p.ej. teléfono o Spotify Desktop si el SDK falló).
+  const isPremiumError = /premium/i.test(String(result.data?.error?.reason || result.data?.error?.message || ''));
+  if (result.status === 404 || (result.status === 403 && preferredDeviceId && !isPremiumError)) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
+    const availableDevices = preferredDeviceId
+      ? devices.filter((d) => d && !d.is_restricted && d.id && d.id !== preferredDeviceId)
+      : devices.filter((d) => d && !d.is_restricted && d.id);
     const targetDevice =
-      (preferredDeviceId && devices.find((d) => d && d.id === preferredDeviceId)) ||
-      devices.find((d) => d && !d.is_restricted && (d.name === 'Aura Studio' || d.name === 'Auralis Studio')) ||
-      devices.find((d) => d && !d.is_restricted && d.is_active) ||
-      devices.find((d) => d && !d.is_restricted);
+      availableDevices.find((d) => d.is_active) ||
+      availableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      availableDevices[0] ||
+      null;
     if (targetDevice?.id) {
       resolvedDeviceId = targetDevice.id;
       resolvedDeviceName = targetDevice.name || null;

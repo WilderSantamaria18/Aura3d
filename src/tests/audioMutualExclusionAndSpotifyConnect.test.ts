@@ -185,4 +185,50 @@ describe('Spotify Web Playback SDK ("Aura Studio") y handoff a otro dispositivo'
       Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
     }
   });
+
+  it('cortacircuito anti-bucle: si el SDK salta >3 canciones en <2.5s al inicio (position < 1500ms), frena el bucle y marca error', () => {
+    usePlayerStore.setState({
+      activeMusicPlatform: 'spotify',
+      activeSource: 'spotify',
+      isPlaying: true,
+      spotifyConnectMode: 'sdk',
+      spotifyFallbackReason: null,
+    });
+
+    const fakeWindow = {
+      dispatchEvent: () => true,
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true });
+    try {
+      for (let i = 1; i <= 5; i += 1) {
+        handleSdkStateSnapshot(
+          {
+            paused: false,
+            loading: false,
+            position: 120,
+            duration: 180000,
+            track_window: {
+              current_track: {
+                id: `loop-trk-${i}`,
+                uri: `spotify:track:loop-trk-${i}`,
+                name: `Loop Track ${i}`,
+                duration_ms: 180000,
+                artists: [{ name: 'Artista' }],
+                album: { name: 'Album', images: [] },
+              },
+            },
+          },
+          true
+        );
+      }
+
+      const st = usePlayerStore.getState();
+      expect(st.isPlaying).toBe(false);
+      expect(positionClock.getAnchor().playing).toBe(false);
+      expect(st.spotifyFallbackReason).toMatch(/saltos rápidos|Widevine|Spotify/i);
+    } finally {
+      Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+    }
+  });
 });

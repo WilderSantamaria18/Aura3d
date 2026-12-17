@@ -876,6 +876,8 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
           stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
           (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive));
       const sdkOwnsClock =
+        !isOtherDeviceActive &&
+        stBeforeUpdate.spotifyConnectMode === 'sdk' &&
         spotifyWebPlaybackService.isReady() &&
         stBeforeUpdate.activePlaybackBackend === 'spotify-sdk' &&
         !stBeforeUpdate.isSpotifyYouTubeFallback;
@@ -1465,7 +1467,12 @@ export const useSpotifyPlayer = () => {
         };
 
         const orderedUris = buildOrderedUris();
-        const candidateContext = contextUri || catalogSnapshot.activePlaylistUri || catalogSnapshot.contextUri;
+        // Si el llamador pasó `contextUri === null` (ej. búsqueda directa en MiniPlayer),
+        // NUNCA heredar la playlist anterior para evitar desajustes o bucles de contexto.
+        const candidateContext =
+          contextUri === null
+            ? null
+            : contextUri || catalogSnapshot.activePlaylistUri || catalogSnapshot.contextUri;
         // Spotify solo soporta offset.uri dentro de contextos playlist o album (no artist/collection)
         const usableContext =
           candidateContext && /^spotify:(playlist|album):/.test(candidateContext)
