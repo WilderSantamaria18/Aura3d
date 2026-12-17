@@ -4482,23 +4482,38 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
   }
 
-  // Si Spotify responde 404 (sin dispositivo activo o device_id obsoleto) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED,
-  // buscar otro dispositivo Spotify Connect disponible (p.ej. teléfono o Spotify Desktop si el SDK falló).
+  // Si Spotify responde 404 (sin dispositivo activo o device_id no transferido aún) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED,
+  // buscar un dispositivo Spotify Connect disponible (priorizando otro activo si el SDK dio 403, o despertando el preferredDeviceId en 404).
   const isPremiumError = /premium/i.test(String(result.data?.error?.reason || result.data?.error?.message || ''));
   if (result.status === 404 || (result.status === 403 && preferredDeviceId && !isPremiumError)) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
-    const availableDevices = preferredDeviceId
-      ? devices.filter((d) => d && !d.is_restricted && d.id && d.id !== preferredDeviceId)
-      : devices.filter((d) => d && !d.is_restricted && d.id);
+    const usableDevices = devices.filter((d) => d && !d.is_restricted && d.id);
+    const otherDevices = preferredDeviceId
+      ? usableDevices.filter((d) => d.id !== preferredDeviceId)
+      : usableDevices;
+    const preferredFound = preferredDeviceId
+      ? usableDevices.find((d) => d.id === preferredDeviceId) || null
+      : null;
+
     const targetDevice =
-      availableDevices.find((d) => d.is_active) ||
-      availableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
-      availableDevices[0] ||
+      otherDevices.find((d) => d.is_active) ||
+      (result.status === 404 ? preferredFound : null) ||
+      otherDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      otherDevices[0] ||
+      preferredFound ||
       null;
+
     if (targetDevice?.id) {
       resolvedDeviceId = targetDevice.id;
       resolvedDeviceName = targetDevice.name || null;
+      // Si el dispositivo estaba inactivo (404), transferirlo brevemente antes de `/play`
+      if (result.status === 404 && !targetDevice.is_active) {
+        await spotifyApiRequest(userId, '/me/player', 'PUT', {
+          device_ids: [targetDevice.id],
+          play: false,
+        }).catch(() => undefined);
+      }
       result = await tryPlay(payload, targetDevice.id);
       if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
         result = await tryPlay({ uris: fallbackList }, targetDevice.id);

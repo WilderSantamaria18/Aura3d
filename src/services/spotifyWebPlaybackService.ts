@@ -167,9 +167,9 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   }
 
   // Si el usuario eligió "Aura Studio" desde su teléfono/Spotify Connect y empezó a reproducir,
-  // cambiar automáticamente al entorno Spotify conservando el backend `spotify-sdk` (sin pausarse a sí mismo).
+  // cambiar al entorno Spotify SOLO en eventos explícitos (`fromEvent`) con reproducción activa.
   if (store.activeMusicPlatform !== 'spotify') {
-    if (s.paused) return;
+    if (s.paused || !fromEvent) return;
     hasSilencedCompetingForSdk = true;
     store.switchMusicPlatform('spotify', { keepBackend: 'spotify-sdk' });
   } else if (!s.paused && !hasSilencedCompetingForSdk) {
@@ -517,7 +517,6 @@ export const spotifyWebPlaybackService = {
             // para evitar que Spotify salte en bucle 15 canciones seguidas una tras otra.
             void player.pause?.().catch?.(() => undefined);
             stopStatePoll();
-            positionClock.sync(positionClock.now(), false);
 
             const nowErr = Date.now();
             recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 6000), nowErr];
@@ -535,6 +534,13 @@ export const spotifyWebPlaybackService = {
               });
             }
 
+            // Aislamiento estricto: si el usuario está en YouTube o audio local, JAMÁS tocar
+            // `positionClock`, `isPlaying` ni `playbackStatus` por un error de Spotify en segundo plano.
+            if (usePlayerStore.getState().activeMusicPlatform !== 'spotify') {
+              return;
+            }
+
+            positionClock.sync(positionClock.now(), false);
             usePlayerStore.setState({
               isPlaying: false,
               playbackStatus: 'error',

@@ -316,12 +316,17 @@ export class AudioEngine {
 
     audio.addEventListener('playing', () => {
       this.streamRetries = 0; // la conexión se recuperó (o nunca falló)
+      this.suppressNextErrorNotification = false;
     });
 
     audio.addEventListener('error', () => {
       if (!this.loadedAudioBuffer) {
+        // Ignorar errores falsos cuando no hay src activo (p.ej. tras `releaseSources()` o modo IFrame)
+        const rawSrcAttr = typeof audio.getAttribute === 'function' ? audio.getAttribute('src') : audio.src;
+        if (!rawSrcAttr || this.isIframeMode) {
+          return;
+        }
         if (this.suppressNextErrorNotification) {
-          this.suppressNextErrorNotification = false;
           this.listeners.stateChange.forEach((cb) => cb(false));
           return;
         }

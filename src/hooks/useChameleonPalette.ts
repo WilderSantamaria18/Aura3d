@@ -18,7 +18,7 @@ const DEFAULT_PALETTE: ChameleonPalette = {
   transitionProgress: 1,
 };
 
-const TRANSITION_DURATION_MS = 1200;
+const TRANSITION_DURATION_MS = 360;
 
 export interface ChameleonThemeColors {
   primary: string;
@@ -145,10 +145,14 @@ export const useChameleonPalette = () => {
   // Sync ref with current state
   currentPaletteRef.current = palette;
 
+  const trackYtId =
+    currentTrack?.youtubeId ||
+    (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
+
   useEffect(() => {
     let isCancelled = false;
 
-    extractChameleonPalette(currentTrack?.coverUrl, fallbackPrimary, fallbackSecondary).then(
+    extractChameleonPalette(currentTrack?.coverUrl, fallbackPrimary, fallbackSecondary, trackYtId).then(
       (targetPalette) => {
         if (isCancelled) return;
 
@@ -168,12 +172,20 @@ export const useChameleonPalette = () => {
           return;
         }
 
-        // Metamorfosis Líquida de Color: Smooth Cubic Interpolation RAF loop
+        // Metamorfosis Líquida sin lag: entregar la paleta destino a React UNA sola vez
+        // (los canvas como AtmosphereBackground ya interpolan a 60 fps) e interpolar solo las
+        // CSS custom properties en el rAF durante 360 ms (0 re-renders por frame).
         if (rafRef.current) {
           cancelAnimationFrame(rafRef.current);
         }
 
         const sourcePalette = { ...currentPaletteRef.current };
+        const finishedTarget: ChameleonPalette = {
+          ...targetPalette,
+          isTransitioning: false,
+          transitionProgress: 1,
+        };
+        setPalette(finishedTarget);
         const startTime = performance.now();
 
         const step = (now: number) => {
@@ -184,22 +196,10 @@ export const useChameleonPalette = () => {
 
           if (progress < 1) {
             const interpolated = interpolatePalette(sourcePalette, targetPalette, progress);
-            const activeMorph: ChameleonPalette = {
-              ...interpolated,
-              isTransitioning: true,
-              transitionProgress: progress,
-            };
-            setPalette(activeMorph);
-            syncDocumentCssVariables(activeMorph, progress);
+            syncDocumentCssVariables(interpolated, progress);
             rafRef.current = requestAnimationFrame(step);
           } else {
-            const finished: ChameleonPalette = {
-              ...targetPalette,
-              isTransitioning: false,
-              transitionProgress: 1,
-            };
-            setPalette(finished);
-            syncDocumentCssVariables(finished, 1);
+            syncDocumentCssVariables(finishedTarget, 1);
             rafRef.current = null;
           }
         };
@@ -215,7 +215,7 @@ export const useChameleonPalette = () => {
         rafRef.current = null;
       }
     };
-  }, [currentTrack?.coverUrl, currentTrack?.id, fallbackPrimary, fallbackSecondary]);
+  }, [currentTrack?.coverUrl, currentTrack?.id, trackYtId, fallbackPrimary, fallbackSecondary]);
 
   return palette;
 };

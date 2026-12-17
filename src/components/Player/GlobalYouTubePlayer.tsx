@@ -1484,6 +1484,7 @@ export const GlobalYouTubeController: React.FC = () => {
       return;
     }
 
+    latest.videoId = videoId;
     latest.isPlaying = true;
     userPauseIntentUntil = 0;
     positionClock.syncSeconds(positionClock.nowSeconds(), true);
@@ -1494,6 +1495,15 @@ export const GlobalYouTubeController: React.FC = () => {
       return;
     }
     try {
+      // Restaurar audio siempre por si `handleStopEvent` silenció (`mute`/`setVolume(0)`) al cambiar de plataforma
+      ytPlayer.unMute?.();
+      const stVol = usePlayerStore.getState();
+      ytPlayer.setVolume?.(stVol.isMuted ? 0 : Math.round(stVol.volume * 100));
+      // Si `handleStopEvent` limpió `ytCurrentVideoId` (""), volver a cargar el video en vez de solo `playVideo()`
+      if (videoId && ytCurrentVideoId !== videoId) {
+        createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
+        return;
+      }
       const st = ytPlayer.getPlayerState?.();
       const YTS = window.YT?.PlayerState;
       if (st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {

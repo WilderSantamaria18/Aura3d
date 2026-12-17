@@ -955,14 +955,9 @@ function ensureSpotifyRuntimeInstalled(): void {
       void pollCurrentTrackShared(true);
       sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1000);
     }
-    void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared, {
-      onReadyTransfer: (id, shouldPlay) => {
-        const st = usePlayerStore.getState();
-        if (st.activeMusicPlatform === 'spotify' && !remotePlaying) {
-          return transferSdkDeviceShared(id, shouldPlay);
-        }
-      },
-    });
+    // Registrar el dispositivo SDK de Aura Studio sin secuestrar reproducción activa en otros
+    // dispositivos (teléfono/Spotify Desktop). La transferencia ocurre al reproducir desde la app.
+    void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
   };
 
   const stopConnectedLifecycle = () => {

@@ -6,6 +6,8 @@
  * Memoizes results in an LRU in-memory cache to guarantee zero CPU/GPU overhead.
  */
 
+import { getFallbackCoverUrl } from '../utils/coverUrlUpgrade';
+
 export interface ChameleonPalette {
   primary: string;       // Dominant vibrant color (Hex)
   secondary: string;     // Harmonious secondary color (Hex)
@@ -127,155 +129,191 @@ export function interpolatePalette(
 }
 
 /**
- * Extracts dominant vibrant colors from an image URL.
+ * Extracts dominant vibrant colors from an image URL with automatic CORS/404 fallback
+ * (e.g. YouTube `i.ytimg.com/vi/{id}/mqdefault.jpg` when `lh3.googleusercontent.com` or `sddefault.jpg` fails).
  */
 export async function extractChameleonPalette(
   imageUrl?: string,
   fallbackPrimary = '#00e5ff',
-  fallbackSecondary = '#a855f7'
+  fallbackSecondary = '#a855f7',
+  youtubeId?: string
 ): Promise<ChameleonPalette> {
-  if (!imageUrl) {
-    return {
-      primary: fallbackPrimary,
-      secondary: fallbackSecondary,
-      accent: fallbackPrimary,
-      glow: hexToRgba(fallbackPrimary, 0.25),
-      border: hexToRgba(fallbackPrimary, 0.35),
-      meshGradient: `radial-gradient(circle at 15% 15%, ${hexToRgba(fallbackPrimary, 0.18)} 0%, transparent 55%), radial-gradient(circle at 85% 85%, ${hexToRgba(fallbackSecondary, 0.14)} 0%, transparent 55%)`,
-    };
+  const cleanYtId = youtubeId ? youtubeId.replace(/^yt_/, '').trim() : '';
+  const fallback: ChameleonPalette = {
+    primary: fallbackPrimary,
+    secondary: fallbackSecondary,
+    accent: fallbackPrimary,
+    glow: hexToRgba(fallbackPrimary, 0.25),
+    border: hexToRgba(fallbackPrimary, 0.35),
+    meshGradient: `radial-gradient(circle at 15% 15%, ${hexToRgba(fallbackPrimary, 0.18)} 0%, transparent 55%), radial-gradient(circle at 85% 85%, ${hexToRgba(fallbackSecondary, 0.14)} 0%, transparent 55%)`,
+  };
+
+  // Construir lista priorizada de URLs con soporte CORS garantizado para muestreo 32×32 instantáneo.
+  // Para pistas de YouTube, `i.ytimg.com/vi/{id}/mqdefault.jpg` pesa ~8 KB, siempre existe (cero 404)
+  // y siempre permite `crossOrigin="anonymous"`, evitando fallos CORS de `lh3.googleusercontent.com`.
+  const candidates: string[] = [];
+  const pushCandidate = (u?: string | null) => {
+    const trimmed = (u || '').trim();
+    if (trimmed && !candidates.includes(trimmed)) candidates.push(trimmed);
+  };
+
+  if (cleanYtId && cleanYtId.length === 11) {
+    const isGoogleLh3OrSd =
+      !imageUrl ||
+      /googleusercontent\.com|ggpht\.com|\/sddefault\.jpg|\/maxresdefault\.jpg/i.test(imageUrl);
+    if (isGoogleLh3OrSd) {
+      pushCandidate(`https://i.ytimg.com/vi/${cleanYtId}/mqdefault.jpg`);
+      pushCandidate(`https://i.ytimg.com/vi/${cleanYtId}/hqdefault.jpg`);
+      pushCandidate(imageUrl);
+    } else {
+      pushCandidate(imageUrl);
+      pushCandidate(getFallbackCoverUrl(imageUrl, cleanYtId));
+      pushCandidate(`https://i.ytimg.com/vi/${cleanYtId}/mqdefault.jpg`);
+      pushCandidate(`https://i.ytimg.com/vi/${cleanYtId}/hqdefault.jpg`);
+    }
+  } else {
+    pushCandidate(imageUrl);
+    pushCandidate(getFallbackCoverUrl(imageUrl, cleanYtId));
   }
 
-  // Check cache first
-  const cached = paletteCache.get(imageUrl);
-  if (cached) return cached;
+  if (candidates.length === 0) {
+    return fallback;
+  }
 
-  return new Promise<ChameleonPalette>((resolve) => {
-    const img = new window.Image();
-    img.crossOrigin = 'anonymous';
+  const cacheKey = imageUrl || candidates[0];
+  const cachedPrimary = paletteCache.get(cacheKey);
+  if (cachedPrimary) return cachedPrimary;
+  for (const c of candidates) {
+    const hit = paletteCache.get(c);
+    if (hit) {
+      paletteCache.set(cacheKey, hit);
+      return hit;
+    }
+  }
 
-    const fallback: ChameleonPalette = {
-      primary: fallbackPrimary,
-      secondary: fallbackSecondary,
-      accent: fallbackPrimary,
-      glow: hexToRgba(fallbackPrimary, 0.25),
-      border: hexToRgba(fallbackPrimary, 0.35),
-      meshGradient: `radial-gradient(circle at 15% 15%, ${hexToRgba(fallbackPrimary, 0.18)} 0%, transparent 55%), radial-gradient(circle at 85% 85%, ${hexToRgba(fallbackSecondary, 0.14)} 0%, transparent 55%)`,
-    };
+  const tryExtractSingle = (url: string): Promise<ChameleonPalette | null> =>
+    new Promise<ChameleonPalette | null>((resolve) => {
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
 
-    const cleanup = () => {
-      img.onload = null;
-      img.onerror = null;
-    };
+      const cleanup = () => {
+        img.onload = null;
+        img.onerror = null;
+      };
 
-    // Timeout safety fallback (1.5s max)
-    const timeoutTimer = setTimeout(() => {
-      cleanup();
-      resolve(fallback);
-    }, 1500);
+      const timeoutTimer = setTimeout(() => {
+        cleanup();
+        resolve(null);
+      }, 900);
 
-    img.onload = () => {
-      clearTimeout(timeoutTimer);
-      try {
-        const canvas = document.createElement('canvas');
-        const SAMPLE_SIZE = 32;
-        canvas.width = SAMPLE_SIZE;
-        canvas.height = SAMPLE_SIZE;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      img.onload = () => {
+        clearTimeout(timeoutTimer);
+        try {
+          const canvas = document.createElement('canvas');
+          const SAMPLE_SIZE = 32;
+          canvas.width = SAMPLE_SIZE;
+          canvas.height = SAMPLE_SIZE;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-        if (!ctx) {
-          cleanup();
-          resolve(fallback);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
-        const imgData = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
-
-        // Color bucket aggregation
-        interface ColorSample {
-          r: number;
-          g: number;
-          b: number;
-          vibrancy: number;
-          score: number;
-        }
-
-        const samples: ColorSample[] = [];
-
-        for (let i = 0; i < imgData.length; i += 16) { // sample every 4th pixel
-          const r = imgData[i];
-          const g = imgData[i + 1];
-          const b = imgData[i + 2];
-          const a = imgData[i + 3];
-
-          if (a < 128) continue; // skip transparent
-
-          const max = Math.max(r, g, b);
-          const min = Math.min(r, g, b);
-          const l = (max + min) / (2 * 255);
-          const d = max - min;
-          const s = max === 0 ? 0 : d / max;
-
-          // Reject extreme darks and extreme whites for theme accents
-          if (l < 0.15 || l > 0.90) continue;
-          if (s < 0.18) continue; // reject neutral grays
-
-          const vibrancy = s * (1 - Math.abs(l - 0.55) * 0.8);
-          samples.push({ r, g, b, vibrancy, score: vibrancy });
-        }
-
-        if (samples.length === 0) {
-          cleanup();
-          resolve(fallback);
-          return;
-        }
-
-        // Sort by vibrancy / saturation
-        samples.sort((a, b) => b.score - a.score);
-
-        const primarySample = samples[0];
-        const primaryHex = rgbToHex(primarySample.r, primarySample.g, primarySample.b);
-
-        // Find secondary sample with distinct color distance
-        let secondaryHex = fallbackSecondary;
-        for (let i = 1; i < samples.length; i++) {
-          const s = samples[i];
-          const dist = Math.hypot(s.r - primarySample.r, s.g - primarySample.g, s.b - primarySample.b);
-          if (dist > 75) {
-            secondaryHex = rgbToHex(s.r, s.g, s.b);
-            break;
+          if (!ctx) {
+            cleanup();
+            resolve(null);
+            return;
           }
+
+          ctx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+          const imgData = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+          interface ColorSample {
+            r: number;
+            g: number;
+            b: number;
+            vibrancy: number;
+            score: number;
+          }
+
+          const samples: ColorSample[] = [];
+
+          for (let i = 0; i < imgData.length; i += 16) {
+            const r = imgData[i];
+            const g = imgData[i + 1];
+            const b = imgData[i + 2];
+            const a = imgData[i + 3];
+
+            if (a < 128) continue;
+
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const l = (max + min) / (2 * 255);
+            const d = max - min;
+            const s = max === 0 ? 0 : d / max;
+
+            if (l < 0.15 || l > 0.90) continue;
+            if (s < 0.18) continue;
+
+            const vibrancy = s * (1 - Math.abs(l - 0.55) * 0.8);
+            samples.push({ r, g, b, vibrancy, score: vibrancy });
+          }
+
+          if (samples.length === 0) {
+            cleanup();
+            resolve(null);
+            return;
+          }
+
+          samples.sort((a, b) => b.score - a.score);
+
+          const primarySample = samples[0];
+          const primaryHex = rgbToHex(primarySample.r, primarySample.g, primarySample.b);
+
+          let secondaryHex = fallbackSecondary;
+          for (let i = 1; i < samples.length; i++) {
+            const s = samples[i];
+            const dist = Math.hypot(s.r - primarySample.r, s.g - primarySample.g, s.b - primarySample.b);
+            if (dist > 75) {
+              secondaryHex = rgbToHex(s.r, s.g, s.b);
+              break;
+            }
+          }
+
+          const result: ChameleonPalette = {
+            primary: primaryHex,
+            secondary: secondaryHex,
+            accent: primaryHex,
+            glow: hexToRgba(primaryHex, 0.32),
+            border: hexToRgba(primaryHex, 0.38),
+            meshGradient: `radial-gradient(circle at 12% 18%, ${hexToRgba(primaryHex, 0.22)} 0%, transparent 60%), radial-gradient(circle at 88% 82%, ${hexToRgba(secondaryHex, 0.16)} 0%, transparent 60%)`,
+          };
+
+          cleanup();
+          resolve(result);
+        } catch {
+          cleanup();
+          resolve(null);
         }
+      };
 
-        const result: ChameleonPalette = {
-          primary: primaryHex,
-          secondary: secondaryHex,
-          accent: primaryHex,
-          glow: hexToRgba(primaryHex, 0.32),
-          border: hexToRgba(primaryHex, 0.38),
-          meshGradient: `radial-gradient(circle at 12% 18%, ${hexToRgba(primaryHex, 0.22)} 0%, transparent 60%), radial-gradient(circle at 88% 82%, ${hexToRgba(secondaryHex, 0.16)} 0%, transparent 60%)`,
-        };
-
-        if (paletteCache.size >= MAX_CACHE_SIZE) {
-          const firstKey = paletteCache.keys().next().value;
-          if (firstKey) paletteCache.delete(firstKey);
-        }
-        paletteCache.set(imageUrl, result);
-
+      img.onerror = () => {
+        clearTimeout(timeoutTimer);
         cleanup();
-        resolve(result);
-      } catch {
-        cleanup();
-        resolve(fallback);
+        resolve(null);
+      };
+
+      img.src = url;
+    });
+
+  for (const candidateUrl of candidates) {
+    const extracted = await tryExtractSingle(candidateUrl);
+    if (extracted) {
+      if (paletteCache.size >= MAX_CACHE_SIZE) {
+        const firstKey = paletteCache.keys().next().value;
+        if (firstKey) paletteCache.delete(firstKey);
       }
-    };
+      paletteCache.set(candidateUrl, extracted);
+      paletteCache.set(cacheKey, extracted);
+      return extracted;
+    }
+  }
 
-    img.onerror = () => {
-      clearTimeout(timeoutTimer);
-      cleanup();
-      resolve(fallback);
-    };
-
-    img.src = imageUrl;
-  });
+  return fallback;
 }

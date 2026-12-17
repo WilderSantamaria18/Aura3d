@@ -382,7 +382,7 @@ export const AtmosphereBackground: React.FC = () => {
     let lastDrawMs = 0;
     let lastTrackId: string | null = stateRef.current.trackId;
     let breathStartMs = -10000;
-    const BREATH_DURATION_MS = 600;
+    const BREATH_DURATION_MS = 380;
 
     let curP: Rgb = hexToRgb(stateRef.current.primary);
     let curS: Rgb = hexToRgb(stateRef.current.secondary);
@@ -441,7 +441,7 @@ export const AtmosphereBackground: React.FC = () => {
       const tgtP = hexToRgb(cur.primary);
       const tgtS = hexToRgb(cur.secondary);
       const tgtA = hexToRgb(cur.accent);
-      const lerpFactor = 1 - Math.exp(-dt * 4.2);
+      const lerpFactor = 1 - Math.exp(-dt * 8.5);
       for (let i = 0; i < 3; i++) {
         curP[i] += (tgtP[i] - curP[i]) * lerpFactor;
         curS[i] += (tgtS[i] - curS[i]) * lerpFactor;
