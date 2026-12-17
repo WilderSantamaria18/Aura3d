@@ -72,6 +72,18 @@ describe('appUpdaterService — Comparación Semver OTA', () => {
     const empty = parseReleaseNotes('', '1.0.18');
     expect(empty.items.length).toBe(1);
     expect(empty.items[0]).toContain('v1.0.18');
+
+    // Notas entregadas como HTML por electron-updater (GitHub Releases feed) -> texto limpio sin etiquetas
+    const htmlParsed = parseReleaseNotes(
+      `<h2>What&#39;s Changed</h2><ul><li><strong>Seek mejorado</strong>: adelantar y retroceder en YouTube &amp; Spotify</li><li>Colores reales al pasar a la siguiente pista</li></ul><p>Full Changelog: <a href="https://example.com">v1.0.26...v1.0.27</a></p>`,
+      '1.0.27'
+    );
+    expect(htmlParsed.items).toEqual([
+      'Seek mejorado: adelantar y retroceder en YouTube & Spotify',
+      'Colores reales al pasar a la siguiente pista',
+    ]);
+    expect(htmlParsed.summary).not.toContain('<');
+    expect(htmlParsed.summary).not.toContain('&amp;');
   });
 });
 

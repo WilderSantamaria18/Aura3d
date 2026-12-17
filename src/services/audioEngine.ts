@@ -1173,8 +1173,23 @@ export class AudioEngine {
       this.seekBuffer(seconds);
       return;
     }
-    if (this.audioElement.duration && !isNaN(this.audioElement.duration)) {
-      this.audioElement.currentTime = Math.max(0, Math.min(seconds, this.audioElement.duration));
+    const safeSec = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+    const dur = this.audioElement.duration;
+    if (Number.isFinite(dur) && dur > 0) {
+      this.audioElement.currentTime = Math.min(safeSec, dur);
+      return;
+    }
+    if (this.audioElement.seekable && this.audioElement.seekable.length > 0) {
+      const maxSeek = this.audioElement.seekable.end(this.audioElement.seekable.length - 1);
+      this.audioElement.currentTime = Number.isFinite(maxSeek) && maxSeek > 0 ? Math.min(safeSec, maxSeek) : safeSec;
+      return;
+    }
+    if (this.audioElement.readyState >= 1) {
+      try {
+        this.audioElement.currentTime = safeSec;
+      } catch {
+        /* ignorar si el stream no admite seek todavía */
+      }
     }
   }
 

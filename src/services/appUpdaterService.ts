@@ -128,8 +128,45 @@ export interface ParsedReleaseNotes {
 const DEFAULT_RELEASE_SUMMARY =
   'Mejoras de rendimiento, estabilidad de reproducción y ajustes visuales.';
 
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+    });
+}
+
+/**
+ * Normaliza notas que provienen como HTML (electron-updater / GitHub Atom) o Markdown
+ * a texto plano estructurado por líneas, eliminando cualquier etiqueta `<...>` visible.
+ */
+function htmlToPlainLines(raw: string): string {
+  if (!/<[a-z/!][^>]*>/i.test(raw)) return raw;
+  return decodeHtmlEntities(
+    raw
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h[1-6]|tr|ul|ol|blockquote|section|article)>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '- ')
+      .replace(/<h[1-6][^>]*>/gi, '## ')
+      .replace(/<\/?(?:strong|b|em|i|u|code|span|a|small|mark|del|ins)\b[^>]*>/gi, '')
+      .replace(/<[^>]+>/g, ' ')
+  );
+}
+
 function stripMarkdownFormatting(line: string): string {
-  return line
+  return decodeHtmlEntities(line)
     .replace(/^#{1,6}\s+/, '')
     .replace(/^[-*•+]\s+/, '')
     .replace(/^\d+\.\s+/, '')
@@ -137,16 +174,17 @@ function stripMarkdownFormatting(line: string): string {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 /**
- * Convierte el cuerpo Markdown de un GitHub Release en un resumen legible
+ * Convierte el cuerpo HTML o Markdown de un GitHub Release en un resumen legible
  * de una línea y una lista estructurada de mejoras para tarjetas y modales.
  */
 export function parseReleaseNotes(raw: string, version?: string | null): ParsedReleaseNotes {
-  const cleanRaw = (raw || '').replace(/\r\n/g, '\n').trim();
+  const cleanRaw = htmlToPlainLines((raw || '').replace(/\r\n/g, '\n')).trim();
   if (!cleanRaw) {
     const fallback = version
       ? `Actualización v${version.replace(/^v/i, '')}: ${DEFAULT_RELEASE_SUMMARY.charAt(0).toLowerCase()}${DEFAULT_RELEASE_SUMMARY.slice(1)}`
@@ -166,16 +204,16 @@ export function parseReleaseNotes(raw: string, version?: string | null): ParsedR
   for (const line of lines) {
     // Omitir separadores horizontales y líneas puramente de metadatos de GitHub (Full Changelog)
     if (/^[-*_]{3,}$/.test(line)) continue;
-    if (/^full changelog\s*:/i.test(line)) continue;
     const isHeading = /^#{1,6}\s+/.test(line);
     const cleaned = stripMarkdownFormatting(line);
     if (!cleaned || cleaned.length < 4) continue;
+    if (/^full changelog\s*:/i.test(cleaned)) continue;
     // Evitar encabezados genéricos vacíos de contexto como "What's Changed" o "Novedades"
     if (
-      isHeading &&
-      /^(what'?s changed|changelog|novedades|cambios|mejoras|release notes|v?\d+\.\d+\.\d+)$/i.test(
+      /^(what'?s changed|changelog|novedades|cambios|mejoras|release notes|new contributors|aura3d studio v?\d+\.\d+\.\d+|auralis studio v?\d+\.\d+\.\d+|v?\d+\.\d+\.\d+)$/i.test(
         cleaned
-      )
+      ) ||
+      (isHeading && cleaned.length < 24 && /^(what|novedad|cambio|mejora|fix|feat)/i.test(cleaned))
     ) {
       continue;
     }

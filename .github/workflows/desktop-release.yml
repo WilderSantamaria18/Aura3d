@@ -13,18 +13,40 @@ jobs:
   prepare-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Ensure GitHub Release exists for tag
+      - name: Checkout repository with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure GitHub Release exists with real changelog notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$TAG" == v* ]]; then
+            TAG_NOTES="$(git tag -l --format='%(contents)' "$TAG" | sed '/^[[:space:]]*$/d')"
+            PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+            NOTES_FILE="/tmp/release-notes.md"
+            if [ -n "$TAG_NOTES" ] && [ "$(printf '%s\n' "$TAG_NOTES" | wc -l)" -ge 2 ]; then
+              printf '%s\n' "$TAG_NOTES" > "$NOTES_FILE"
+            elif [ -n "$PREV_TAG" ]; then
+              printf '## Novedades en Auralis Studio %s\n\n' "$TAG" > "$NOTES_FILE"
+              git log "${PREV_TAG}..${TAG}" --pretty=format:'- %s' >> "$NOTES_FILE"
+              printf '\n' >> "$NOTES_FILE"
+            else
+              printf '%s\n' "${TAG_NOTES:-Actualización de Auralis Studio $TAG para Windows (NSIS/ZIP x64) y Linux (AppImage + deb x64).}" > "$NOTES_FILE"
+            fi
+
             if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
               gh release create "$TAG" \
                 --repo "${{ github.repository }}" \
-                --title "Aura3D Studio $TAG" \
-                --generate-notes \
-                --notes "Aura3D Studio $TAG para Windows (NSIS/ZIP x64) y Linux (AppImage + deb x64) con Castlabs Widevine CDM y Spotify Connect nativo."
+                --title "Auralis Studio $TAG" \
+                --notes-file "$NOTES_FILE"
+            else
+              gh release edit "$TAG" \
+                --repo "${{ github.repository }}" \
+                --title "Auralis Studio $TAG" \
+                --notes-file "$NOTES_FILE"
             fi
           fi
 

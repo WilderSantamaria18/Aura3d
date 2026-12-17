@@ -1531,8 +1531,13 @@ export const GlobalYouTubeController: React.FC = () => {
     let seekTimer: ReturnType<typeof setTimeout> | null = null;
 
     const doSeek = (sec: number) => {
-      const targetId = latest.videoId || ytCurrentVideoId;
+      const storeTrack = usePlayerStore.getState().currentTrack;
+      const storeVid =
+        storeTrack?.youtubeId ||
+        (storeTrack?.id?.startsWith("yt_") ? storeTrack.id.replace(/^yt_/, "") : "");
+      const targetId = latest.videoId || ytCurrentVideoId || storeVid;
       if (!targetId) return;
+      latest.videoId = targetId;
       const storeDur = usePlayerStore.getState().duration;
       const playerDur =
         ytPlayer && ytPlayerReady && typeof ytPlayer.getDuration === "function"
@@ -1558,7 +1563,8 @@ export const GlobalYouTubeController: React.FC = () => {
       try {
         const st = ytPlayer.getPlayerState?.();
         const YTS = window.YT?.PlayerState;
-        if (st === YTS?.UNSTARTED || st === YTS?.CUED) {
+        if (ytCurrentVideoId !== targetId || st === YTS?.UNSTARTED || st === YTS?.CUED) {
+          ytCurrentVideoId = targetId;
           if (latest.isPlaying) {
             ytPlayer.loadVideoById?.({ videoId: targetId, startSeconds: safeSec });
             setTimeout(playSafe, 180);

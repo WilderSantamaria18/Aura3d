@@ -1685,13 +1685,17 @@ export const useSpotifyPlayer = () => {
           const sdkSeeked = await spotifyWebPlaybackService.seek(clampedMs);
           if (sdkSeeked) return;
         }
+        const activeDeviceId = usePlayerStore.getState().spotifyActiveDeviceId;
         const sendSeek = () =>
           spotifyFetch(
             '/seek',
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ position_ms: clampedMs }),
+              body: JSON.stringify({
+                position_ms: clampedMs,
+                ...(activeDeviceId ? { device_id: activeDeviceId } : {}),
+              }),
             },
             { bypassBackoff: true }
           );

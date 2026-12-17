@@ -610,6 +610,12 @@ export const spotifyWebPlaybackService = {
       return false;
     }
     try {
+      // Verificar que el SDK realmente posea reproducción activa; si está en null (otro dispositivo
+      // de Spotify Connect activo), devolver false para enrutar el seek a `/api/spotify/seek`.
+      if (typeof playerInstance.getCurrentState === 'function') {
+        const currentState = await playerInstance.getCurrentState();
+        if (!currentState) return false;
+      }
       await playerInstance.seek(Math.max(0, Math.round(positionMs)));
       return true;
     } catch {

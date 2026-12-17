@@ -221,9 +221,11 @@ export const ProgressBar: React.FC = React.memo(() => {
 
   /* ── Avance: escribe directo al DOM ── */
   const paintProgress = useCallback((time: number, dur: number) => {
+    const w = widthRef.current || barRef.current?.clientWidth || 0;
+    if (w > 0 && widthRef.current !== w) widthRef.current = w;
     const p = dur > 0 ? clamp01(time / dur) : 0;
     if (playedWrapRef.current) playedWrapRef.current.style.clipPath = `inset(0 ${(100 - p * 100).toFixed(3)}% 0 0)`;
-    if (thumbRef.current) thumbRef.current.style.transform = `translate3d(${(p * widthRef.current).toFixed(2)}px,-50%,0)`;
+    if (thumbRef.current) thumbRef.current.style.transform = `translate3d(${(p * w).toFixed(2)}px,-50%,0)`;
     const sec = Math.floor(time);
     if (sec !== lastSecondRef.current && currentLabelRef.current) {
       lastSecondRef.current = sec;
@@ -246,13 +248,17 @@ export const ProgressBar: React.FC = React.memo(() => {
   }, [currentTrack, duration]);
 
   /* ── Interacción ── */
-  const posFromEvent = (e: React.PointerEvent) => {
+  const posFromClientX = (clientX: number) => {
     const rect = barRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return 0;
-    return clamp01((e.clientX - rect.left) / rect.width);
+    widthRef.current = rect.width;
+    return clamp01((clientX - rect.left) / rect.width);
   };
 
+  const posFromEvent = (e: React.PointerEvent | React.MouseEvent) => posFromClientX(e.clientX);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
     const dur = durationRef.current;
     if (!dur) return;
@@ -287,9 +293,10 @@ export const ProgressBar: React.FC = React.memo(() => {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
     e.stopPropagation();
-    const t = dragRef.current.time;
+    const dur = durationRef.current;
+    const t = dur > 0 ? posFromEvent(e) * dur : dragRef.current.time;
     dragRef.current.active = false;
-    paintProgress(t, durationRef.current);
+    paintProgress(t, dur);
     commitSeek(t);
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
