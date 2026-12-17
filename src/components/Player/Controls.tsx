@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Heart, Search, Tv, Loader2, Radio, Sparkles, MoreHorizontal, RotateCcw, RotateCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -14,9 +14,17 @@ import { SwipeableCover } from './SwipeableCover';
 import { useSpecularHighlight } from '../../hooks/useSpecularHighlight';
 import { setPendingYouTubeStartSeek } from './GlobalYouTubePlayer';
 import { saveVideoSwitchSnapshot } from '../../services/videoSwitchBridge';
+import { songCounterpartsService } from '../../services/songCounterpartsService';
+import {
+  streamingPrefsService,
+  type StreamingQualityMode,
+} from '../../services/streamingPrefsService';
+import {
+  offlineAudioCache,
+  getOfflineCanonicalId,
+} from '../../services/offlineAudioCache';
 import { fetchRelatedTracks } from '../../services/youtubeDiscovery';
 import { infiniteRadioService } from '../../services/infiniteRadioService';
-import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { episodeProgressService } from '../../services/episodeProgressService';
 import { TrackDetailsModal, type TrackDetailsTab } from '../UI/TrackDetailsModal';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
@@ -104,6 +112,50 @@ export const Controls: React.FC = React.memo(() => {
     toggleSpotifySaved,
   } = useSpotifyPlayer();
   const [isOpeningVideo, setIsOpeningVideo] = useState(false);
+  const [isQualityMenuOpen, setIsQualityMenuOpen] = useState(false);
+  const [qualityMode, setQualityMode] = useState<StreamingQualityMode>(
+    () => streamingPrefsService.get().qualityMode
+  );
+  const [isCurrentTrackCached, setIsCurrentTrackCached] = useState(false);
+  const qualityMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return streamingPrefsService.subscribe(() => {
+      setQualityMode(streamingPrefsService.get().qualityMode);
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!currentTrack?.id) {
+      setIsCurrentTrackCached(false);
+      return;
+    }
+    void offlineAudioCache.hasTrack(getOfflineCanonicalId(currentTrack)).then((cached) => {
+      if (active) setIsCurrentTrackCached(cached);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentTrack]);
+
+  useEffect(() => {
+    if (!isQualityMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (qualityMenuRef.current && !qualityMenuRef.current.contains(e.target as Node)) {
+        setIsQualityMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsQualityMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isQualityMenuOpen]);
   const [isStartingRadio, setIsStartingRadio] = useState(false);
   const [hasActiveRadio, setHasActiveRadio] = useState(() => Boolean(infiniteRadioService.getActiveRadioSeed()));
   const [detailsTab, setDetailsTab] = useState<TrackDetailsTab | null>(null);
@@ -117,11 +169,19 @@ export const Controls: React.FC = React.memo(() => {
     []
   );
 
-  // Insignia de calidad en vivo estilo Square
+  // Insignia de calidad en vivo interactiva estilo Square
   const qualityBadge = (() => {
     if (!currentTrack) return null;
-    if (currentTrack.sourceType === 'spotify' || currentTrack.spotifyUri) return isSpotifyPremium ? '320K' : 'SPOTIFY';
-    if (currentTrack.sourceType === 'youtube' || currentTrack.youtubeId) return 'YT HQ';
+    if (isCurrentTrackCached) return 'CACHÉ';
+    if (currentTrack.sourceType === 'spotify' || currentTrack.spotifyUri) {
+      return isSpotifyPremium ? '320K' : 'SPOTIFY';
+    }
+    if (currentTrack.sourceType === 'youtube' || currentTrack.youtubeId) {
+      if (qualityMode === 'high') return 'YT 1080P';
+      if (qualityMode === 'medium') return 'YT 720P';
+      if (qualityMode === 'saver') return 'YT ECO';
+      return 'YT AUTO';
+    }
     if (currentTrack.sourceType === 'radio') return 'LIVE';
     const raw = (currentTrack.url || currentTrack.title || '').toLowerCase();
     if (raw.includes('.flac')) return 'FLAC';
@@ -147,12 +207,8 @@ export const Controls: React.FC = React.memo(() => {
     if (!currentTrack || isOpeningVideo) return;
     setIsOpeningVideo(true);
     try {
-      const serverUrl = resolveBackendBaseUrl();
-      const q = `${currentTrack.title} ${currentTrack.artist} official music video`;
-      const res = await fetch(`${serverUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=video`);
-      const data = res.ok ? await res.json().catch(() => null) : null;
-      const best = Array.isArray(data?.results) ? data.results[0] : null;
-      if (!best?.id) {
+      const best = await songCounterpartsService.findVideoCounterpart(currentTrack);
+      if (!best?.videoId) {
         usePlayerStore.getState().setAudioError('No se encontró un video musical oficial para esta canción.');
         return;
       }
@@ -169,8 +225,8 @@ export const Controls: React.FC = React.memo(() => {
       });
 
       await spotifyPause().catch(() => undefined);
-      setPendingYouTubeStartSeek(best.id, resumeSec);
-      await loadYouTubeTrack(best.id, {
+      setPendingYouTubeStartSeek(best.videoId, resumeSec);
+      await loadYouTubeTrack(best.videoId, {
         title: currentTrack.title,
         artist: currentTrack.artist,
         thumbnail: currentTrack.coverUrl || best.thumbnail,
@@ -372,12 +428,76 @@ export const Controls: React.FC = React.memo(() => {
                     </span>
                   )}
                 {qualityBadge && (
-                  <span
-                    className="aura-quality-badge shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border border-white/[0.14] bg-white/[0.07] text-[8.5px] font-mono font-bold tracking-wider text-white/80"
-                    title="Calidad de audio activa"
-                  >
-                    {qualityBadge}
-                  </span>
+                  <div ref={qualityMenuRef} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsQualityMenuOpen((v) => !v);
+                      }}
+                      className={`aura-quality-badge shrink-0 inline-flex items-center px-1.5 py-[1px] rounded-full border text-[8.5px] font-mono font-bold tracking-wider transition-colors cursor-pointer ${
+                        isCurrentTrackCached
+                          ? 'border-emerald-300/35 bg-emerald-400/15 text-emerald-100'
+                          : isQualityMenuOpen
+                            ? 'border-white/40 bg-white/20 text-white'
+                            : 'border-white/[0.14] bg-white/[0.07] text-white/80 hover:border-white/30 hover:text-white'
+                      }`}
+                      title="Calidad de reproducción (pulsa para ajustar)"
+                      aria-expanded={isQualityMenuOpen}
+                      aria-label={`Calidad actual: ${qualityBadge}. Abrir selector de calidad`}
+                    >
+                      {qualityBadge}
+                    </button>
+
+                    {isQualityMenuOpen && (
+                      <div
+                        role="menu"
+                        aria-label="Selector rápido de calidad"
+                        className="absolute left-0 bottom-full mb-2.5 w-52 rounded-2xl ios-glass-sheet border border-white/[0.14] p-2.5 shadow-[0_18px_42px_rgba(0,0,0,0.72)] z-50 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-[10px] px-1">
+                          <span className="font-semibold text-white/85">Calidad y origen</span>
+                          <span className="font-mono text-white/50">
+                            {isCurrentTrackCached ? 'Offline' : currentTrack?.sourceType || 'Stream'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          {(
+                            [
+                              { id: 'high', label: 'Máxima', sub: '1080p / 4K' },
+                              { id: 'medium', label: 'Media', sub: '720p' },
+                              { id: 'saver', label: 'Ahorro', sub: '360p' },
+                              { id: 'auto', label: 'Auto', sub: 'Adaptativa' },
+                            ] as Array<{ id: StreamingQualityMode; label: string; sub: string }>
+                          ).map((opt) => {
+                            const active = qualityMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={active}
+                                onClick={() => {
+                                  streamingPrefsService.setQualityMode(opt.id);
+                                  setIsQualityMenuOpen(false);
+                                }}
+                                className={`rounded-xl px-2 py-1.5 text-left transition-colors cursor-pointer border ${
+                                  active
+                                    ? 'ios-pill-active border-transparent'
+                                    : 'ios-glass-tile border-white/[0.08] text-white/80 hover:text-white'
+                                }`}
+                              >
+                                <span className="block text-[10.5px] font-semibold leading-tight">
+                                  {opt.label}
+                                </span>
+                                <span className="block text-[9px] opacity-65 font-mono">{opt.sub}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </motion.div>

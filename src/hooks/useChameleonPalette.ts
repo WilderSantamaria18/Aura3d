@@ -90,6 +90,13 @@ function syncDocumentCssVariables(pal: ChameleonPalette, progress: number) {
   const root = document.documentElement;
   const [pr, pg, pb] = hexToRgbTriplet(pal.primary, [165, 198, 255]);
   const [sr, sg, sb] = hexToRgbTriplet(pal.secondary, [42, 54, 92]);
+  const [ar, ag, ab] = hexToRgbTriplet(pal.accent, [165, 198, 255]);
+  // Luminancia perceptual relativa de la portada activa (0 = negro, 1 = blanco) para contraste adaptativo en UI/letras
+  const primaryLuma = (0.2126 * pr + 0.7152 * pg + 0.0722 * pb) / 255;
+  const accentLuma = (0.2126 * ar + 0.7152 * ag + 0.0722 * ab) / 255;
+  const bgLuma = Math.max(0, Math.min(1, primaryLuma * 0.65 + accentLuma * 0.35));
+  const contrastScrim = Math.max(0.42, Math.min(0.70, 0.42 + Math.max(0, bgLuma - 0.38) * 0.48));
+
   // Superficie obsidiana sutilmente teñida por el álbum (patrón Glassify --clr-surface-rgb)
   const surfR = Math.round(9 + sr * 0.12 + pr * 0.05);
   const surfG = Math.round(11 + sg * 0.12 + pg * 0.05);
@@ -105,6 +112,13 @@ function syncDocumentCssVariables(pal: ChameleonPalette, progress: number) {
   root.style.setProperty('--album-primary-rgb', `${pr}, ${pg}, ${pb}`);
   root.style.setProperty('--album-secondary-rgb', `${sr}, ${sg}, ${sb}`);
   root.style.setProperty('--album-surface-rgb', `${surfR}, ${surfG}, ${surfB}`);
+  root.style.setProperty('--aura-bg-luma', bgLuma.toFixed(3));
+  root.style.setProperty('--aura-contrast-scrim', contrastScrim.toFixed(3));
+  if (bgLuma > 0.62) {
+    root.setAttribute('data-cover-bright', '1');
+  } else {
+    root.removeAttribute('data-cover-bright');
+  }
 }
 
 /**

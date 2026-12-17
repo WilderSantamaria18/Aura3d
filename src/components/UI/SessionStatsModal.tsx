@@ -102,17 +102,26 @@ export const SessionStatsModal: React.FC = () => {
   const dominantKey = sortedKeys.length > 0 ? sortedKeys[0][0] : '—';
   const maxKeyCount = sortedKeys.length > 0 ? sortedKeys[0][1] : 1;
 
-  // Derivar Top Artistas de la sesión (favoritos + cola + pista activa) para la tarjeta Wrapped
+  // Derivar Top Artistas (priorizando el resumen mensual activo del historial, con respaldo en sesión)
+  const monthlyTopArtists = activeMonthRecap
+    ? Array.from(activeMonthRecap.artists.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([name]) => name)
+    : [];
   const artistCounts = new Map<string, number>();
   [...favorites, ...queue, ...(currentTrack ? [currentTrack] : [])].forEach((t) => {
     const name = (t.artist || '').split(',')[0]?.trim();
     if (!name || name === 'Aura3D Engine') return;
     artistCounts.set(name, (artistCounts.get(name) || 0) + 1);
   });
-  const topArtists = Array.from(artistCounts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4)
-    .map(([name]) => name);
+  const topArtists =
+    monthlyTopArtists.length > 0
+      ? monthlyTopArtists
+      : Array.from(artistCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([name]) => name);
 
   const listeningVibe =
     focusPercent >= 60

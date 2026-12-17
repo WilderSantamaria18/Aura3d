@@ -35,6 +35,93 @@ function writeResolvedLyricsCache(key: string, data: EnhancedLyricsData, source:
   }
 }
 
+/**
+ * Precarga silenciosamente las letras de la siguiente pista en la cola directo hacia
+ * `RESOLVED_LYRICS_CACHE` para que al cambiar de canción aparezcan en 0 ms (técnica Square PagePrefetch).
+ */
+export async function prefetchLyricsIntoCache(
+  track: {
+    id?: string;
+    title?: string;
+    artist?: string;
+    album?: string;
+    duration?: number;
+    uploader?: string;
+    spotifyUri?: string;
+    sourceType?: string;
+    lrcContent?: string;
+  } | null | undefined,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (!track || !track.title || track.lrcContent) return false;
+  if (
+    track.sourceType === 'radio' ||
+    track.sourceType === 'demo' ||
+    track.sourceType === 'mic' ||
+    track.sourceType === 'system'
+  ) {
+    return false;
+  }
+  const metadata = normalizeMusicMetadata({
+    title: track.title,
+    artist: track.artist || '',
+    album: track.album,
+    duration: track.duration,
+    uploader: track.uploader,
+  });
+  if (!metadata.title) return false;
+  const cacheKey = `${metadata.cacheKey}::auto`;
+  if (RESOLVED_LYRICS_CACHE.has(cacheKey)) return true;
+
+  try {
+    const result = await lyricsPipeline.lookup(metadata, { signal });
+    if (signal?.aborted) return false;
+    if (result.status === 'loaded' && result.data.lines.length > 0) {
+      writeResolvedLyricsCache(cacheKey, result.data, 'LRCLIB');
+      return true;
+    }
+    const backendUrl = resolveBackendBaseUrl();
+    const llParams = new URLSearchParams({
+      artist: metadata.artist || '',
+      title: metadata.title,
+    });
+    if (metadata.durationTrusted && metadata.duration && metadata.duration > 10) {
+      llParams.set('duration', String(Math.round(metadata.duration)));
+    }
+    if (metadata.album) llParams.set('album', metadata.album);
+    if (track.spotifyUri?.startsWith('spotify:track:')) {
+      llParams.set('spotifyId', track.spotifyUri.split(':')[2] || '');
+    }
+    const llRes = await fetch(`${backendUrl}/api/lyrics/lossless?${llParams.toString()}`, { signal });
+    if (!llRes.ok || signal?.aborted) return false;
+    const llData = (await llRes.json()) as { syncedLyrics?: string | null; source?: string };
+    if (llData?.syncedLyrics) {
+      const parsed = parseEnhancedLRC(llData.syncedLyrics);
+      if (parsed.lines.length > 0) {
+        const srcLabel =
+          llData.source === 'amll-ttml'
+            ? 'AMLL'
+            : llData.source === 'betterlyrics-ttml'
+              ? 'BetterLyrics'
+              : llData.source === 'kugou-krc'
+                ? 'KuGou'
+                : llData.source === 'netease-lrc'
+                  ? 'NetEase'
+                  : 'Lossless';
+        writeResolvedLyricsCache(cacheKey, parsed, srcLabel);
+        return true;
+      }
+    }
+  } catch {
+    /* precarga silenciosa: nunca interrumpe la reproducción */
+  }
+  return false;
+}
+
+export function hasResolvedLyricsInCache(cacheKey: string): boolean {
+  return RESOLVED_LYRICS_CACHE.has(cacheKey);
+}
+
 /** Cadencia del cálculo de línea activa. 60 ms (≈ 4 fotogramas) mantiene la letra pegada a la
  *  música sin un bucle de 60 fps: setState solo ocurre cuando cambia el índice. */
 const ACTIVE_LINE_INTERVAL_MS = 60;

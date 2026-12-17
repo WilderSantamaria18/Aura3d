@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Monitor } from 'lucide-react';
 import { StudioModal } from './studio/StudioModal';
 import { StudioButton } from './studio/StudioButton';
 import { detectLowPowerGpu } from '../../utils/gpuDetector';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 
 interface SystemRequirementsModalProps {
   isOpen: boolean;
@@ -38,6 +39,54 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
   const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1).toFixed(1) : '1.0';
   const cleanGpu =
     hardware.gpuName.replace(/angle\s*\(/i, '').replace(/\)/g, '').slice(0, 32) || 'WebGL2';
+
+  const [widevineStatus, setWidevineStatus] = useState<'checking' | 'supported' | 'unsupported'>('checking');
+  const [ytDirectEngine, setYtDirectEngine] = useState<'checking' | 'ready' | 'iframe'>('checking');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setWidevineStatus('checking');
+    setYtDirectEngine('checking');
+
+    // Sonda real Widevine CDM (estilo WidevineProbe.kt de Square)
+    if (typeof navigator !== 'undefined' && typeof navigator.requestMediaKeySystemAccess === 'function') {
+      void navigator
+        .requestMediaKeySystemAccess('com.widevine.alpha', [
+          {
+            initDataTypes: ['cenc'],
+            audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+          },
+        ])
+        .then(() => {
+          if (!cancelled) setWidevineStatus('supported');
+        })
+        .catch(() => {
+          if (!cancelled) setWidevineStatus('unsupported');
+        });
+    } else {
+      setWidevineStatus('unsupported');
+    }
+
+    // Verificación del motor YouTube Directo (InnerTube Chunked 1080p)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    void fetch(`${resolveBackendBaseUrl()}/api/youtube/stream?check=1`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled) setYtDirectEngine(d?.hasBackend ? 'ready' : 'iframe');
+      })
+      .catch(() => {
+        if (!cancelled) setYtDirectEngine('iframe');
+      })
+      .finally(() => clearTimeout(timer));
+
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [isOpen]);
 
   return (
     <StudioModal
@@ -75,6 +124,38 @@ export const SystemRequirementsModal: React.FC<SystemRequirementsModalProps> = (
             <div className="py-2 flex items-center justify-between gap-4">
               <dt className="text-white/55">Densidad de pantalla</dt>
               <dd className="font-mono text-white/95 tabular-nums">{dpr}× DPR</dd>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-4">
+              <dt className="text-white/55">Widevine DRM (Spotify SDK)</dt>
+              <dd
+                className={`font-mono text-xs ${
+                  widevineStatus === 'supported'
+                    ? 'text-emerald-300'
+                    : widevineStatus === 'unsupported'
+                      ? 'text-amber-300/90'
+                      : 'text-white/55'
+                }`}
+              >
+                {widevineStatus === 'checking'
+                  ? 'Verificando…'
+                  : widevineStatus === 'supported'
+                    ? 'Compatible (Spotify Connect nativo)'
+                    : 'Sin CDM (usa motor YouTube HD)'}
+              </dd>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-4">
+              <dt className="text-white/55">Motor YouTube Directo</dt>
+              <dd
+                className={`font-mono text-xs ${
+                  ytDirectEngine === 'ready' ? 'text-emerald-300' : 'text-white/70'
+                }`}
+              >
+                {ytDirectEngine === 'checking'
+                  ? 'Verificando…'
+                  : ytDirectEngine === 'ready'
+                    ? 'Activo (InnerTube Chunked 1080p)'
+                    : 'Modo Web IFrame'}
+              </dd>
             </div>
           </dl>
         </div>

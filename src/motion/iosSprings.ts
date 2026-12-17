@@ -11,9 +11,9 @@ export const IOS_SPRING = {
   /** Respuesta táctil instantánea para segmented controls, toggles y pills */
   snappy: {
     type: 'spring',
-    stiffness: 480,
-    damping: 34,
-    mass: 0.75,
+    stiffness: 560,
+    damping: 36,
+    mass: 0.65,
   },
   /** Morphing orgánico para Dynamic Island ↔ Playback Dock */
   island: {
@@ -49,34 +49,34 @@ export const IOS_EASE = {
 export const iosPopoverVariants: Variants = {
   initial: {
     opacity: 0,
-    scale: 0.94,
-    y: -8,
+    scale: 0.97,
+    y: -4,
   },
   animate: {
     opacity: 1,
     scale: 1,
     y: 0,
-    transition: IOS_SPRING.snappy,
+    transition: { duration: 0.13, ease: IOS_EASE.out },
   },
   exit: {
     opacity: 0,
-    scale: 0.95,
-    y: -6,
-    transition: { duration: 0.16, ease: IOS_EASE.out },
+    scale: 0.98,
+    y: -3,
+    transition: { duration: 0.1, ease: IOS_EASE.out },
   },
 };
 
-/** Variante de entrada/salida GPU-pura para visualizadores fullscreen (solo opacity, sin scale ni blur) */
+/** Variante de entrada/salida GPU-pura para visualizadores fullscreen (solo opacity, cambio inmediato) */
 export const iosSceneVariants: Variants = {
   initial: {
     opacity: 0,
   },
   animate: {
     opacity: 1,
-    transition: { duration: 0.16, ease: IOS_EASE.out },
+    transition: { duration: 0.11, ease: IOS_EASE.out },
   },
   exit: {
     opacity: 0,
-    transition: { duration: 0.12, ease: IOS_EASE.out },
+    transition: { duration: 0.08, ease: IOS_EASE.out },
   },
 };

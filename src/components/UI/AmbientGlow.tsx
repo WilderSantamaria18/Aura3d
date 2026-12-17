@@ -22,10 +22,11 @@ interface Particle {
  * `save()/restore()`, además de reescribir un gradiente a pantalla completa. El
  * canvas se queda con el polvo ambiental, que ya es reactivo al audio.
  */
-export const AmbientGlow: React.FC = React.memo(() => {
+const AmbientGlowCanvas: React.FC<{ visualizerMode: ReturnType<typeof usePlayerStore.getState>['visualizerMode'] }> = ({
+  visualizerMode,
+}) => {
   const isLucid = usePlayerStore((s) => s.isLucid);
   const lucidPrimary = usePlayerStore((s) => s.lucidPrimaryColor || s.lucidTheme.primary || '#00f2fe');
-  const visualizerMode = usePlayerStore((s) => s.visualizerMode);
   const { beatPulse, primaryColor: aiColor } = useAIAudioEngine();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -139,4 +140,14 @@ export const AmbientGlow: React.FC = React.memo(() => {
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
     </div>
   );
+};
+
+export const AmbientGlow: React.FC = React.memo(() => {
+  const visualizerMode = usePlayerStore((s) => s.visualizerMode);
+  // Guard estricto antes de montar `useAIAudioEngine()`: evita iniciar `aiAudioAnalysis`
+  // y re-renders por beat cuando el modo activo no usa polvo espacial.
+  if (visualizerMode === 'blob' || !ambientDustEnabled(visualizerMode)) {
+    return null;
+  }
+  return <AmbientGlowCanvas visualizerMode={visualizerMode} />;
 });

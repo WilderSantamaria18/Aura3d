@@ -443,6 +443,8 @@ export interface BlobCustomSettings {
   atmosphereCoverMix?: number;
   /** Perfil cromático del filo Fresnel en fondos cáusticos */
   atmosphereTintMode?: 'fresnel' | 'cover' | 'chrome' | 'sapphire' | 'gold' | 'amethyst';
+  /** Perfil de contraste del fondo reactivo */
+  atmosphereContrastMode?: 'balanced' | 'high_contrast' | 'soft_atmosphere';
   atmosphereSpeed?: number;
   atmosphereGlow?: number;
   atmosphereSmoothing?: number;

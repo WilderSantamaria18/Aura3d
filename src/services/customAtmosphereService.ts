@@ -1,6 +1,7 @@
 import type { BackgroundAtmosphere } from '../types/audio';
 
 export type AtmosphereTintMode = 'fresnel' | 'cover' | 'chrome' | 'sapphire' | 'gold' | 'amethyst';
+export type AtmosphereContrastMode = 'balanced' | 'high_contrast' | 'soft_atmosphere';
 
 export interface CustomAtmospherePreset {
   id: string;
@@ -11,6 +12,7 @@ export interface CustomAtmospherePreset {
   intensity: number;
   coverMix: number;
   tintMode: AtmosphereTintMode;
+  contrastMode?: AtmosphereContrastMode;
   createdAt: number;
 }
 
@@ -81,6 +83,28 @@ export const ATMOSPHERE_TINT_MODES: ReadonlyArray<{
     id: 'amethyst',
     label: 'Amatista',
     swatch: 'linear-gradient(135deg, #7e22ce 0%, #f472b6 58%, #ffffff 100%)',
+  },
+];
+
+export const ATMOSPHERE_CONTRAST_MODES: ReadonlyArray<{
+  id: AtmosphereContrastMode;
+  label: string;
+  desc: string;
+}> = [
+  {
+    id: 'balanced',
+    label: 'Equilibrado',
+    desc: 'Contraste armónico entre obsidiana y portada',
+  },
+  {
+    id: 'high_contrast',
+    label: 'Alto Contraste',
+    desc: 'Obsidiana profunda + filo intenso para letras',
+  },
+  {
+    id: 'soft_atmosphere',
+    label: 'Atmósfera Suave',
+    desc: 'Halo cromático difuminado tipo Apple Music',
   },
 ];
 

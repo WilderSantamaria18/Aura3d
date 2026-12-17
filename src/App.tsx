@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { LandingMinimal } from './components/Landing/LandingMinimal';
+const LandingMinimal = lazy(() =>
+  import('./components/Landing/LandingMinimal').then((m) => ({ default: m.LandingMinimal }))
+);
 import { AutoThemeProvider } from './components/Theme/AutoThemeProvider';
 import { AutoModeToast } from './components/UI/AutoModeToast';
 import { UpdateAvailableToast } from './components/UI/UpdateAvailableToast';
@@ -7,7 +9,9 @@ import { PlatformSwitchOverlay } from './components/UI/PlatformSwitchOverlay';
 import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig, motion } from 'framer-motion';
+import { notifyGlassMotionActivity } from './services/glassAppearanceService';
+import { installNextTrackPrefetch } from './services/nextTrackPrefetchService';
 import { iosSceneVariants } from './motion/iosSprings';
 import { useAutoPalette } from './hooks/useAutoPalette';
 import { useSpotifyPlayer } from './hooks/useSpotifyPlayer';
@@ -227,6 +231,55 @@ export const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [sleepTimerMinutes, decrementSleepTimer]);
 
+  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
+  const isVideoActive = isYouTubeVideoVisible || isVideoTheaterOpen;
+
+  // Fase 5 Zero-Latency: marcar `:root[data-video-active="1"]` cuando el vídeo está activo
+  // para congelar animaciones CSS de bordes y aligerar blur sobre el iframe hardware-decoded.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isVideoActive) {
+      document.documentElement.setAttribute('data-video-active', '1');
+    } else {
+      document.documentElement.removeAttribute('data-video-active');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-video-active');
+    };
+  }, [isVideoActive]);
+
+  // Fase 3 Zero-Latency: precarga ociosa de paneles críticos tras entrar al reproductor
+  // para que el primer clic en Ajustes, Biblioteca o Letras abra sin delay de red/chunk.
+  useEffect(() => {
+    if (!hasStarted || typeof window === 'undefined') return;
+    const schedule =
+      'requestIdleCallback' in window
+        ? (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback
+        : (cb: () => void) => window.setTimeout(cb, 350);
+    const cancel =
+      'cancelIdleCallback' in window
+        ? (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback
+        : (id: number) => window.clearTimeout(id);
+    const id = schedule(() => {
+      void import('./components/UI/IOSControlCenter');
+      void import('./components/UI/PlaylistSidebar');
+      void import('./components/Visualizers/LiquidLyricsStageVisualizer');
+    });
+    return () => cancel(id);
+  }, [hasStarted]);
+
+  // Bloque 1B: Prefetch 0 ms de portada HD y letras de la siguiente canción en la cola
+  useEffect(() => {
+    if (!hasStarted) return;
+    return installNextTrackPrefetch();
+  }, [hasStarted]);
+
+  // Bloque 1A: Glass Freeze temporal al abrir/cerrar Sidebar o cambiar visualizador (técnica Square 55af88a)
+  useEffect(() => {
+    if (!hasStarted) return;
+    notifyGlassMotionActivity(190);
+  }, [hasStarted, isSidebarOpen, visualizerMode]);
+
   const userInteracting = usePlayerStore((s) => s.userInteracting);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
 
@@ -377,7 +430,9 @@ export const App: React.FC = () => {
           }`}
           style={{ display: hasStarted && !isTransitioning ? 'none' : 'block' }}
         >
-          <LandingMinimal />
+          <Suspense fallback={null}>
+            <LandingMinimal />
+          </Suspense>
         </div>
       )}
 
@@ -391,24 +446,21 @@ export const App: React.FC = () => {
       >
         {hasStarted && !shouldPauseGpuScene && (
           <Suspense fallback={<div className="w-full h-full" />}>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={visualizerMode}
-                className="w-full h-full pointer-events-auto"
-                variants={iosSceneVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-              >
-                {visualizerMode === 'lyrics_stage' ? (
-                  <LiquidLyricsStageVisualizer />
-                ) : visualizerMode === 'liquid_glass' ? (
-                  <LiquidGlassVisualizer />
-                ) : (
-                  <RainbowBlobVisualizer />
-                )}
-              </motion.div>
-            </AnimatePresence>
+            <motion.div
+              key={visualizerMode}
+              className="w-full h-full pointer-events-auto"
+              variants={iosSceneVariants}
+              initial="initial"
+              animate="animate"
+            >
+              {visualizerMode === 'lyrics_stage' ? (
+                <LiquidLyricsStageVisualizer />
+              ) : visualizerMode === 'liquid_glass' ? (
+                <LiquidGlassVisualizer />
+              ) : (
+                <RainbowBlobVisualizer />
+              )}
+            </motion.div>
           </Suspense>
         )}
       </div>
@@ -420,8 +472,8 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Post-procesado óptico */}
-      {hasStarted && !shouldPauseGpuScene && (
+      {/* Post-procesado óptico (suspendido durante reproducción de vídeo para 0 competencia GPU) */}
+      {hasStarted && !shouldPauseGpuScene && !isVideoActive && (
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />

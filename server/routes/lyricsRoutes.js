@@ -18,6 +18,8 @@ const losslessLyricsCache = new Map();
 const translateLyricsCache = new Map();
 
 const AMLL_BASE = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/spotify-lyrics';
+const LYRICSPLUS_URL = 'https://lyricsplus.prjktla.workers.dev/v2/lyrics/get';
+const LYRICA_URL = 'https://lyrica.vercel.app/api/lyrics';
 const NETEASE_SEARCH_URL = 'https://music.163.com/api/search/pc';
 const NETEASE_LYRIC_URL = 'https://music.163.com/api/song/lyric';
 const NETEASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -301,6 +303,135 @@ async function fetchKuGouLyrics(title, artist, durationSec, signal) {
   }
 }
 
+/**
+ * Convierte la respuesta JSON de LyricsPlus / KPoe (word-synced o line-synced) a Enhanced LRC.
+ */
+export function convertLyricsPlusToLrc(data) {
+  const rows = Array.isArray(data?.lyrics) ? data.lyrics : [];
+  if (rows.length === 0) return null;
+  const out = [];
+  for (const row of rows) {
+    const startMs = Number(row?.time);
+    if (!Number.isFinite(startMs) || startMs < 0) continue;
+    const lineTag = `[${formatLrcTag(startMs / 1000)}]`;
+    const syllabus = Array.isArray(row?.syllabus) ? row.syllabus : [];
+    if (syllabus.length > 0) {
+      const words = [];
+      for (const syl of syllabus) {
+        const wMs = Number(syl?.time);
+        const wText = typeof syl?.text === 'string' ? syl.text.trim() : '';
+        if (!wText) continue;
+        const t = Number.isFinite(wMs) && wMs >= 0 ? wMs / 1000 : startMs / 1000;
+        words.push(`<${formatLrcTag(t)}>${wText}`);
+      }
+      if (words.length > 0) {
+        out.push(`${lineTag} ${words.join(' ')}`);
+        continue;
+      }
+    }
+    const text = typeof row?.text === 'string' ? row.text.replace(/\s+/g, ' ').trim() : '';
+    if (text) out.push(`${lineTag} ${text}`);
+  }
+  return out.length > 0 ? out.join('\n') : null;
+}
+
+/**
+ * LyricsPlus (KPoe federated endpoint) con timeout propio de 3500 ms.
+ */
+async function fetchLyricsPlusLyrics(title, artist, album, durationSec, outerSignal) {
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3500);
+  try {
+    const params = new URLSearchParams({
+      title,
+      artist,
+      source: 'apple,lyricsplus,musixmatch,spotify,musixmatch-word',
+    });
+    if (album) params.set('album', album);
+    if (durationSec > 0) params.set('duration', String(durationSec));
+    const res = await fetch(`${LYRICSPLUS_URL}?${params.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+      signal: localCtrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const lrc = convertLyricsPlusToLrc(data);
+    return lrc ? { syncedLyrics: lrc, plainLyrics: null, source: 'lyricsplus' } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * Convierte la respuesta JSON de Lyrica (sílabas/palabras o líneas) a Enhanced LRC.
+ */
+export function convertLyricaToEnhancedLrc(root) {
+  const linesArr = Array.isArray(root?.lines) ? root.lines : [];
+  if (linesArr.length === 0) return null;
+  const out = [];
+  for (const lineObj of linesArr) {
+    const startMs = Number(lineObj?.startMs ?? lineObj?.startTimeMs);
+    if (!Number.isFinite(startMs) || startMs < 0) continue;
+    const lineTag = `[${formatLrcTag(startMs / 1000)}]`;
+    const rawWords = Array.isArray(lineObj?.words)
+      ? lineObj.words
+      : Array.isArray(lineObj?.syllables)
+        ? lineObj.syllables
+        : [];
+    if (rawWords.length > 0) {
+      const words = [];
+      for (const w of rawWords) {
+        const wText = typeof (w?.text ?? w?.word) === 'string' ? String(w.text ?? w.word).trim() : '';
+        if (!wText) continue;
+        const wMs = Number(w?.startMs ?? w?.startTimeMs ?? startMs);
+        const t = Number.isFinite(wMs) && wMs >= 0 ? wMs / 1000 : startMs / 1000;
+        words.push(`<${formatLrcTag(t)}>${wText}`);
+      }
+      if (words.length > 0) {
+        out.push(`${lineTag} ${words.join(' ')}`);
+        continue;
+      }
+    }
+    const text = typeof lineObj?.text === 'string' ? lineObj.text.replace(/\s+/g, ' ').trim() : '';
+    if (text) out.push(`${lineTag} ${text}`);
+  }
+  return out.length > 0 ? out.join('\n') : null;
+}
+
+/**
+ * Lyrica (multi-fuente sílaba/palabra estilo Square, sin API key, timeout 3500 ms).
+ */
+async function fetchLyricaLyrics(title, artist, durationSec, outerSignal) {
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3500);
+  try {
+    const params = new URLSearchParams({ track: title, artist, sync: 'syllable' });
+    if (durationSec > 0) params.set('duration', String(durationSec));
+    const res = await fetch(`${LYRICA_URL}?${params.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+      signal: localCtrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const lrc = convertLyricaToEnhancedLrc(data);
+    return lrc ? { syncedLyrics: lrc, plainLyrics: null, source: 'lyrica' } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const rawArtist = (req.query.artist || '').toString().trim();
   const rawTitle = (req.query.title || '').toString().trim();
@@ -403,6 +534,18 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
       if (!payload.syncedLyrics && allow('kugou') && title) {
         const kugou = await fetchKuGouLyrics(title, artist, durationSec, ctrl.signal);
         if (kugou) payload = kugou;
+      }
+
+      // 6. LyricsPlus (KPoe federado: Apple / Musixmatch / Spotify word-synced, timeout 3.5s)
+      if (!payload.syncedLyrics && allow('lyricsplus') && title) {
+        const lp = await fetchLyricsPlusLyrics(title, artist, rawAlbum, durationSec, ctrl.signal);
+        if (lp) payload = lp;
+      }
+
+      // 7. Lyrica (sílabas/palabras multi-fuente estilo Square, timeout 3.5s)
+      if (!payload.syncedLyrics && allow('lyrica') && title) {
+        const lyr = await fetchLyricaLyrics(title, artist, durationSec, ctrl.signal);
+        if (lyr) payload = lyr;
       }
 
       if (losslessLyricsCache.size >= 250) {

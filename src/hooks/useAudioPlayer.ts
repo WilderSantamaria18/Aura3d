@@ -46,6 +46,7 @@ import { activeBlobUrl as activeBlobUrlRef } from '../services/playbackBlob';
 import { fetchRelatedTracks, ytSearchCache, type YouTubeSearchResult } from '../services/youtubeDiscovery';
 import { isAbort } from '../utils/isAbort';
 import { STREAM_START_TIMEOUT_MS, buildYouTubeInfoPatch, fetchYouTubeInfo, startWithTimeout } from '../services/youtubeLoad';
+import { resolveBackendBaseUrl } from '../services/desktopBridge';
 import {
   setActiveYouTubeSession,
   getActiveYouTubeSession,
@@ -368,18 +369,52 @@ export const useAudioPlayerActions = () => {
             URL.revokeObjectURL(activeBlobUrlRef.current);
             activeBlobUrlRef.current = null;
           }
-          // IFrame Player API como backend principal estable para YouTube (Audio + Video sin cortes
-          // ni MEDIA_ELEMENT_ERROR: Format error por proxys /api/youtube/stream bloqueados).
+          const resolvedYtId = ytId || track.youtubeId || '';
+          const isLocalBackendHost =
+            typeof window !== 'undefined' &&
+            (Boolean((window as unknown as { auraDesktop?: unknown }).auraDesktop) ||
+              window.location.hostname === 'localhost' ||
+              window.location.hostname === '127.0.0.1');
+
+          let useIframe = true;
+          let directUrl: string | undefined = undefined;
+          let directDur = track.duration || 210;
+
+          if (isLocalBackendHost && resolvedYtId) {
+            const candidateUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(resolvedYtId)}`;
+            try {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
+              }
+              audioEngine.setIframeMode(false);
+              await startWithTimeout(
+                () => audioEngine.loadTrack(candidateUrl, true, { silentError: true }),
+                5000,
+                () => audioEngine.releaseSources()
+              );
+              assertCurrent();
+              if (safeStartAt > 0) audioEngine.seek(safeStartAt);
+              useIframe = false;
+              directUrl = candidateUrl;
+              directDur = audioEngine.getDuration() || track.duration || 210;
+            } catch (directErr) {
+              if (isAbort(directErr)) return;
+              audioEngine.releaseSources();
+              useIframe = true;
+            }
+          } else {
+            audioEngine.releaseSources();
+          }
+
           const cleanTrack: Track = {
             ...track,
             sourceType: 'youtube',
-            youtubeId: ytId || track.youtubeId,
-            isIframePlayback: true,
-            url: undefined,
-            duration: track.duration || 210,
+            youtubeId: resolvedYtId || track.youtubeId,
+            isIframePlayback: useIframe,
+            url: directUrl,
+            duration: directDur,
           };
-          audioEngine.releaseSources();
-          if (safeStartAt > 0 && cleanTrack.youtubeId) {
+          if (useIframe && safeStartAt > 0 && cleanTrack.youtubeId) {
             setPendingYouTubeStartSeek(cleanTrack.youtubeId, safeStartAt);
           }
           setDuration(cleanTrack.duration || 210);
@@ -898,18 +933,51 @@ export const useAudioPlayerActions = () => {
         const artist = fallbackInfo?.artist || 'YouTube Stream';
         const coverUrl = fallbackInfo?.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 
-        // Backend principal estable: YouTube IFrame Player API en Electron y Web/Vercel.
-        // Evita MEDIA_ELEMENT_ERROR: Format error al intentar proxificar /api/youtube/stream
-        // y permite cambiar entre Audio ↔ Video en el mismo player sin recargar.
-        audioEngine.releaseSources();
-        const useIframe = true;
+        // Estrategia estilo Square: en Electron/backend local intentamos primero stream directo
+        // InnerTube (/api/youtube/stream) → cero errores 101/150 (VEVO/discográficas), cero anuncios,
+        // FFT real en visualizadores y vídeo HD 1080p nativo sincronizado. Si el backend no está
+        // disponible o tarda > 4.5s, cae automáticamente a YouTube IFrame API sin errores.
+        const isLocalBackendHost =
+          typeof window !== 'undefined' &&
+          (Boolean((window as unknown as { auraDesktop?: unknown }).auraDesktop) ||
+            window.location.hostname === 'localhost' ||
+            window.location.hostname === '127.0.0.1');
+
+        let useIframe = true;
+        let directStreamUrl: string | undefined = undefined;
+        let directDuration = FALLBACK_YOUTUBE_DURATION;
+
+        if (isLocalBackendHost) {
+          const candidateUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(videoId)}`;
+          try {
+            audioEngine.setIframeMode(false);
+            await startWithTimeout(
+              () => audioEngine.loadTrack(candidateUrl, true, { silentError: true }),
+              4500,
+              () => audioEngine.releaseSources()
+            );
+            if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+              audioEngine.releaseSources();
+              throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
+            }
+            useIframe = false;
+            directStreamUrl = candidateUrl;
+            directDuration = audioEngine.getDuration() || FALLBACK_YOUTUBE_DURATION;
+          } catch (directErr) {
+            if (isAbort(directErr)) throw directErr;
+            audioEngine.releaseSources();
+            useIframe = true;
+          }
+        } else {
+          audioEngine.releaseSources();
+        }
 
         // Se pidió otra canción mientras esta cargaba: esta ya no corresponde, no debe pisar a la nueva
         if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
           throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
         }
 
-        const realDur = FALLBACK_YOUTUBE_DURATION;
+        const realDur = useIframe ? FALLBACK_YOUTUBE_DURATION : directDuration;
         setDuration(realDur);
         setCurrentTime(0);
         setIsPlaying(true);
@@ -923,7 +991,7 @@ export const useAudioPlayerActions = () => {
           sourceType: 'youtube',
           youtubeId: videoId,
           isIframePlayback: useIframe,
-          url: undefined,
+          url: directStreamUrl,
           coverUrl,
           addedAt: Date.now(),
         };

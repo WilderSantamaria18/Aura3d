@@ -6,8 +6,10 @@ import {
   getDynamicAtmosphereSwatch,
 } from '../../config/vizAtmosphere';
 import {
+  ATMOSPHERE_CONTRAST_MODES,
   ATMOSPHERE_TINT_MODES,
   customAtmosphereService,
+  type AtmosphereContrastMode,
   type AtmosphereTintMode,
   type CustomAtmospherePreset,
 } from '../../services/customAtmosphereService';
@@ -42,8 +44,9 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
   const blurPx = typeof blobSettings?.atmosphereBlur === 'number' ? Math.round(blobSettings.atmosphereBlur) : 14;
   const speed = typeof blobSettings?.atmosphereSpeed === 'number' ? blobSettings.atmosphereSpeed : 1;
   const glow = typeof blobSettings?.atmosphereGlow === 'number' ? blobSettings.atmosphereGlow : 1;
-  const coverMix = typeof blobSettings?.atmosphereCoverMix === 'number' ? blobSettings.atmosphereCoverMix : 0.45;
+  const coverMix = typeof blobSettings?.atmosphereCoverMix === 'number' ? blobSettings.atmosphereCoverMix : 0.65;
   const tintMode = (blobSettings?.atmosphereTintMode || 'fresnel') as AtmosphereTintMode;
+  const contrastMode = (blobSettings?.atmosphereContrastMode || 'balanced') as AtmosphereContrastMode;
 
   const activeTemplate: Exclude<BackgroundAtmosphere, 'none'> =
     currentAtm === 'none' ? 'obsidian_caustic' : currentAtm;
@@ -67,6 +70,7 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
       intensity: glow,
       coverMix,
       tintMode,
+      contrastMode,
     });
     setCustomName('');
     setJustSaved(true);
@@ -81,6 +85,7 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
       atmosphereGlow: preset.intensity,
       atmosphereCoverMix: preset.coverMix,
       atmosphereTintMode: preset.tintMode,
+      atmosphereContrastMode: preset.contrastMode ?? 'balanced',
     });
   };
 
@@ -191,6 +196,33 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
                           style={{ background: m.swatch }}
                         />
                         <span className="truncate">{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Perfiles rápidos de contraste */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-white/75 block">
+                  Fusión y contraste
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {ATMOSPHERE_CONTRAST_MODES.map((cm) => {
+                    const active = contrastMode === cm.id;
+                    return (
+                      <button
+                        key={cm.id}
+                        type="button"
+                        onClick={() => updateBlobSettings({ atmosphereContrastMode: cm.id })}
+                        title={cm.desc}
+                        className={`h-7 px-2 rounded-xl flex items-center justify-center text-[10px] font-semibold cursor-pointer ios-press border ${
+                          active
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/78 hover:text-white border-white/[0.08]'
+                        }`}
+                      >
+                        <span className="truncate">{cm.label}</span>
                       </button>
                     );
                   })}

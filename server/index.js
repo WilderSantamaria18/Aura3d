@@ -54,6 +54,26 @@ const PORT = process.env.PORT || 4000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const IS_DESKTOP_APP = process.env.AURA_DESKTOP_APP === '1';
 
+/**
+ * Fetch con AbortController y timeout automático (evita sockets colgados en Spotify/YouTube).
+ */
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+  const ctrl = new AbortController();
+  const outerSignal = options?.signal;
+  const onOuterAbort = () => ctrl.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) ctrl.abort();
+    else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 try {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -1369,6 +1389,17 @@ app.get(['/api/youtube/playlist', '/youtube/playlist'], async (req, res) => {
 });
 
 // ── YouTube Search Endpoint ────────────────────────────────────────────────
+// ── Guards de cuota y mutex de refresh para YouTube OAuth / Data API v3 ──────
+let ytDataApiQuotaBlockedUntil = 0;
+const youtubeRefreshLocks = new Map();
+
+function parseIso8601DurationToSec(iso) {
+  if (typeof iso !== 'string') return 0;
+  const m = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return 0;
+  return (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
+}
+
 app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();
   try {
@@ -1395,51 +1426,96 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
       return res.json({ results: playlists, elapsedMs: Date.now() - startedAt });
     }
 
-    // 0. Prioridad cuando el usuario inició sesión con Google: YouTube Data API v3 con `videoEmbeddable=true`
-    // Garantiza resultados incrustables y evita errores 101/150 en el reproductor embebido.
+    // 0. Prioridad cuando el usuario inició sesión con Google y la cuota v3 está sana:
+    // YouTube Data API v3 (`videoEmbeddable=true`) + enriquecimiento en lote (`videos?part=contentDetails,status` = 1 unidad)
+    // para entregar duración real exacta y filtrar vídeos bloqueados antes de llegar al reproductor.
     let results = [];
-    try {
-      const ytAccessToken = await getValidYoutubeAccessToken(req.user?.id || 'default');
-      if (ytAccessToken) {
-        const apiUrl = new URL('https://www.googleapis.com/youtube/v3/search');
-        apiUrl.searchParams.set('part', 'snippet');
-        apiUrl.searchParams.set('type', 'video');
-        apiUrl.searchParams.set('videoEmbeddable', 'true');
-        apiUrl.searchParams.set('maxResults', '15');
-        apiUrl.searchParams.set('q', query);
-        const apiRes = await fetchWithTimeout(
-          apiUrl.toString(),
-          { headers: { Authorization: `Bearer ${ytAccessToken}` } },
-          4500
-        );
-        if (apiRes.ok) {
-          const apiData = await apiRes.json();
-          const items = Array.isArray(apiData?.items) ? apiData.items : [];
-          results = items
-            .filter((it) => it?.id?.videoId)
-            .map((it) => {
-              const vid = it.id.videoId;
-              const snip = it.snippet || {};
-              return {
-                id: vid,
-                title: (snip.title || 'Canción de YouTube')
-                  .replace(/&amp;/g, '&')
-                  .replace(/&#39;/g, "'")
-                  .replace(/&quot;/g, '"'),
-                artist: snip.channelTitle || 'YouTube',
-                duration: 0,
-                thumbnail:
-                  snip.thumbnails?.high?.url ||
-                  snip.thumbnails?.medium?.url ||
-                  `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-                url: `https://www.youtube.com/watch?v=${vid}`,
-                embeddable: true,
-              };
-            });
+    if (Date.now() >= ytDataApiQuotaBlockedUntil) {
+      try {
+        const ytAccessToken = await getValidYoutubeAccessToken(req.user?.id || 'default');
+        if (ytAccessToken) {
+          const apiUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+          apiUrl.searchParams.set('part', 'snippet');
+          apiUrl.searchParams.set('type', 'video');
+          apiUrl.searchParams.set('videoEmbeddable', 'true');
+          apiUrl.searchParams.set('maxResults', '15');
+          apiUrl.searchParams.set('q', query);
+          const apiRes = await fetchWithTimeout(
+            apiUrl.toString(),
+            { headers: { Authorization: `Bearer ${ytAccessToken}` } },
+            4500
+          );
+          if (apiRes.status === 403) {
+            // Cuota diaria agotada o acceso restringido: omitir Data API v3 15 min e ir directo a InnerTube (~200 ms)
+            ytDataApiQuotaBlockedUntil = Date.now() + 15 * 60 * 1000;
+          } else if (apiRes.ok) {
+            const apiData = await apiRes.json();
+            const items = Array.isArray(apiData?.items) ? apiData.items : [];
+            const rawIds = items.map((it) => it?.id?.videoId).filter(Boolean);
+
+            // Enriquecimiento en lote (1 sola unidad de cuota): duración ISO-8601 real + status.embeddable
+            const detailsMap = new Map();
+            if (rawIds.length > 0) {
+              try {
+                const detUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+                detUrl.searchParams.set('part', 'contentDetails,status');
+                detUrl.searchParams.set('id', rawIds.join(','));
+                const detRes = await fetchWithTimeout(
+                  detUrl.toString(),
+                  { headers: { Authorization: `Bearer ${ytAccessToken}` } },
+                  3000
+                );
+                if (detRes.ok) {
+                  const detData = await detRes.json();
+                  for (const d of Array.isArray(detData?.items) ? detData.items : []) {
+                    if (d?.id) {
+                      detailsMap.set(d.id, {
+                        duration: parseIso8601DurationToSec(d.contentDetails?.duration),
+                        embeddable: d.status?.embeddable !== false,
+                      });
+                    }
+                  }
+                }
+              } catch {
+                /* continuar con snippet si el enriquecimiento falla */
+              }
+            }
+
+            const seenIds = new Set();
+            results = items
+              .filter((it) => {
+                const vid = it?.id?.videoId;
+                if (!vid || seenIds.has(vid)) return false;
+                const det = detailsMap.get(vid);
+                if (det && det.embeddable === false) return false;
+                seenIds.add(vid);
+                return true;
+              })
+              .map((it) => {
+                const vid = it.id.videoId;
+                const snip = it.snippet || {};
+                const det = detailsMap.get(vid);
+                return {
+                  id: vid,
+                  title: (snip.title || 'Canción de YouTube')
+                    .replace(/&amp;/g, '&')
+                    .replace(/&#39;/g, "'")
+                    .replace(/&quot;/g, '"'),
+                  artist: snip.channelTitle || 'YouTube',
+                  duration: det?.duration || 0,
+                  thumbnail:
+                    snip.thumbnails?.high?.url ||
+                    snip.thumbnails?.medium?.url ||
+                    `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                  url: `https://www.youtube.com/watch?v=${vid}`,
+                  embeddable: true,
+                };
+              });
+          }
         }
+      } catch {
+        /* si falla cuota o red, continuar con InnerTube */
       }
-    } catch {
-      /* si falla cuota o red, continuar con InnerTube */
     }
 
     // 1. Intento rápido sin sesión / respaldo: InnerTube YouTube Music JSON (~250ms, sin yt-dlp)
@@ -2183,10 +2259,41 @@ function findCachedAudioFile(videoId) {
   return null;
 }
 
-// Caché en memoria de URLs directas de audio Opus obtenidas vía cascada InnerTube estilo Square
-// (ANDROID_VR → TVHTML5_SIMPLY_EMBEDDED_PLAYER → IOS) sin depender de PO Token ni yt-dlp.
-const ytInnerTubeStreamCache = new Map(); // videoId -> { url, mimeType, contentLength, ua, ts }
+// Caché en memoria de streams directos (Audio + Video HD + Muxed) vía cascada InnerTube estilo Square
+// (IOS → ANDROID → ANDROID_VR → TVHTML5) — IOS/ANDROID devuelven 206 directo en vídeos VEVO/discográficas.
+const ytInnerTubeStreamCache = new Map(); // videoId -> { audio, videos, muxed, qualities, ua, ts }
 const YT_INNERTUBE_CLIENTS = [
+  {
+    name: 'IOS',
+    clientId: '5',
+    version: '20.10.4',
+    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    client: {
+      clientName: 'IOS',
+      clientVersion: '20.10.4',
+      deviceMake: 'Apple',
+      deviceModel: 'iPhone16,2',
+      osName: 'iPhone',
+      osVersion: '18.3.2.22D82',
+      hl: 'es',
+      gl: 'US',
+    },
+  },
+  {
+    name: 'ANDROID',
+    clientId: '3',
+    version: '20.10.38',
+    ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+    client: {
+      clientName: 'ANDROID',
+      clientVersion: '20.10.38',
+      androidSdkVersion: 34,
+      osName: 'Android',
+      osVersion: '14',
+      hl: 'es',
+      gl: 'US',
+    },
+  },
   {
     name: 'ANDROID_VR',
     clientId: '28',
@@ -2217,78 +2324,176 @@ const YT_INNERTUBE_CLIENTS = [
     },
     thirdParty: { embedUrl: 'https://www.youtube.com/' },
   },
-  {
-    name: 'IOS',
-    clientId: '5',
-    version: '20.10.4',
-    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-    client: {
-      clientName: 'IOS',
-      clientVersion: '20.10.4',
-      deviceMake: 'Apple',
-      deviceModel: 'iPhone16,2',
-      osName: 'iPhone',
-      osVersion: '18.3.2.22D82',
-      hl: 'es',
-      gl: 'US',
-    },
-  },
 ];
 
-async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
+function scoreVideoCodec(mimeType = '') {
+  const m = String(mimeType).toLowerCase();
+  if (m.includes('avc1') || m.includes('video/mp4')) return 3; // H.264 decodificación hardware universal
+  if (m.includes('vp9') || m.includes('vp09') || m.includes('video/webm')) return 2;
+  return 1; // AV1 u otros
+}
+
+/**
+ * Técnica ChunkedDataSource (estilo Lelonio/Square):
+ * googlevideo.com rechaza Range abiertos (`bytes=0-`) en streams IOS/ANDROID con 403,
+ * pero entrega `206 Partial Content` a velocidad máxima cuando cada petición está acotada
+ * a bloques de 1–2 MB. Chromium solicita automáticamente el siguiente bloque al reproducir.
+ */
+function buildChunkedRangeHeader(rawRange, contentLength = 0, chunkBytes = 1572864) {
+  let start = 0;
+  let end = -1;
+  if (typeof rawRange === 'string' && rawRange.trim()) {
+    const m = /^bytes=(\d+)-(\d*)$/i.exec(rawRange.trim());
+    if (m) {
+      start = Math.max(0, Number.parseInt(m[1], 10) || 0);
+      if (m[2]) end = Number.parseInt(m[2], 10);
+    }
+  }
+  const maxEnd = start + chunkBytes - 1;
+  let targetEnd = end >= start ? Math.min(end, maxEnd) : maxEnd;
+  if (contentLength > 0) {
+    if (start >= contentLength) start = Math.max(0, contentLength - 1);
+    targetEnd = Math.min(targetEnd, contentLength - 1);
+  }
+  if (targetEnd < start) targetEnd = start;
+  return `bytes=${start}-${targetEnd}`;
+}
+
+function pickVideoStreamForQuality(entry, qualityMode = 'high') {
+  const videos = Array.isArray(entry?.videos) ? entry.videos : [];
+  if (videos.length === 0) return entry?.muxed || null;
+  const maxHeight =
+    qualityMode === 'saver' ? 360 : qualityMode === 'medium' ? 720 : 1080;
+  const withinCap = videos.filter((v) => v.height > 0 && v.height <= maxHeight);
+  const pool = withinCap.length > 0 ? withinCap : videos;
+  const sorted = [...pool].sort((a, b) => {
+    if (qualityMode === 'saver') {
+      // En ahorro preferir 360p sobre 144p, pero nunca pasar de 360p si existe
+      if (b.height !== a.height) return b.height - a.height;
+    } else if (b.height !== a.height) {
+      return b.height - a.height;
+    }
+    if (b.codecScore !== a.codecScore) return b.codecScore - a.codecScore;
+    return b.bitrate - a.bitrate;
+  });
+  return sorted[0] || entry?.muxed || null;
+}
+
+async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, accessToken = null) {
   const cached = ytInnerTubeStreamCache.get(videoId);
   if (!forceRefresh && cached && Date.now() - cached.ts < 35 * 60 * 1000) {
     return cached;
   }
 
+  let sawLoginRequired = false;
+
   for (const profile of YT_INNERTUBE_CLIENTS) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 6500);
     try {
-      const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': profile.ua,
-          'X-YouTube-Client-Name': profile.clientId,
-          'X-YouTube-Client-Version': profile.version,
+      const headers = {
+        'Content-Type': 'application/json',
+        'User-Agent': profile.ua,
+        'X-YouTube-Client-Name': profile.clientId,
+        'X-YouTube-Client-Version': profile.version,
+      };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+      const r = await fetchWithTimeout(
+        'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            videoId,
+            context: {
+              client: profile.client,
+              ...(profile.thirdParty ? { thirdParty: profile.thirdParty } : {}),
+            },
+            contentCheckOk: true,
+            racyCheckOk: true,
+          }),
         },
-        body: JSON.stringify({
-          videoId,
-          context: {
-            client: profile.client,
-            ...(profile.thirdParty ? { thirdParty: profile.thirdParty } : {}),
-          },
-          contentCheckOk: true,
-          racyCheckOk: true,
-        }),
-        signal: ctrl.signal,
-      });
+        6500
+      );
       if (!r.ok) continue;
       const data = await r.json();
-      if (data?.playabilityStatus?.status && data.playabilityStatus.status !== 'OK') continue;
-      const formats = Array.isArray(data?.streamingData?.adaptiveFormats)
-        ? data.streamingData.adaptiveFormats.filter(
-            (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
-          )
-        : [];
-      if (formats.length === 0) continue;
+      if (data?.playabilityStatus?.status && data.playabilityStatus.status !== 'OK') {
+        if (data.playabilityStatus.status === 'LOGIN_REQUIRED') sawLoginRequired = true;
+        continue;
+      }
 
-      // Priorizar WebM/Opus (100 % soportado por Chromium/Electron sin codecs propietarios) de mayor bitrate
-      const opusFormats = formats
+      const adaptive = Array.isArray(data?.streamingData?.adaptiveFormats)
+        ? data.streamingData.adaptiveFormats
+        : [];
+      const progressive = Array.isArray(data?.streamingData?.formats)
+        ? data.streamingData.formats
+        : [];
+
+      const audioFormats = adaptive.filter(
+        (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
+      );
+      const opusFormats = audioFormats
         .filter((f) => /webm|opus/i.test(f.mimeType))
         .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const fallbackFormats = formats.sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const chosen = opusFormats[0] || fallbackFormats[0];
-      if (!chosen?.url) continue;
+      const fallbackAudio = [...audioFormats].sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      const chosenAudio = opusFormats[0] || fallbackAudio[0] || null;
+
+      const videoFormats = adaptive
+        .filter(
+          (f) =>
+            f &&
+            typeof f.url === 'string' &&
+            typeof f.mimeType === 'string' &&
+            f.mimeType.startsWith('video/') &&
+            Number(f.height || 0) > 0
+        )
+        .map((f) => ({
+          url: f.url,
+          mimeType: f.mimeType.split(';')[0].trim() || 'video/mp4',
+          height: Number(f.height || 0),
+          bitrate: Number(f.bitrate || 0),
+          contentLength: Number(f.contentLength || 0) || 0,
+          codecScore: scoreVideoCodec(f.mimeType),
+          ua: profile.ua,
+        }));
+
+      const muxedFormats = progressive
+        .filter((f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('video/'))
+        .map((f) => ({
+          url: f.url,
+          mimeType: f.mimeType.split(';')[0].trim() || 'video/mp4',
+          height: Number(f.height || 360),
+          bitrate: Number(f.bitrate || 0),
+          contentLength: Number(f.contentLength || 0) || 0,
+          codecScore: scoreVideoCodec(f.mimeType),
+          ua: profile.ua,
+        }))
+        .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+
+      if (!chosenAudio && videoFormats.length === 0 && muxedFormats.length === 0) continue;
+
+      const qualities = Array.from(
+        new Set([...videoFormats, ...muxedFormats].map((v) => v.height).filter((h) => h >= 240))
+      )
+        .sort((a, b) => b - a)
+        .map((h) => `${h}p`);
 
       const entry = {
-        url: chosen.url,
-        mimeType: chosen.mimeType.split(';')[0].trim() || 'audio/webm',
-        contentLength: Number(chosen.contentLength || 0) || 0,
+        audio: chosenAudio
+          ? {
+              url: chosenAudio.url,
+              mimeType: chosenAudio.mimeType.split(';')[0].trim() || 'audio/webm',
+              contentLength: Number(chosenAudio.contentLength || 0) || 0,
+              ua: profile.ua,
+            }
+          : null,
+        videos: videoFormats,
+        muxed: muxedFormats[0] || null,
+        qualities,
         ua: profile.ua,
         ts: Date.now(),
       };
+
       if (ytInnerTubeStreamCache.size >= 100) {
         const oldest = ytInnerTubeStreamCache.keys().next().value;
         if (oldest) ytInnerTubeStreamCache.delete(oldest);
@@ -2297,12 +2502,122 @@ async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
       return entry;
     } catch {
       /* probar siguiente cliente InnerTube */
-    } finally {
-      clearTimeout(timer);
+    }
+  }
+  // Rescate autenticado (estilo SignedInStreams de Square) cuando el vídeo exige sesión de Google
+  if (sawLoginRequired && !accessToken && typeof getValidYoutubeAccessToken === 'function') {
+    try {
+      const ytToken = await getValidYoutubeAccessToken('default');
+      if (ytToken) {
+        return resolveInnerTubeMediaStreams(videoId, true, ytToken);
+      }
+    } catch {
+      /* sin sesión de Google conectada */
     }
   }
   return null;
 }
+
+async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
+  const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh);
+  if (!media?.audio?.url) return null;
+  return {
+    ...media.audio,
+    ts: media.ts,
+  };
+}
+
+/** Metadatos de calidades reales disponibles vía InnerTube (sin spawnear yt-dlp). */
+app.get(['/api/youtube/streams-meta', '/youtube/streams-meta'], async (req, res) => {
+  const videoId = (req.query.v || req.query.id || '').toString().trim();
+  if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
+    return res.status(400).json({ error: 'ID de video inválido' });
+  }
+  const media = await resolveInnerTubeMediaStreams(videoId, false);
+  if (!media) {
+    return res.json({ videoId, qualities: [], hasVideo: false, hasMuxed: false, hasAudio: false });
+  }
+  return res.json({
+    videoId,
+    qualities: media.qualities,
+    hasVideo: media.videos.length > 0 || Boolean(media.muxed),
+    hasMuxed: Boolean(media.muxed),
+    hasAudio: Boolean(media.audio),
+  });
+});
+
+/**
+ * Proxy de stream de vídeo directo InnerTube (1080p / 720p / 360p) estilo Square.
+ * Evita por completo los errores 101/150 del IFrame incrustado y soporta Range / 206 para seek instantáneo.
+ */
+app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res) => {
+  const videoId = (req.query.v || req.query.id || '').toString().trim();
+  if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
+    return res.status(400).json({ error: 'ID de video requerido y válido' });
+  }
+  const qualityRaw = (req.query.q || 'high').toString().trim().toLowerCase();
+  const qualityMode = qualityRaw === 'saver' || qualityRaw === 'medium' ? qualityRaw : 'high';
+  const mode = (req.query.mode || 'video').toString().trim().toLowerCase();
+
+  const tryProxy = async (forceRefresh) => {
+    const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh);
+    if (!media) return null;
+    const chosen =
+      mode === 'muxed'
+        ? media.muxed || pickVideoStreamForQuality(media, qualityMode)
+        : pickVideoStreamForQuality(media, qualityMode);
+    if (!chosen?.url) return null;
+
+    const upstreamCtrl = new AbortController();
+    req.on('close', () => upstreamCtrl.abort());
+    const upstreamHeaders = {
+      'User-Agent': chosen.ua || media.ua,
+      Range: buildChunkedRangeHeader(req.headers.range, chosen.contentLength, 2097152),
+    };
+    const upRes = await fetch(chosen.url, {
+      headers: upstreamHeaders,
+      signal: upstreamCtrl.signal,
+    });
+    return { chosen, upRes };
+  };
+
+  try {
+    let attempt = await tryProxy(false);
+    if (attempt && (attempt.upRes.status === 403 || attempt.upRes.status === 410)) {
+      ytInnerTubeStreamCache.delete(videoId);
+      attempt = await tryProxy(true);
+    }
+    if (!attempt || (attempt.upRes.status !== 200 && attempt.upRes.status !== 206) || !attempt.upRes.body) {
+      return res.status(503).json({ error: 'Video stream directo no disponible' });
+    }
+
+    const { chosen, upRes } = attempt;
+    const outHeaders = {
+      'Accept-Ranges': 'bytes',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Range, Accept',
+      'Content-Type': upRes.headers.get('content-type') || chosen.mimeType || 'video/mp4',
+      'X-Aura-Video-Height': String(chosen.height || 0),
+    };
+    const cl = upRes.headers.get('content-length');
+    const cr = upRes.headers.get('content-range');
+    if (cl) outHeaders['Content-Length'] = cl;
+    if (cr) outHeaders['Content-Range'] = cr;
+    res.writeHead(upRes.status, outHeaders);
+    const { Readable } = await import('node:stream');
+    const nodeStream = Readable.fromWeb(upRes.body);
+    req.on('close', () => nodeStream.destroy());
+    nodeStream.on('error', () => {
+      if (!res.writableEnded) res.end();
+    });
+    nodeStream.pipe(res);
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Error al transmitir video directo' });
+    }
+  }
+});
 
 app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
   try {
@@ -2328,10 +2643,10 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         if (!info?.url) return null;
         const upstreamCtrl = new AbortController();
         req.on('close', () => upstreamCtrl.abort());
-        const upstreamHeaders = { 'User-Agent': info.ua };
-        if (req.headers.range) {
-          upstreamHeaders.Range = String(req.headers.range);
-        }
+        const upstreamHeaders = {
+          'User-Agent': info.ua,
+          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 1048576),
+        };
         const upRes = await fetch(info.url, {
           headers: upstreamHeaders,
           signal: upstreamCtrl.signal,
@@ -2383,12 +2698,21 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
       if (!downloadPromise) {
         console.log(`[YouTube Engine] Descargando stream nativo de audio para: ${videoId}...`);
         const url = `https://www.youtube.com/watch?v=${videoId}`;
+        const ytTmpDir = path.join(CACHE_ROOT, 'tmp');
+        try {
+          if (!fs.existsSync(ytTmpDir)) fs.mkdirSync(ytTmpDir, { recursive: true });
+        } catch {
+          /* ignorar */
+        }
         downloadPromise = execFileAsync(YTDLP_BIN, [
           '-f', '251/250/249/bestaudio[ext=webm]/bestaudio[acodec^=opus]/140/ba',
           '--no-playlist',
           '--output', path.join(AUDIO_CACHE_DIR, `${videoId}.%(ext)s`),
           url
-        ], { timeout: 60000 })
+        ], {
+          timeout: 60000,
+          env: { ...process.env, TEMP: ytTmpDir, TMP: ytTmpDir, TMPDIR: ytTmpDir },
+        })
           .then(() => {
             ytDownloadQueue.delete(videoId);
             return findCachedAudioFile(videoId);
@@ -2897,7 +3221,8 @@ async function getValidSpotifyToken(userId) {
 }
 
 /**
- * Execute an authenticated Spotify API request with automatic 401 retry on token expiry
+ * Execute an authenticated Spotify API request with automatic 401 retry on token expiry,
+ * 9s network timeout protection, and single 429 Retry-After backoff (capped at 3s).
  */
 async function spotifyApiRequest(userId, endpoint, method = 'GET', body = null) {
   let token = await getValidSpotifyToken(userId);
@@ -2916,27 +3241,52 @@ async function spotifyApiRequest(userId, endpoint, method = 'GET', body = null) 
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }
-    return fetch(`https://api.spotify.com/v1${endpoint}`, opts);
+    return fetchWithTimeout(`https://api.spotify.com/v1${endpoint}`, opts, 9000);
   };
 
-  let res = await exec(token);
+  let res;
+  try {
+    res = await exec(token);
 
-  // If 401, token might have been invalidated; force refresh and retry once
-  if (res.status === 401) {
-    const resolvedKey = resolveSpotifyUserKey(userId);
-    const tokenData = resolvedKey ? userSpotifyTokens.get(resolvedKey) : null;
-    if (tokenData) tokenData.expiresAt = 0;
-    token = await getValidSpotifyToken(userId);
-    if (token) {
+    // If 401, token might have been invalidated; force refresh and retry once
+    if (res.status === 401) {
+      const resolvedKey = resolveSpotifyUserKey(userId);
+      const tokenData = resolvedKey ? userSpotifyTokens.get(resolvedKey) : null;
+      if (tokenData) tokenData.expiresAt = 0;
+      token = await getValidSpotifyToken(userId);
+      if (token) {
+        res = await exec(token);
+      }
+    }
+
+    // If 429 Too Many Requests, honor Retry-After (clamped 300..3000 ms) and retry once
+    if (res.status === 429) {
+      const retryAfterRaw = Number.parseFloat(res.headers.get('retry-after') || '1');
+      const retryMs = Number.isFinite(retryAfterRaw)
+        ? Math.min(3000, Math.max(300, Math.round(retryAfterRaw * 1000)))
+        : 1000;
+      await new Promise((r) => setTimeout(r, retryMs));
       res = await exec(token);
     }
+  } catch (err) {
+    const isAbort = err?.name === 'AbortError';
+    console.warn(`[Spotify API] ${method} ${endpoint} falló (${isAbort ? 'timeout' : err?.message || 'network'})`);
+    return {
+      status: 503,
+      data: { error: isAbort ? 'spotify_timeout' : 'spotify_network_error' },
+    };
   }
 
   if (res.status === 204) {
     return { status: 204, data: null };
   }
 
-  const text = await res.text();
+  let text = '';
+  try {
+    text = await res.text();
+  } catch {
+    return { status: 503, data: { error: 'spotify_network_error' } };
+  }
   let parsed = null;
   try {
     parsed = text ? JSON.parse(text) : null;
@@ -4693,47 +5043,87 @@ function resolveYoutubeUserKey(userId) {
   return null;
 }
 
-async function getValidYoutubeAccessToken(userId) {
+async function getValidYoutubeAccessToken(userId, forceRefresh = false) {
   const key = resolveYoutubeUserKey(userId);
   const rec = key ? youtubeTokenStore[key] : null;
   if (!rec || !rec.accessToken) return null;
-  if (Date.now() < (rec.expiresAt || 0) - 60_000) {
+  if (!forceRefresh && Date.now() < (rec.expiresAt || 0) - 60_000) {
     return rec.accessToken;
   }
   if (!rec.refreshToken) {
-    return rec.accessToken;
+    return forceRefresh ? null : rec.accessToken;
   }
-  try {
-    let r;
-    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
-      r = await fetch(`${OAUTH_WORKER_URL}/youtube/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: rec.refreshToken }),
-      });
-    } else {
-      const body = new URLSearchParams({
-        client_id: GOOGLE_CLIENT_ID,
-        client_secret: GOOGLE_CLIENT_SECRET,
-        refresh_token: rec.refreshToken,
-        grant_type: 'refresh_token',
-      });
-      r = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      });
+
+  // Mutex por usuario: serializa refreshes concurrentes de Google OAuth para evitar carreras e invalidación
+  const existingLock = youtubeRefreshLocks.get(key);
+  if (existingLock) return existingLock;
+
+  const refreshPromise = (async () => {
+    try {
+      const latestRec = youtubeTokenStore[key];
+      if (!latestRec?.refreshToken) return null;
+      if (!forceRefresh && Date.now() < (latestRec.expiresAt || 0) - 60_000) {
+        return latestRec.accessToken;
+      }
+
+      let r;
+      if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+        r = await fetchWithTimeout(
+          `${OAUTH_WORKER_URL}/youtube/refresh`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh_token: latestRec.refreshToken }),
+          },
+          8000
+        );
+      } else {
+        const body = new URLSearchParams({
+          client_id: GOOGLE_CLIENT_ID,
+          client_secret: GOOGLE_CLIENT_SECRET,
+          refresh_token: latestRec.refreshToken,
+          grant_type: 'refresh_token',
+        });
+        r = await fetchWithTimeout(
+          'https://oauth2.googleapis.com/token',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString(),
+          },
+          8000
+        );
+      }
+
+      if (!r.ok) {
+        const errText = await r.text().catch(() => '');
+        // Si Google revocó el refresh_token (`invalid_grant`), limpiar sesión muerta para pedir reconexión limpia
+        if (r.status === 400 && /invalid_grant/i.test(errText)) {
+          delete youtubeTokenStore[key];
+          persistYoutubeTokens();
+        }
+        return null;
+      }
+
+      const data = await r.json();
+      if (!data?.access_token) return null;
+      latestRec.accessToken = data.access_token;
+      if (data.refresh_token) {
+        latestRec.refreshToken = data.refresh_token;
+      }
+      latestRec.expiresAt = Date.now() + Math.max(60, Number(data.expires_in || 3600) - 60) * 1000;
+      youtubeTokenStore[key] = latestRec;
+      persistYoutubeTokens();
+      return latestRec.accessToken;
+    } catch {
+      return null;
+    } finally {
+      youtubeRefreshLocks.delete(key);
     }
-    if (!r.ok) return null;
-    const data = await r.json();
-    rec.accessToken = data.access_token;
-    rec.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
-    youtubeTokenStore[key] = rec;
-    persistYoutubeTokens();
-    return rec.accessToken;
-  } catch {
-    return null;
-  }
+  })();
+
+  youtubeRefreshLocks.set(key, refreshPromise);
+  return refreshPromise;
 }
 
 app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {

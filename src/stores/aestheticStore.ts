@@ -192,7 +192,8 @@ export const useAestheticStore = create<AestheticState>((set, get) => ({
   isHeaderMenuOpen: false,
   livingAlbumBackdrop: initial.livingAlbumBackdrop ?? false,
   floatingLyricsStrip: initial.floatingLyricsStrip ?? true,
-  liquifyRefraction: initial.liquifyRefraction ?? true,
+  // Refracción SVG `feDisplacementMap` desactivada por defecto para evitar readbacks GPU->CPU en Windows DWM
+  liquifyRefraction: initial.liquifyRefraction ?? false,
   liquifyVinylMode: initial.liquifyVinylMode ?? false,
   liquifyTonearm: initial.liquifyTonearm ?? true,
   liquifyCoverAnim: initial.liquifyCoverAnim ?? 'flip',

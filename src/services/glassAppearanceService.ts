@@ -188,6 +188,7 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
 }
 
 let scrollFreezeTimer: ReturnType<typeof setTimeout> | null = null;
+let motionFreezeTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Reduce temporalmente el coste de blur del vidrio durante scrolls rápidos (estilo Square ScrollActivity). */
 export function notifyGlassScrollActivity(holdMs = 140): void {
@@ -197,6 +198,20 @@ export function notifyGlassScrollActivity(holdMs = 140): void {
   scrollFreezeTimer = setTimeout(() => {
     document.documentElement.removeAttribute('data-glass-scrolling');
     scrollFreezeTimer = null;
+  }, holdMs);
+}
+
+/**
+ * Congela temporalmente el coste del backdrop-filter mientras un drawer, modal o popover
+ * viaja en pantalla (técnica Square `55af88a` / `0a2b5df`: cero re-blur frame a frame durante el movimiento).
+ */
+export function notifyGlassMotionActivity(holdMs = 190): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.setAttribute('data-glass-moving', '1');
+  if (motionFreezeTimer) clearTimeout(motionFreezeTimer);
+  motionFreezeTimer = setTimeout(() => {
+    document.documentElement.removeAttribute('data-glass-moving');
+    motionFreezeTimer = null;
   }, holdMs);
 }
 

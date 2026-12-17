@@ -94,8 +94,8 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
       }
 
       const st = stateRef.current;
-      // Throttle a ~30 FPS en perfil medium para proteger el presupuesto GPU del visualizador 3D
-      if (st.tier === 'medium' && nowMs - lastPaintMs < 32) {
+      // Presupuesto de 30 FPS para el mini-espectro del dock (evita competir con visualizadores y UI)
+      if (nowMs - lastPaintMs < 32) {
         rafId = requestAnimationFrame(draw);
         return;
       }
@@ -204,6 +204,8 @@ export const DockSpectrumCrest: React.FC = React.memo(() => {
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
       ro?.disconnect();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [enabled, isPlaying]);
 

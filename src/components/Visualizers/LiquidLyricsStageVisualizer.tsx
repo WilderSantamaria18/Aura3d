@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Bluetooth,
   Check,
   Columns2,
   Copy,
@@ -27,6 +28,8 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
+import { translateLyricLines } from '../../services/lyricsTranslationService';
+import { lyricsOutputDelayService } from '../../services/lyricsOutputDelayService';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
@@ -174,6 +177,25 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [videoLayout, setVideoLayout] = useState<VideoLayoutId>('split');
   const [activeControlMenu, setActiveControlMenu] = useState<'style' | 'sync' | null>(null);
+  const [outputDeviceLabel, setOutputDeviceLabel] = useState<string>(() =>
+    lyricsOutputDelayService.getActiveDeviceLabel()
+  );
+
+  useEffect(() => {
+    const unsub = lyricsOutputDelayService.subscribe(() => {
+      setOutputDeviceLabel(lyricsOutputDelayService.getActiveDeviceLabel());
+    });
+    const unsubDev = lyricsOutputDelayService.installDeviceChangeSync((offsetSec, label) => {
+      setOutputDeviceLabel(label);
+      if (offsetSec !== 0) {
+        setLyricsOffset(offsetSec);
+      }
+    });
+    return () => {
+      unsub();
+      unsubDev();
+    };
+  }, [setLyricsOffset]);
   const [isSyncEditorOpen, setIsSyncEditorOpen] = useState(false);
 
   const stageFont: StageFontId =
@@ -221,7 +243,6 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const secondaryColor = palette.secondary || '#334155';
   const isVideoTrack = Boolean(
     currentTrack &&
-      currentTrack.isIframePlayback !== false &&
       (currentTrack.sourceType === 'youtube' ||
         Boolean(currentTrack.youtubeId) ||
         currentTrack.id?.startsWith('yt_'))
@@ -298,9 +319,30 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     };
   }, [isInlineVideoActive, effectiveVideoLayout, showSleeve, isSyncEditorOpen, lyrics.length]);
 
-  // Romanización / Furigana bajo demanda para la ventana visible alrededor del verso activo
+  // Romanización / Furigana bajo demanda + Traducción 1 clic (doble línea tipo Square/Apple Music)
   const [romanizedMap, setRomanizedMap] = useState<Record<number, RomanizeResult>>({});
   const romanizedRequestedRef = useRef<Set<string>>(new Set());
+  const [showTranslation, setShowTranslation] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aura3d_lyrics_show_translation') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [translatedLines, setTranslatedLines] = useState<string[]>([]);
+  const [isTranslating, setIsTranslating] = useState(false);
+
+  const toggleTranslation = useCallback(() => {
+    setShowTranslation((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('aura3d_lyrics_show_translation', next ? '1' : '0');
+      } catch {
+        /* ignorar */
+      }
+      return next;
+    });
+  }, []);
 
   // Al cambiar de pista, reiniciar scroll, estados efímeros y caché de romanización para
   // evitar que el escenario quede desplazado o muestre restos de la canción anterior.
@@ -321,7 +363,37 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     setUncropOverrideId(null);
     romanizedRequestedRef.current.clear();
     setRomanizedMap({});
+    setTranslatedLines([]);
   }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (!showTranslation || !lyrics.length) {
+      setTranslatedLines([]);
+      setIsTranslating(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    const targetLang =
+      (typeof navigator !== 'undefined' ? navigator.language?.slice(0, 2) : 'es') || 'es';
+    setIsTranslating(true);
+    void translateLyricLines(
+      lyrics.map((l) => l.text || ''),
+      targetLang,
+      ctrl.signal
+    )
+      .then((out) => {
+        if (!ctrl.signal.aborted) setTranslatedLines(out);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTranslatedLines([]);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setIsTranslating(false);
+      });
+    return () => {
+      ctrl.abort();
+    };
+  }, [showTranslation, lyrics]);
 
   useEffect(() => {
     if (romanizationMode === 'off' || !lyrics.length) return;
@@ -642,21 +714,35 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={cycleRomanization}
-                      className={`h-8 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                        romanizationMode !== 'off'
-                          ? 'ios-pill-active font-semibold'
-                          : 'ios-glass-tile text-white/75 hover:text-white'
-                      }`}
-                    >
-                      {romanizationMode === 'off'
-                        ? 'Aa Off'
-                        : romanizationMode === 'romaji'
-                          ? 'Romaji'
-                          : 'Furigana'}
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={toggleTranslation}
+                        className={`h-8 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                          showTranslation
+                            ? 'ios-pill-active font-semibold'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
+                        }`}
+                        title="Traducir letras en doble línea"
+                      >
+                        {isTranslating ? 'Trad...' : showTranslation ? 'ES On' : 'Traducir'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cycleRomanization}
+                        className={`h-8 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                          romanizationMode !== 'off'
+                            ? 'ios-pill-active font-semibold'
+                            : 'ios-glass-tile text-white/75 hover:text-white'
+                        }`}
+                      >
+                        {romanizationMode === 'off'
+                          ? 'Aa Off'
+                          : romanizationMode === 'romaji'
+                            ? 'Romaji'
+                            : 'Furigana'}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Fondo: Portada Kawarp difuminada o Color ambiental dinámico */}
@@ -753,6 +839,56 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                         className="w-6 h-6 rounded-full flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
                       >
                         +
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Retraso por salida de audio (Bluetooth / Altavoces) */}
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.08]">
+                    <div className="flex items-center justify-between gap-1.5 text-[10.5px]">
+                      <span className="inline-flex items-center gap-1 text-white/65 truncate">
+                        <Bluetooth className="w-3 h-3 text-sky-300/80 shrink-0" />
+                        <span className="truncate">{outputDeviceLabel}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          lyricsOutputDelayService.saveOffsetForDevice(lyricsOffset);
+                        }}
+                        className="text-[10px] font-semibold text-white/70 hover:text-white underline underline-offset-2 cursor-pointer shrink-0"
+                        title="Guardar el desfase actual para este dispositivo de audio"
+                      >
+                        Recordar
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const v = lyricsOutputDelayService.saveOffsetForDevice(0);
+                          setLyricsOffset(v);
+                        }}
+                        className={`h-7 px-2 rounded-full text-[10.5px] font-medium cursor-pointer ios-press border ${
+                          Math.abs(lyricsOffset) < 0.05
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/75 hover:text-white border-white/[0.08]'
+                        }`}
+                      >
+                        Altavoces (0.0s)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const v = lyricsOutputDelayService.saveOffsetForDevice(-0.25);
+                          setLyricsOffset(v);
+                        }}
+                        className={`h-7 px-2 rounded-full text-[10.5px] font-medium cursor-pointer ios-press border ${
+                          Math.abs(lyricsOffset + 0.25) < 0.05
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/75 hover:text-white border-white/[0.08]'
+                        }`}
+                      >
+                        Bluetooth (−0.25s)
                       </button>
                     </div>
                   </div>
@@ -1132,6 +1268,23 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                           }`}
                         >
                           {romanizedMap[index].romanized}
+                        </p>
+                      )}
+
+                    {showTranslation &&
+                      (isActive || distance <= 2) &&
+                      translatedLines[index] &&
+                      translatedLines[index].trim().toLowerCase() !== line.text.trim().toLowerCase() && (
+                        <p
+                          className={`font-sans tracking-normal mt-1.5 transition-opacity duration-300 ${
+                            isCentered ? 'text-center' : 'text-center md:text-left'
+                          } ${
+                            isActive
+                              ? 'text-base sm:text-lg text-white/75'
+                              : 'text-xs sm:text-sm text-white/40'
+                          }`}
+                        >
+                          {translatedLines[index]}
                         </p>
                       )}
                   </div>

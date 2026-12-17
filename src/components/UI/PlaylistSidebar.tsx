@@ -226,6 +226,7 @@ export const PlaylistSidebar: React.FC = () => {
   const [queueSavedFlash, setQueueSavedFlash] = useState(false);
   const [offlineOnly, setOfflineOnly] = useState<boolean>(() => streamingPrefsService.get().offlineOnly);
   const [historyEntries, setHistoryEntries] = useState<PlaybackHistoryEntry[]>(() => playbackHistoryService.getAll());
+  const [historySourceFilter, setHistorySourceFilter] = useState<'all' | 'youtube' | 'spotify' | 'local'>('all');
 
   useEffect(() => {
     const unsubStream = streamingPrefsService.subscribe(() => {
@@ -254,6 +255,30 @@ export const PlaylistSidebar: React.FC = () => {
       unsub();
     };
   }, []);
+
+  const [offlineBatch, setOfflineBatch] = useState<{
+    playlistId: string;
+    done: number;
+    total: number;
+    note?: string;
+  } | null>(null);
+
+  const handleDownloadPlaylistOffline = async (playlistId: string, tracks: Track[]) => {
+    if (!tracks.length || offlineBatch?.playlistId === playlistId) return;
+    setOfflineBatch({ playlistId, done: 0, total: tracks.length });
+    const res = await offlineAudioCache.cacheTracksBatch(tracks, {
+      onProgress: (done, total) => {
+        setOfflineBatch({ playlistId, done, total });
+      },
+    });
+    const note = res.blockedReason
+      ? res.blockedReason
+      : `Listo: ${res.saved} nuevas · ${res.skipped} ya guardadas`;
+    setOfflineBatch({ playlistId, done: tracks.length, total: tracks.length, note });
+    setTimeout(() => {
+      setOfflineBatch((cur) => (cur?.playlistId === playlistId ? null : cur));
+    }, 3200);
+  };
 
   const handleSaveQueueAsPlaylist = () => {
     const sourceTracks = showSpotifyQueue ? liveSpotifyTracks : youtubeQueue;
@@ -1071,6 +1096,42 @@ export const PlaylistSidebar: React.FC = () => {
               {/* TAB 2: RECIENTES */}
               {activeTab === 'history' && (
                 <div className="space-y-2">
+                  {historyEntries.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 pb-1">
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            ['all', 'Todos'],
+                            ['youtube', 'YT'],
+                            ['spotify', 'Spotify'],
+                            ['local', 'Local'],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setHistorySourceFilter(id)}
+                            className={`h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer transition-colors border ${
+                              historySourceFilter === id
+                                ? 'ios-pill-active border-transparent'
+                                : 'ios-glass-tile text-white/65 hover:text-white border-white/[0.08]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => playbackHistoryService.clear()}
+                        className="text-[10.5px] font-medium text-white/50 hover:text-rose-300 transition-colors cursor-pointer px-1.5"
+                        title="Limpiar historial reciente"
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  )}
+
                   {historyEntries.length === 0 ? (
                     <EmptyState
                       icon={Clock}
@@ -1079,17 +1140,31 @@ export const PlaylistSidebar: React.FC = () => {
                     />
                   ) : (
                     historyEntries
-                      .filter(
-                        (e) =>
+                      .filter((e) => {
+                        if (historySourceFilter !== 'all') {
+                          const src = e.track.sourceType || (e.track.youtubeId ? 'youtube' : e.track.spotifyUri ? 'spotify' : 'local');
+                          if (src !== historySourceFilter) return false;
+                        }
+                        return (
                           !filterQuery ||
                           e.track.title.toLowerCase().includes(filterQuery) ||
                           e.track.artist.toLowerCase().includes(filterQuery)
-                      )
+                        );
+                      })
                       .map((entry, idx) => {
                         const isTrackActive = currentTrack?.id === entry.track.id;
+                        const srcBadge =
+                          entry.track.sourceType === 'spotify' || entry.track.spotifyUri
+                            ? 'Spotify'
+                            : entry.track.sourceType === 'youtube' || entry.track.youtubeId
+                              ? 'YouTube'
+                              : 'Local';
                         return (
                           <div key={`hist_${entry.track.id}_${idx}`} className="space-y-0.5">
-                            <div className="px-2 flex items-center justify-end">
+                            <div className="px-2 flex items-center justify-between">
+                              <span className="text-[9.5px] font-mono uppercase tracking-wider text-white/38">
+                                {srcBadge}
+                              </span>
                               <span className="text-[10px] font-mono text-white/40">
                                 {formatRelativeTime(entry.playedAt)}
                               </span>
@@ -1376,15 +1451,42 @@ export const PlaylistSidebar: React.FC = () => {
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {pl.tracks.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePlayLocalPlaylist(pl.tracks, 0)}
-                                    title={`Reproducir ${pl.name}`}
-                                    aria-label={`Reproducir ${pl.name}`}
-                                    className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center text-white/85 hover:text-white cursor-pointer"
-                                  >
-                                    <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDownloadPlaylistOffline(pl.id, pl.tracks)}
+                                      disabled={Boolean(offlineBatch && !offlineBatch.note)}
+                                      title={
+                                        offlineBatch?.playlistId === pl.id && offlineBatch.note
+                                          ? offlineBatch.note
+                                          : `Guardar "${pl.name}" en caché offline (deduplicado)`
+                                      }
+                                      aria-label={`Guardar lista ${pl.name} offline`}
+                                      className={`h-8 px-2 rounded-full ios-glass-tile flex items-center justify-center gap-1 text-[10px] font-mono cursor-pointer transition-colors ${
+                                        offlineBatch?.playlistId === pl.id
+                                          ? 'text-emerald-200 border border-emerald-300/30 bg-emerald-400/15'
+                                          : 'text-white/75 hover:text-white'
+                                      }`}
+                                    >
+                                      <Download className="w-3.5 h-3.5 shrink-0" />
+                                      {offlineBatch?.playlistId === pl.id && (
+                                        <span>
+                                          {offlineBatch.note
+                                            ? 'OK'
+                                            : `${offlineBatch.done}/${offlineBatch.total}`}
+                                        </span>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePlayLocalPlaylist(pl.tracks, 0)}
+                                      title={`Reproducir ${pl.name}`}
+                                      aria-label={`Reproducir ${pl.name}`}
+                                      className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center text-white/85 hover:text-white cursor-pointer"
+                                    >
+                                      <Play className="w-3.5 h-3.5 fill-current translate-x-0.5" />
+                                    </button>
+                                  </>
                                 )}
                                 <button
                                   type="button"

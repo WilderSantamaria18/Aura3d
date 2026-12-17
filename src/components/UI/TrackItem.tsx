@@ -56,7 +56,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
 
   return (
     <div
-      className={`track-item-glass cv-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
+      className={`track-item-glass cv-track-row aura-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
         isActive ? 'is-active' : ''
       }`}
       onClick={() => {

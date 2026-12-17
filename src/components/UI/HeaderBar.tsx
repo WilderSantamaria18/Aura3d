@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { IOS_SPRING } from '../../motion/iosSprings';
-import { IOSControlCenter } from './IOSControlCenter';
+const IOSControlCenter = lazy(() =>
+  import('./IOSControlCenter').then((m) => ({ default: m.IOSControlCenter }))
+);
 import { triggerPlatformSwitch } from './PlatformSwitchOverlay';
 import {
   AlignLeft,
@@ -764,12 +766,16 @@ export const HeaderBar: React.FC = React.memo(() => {
               <span className="hidden sm:inline">Estilos</span>
             </button>
 
-            <IOSControlCenter
-              isOpen={activeMenu === 'control_center'}
-              onClose={() => setActiveMenu(null)}
-              isFullscreen={isFullscreen}
-              onToggleFullscreen={toggleFullscreen}
-            />
+            {activeMenu === 'control_center' && (
+              <Suspense fallback={null}>
+                <IOSControlCenter
+                  isOpen={activeMenu === 'control_center'}
+                  onClose={() => setActiveMenu(null)}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={toggleFullscreen}
+                />
+              </Suspense>
+            )}
           </div>
 
           {/* Pantalla Completa (en móvil vive dentro de Estilo para mantener la barra limpia) */}

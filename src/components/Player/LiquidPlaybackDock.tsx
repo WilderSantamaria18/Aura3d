@@ -6,7 +6,6 @@ import { ZenTrackCapsule } from './ZenTrackCapsule';
 import { DockSpectrumCrest } from './DockSpectrumCrest';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
-import { IOS_SPRING } from '../../motion/iosSprings';
 
 interface LiquidPlaybackDockProps {
   shouldHideUI: boolean;
@@ -49,18 +48,16 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
       className="fixed bottom-3 sm:bottom-6 left-0 right-0 z-[60] px-2 pointer-events-none flex flex-col items-center"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <AnimatePresence initial={false} mode="popLayout">
+      <AnimatePresence initial={false}>
         {isZenActive ? (
           <ZenTrackCapsule key="zen-capsule" onExpand={handleExpand} />
         ) : (
           <motion.div
             key="full-dock"
-            layout
-            layoutId="unified-playback-capsule"
-            initial={{ opacity: 0, y: 20, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.96 }}
-            transition={IOS_SPRING.island}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
             onMouseEnter={() => setIsDockHovered(true)}
             onMouseLeave={() => setIsDockHovered(false)}
             className="aura-dock aura-dock-capsule w-[min(96vw,740px)] max-w-full px-2.5 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1 pointer-events-auto ios-glass-chrome liquify-refract rounded-[24px] group/capsule select-none relative overflow-visible"

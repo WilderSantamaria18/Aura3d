@@ -1,5 +1,6 @@
 import type { Track } from '../types/audio';
 import { streamingPrefsService } from './streamingPrefsService';
+import { resolveBackendBaseUrl } from './desktopBridge';
 
 const DB_NAME = 'aura3d_offline_audio_v1';
 const STORE_NAME = 'tracks';
@@ -165,7 +166,8 @@ export const offlineAudioCache = {
         else failed += 1;
       } else if (track.youtubeId) {
         try {
-          const res = await fetch(`/api/youtube/stream?v=${encodeURIComponent(track.youtubeId)}`, {
+          const baseUrl = resolveBackendBaseUrl();
+          const res = await fetch(`${baseUrl}/api/youtube/stream?v=${encodeURIComponent(track.youtubeId)}`, {
             signal: options.signal,
           });
           if (res.ok) {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
-import { Music } from 'lucide-react';
+import { Heart, Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
@@ -92,6 +92,12 @@ export const LiquidGlassVisualizer: React.FC = () => {
   });
   const [navDir, setNavDir] = useState<1 | -1>(1);
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  const [heartBurstKey, setHeartBurstKey] = useState<number>(0);
+  const handleDoubleTapFavorite = useCallback(() => {
+    if (!currentTrack) return;
+    usePlayerStore.getState().toggleFavorite(currentTrack);
+    setHeartBurstKey((k) => k + 1);
+  }, [currentTrack]);
   const coverFailed = Boolean(currentTrack?.coverUrl && failedCoverUrl === currentTrack.coverUrl);
   const glassFilterUrl = 'url(#aura-liquid-stage-glass)';
 
@@ -868,12 +874,26 @@ export const LiquidGlassVisualizer: React.FC = () => {
           }}
         >
           <div
+            onDoubleClick={handleDoubleTapFavorite}
+            title="Desliza para cambiar de canción · Doble clic para Me gusta"
             className="relative w-full h-full rounded-[19px] overflow-hidden bg-white/[0.04]"
             style={{
               perspective: 720,
               boxShadow: 'var(--liquify-bevel), 0 0 0 1px rgba(var(--album-primary-rgb), 0.16)',
             }}
           >
+            {heartBurstKey > 0 && (
+              <motion.div
+                key={`heart-burst-${heartBurstKey}`}
+                aria-hidden="true"
+                initial={{ opacity: 0.95, scale: 0.55 }}
+                animate={{ opacity: 0, scale: 1.55 }}
+                transition={{ duration: 0.65, ease: IOS_EASE.out }}
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+              >
+                <Heart className="w-16 h-16 text-rose-400 fill-rose-400 drop-shadow-[0_6px_24px_rgba(244,63,94,0.65)]" />
+              </motion.div>
+            )}
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={trackKey}

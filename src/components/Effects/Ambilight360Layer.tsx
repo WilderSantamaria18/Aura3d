@@ -250,7 +250,8 @@ export const Ambilight360Layer: React.FC = () => {
       }
 
       const cur = stateRef.current;
-      const minFrameMs = cur.tier === 'eco' ? 32 : 15;
+      // 30 FPS estables para halos perimetrales difusos (mitad de coste CPU/GPU, visualmente idéntico)
+      const minFrameMs = cur.tier === 'eco' ? 42 : 32;
       if (now - lastDrawMs < minFrameMs && cur.isPlaying) {
         rafId = requestAnimationFrame(renderFrame);
         return;
@@ -463,6 +464,8 @@ export const Ambilight360Layer: React.FC = () => {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', handleVisibility);
       energySampler.reset();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [shouldRender, useStaticCssFallback]);
 

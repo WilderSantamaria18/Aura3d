@@ -31,6 +31,7 @@ import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticSto
 import {
   glassAppearanceService,
   GLASS_MATERIAL_PRESETS,
+  notifyGlassMotionActivity,
   type GlassMaterialPreset,
 } from '../../services/glassAppearanceService';
 import {
@@ -297,6 +298,13 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
     setEqBandGain,
     lyricsOffset,
     setLyricsOffset,
+    audioSpeed,
+    dspSpeedMode,
+    setDspSpeedMode,
+    reverbPreset,
+    setReverbPreset,
+    vocalMode,
+    setVocalMode,
     performanceTier,
     setPerformanceTier,
     updateBlobSettings,
@@ -315,6 +323,13 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       setEqBandGain: s.setEqBandGain,
       lyricsOffset: s.lyricsOffset,
       setLyricsOffset: s.setLyricsOffset,
+      audioSpeed: s.audioSpeed,
+      dspSpeedMode: s.dspSpeedMode,
+      setDspSpeedMode: s.setDspSpeedMode,
+      reverbPreset: s.reverbPreset,
+      setReverbPreset: s.setReverbPreset,
+      vocalMode: s.vocalMode,
+      setVocalMode: s.setVocalMode,
       performanceTier: s.performanceTier,
       setPerformanceTier: s.setPerformanceTier,
       updateBlobSettings: s.updateBlobSettings,
@@ -323,6 +338,11 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       setSessionStatsOpen: s.setSessionStatsOpen,
     }))
   );
+
+  // Bloque 1A: congelar blur pesado mientras el panel viaja al abrir/cerrar
+  useEffect(() => {
+    notifyGlassMotionActivity(190);
+  }, [isOpen]);
 
   const showLivingBackdropSwitch = !isCoverFlowOpen && visualizerMode === 'blob';
   const showFloatingLyricsSwitch = !isCoverFlowOpen && visualizerMode !== 'lyrics_stage';
@@ -910,6 +930,72 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     >
                       +0.1s
                     </button>
+                  </div>
+                </div>
+
+                {/* Presets rápidos de audio en 1 clic (estilo Square AudioEffects) */}
+                <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-white font-semibold">Estilos rápidos de audio</span>
+                    <span className="text-white/50 tabular-nums">{audioSpeed.toFixed(2)}×</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'normal',
+                          label: 'Normal',
+                          active: dspSpeedMode === 'normal' && reverbPreset === 'off' && vocalMode === 'off',
+                          apply: () => {
+                            setDspSpeedMode('normal');
+                            setReverbPreset('off');
+                            setVocalMode('off');
+                          },
+                        },
+                        {
+                          id: 'slowed',
+                          label: 'Slowed + Reverb',
+                          active: dspSpeedMode === 'slowed',
+                          apply: () => {
+                            setDspSpeedMode('slowed');
+                            setReverbPreset('cathedral');
+                            setVocalMode('off');
+                          },
+                        },
+                        {
+                          id: 'spedup',
+                          label: 'Sped Up',
+                          active: dspSpeedMode === 'nightcore',
+                          apply: () => {
+                            setDspSpeedMode('nightcore');
+                            setReverbPreset('off');
+                            setVocalMode('off');
+                          },
+                        },
+                        {
+                          id: 'karaoke',
+                          label: 'Karaoke (Sin voz)',
+                          active: vocalMode === 'karaoke',
+                          apply: () => {
+                            setDspSpeedMode('normal');
+                            setVocalMode('karaoke');
+                          },
+                        },
+                      ] as const
+                    ).map((fx) => (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={fx.apply}
+                        className={`h-8 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ios-press ${
+                          fx.active
+                            ? 'ios-pill-active border-transparent'
+                            : 'ios-glass-tile text-white/78 border-white/[0.09] hover:text-white'
+                        }`}
+                      >
+                        {fx.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

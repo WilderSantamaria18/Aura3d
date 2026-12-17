@@ -88,12 +88,10 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
 
   return (
     <motion.div
-      layout
-      layoutId="unified-playback-capsule"
-      initial={{ opacity: 0, y: 20, scale: 0.94 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 14, scale: 0.95 }}
-      transition={IOS_SPRING.island}
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 10 }}
+      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
       onPointerDown={stopBubble}
       onMouseDown={stopBubble}
       className="pointer-events-auto select-none font-sans max-w-[min(95vw,470px)]"

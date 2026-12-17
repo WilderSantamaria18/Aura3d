@@ -7,8 +7,11 @@ import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
-import { waveformService } from '../../services/waveformService';
+import { waveformService, type WaveformData } from '../../services/waveformService';
+import { offlineAudioCache, getOfflineCanonicalId } from '../../services/offlineAudioCache';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
+
+const realWaveformCache = new Map<string, WaveformData>();
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -92,10 +95,65 @@ export const ProgressBar: React.FC = React.memo(() => {
     []
   );
 
+  const [realWaveform, setRealWaveform] = useState<{ trackId: string; data: WaveformData } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const id = currentTrack?.id;
+    if (!id) {
+      setRealWaveform(null);
+      return;
+    }
+    const cached = realWaveformCache.get(id);
+    if (cached) {
+      setRealWaveform({ trackId: id, data: cached });
+      return;
+    }
+    setRealWaveform(null);
+
+    const decodeReal = async () => {
+      try {
+        let fileToDecode: File | null = currentTrack.file || null;
+        if (!fileToDecode) {
+          const offlineEntry = await offlineAudioCache.getTrackFile(getOfflineCanonicalId(currentTrack));
+          if (offlineEntry?.file) fileToDecode = offlineEntry.file;
+        }
+        if (!fileToDecode || fileToDecode.size > 40 * 1024 * 1024 || cancelled) return;
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ab = await fileToDecode.arrayBuffer();
+        if (cancelled) return;
+        const ctx = new AudioCtx();
+        try {
+          const decoded = await ctx.decodeAudioData(ab.slice(0));
+          if (cancelled) return;
+          const realData = waveformService.generateFromAudioBuffer(decoded, 96);
+          if (realWaveformCache.size >= 30) {
+            const firstKey = realWaveformCache.keys().next().value;
+            if (firstKey) realWaveformCache.delete(firstKey);
+          }
+          realWaveformCache.set(id, realData);
+          setRealWaveform({ trackId: id, data: realData });
+        } finally {
+          void ctx.close().catch(() => undefined);
+        }
+      } catch {
+        /* fallback transparente a onda determinista */
+      }
+    };
+    void decodeReal();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack]);
+
   const waveformData = useMemo(() => {
+    if (realWaveform && currentTrack?.id && realWaveform.trackId === currentTrack.id) {
+      return realWaveform.data;
+    }
     const trackKey = currentTrack ? `${currentTrack.id || currentTrack.title}_${currentTrack.artist}` : 'auralis_studio_default';
     return waveformService.generateDeterministic(trackKey, duration || 210, 96);
-  }, [currentTrack, duration]);
+  }, [currentTrack, duration, realWaveform]);
 
   /* ── Dibujo de la onda (solo al cambiar pista, tamaño o color) ── */
   const drawWave = useCallback(() => {

@@ -3054,11 +3054,25 @@ input.studio-range::-moz-range-thumb {
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
 
-/* Congelamiento ligero del blur durante scroll rápido (estilo Square ScrollActivity) */
+/* Congelamiento ligero del blur durante scroll rápido y viaje de paneles (técnica Square ScrollActivity + 55af88a) */
 :root[data-glass-scrolling="1"] .liquify-card,
-:root[data-glass-scrolling="1"] .ios-glass-tile {
+:root[data-glass-scrolling="1"] .ios-glass-tile,
+:root[data-glass-scrolling="1"] .ios-glass-sheet,
+:root[data-glass-moving="1"] .ios-glass-sheet,
+:root[data-glass-moving="1"] .ios-glass-modal {
   backdrop-filter: blur(8px) !important;
   -webkit-backdrop-filter: blur(8px) !important;
+}
+
+:root[data-glass-moving="1"] .aura-dock-capsule::after,
+:root[data-glass-scrolling="1"] .aura-dock-capsule::after {
+  animation-play-state: paused !important;
+}
+
+/* Virtualización CSS nativa para filas de pistas en listas de 100–500+ canciones */
+.aura-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 56px;
 }
 
 /* ── Landing Physical Disc GPU Rotation (pausable fuera de viewport y reduced-motion) ── */
@@ -3498,6 +3512,54 @@ input.studio-range::-moz-range-thumb {
   padding: 1px;
   opacity: 0.64;
   animation-duration: 18s;
+}
+
+/* ── Fase 1 Zero-Latency GPU: eliminar repaints CPU en cards internas y doble backdrop-filter ── */
+:root[data-glass-rainbow="1"] .ios-glass-sheet .liquify-card::after,
+:root[data-glass-rainbow="1"] .ios-glass-modal .liquify-card::after,
+:root[data-glass-rainbow="1"] [role="dialog"] .liquify-card::after,
+:root[data-glass-rainbow="1"] .ios-glass-sheet::after,
+:root[data-glass-rainbow="1"] .ios-glass-modal::after {
+  animation: none !important;
+}
+
+.ios-glass-sheet .liquify-card,
+.ios-glass-modal .liquify-card,
+.ios-glass-sheet .ios-glass-tile,
+.ios-glass-modal .ios-glass-tile {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ── Fase 5 Zero-Latency Vídeo: congelar repaints de bordes y aligerar blur mientras suena vídeo YouTube ── */
+:root[data-video-active="1"] .aura-dock-capsule::after,
+:root[data-video-active="1"] .aura-transport-cluster::after,
+:root[data-video-active="1"] .aura-chrome-pill::after,
+:root[data-video-active="1"] .aura-cover-chrome::after,
+:root[data-video-active="1"] .liquify-card::after,
+:root[data-video-active="1"] #aura-yt-singleton-portal::after {
+  animation-play-state: paused !important;
+}
+
+:root[data-video-active="1"] .ios-glass-chrome,
+:root[data-video-active="1"] .ios-glass-sheet,
+:root[data-video-active="1"] .ios-glass-modal {
+  backdrop-filter: blur(10px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.15) !important;
+}
+
+/* ── Contraste dinámico cuando la portada activa es luminosa (--aura-bg-luma > 0.62) ── */
+:root[data-cover-bright="1"] .ios-glass-chrome,
+:root[data-cover-bright="1"] .ios-glass-sheet,
+:root[data-cover-bright="1"] .liquify-card {
+  background: rgba(6, 7, 12, var(--aura-contrast-scrim, 0.64)) !important;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-cover-bright="1"] .ll-line-active,
+:root[data-cover-bright="1"] .aura-void-title,
+:root[data-cover-bright="1"] .aura-cover-title {
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.78), 0 1px 4px rgba(0, 0, 0, 0.65);
 }
 
 @media (prefers-reduced-motion: reduce) {

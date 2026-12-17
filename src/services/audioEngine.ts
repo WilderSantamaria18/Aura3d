@@ -31,6 +31,20 @@ export class AudioEngine {
 
   public audioContext: AudioContext | null = null;
   public masterGain: GainNode | null = null;
+  private pauseFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private savedMasterGain = 0.85;
+
+  private cancelPauseFade(restoreGain = true): void {
+    if (this.pauseFadeTimer) {
+      clearTimeout(this.pauseFadeTimer);
+      this.pauseFadeTimer = null;
+    }
+    if (restoreGain && this.masterGain && this.audioContext) {
+      const now = this.audioContext.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(Math.max(0.05, this.savedMasterGain || 0.85), now);
+    }
+  }
   private loudnessGain: GainNode | null = null;
   private loudnessMode: LoudnessNormMode = getStoredLoudnessMode();
   private lastLoudnessMeasurement: LoudnessMeasurement | null = null;
@@ -169,6 +183,7 @@ export class AudioEngine {
    * fuente de reproducción (archivo, URL, radio) sí libera ambas.
    */
   public releaseSources(opts: { keepMic?: boolean; keepSystem?: boolean } = {}): void {
+    this.cancelPauseFade(true);
     this.loadToken++;
     this.clearStreamRetry();
     this._stopProcedural();
@@ -967,6 +982,7 @@ export class AudioEngine {
     playImmediately = true,
     options?: { silentError?: boolean }
   ): Promise<void> {
+    this.cancelPauseFade(true);
     const token = ++this.loadToken;
     this.streamRetries = 0;
     this.clearStreamRetry();
@@ -1008,10 +1024,18 @@ export class AudioEngine {
   }
 
   public async play(): Promise<void> {
+    this.cancelPauseFade(false);
     this.setLiveInputsEnabled(true);
     await this.init();
     if (this.audioContext?.state === 'suspended') {
       await this.audioContext.resume();
+    }
+    if (this.masterGain && this.audioContext && typeof this.masterGain.gain.linearRampToValueAtTime === 'function') {
+      const now = this.audioContext.currentTime;
+      const target = Math.max(0.05, this.savedMasterGain || 0.85);
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(Math.max(0.001, this.masterGain.gain.value), now);
+      this.masterGain.gain.linearRampToValueAtTime(target, now + 0.12);
     }
     if (this.loadedAudioBuffer) {
       this._stopProcedural();
@@ -1049,6 +1073,7 @@ export class AudioEngine {
     this.clearStreamRetry(); // pausar cancela un reintento pendiente: no debe reanudar solo
     this.setLiveInputsEnabled(false);
     this._stopProcedural();
+    this.cancelPauseFade(false);
     if (this.loadedAudioBuffer) {
       if (this.bufferIsPlaying && this.audioContext) {
         // Save offset so we can resume from here
@@ -1059,10 +1084,37 @@ export class AudioEngine {
       }
       return;
     }
+    // Micro-fade suave de 140 ms (estilo SkipFadePlayer de Square) para evitar clicks al pausar
+    if (
+      this.masterGain &&
+      this.audioContext &&
+      !this.audioElement.paused &&
+      typeof this.masterGain.gain.linearRampToValueAtTime === 'function'
+    ) {
+      const pauseToken = this.loadToken;
+      const now = this.audioContext.currentTime;
+      const curGain = this.masterGain.gain.value;
+      if (curGain > 0.05) this.savedMasterGain = curGain;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(curGain, now);
+      this.masterGain.gain.linearRampToValueAtTime(0.0005, now + 0.14);
+      this.pauseFadeTimer = setTimeout(() => {
+        this.pauseFadeTimer = null;
+        if (pauseToken !== this.loadToken) return; // otra pista ya empezó a cargar/sonar
+        this.audioElement.pause();
+        if (this.masterGain && this.audioContext) {
+          const t = this.audioContext.currentTime;
+          this.masterGain.gain.cancelScheduledValues(t);
+          this.masterGain.gain.setValueAtTime(this.savedMasterGain || 0.85, t);
+        }
+      }, 145);
+      return;
+    }
     this.audioElement.pause();
   }
 
   public async resume(): Promise<void> {
+    this.cancelPauseFade(true);
     this.setLiveInputsEnabled(true);
     if (this.audioContext?.state === 'suspended') {
       await this.audioContext.resume();

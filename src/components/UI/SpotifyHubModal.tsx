@@ -38,6 +38,7 @@ import { TrackItem } from './TrackItem';
 import { SwipeableTrackRow } from './SwipeableTrackRow';
 import { VirtualTrackList } from '../Common/VirtualTrackList';
 import { catalogCacheService } from '../../services/catalogCacheService';
+import { followedReleasesService, type ReleaseItem } from '../../services/followedReleasesService';
 import { persistentContextCache } from '../../services/persistentContextCache';
 import { notifyGlassScrollActivity } from '../../services/glassAppearanceService';
 import {
@@ -92,6 +93,14 @@ interface DiscoverCategory {
 }
 
 const DEFAULT_CHARTS: DiscoverCategory[] = [
+  {
+    id: 'followed-radar',
+    title: 'Radar de Tus Artistas',
+    subtitle: 'Estrenos recientes de tus favoritos',
+    code: 'RADAR · 00',
+    tag: 'PARA TI',
+    tint: 'radial-gradient(circle at 22% 20%, rgba(165,198,255,0.28) 0%, transparent 56%), radial-gradient(circle at 80% 82%, rgba(196,181,253,0.18) 0%, rgba(11,14,24,0.90) 68%, rgba(6,8,14,0.97) 100%)',
+  },
   {
     id: 'global-top',
     title: 'Top Global 2026',
@@ -987,6 +996,83 @@ const SpotifyHubContent: React.FC = () => {
       }
       let cancelled = false;
       setIsLoadingDiscover(true);
+
+      // Radar de estrenos de artistas seguidos/favoritos (followedReleasesService, semáforo ×5 + caché 24h)
+      if (categoryId === 'followed-radar') {
+        const st = usePlayerStore.getState();
+        const artistSet = new Map<string, { id: string; name: string }>();
+        for (const tr of [...st.favorites, ...st.queue]) {
+          const clean = (tr.artist || '').split(/[,&]|feat\.|ft\./i)[0]?.trim();
+          if (clean && clean.length >= 2 && !/desconocido|unknown|youtube/i.test(clean)) {
+            const k = clean.toLowerCase();
+            if (!artistSet.has(k)) artistSet.set(k, { id: k, name: clean });
+          }
+          if (artistSet.size >= 8) break;
+        }
+        const artists =
+          artistSet.size > 0
+            ? Array.from(artistSet.values())
+            : [
+                { id: 'the weeknd', name: 'The Weeknd' },
+                { id: 'bad bunny', name: 'Bad Bunny' },
+                { id: 'dua lipa', name: 'Dua Lipa' },
+                { id: 'billie eilish', name: 'Billie Eilish' },
+              ];
+        const todayIso = new Date().toISOString().slice(0, 10);
+        void followedReleasesService
+          .loadForArtists(
+            artists,
+            'youtube',
+            async (art): Promise<ReleaseItem[]> => {
+              const r = await fetch(
+                `${getBackendUrl()}/api/youtube/search?q=${encodeURIComponent(`${art.name} official audio new`)}&type=video`
+              );
+              if (!r.ok) return [];
+              const d = await r.json().catch(() => null);
+              const items = Array.isArray(d?.results) ? d.results.slice(0, 3) : [];
+              return items.map(
+                (v: { id: string; title: string; artist?: string; thumbnail?: string }): ReleaseItem => ({
+                  id: v.id,
+                  title: v.title,
+                  artist: v.artist || art.name,
+                  coverUrl: v.thumbnail || '',
+                  releaseDate: todayIso,
+                  platform: 'youtube',
+                  uri: `yt_${v.id}`,
+                })
+              );
+            },
+            { months: 12 }
+          )
+          .then(({ releases }) => {
+            if (cancelled) return;
+            const mapped: Track[] = releases.map((rel) => ({
+              id: `yt_${rel.id}`,
+              youtubeId: rel.id,
+              title: rel.title,
+              artist: rel.artist,
+              album: 'Radar de Estrenos',
+              duration: 0,
+              coverUrl: rel.coverUrl,
+              sourceType: 'youtube',
+              addedAt: Date.now(),
+            }));
+            if (mapped.length > 0) {
+              catalogCacheService.set(cacheKey, mapped, 10 * 60 * 1000);
+            }
+            setDiscoverTracks(mapped);
+          })
+          .catch(() => {
+            if (!cancelled) setDiscoverTracks([]);
+          })
+          .finally(() => {
+            if (!cancelled) setIsLoadingDiscover(false);
+          });
+        return () => {
+          cancelled = true;
+        };
+      }
+
       const qs = new URLSearchParams({
         section: centeredCard.kind,
         id: categoryId,
@@ -1899,9 +1985,24 @@ const SpotifyHubContent: React.FC = () => {
                           key={`chip_${card.id}`}
                           type="button"
                           onClick={() => goTo(idx)}
-                          className="h-7 px-3 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ios-glass-tile text-white/70 hover:text-white"
+                          className="h-7 pl-1.5 pr-3 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ios-glass-tile text-white/75 hover:text-white inline-flex items-center gap-1.5"
                         >
-                          {card.title}
+                          {card.coverUrl ? (
+                            <img
+                              src={card.coverUrl}
+                              alt=""
+                              aria-hidden="true"
+                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-white/15"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="w-4 h-4 rounded-full shrink-0 border border-white/15"
+                              style={{ background: card.editorialTint || 'rgba(255,255,255,0.14)' }}
+                            />
+                          )}
+                          <span className="max-w-[132px] truncate">{card.title}</span>
                         </button>
                       ))}
                     </div>

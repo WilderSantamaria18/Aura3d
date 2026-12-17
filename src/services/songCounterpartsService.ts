@@ -8,6 +8,7 @@
  */
 
 import type { Track } from '../types/audio';
+import { resolveBackendBaseUrl } from './desktopBridge';
 
 export type EditVariant =
   | 'original'
@@ -126,7 +127,9 @@ export function isStudioCounterpartMatch(
 
 class SongCounterpartsService {
   private readonly cache = new Map<string, CounterpartCandidate | null>();
+  private readonly videoCache = new Map<string, CounterpartCandidate | null>();
   private readonly inflight = new Map<string, Promise<CounterpartCandidate | null>>();
+  private readonly videoInflight = new Map<string, Promise<CounterpartCandidate | null>>();
 
   constructor() {
     this.load();
@@ -185,8 +188,9 @@ class SongCounterpartsService {
     const task = (async (): Promise<CounterpartCandidate | null> => {
       const cleanTitle = cleanSongTitleFromVideo(track.title, track.artist);
       const q = `${cleanTitle} ${track.artist || ''} audio`.trim();
+      const baseUrl = resolveBackendBaseUrl();
       try {
-        const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&type=video`, {
+        const res = await fetch(`${baseUrl}/api/youtube/search?q=${encodeURIComponent(q)}&type=video`, {
           signal,
         });
         if (!res.ok) return null;
@@ -217,6 +221,63 @@ class SongCounterpartsService {
     })();
 
     this.inflight.set(videoId, task);
+    return task;
+  }
+
+  /** Busca la contraparte de Videoclip Oficial para una canción de estudio (Spotify/YouTube/Local). */
+  async findVideoCounterpart(
+    track: Track,
+    signal?: AbortSignal
+  ): Promise<CounterpartCandidate | null> {
+    const key = track.id || `${track.title}::${track.artist}`;
+    if (!key) return null;
+    if (this.videoCache.has(key)) return this.videoCache.get(key) ?? null;
+
+    const existing = this.videoInflight.get(key);
+    if (existing) return existing;
+
+    const task = (async (): Promise<CounterpartCandidate | null> => {
+      const cleanTitle = cleanSongTitleFromVideo(track.title, track.artist);
+      const q = `${cleanTitle} ${track.artist || ''} official music video`.trim();
+      const baseUrl = resolveBackendBaseUrl();
+      try {
+        const res = await fetch(`${baseUrl}/api/youtube/search?q=${encodeURIComponent(q)}&filter=video`, {
+          signal,
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          results?: Array<{ id?: string; title?: string; artist?: string; duration?: number; thumbnail?: string }>;
+        };
+        const items = Array.isArray(data.results) ? data.results : [];
+        const currentYtId = track.youtubeId || (track.id.startsWith('yt_') ? track.id.slice(3) : undefined);
+        const candidates = items
+          .filter((item) => item.id && item.id !== currentYtId)
+          .slice(0, 6)
+          .map((item) => ({
+            videoId: item.id!,
+            title: item.title || '',
+            artist: item.artist || '',
+            duration: item.duration,
+            thumbnail: item.thumbnail,
+          }));
+
+        // Priorizar coincidencia oficial de videoclip con misma variante y duración compatible
+        const match =
+          candidates.find((c) => isLikelyMusicVideoTitle(c.title) && isStudioCounterpartMatch(track, c)) ||
+          candidates.find((c) => isStudioCounterpartMatch(track, c)) ||
+          candidates[0] ||
+          null;
+
+        this.videoCache.set(key, match);
+        return match;
+      } catch {
+        return null;
+      } finally {
+        this.videoInflight.delete(key);
+      }
+    })();
+
+    this.videoInflight.set(key, task);
     return task;
   }
 }

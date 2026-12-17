@@ -1,0 +1,118 @@
+import { usePlayerStore } from '../stores/playerStore';
+import { prefetchLyricsIntoCache } from '../hooks/useLyrics';
+import { upgradeCoverUrl } from '../utils/coverUrlUpgrade';
+import type { Track } from '../types/audio';
+
+const DWELL_MS = 350;
+const MAX_DECODED_COVERS = 40;
+const decodedCoverCache = new Set<string>();
+
+/**
+ * Resuelve la siguiente pista real en la cola a partir del estado actual.
+ */
+export function resolveUpcomingTrack(
+  queue: Track[],
+  currentTrack: Track | null,
+  repeatMode: 'off' | 'all' | 'one'
+): Track | null {
+  if (!queue || queue.length === 0) return null;
+  if (!currentTrack) return queue[0] ?? null;
+  if (repeatMode === 'one') return currentTrack;
+  const idx = queue.findIndex(
+    (t) =>
+      t.id === currentTrack.id ||
+      (Boolean(currentTrack.spotifyUri) && t.spotifyUri === currentTrack.spotifyUri)
+  );
+  if (idx < 0) return queue[0] ?? null;
+  const next = queue[idx + 1];
+  if (next) return next;
+  return repeatMode === 'all' ? (queue[0] ?? null) : null;
+}
+
+/**
+ * Descarga y decodifica en GPU la carátula HD de la siguiente pista antes del cambio
+ * para eliminar parpadeos al pasar de canción.
+ */
+export function prewarmCoverImage(rawUrl: string | undefined): void {
+  if (typeof Image === 'undefined' || !rawUrl) return;
+  const url = upgradeCoverUrl(rawUrl) || rawUrl;
+  if (decodedCoverCache.has(url)) return;
+  if (decodedCoverCache.size >= MAX_DECODED_COVERS) {
+    const oldest = decodedCoverCache.values().next().value;
+    if (oldest) decodedCoverCache.delete(oldest);
+  }
+  decodedCoverCache.add(url);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    if (typeof img.decode === 'function') {
+      void img.decode().catch(() => {
+        /* ignorar si la imagen falla */
+      });
+    }
+  } catch {
+    /* entorno sin DOM */
+  }
+}
+
+let installed = false;
+let dwellTimer: ReturnType<typeof setTimeout> | null = null;
+let activeAbort: AbortController | null = null;
+let lastPrefetchedTrackId = '';
+
+/**
+ * Instala el motor de precarga predictiva 0 ms (inspirado en Square `PagePrefetch.kt`):
+ * tras 350 ms de estabilidad en la pista actual, precarga la portada HD y las letras
+ * de la siguiente canción en la cola.
+ */
+export function installNextTrackPrefetch(): () => void {
+  if (installed) return () => {};
+  installed = true;
+
+  const schedulePrefetch = () => {
+    if (dwellTimer) clearTimeout(dwellTimer);
+    dwellTimer = setTimeout(() => {
+      dwellTimer = null;
+      const st = usePlayerStore.getState();
+      const upcoming = resolveUpcomingTrack(st.queue, st.currentTrack, st.repeatMode);
+      if (!upcoming || upcoming.id === st.currentTrack?.id) return;
+      if (upcoming.id === lastPrefetchedTrackId) return;
+      lastPrefetchedTrackId = upcoming.id;
+
+      if (activeAbort) {
+        try {
+          activeAbort.abort();
+        } catch {
+          /* ignorar */
+        }
+      }
+      const controller = new AbortController();
+      activeAbort = controller;
+
+      prewarmCoverImage(upcoming.coverUrl);
+      void prefetchLyricsIntoCache(upcoming, controller.signal);
+    }, DWELL_MS);
+  };
+
+  schedulePrefetch();
+  const unsub = usePlayerStore.subscribe((state, prev) => {
+    if (
+      state.currentTrack?.id !== prev.currentTrack?.id ||
+      state.queue !== prev.queue ||
+      state.repeatMode !== prev.repeatMode
+    ) {
+      schedulePrefetch();
+    }
+  });
+
+  return () => {
+    installed = false;
+    unsub();
+    if (dwellTimer) clearTimeout(dwellTimer);
+    if (activeAbort) activeAbort.abort();
+    dwellTimer = null;
+    activeAbort = null;
+    lastPrefetchedTrackId = '';
+  };
+}

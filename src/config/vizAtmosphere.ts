@@ -40,17 +40,25 @@ export const ATMOSPHERE_CATALOG: ReadonlyArray<AtmosphereCatalogItem> = [
 export function getDynamicAtmosphereSwatch(
   id: BackgroundAtmosphere,
   primary: string,
-  _secondary: string
+  secondary: string
 ): string {
   if (id === 'none') {
     return 'radial-gradient(circle at 50% 50%, #141824 0%, #000000 75%)';
   }
+  const p = primary || '#38bdf8';
+  const s = secondary || '#8b5cf6';
+  const livePrimary = `var(--chameleon-primary, ${p})`;
+  const liveAccent = `var(--chameleon-accent, ${s})`;
   const scene = CAUSTIC_SCENE_MAP.get(id);
   if (scene) {
-    return scene.swatch;
+    // Tiñe dinámicamente la silueta de cada escultura con la portada activa manteniendo su geometría
+    const tinted = scene.swatch
+      .replace(/rgba\(34,\s*211,\s*238,\s*[\d.]+\)|rgba\(56,\s*214,\s*255,\s*[\d.]+\)/g, `color-mix(in srgb, ${livePrimary} 88%, white 12%)`)
+      .replace(/rgba\(251,\s*146,\s*60,\s*[\d.]+\)|rgba\(255,\s*138,\s*48,\s*[\d.]+\)/g, `color-mix(in srgb, ${liveAccent} 84%, ${livePrimary} 16%)`)
+      .replace(/rgba\(139,\s*92,\s*246,\s*[\d.]+\)/g, `color-mix(in srgb, ${livePrimary} 55%, ${liveAccent} 45%)`);
+    return `radial-gradient(circle at 28% 28%, color-mix(in srgb, ${livePrimary} 30%, transparent) 0%, transparent 66%), ${tinted}`;
   }
-  const p = primary || '#38bdf8';
-  return `radial-gradient(ellipse 68% 64% at 24% 58%, #020204 0%, #020204 42%, rgba(255,142,54,0.88) 48%, ${p}cc 55%, #000000 74%)`;
+  return `radial-gradient(ellipse 68% 64% at 24% 58%, #020204 0%, #020204 42%, ${liveAccent} 48%, ${livePrimary} 55%, #000000 74%)`;
 }
 
 const ALL_CAUSTIC_IDS: Exclude<BackgroundAtmosphere, 'none'>[] = CAUSTIC_SCENES.map((s) => s.id);

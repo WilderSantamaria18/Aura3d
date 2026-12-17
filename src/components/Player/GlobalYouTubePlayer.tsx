@@ -9,6 +9,7 @@ import {
 } from "../../services/streamingPrefsService";
 export { computeYouTubeVirtualViewport, type YouTubeVirtualViewport };
 import { resolveBackendBaseUrl } from "../../services/desktopBridge";
+import { NativeYouTubeVideo } from "./NativeYouTubeVideo";
 import { sleepTimerService } from "../../services/sleepTimerService";
 import { episodeProgressService } from "../../services/episodeProgressService";
 import { infiniteRadioService } from "../../services/infiniteRadioService";
@@ -1193,7 +1194,7 @@ function ensureYtApi(handlers: {
    Gestiona el ciclo de vida de la YT.Player API. Se monta una vez en la app.
 ────────────────────────────────────────────────────────────── */
 export const GlobalYouTubeController: React.FC = () => {
-  const { playSavedTrack, playYouTubeWithFallback } = useAudioPlayerActions();
+  const { playSavedTrack } = useAudioPlayerActions();
   const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -1345,53 +1346,19 @@ export const GlobalYouTubeController: React.FC = () => {
         }
       }
 
-      if (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE') {
-        if (clean) markYouTubeVideoUnplayable(clean);
-        invalidateCachedYouTubeCandidate(track);
-      }
-
-      // Si ya hay una sesión de fallback activa buscando alternativa para esta misma pista,
-      // no la cancelamos ni duplicamos la búsqueda.
-      const activeSession = getActiveYouTubeSession();
-      if (activeSession?.running && activeSession.trackId === track.id) {
-        return;
-      }
-
-      // Acumula los vídeos que ya fallaron para esta pista: nunca se reintenta uno fallido.
-      if (failedVideoIdsRef.current.trackId !== track.id) {
-        failedVideoIdsRef.current = { trackId: track.id, ids: [] };
-      }
-      if (clean && !failedVideoIdsRef.current.ids.includes(clean)) {
-        failedVideoIdsRef.current.ids.push(clean);
-      }
-
-      // No saltar arbitrariamente a otra canción distinta: mostrar estado claro al usuario
-      // tras agotar intentos sobre versiones válidas de esta misma pista.
-      if (failedVideoIdsRef.current.ids.length >= 3) {
-        usePlayerStore.setState({
-          isPlaying: false,
-          playbackStatus: 'unavailable',
-          playbackMessage: `«${track.title}» restringe la reproducción incrustada en YouTube. Puedes reintentar o abrirla en YouTube.`,
-        });
-        return;
-      }
-
-      activeSession?.cancel();
-      console.info(
-        '[GlobalYouTubePlayer] Vídeo no reproducible, buscando alternativa:',
-        clean,
-        reason
-      );
-
-      void playYouTubeWithFallback(track, {
-        excludedIds: [...failedVideoIdsRef.current.ids],
-        forceSearch: reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE',
-      }).catch((error) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        console.error('[GlobalYouTubePlayer] No se encontró una versión alternativa:', error);
+      // NUNCA reemplazar silenciosamente la canción elegida por el usuario por otra diferente:
+      // si ni el stream directo InnerTube ni el IFrame pudieron reproducir este videoId,
+      // informamos claramente al usuario manteniendo su selección intacta.
+      if (clean) markYouTubeVideoUnplayable(clean);
+      invalidateCachedYouTubeCandidate(track);
+      getActiveYouTubeSession()?.cancel();
+      usePlayerStore.setState({
+        isPlaying: false,
+        playbackStatus: 'unavailable',
+        playbackMessage: `No se pudo reproducir «${track.title}». Verifica que el servidor local esté reiniciado o vuelve a intentarlo.`,
       });
     },
-    [playYouTubeWithFallback]
+    []
   );
 
   // Los eventos del iframe leen siempre los manejadores vigentes (se actualizan tras cada render)
@@ -2102,6 +2069,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   const videoId =
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
+  const isNativeVideo = Boolean(currentTrack && currentTrack.isIframePlayback === false && videoId);
   const isYT = Boolean(currentTrack && currentTrack.isIframePlayback !== false && videoId);
 
   const sync = useCallback(() => {
@@ -2143,12 +2111,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     // 1. Sincronización inmediata
     sync();
 
-    // 2. Respaldo periódico ligero sin bucle rAF constante (evita reflows innecesarios)
-    const fallbackTimer = window.setInterval(() => {
-      if (!document.hidden) sync();
-    }, SLOT_FALLBACK_INTERVAL_MS);
-
-    // 3. ResizeObserver debounced (evita redimensionar el iframe 30 veces en transiciones CSS)
+    // 2. ResizeObserver debounced (evita redimensionar el iframe 30 veces en transiciones CSS)
     let ro: ResizeObserver | null = null;
     let roTimer: ReturnType<typeof setTimeout> | null = null;
     if (typeof ResizeObserver !== "undefined" && slotRef.current) {
@@ -2162,6 +2125,13 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
       ro.observe(slotRef.current);
     }
 
+    // 3. Respaldo periódico SOLO si el navegador no soporta ResizeObserver (evita reflows periódicos cada 1.2s)
+    const fallbackTimer = !ro
+      ? window.setInterval(() => {
+          if (!document.hidden) sync();
+        }, SLOT_FALLBACK_INTERVAL_MS)
+      : null;
+
     // 4. Escuchadores de ventana (scroll en captura: llega también desde contenedores hijos)
     const onResize = () => sync();
     const onScroll = () => sync();
@@ -2174,7 +2144,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     window.addEventListener("aura:sync-yt-slot", sync);
 
     return () => {
-      window.clearInterval(fallbackTimer);
+      if (fallbackTimer !== null) window.clearInterval(fallbackTimer);
       if (roTimer) clearTimeout(roTimer);
       if (ro) ro.disconnect();
       window.removeEventListener("resize", onResize);
@@ -2186,6 +2156,19 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
       }
     };
   }, [isYT, showVideoInPlayer, isOccludedByOverlay, sync]);
+
+  if (isNativeVideo && videoId) {
+    if (!showVideoInPlayer || isOccludedByOverlay) return null;
+    return (
+      <NativeYouTubeVideo
+        videoId={videoId}
+        className={className}
+        borderRadius={borderRadius}
+        cropScaleX={cropScaleX}
+        showFullscreenButton={showFullscreenButton}
+      />
+    );
+  }
 
   if (!isYT) return null;
 

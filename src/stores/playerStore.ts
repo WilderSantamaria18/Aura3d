@@ -36,6 +36,7 @@ export * from './playerStore.types';
 
 let lastNextTrackTimestamp = 0;
 let lastPrevTrackTimestamp = 0;
+let preShuffleQueueBackup: Track[] | null = null;
 
 // Cola de la sesión anterior (solo pistas reproducibles tras recargar: YouTube y radio)
 const restoredQueue = StorageService.getQueue();
@@ -90,14 +91,18 @@ const initialYoutubeIndex =
     ? Math.min(Math.max(0, restoredQueue.index), initialYoutubeQueue.length - 1)
     : 0;
 
+import { lyricsOutputDelayService } from '../services/lyricsOutputDelayService';
+
 function getSavedLyricsOffset(trackId?: string): number {
-  if (!trackId) return 0;
-  try {
-    const val = localStorage.getItem(`aura3d_lyrics_offset_${trackId}`);
-    return val !== null ? parseFloat(val) || 0 : 0;
-  } catch {
-    return 0;
+  if (trackId) {
+    try {
+      const val = localStorage.getItem(`aura3d_lyrics_offset_${trackId}`);
+      if (val !== null) return parseFloat(val) || 0;
+    } catch {
+      /* ignorar */
+    }
   }
+  return lyricsOutputDelayService.getOffsetForDevice();
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -1600,19 +1605,52 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setRepeatMode: (repeatMode) => set({ repeatMode }),
   setShuffleMode: (shuffleMode) =>
-    set({
-      shuffleMode,
-      isShuffled: shuffleMode !== 'off',
-    }),
-  toggleShuffle: () =>
     set((state) => {
-      const nextMode: 'off' | 'on' | 'smart' =
-        state.shuffleMode === 'off' ? 'on' : state.shuffleMode === 'on' ? 'smart' : 'off';
+      if (shuffleMode === state.shuffleMode) return state;
+      const wasOff = state.shuffleMode === 'off';
+      const goingOff = shuffleMode === 'off';
+      const curIdx = Math.max(0, state.queueIndex);
+      if (wasOff && !goingOff && state.queue.length > curIdx + 2) {
+        preShuffleQueueBackup = [...state.queue];
+        const head = state.queue.slice(0, curIdx + 1);
+        const tail = [...state.queue.slice(curIdx + 1)];
+        for (let i = tail.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [tail[i], tail[j]] = [tail[j], tail[i]];
+        }
+        return {
+          shuffleMode,
+          isShuffled: true,
+          queue: [...head, ...tail],
+        };
+      }
+      if (goingOff && preShuffleQueueBackup && preShuffleQueueBackup.length > 0) {
+        const presentIds = new Set(state.queue.map((t) => t.id));
+        const restored = preShuffleQueueBackup.filter((t) => presentIds.has(t.id));
+        const restoredIds = new Set(restored.map((t) => t.id));
+        const extras = state.queue.filter((t) => !restoredIds.has(t.id));
+        const finalQueue = [...restored, ...extras];
+        preShuffleQueueBackup = null;
+        const nextCurIdx = state.currentTrack
+          ? Math.max(0, finalQueue.findIndex((t) => t.id === state.currentTrack?.id))
+          : 0;
+        return {
+          shuffleMode: 'off',
+          isShuffled: false,
+          queue: finalQueue,
+          queueIndex: nextCurIdx,
+        };
+      }
       return {
-        shuffleMode: nextMode,
-        isShuffled: nextMode !== 'off',
+        shuffleMode,
+        isShuffled: shuffleMode !== 'off',
       };
     }),
+  toggleShuffle: () => {
+    const cur = get().shuffleMode;
+    const nextMode: 'off' | 'on' | 'smart' = cur === 'off' ? 'on' : cur === 'on' ? 'smart' : 'off';
+    get().setShuffleMode(nextMode);
+  },
   interleaveSmartPicks: (picks) => {
     const { queue, queueIndex } = get();
     if (!picks || picks.length === 0) return 0;
