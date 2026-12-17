@@ -184,6 +184,7 @@ function drawCausticGlassLobe(
   phase: number,
   energy: number,
   bass: number,
+  highs: number,
   seed: number,
   bands: FresnelBands,
   glowMult: number,
@@ -250,11 +251,11 @@ function drawCausticGlassLobe(
 
   ctx.globalCompositeOperation = 'screen';
   const fringeLayers: Array<{ offset: number; width: number; color: string }> = [
-    { offset: 6.5, width: 11.0, color: rgba(bands.c1, (0.28 + bass * 0.18) * glowMult) },
-    { offset: 3.0, width: 6.2, color: rgba(bands.c2, (0.58 + energy * 0.24) * glowMult) },
-    { offset: 0.6, width: 3.8, color: rgba(bands.c3, (0.64 + bass * 0.24) * glowMult) },
-    { offset: -1.5, width: 2.6, color: rgba(bands.c4, (0.42 + energy * 0.20) * glowMult) },
-    { offset: 0.0, width: 1.4, color: rgba([255, 255, 255], (0.68 + bass * 0.22) * glowMult) },
+    { offset: 6.5 + bass * 2.4, width: 11.0 + bass * 3.0, color: rgba(bands.c1, (0.28 + bass * 0.24) * glowMult) },
+    { offset: 3.0 + bass * 1.1, width: 6.2 + energy * 1.6, color: rgba(bands.c2, (0.58 + energy * 0.28) * glowMult) },
+    { offset: 0.6, width: 3.8 + highs * 1.4, color: rgba(bands.c3, (0.64 + bass * 0.24 + highs * 0.14) * glowMult) },
+    { offset: -1.5, width: 2.6 + highs * 1.0, color: rgba(bands.c4, (0.42 + energy * 0.20 + highs * 0.18) * glowMult) },
+    { offset: 0.0, width: 1.4 + highs * 0.9, color: rgba([255, 255, 255], (0.68 + bass * 0.16 + highs * 0.26) * glowMult) },
   ];
 
   for (const layer of fringeLayers) {
@@ -460,6 +461,7 @@ export const AtmosphereBackground: React.FC = () => {
       const energy = cur.isPlaying ? sig.energy : 0.08;
       const bass = cur.isPlaying ? sig.bass : 0.06;
       const mids = cur.isPlaying ? sig.mids : 0.05;
+      const highs = cur.isPlaying ? sig.treble : 0.04;
 
       // Respiración de transición al cambiar de canción (pulso luminoso suave de 0.6 s)
       if (cur.trackId !== lastTrackId) {
@@ -552,11 +554,12 @@ export const AtmosphereBackground: React.FC = () => {
             ctx,
             w * (l.x + ox),
             h * (l.y + oy),
-            minDim * (l.rx + bass * 0.045),
-            minDim * (l.ry + mids * 0.045),
+            minDim * (l.rx + bass * 0.055),
+            minDim * (l.ry + mids * 0.05),
             t * (0.55 + Math.abs(sp)),
             energy,
             bass,
+            highs,
             l.seed,
             bands,
             glowMult,

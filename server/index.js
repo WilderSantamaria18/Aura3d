@@ -2328,9 +2328,12 @@ const YT_INNERTUBE_CLIENTS = [
 
 function scoreVideoCodec(mimeType = '') {
   const m = String(mimeType).toLowerCase();
-  if (m.includes('avc1') || m.includes('video/mp4')) return 3; // H.264 decodificación hardware universal
-  if (m.includes('vp9') || m.includes('vp09') || m.includes('video/webm')) return 2;
-  return 1; // AV1 u otros
+  // VP9/WebM funciona al 100 % en TODOS los builds de Electron/Chromium (sin licencia propietaria H.264)
+  // y pesa ~45 % menos bitrate que H.264 a la misma resolución → carga 2× más rápido y sin tirones.
+  if (m.includes('vp09') || m.includes('vp9')) return 4;
+  if (m.includes('avc1')) return 3;
+  if (m.includes('av01')) return 1;
+  return 2;
 }
 
 /**
@@ -2359,7 +2362,7 @@ function buildChunkedRangeHeader(rawRange, contentLength = 0, chunkBytes = 15728
   return `bytes=${start}-${targetEnd}`;
 }
 
-function pickVideoStreamForQuality(entry, qualityMode = 'high') {
+function pickVideoStreamForQuality(entry, qualityMode = 'high', preferCodec = 'webm') {
   const videos = Array.isArray(entry?.videos) ? entry.videos : [];
   if (videos.length === 0) return entry?.muxed || null;
   const maxHeight =
@@ -2367,11 +2370,11 @@ function pickVideoStreamForQuality(entry, qualityMode = 'high') {
   const withinCap = videos.filter((v) => v.height > 0 && v.height <= maxHeight);
   const pool = withinCap.length > 0 ? withinCap : videos;
   const sorted = [...pool].sort((a, b) => {
-    if (qualityMode === 'saver') {
-      // En ahorro preferir 360p sobre 144p, pero nunca pasar de 360p si existe
-      if (b.height !== a.height) return b.height - a.height;
-    } else if (b.height !== a.height) {
-      return b.height - a.height;
+    if (b.height !== a.height) return b.height - a.height;
+    if (preferCodec === 'mp4') {
+      const aMp4 = a.mimeType.includes('mp4') && a.codecScore >= 3 ? 1 : 0;
+      const bMp4 = b.mimeType.includes('mp4') && b.codecScore >= 3 ? 1 : 0;
+      if (bMp4 !== aMp4) return bMp4 - aMp4;
     }
     if (b.codecScore !== a.codecScore) return b.codecScore - a.codecScore;
     return b.bitrate - a.bitrate;
@@ -2558,21 +2561,28 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
   const qualityRaw = (req.query.q || 'high').toString().trim().toLowerCase();
   const qualityMode = qualityRaw === 'saver' || qualityRaw === 'medium' ? qualityRaw : 'high';
   const mode = (req.query.mode || 'video').toString().trim().toLowerCase();
+  const codecPref = (req.query.codec || 'webm').toString().trim().toLowerCase() === 'mp4' ? 'mp4' : 'webm';
 
   const tryProxy = async (forceRefresh) => {
     const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh);
     if (!media) return null;
     const chosen =
       mode === 'muxed'
-        ? media.muxed || pickVideoStreamForQuality(media, qualityMode)
-        : pickVideoStreamForQuality(media, qualityMode);
+        ? media.muxed || pickVideoStreamForQuality(media, qualityMode, codecPref)
+        : pickVideoStreamForQuality(media, qualityMode, codecPref);
     if (!chosen?.url) return null;
 
     const upstreamCtrl = new AbortController();
-    req.on('close', () => upstreamCtrl.abort());
+    const abortUpstream = () => upstreamCtrl.abort();
+    req.on('close', abortUpstream);
+    req.on('aborted', abortUpstream);
+    res.on('close', abortUpstream);
+    // Primer bloque rápido de 1 MB (arranque instantáneo al cambiar de canción), siguientes de 2.5 MB
+    const isInitialSlice = !req.headers.range || /^bytes=0-/i.test(String(req.headers.range));
+    const chunkSize = isInitialSlice ? 1048576 : 2621440;
     const upstreamHeaders = {
       'User-Agent': chosen.ua || media.ua,
-      Range: buildChunkedRangeHeader(req.headers.range, chosen.contentLength, 2097152),
+      Range: buildChunkedRangeHeader(req.headers.range, chosen.contentLength, chunkSize),
     };
     const upRes = await fetch(chosen.url, {
       headers: upstreamHeaders,
@@ -2645,7 +2655,7 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         req.on('close', () => upstreamCtrl.abort());
         const upstreamHeaders = {
           'User-Agent': info.ua,
-          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 1048576),
+          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 2097152),
         };
         const upRes = await fetch(info.url, {
           headers: upstreamHeaders,

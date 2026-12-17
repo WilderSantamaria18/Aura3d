@@ -1336,6 +1336,7 @@ export const GlobalYouTubeController: React.FC = () => {
               isPlaying: true,
               queue: st.queue.map((q) => (q.id === rescuedTrack.id ? rescuedTrack : q)),
             }));
+            positionClock.syncSeconds(audioEngine.getCurrentTime() || 0, true);
             usePlayerStore
               .getState()
               .setPlaybackStatus('playing', `Reproduciendo: ${rescuedTrack.title}`);
