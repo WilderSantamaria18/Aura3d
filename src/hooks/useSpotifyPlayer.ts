@@ -2187,16 +2187,17 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
   );
 
   const playSpotifyDJ = useCallback(async (): Promise<boolean> => {
-    spotifyQueueDetached = true;
+    spotifyQueueDetached = false;
     try {
       silenceCompetingAudioForSpotify();
       if (!hasFetchedProfile) {
         await fetchSpotifyProfileShared();
       }
       spotifyWebPlaybackService.activateAudioElement();
+      const canUseSdk = !hasFetchedProfile || catalogSnapshot.isPremium;
       const activeDeviceId =
         spotifyWebPlaybackService.getDeviceId() ||
-        (catalogSnapshot.isPremium
+        (canUseSdk
           ? await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
               onReadyTransfer: (id) => transferSdkDevice(id, false),
             })
@@ -2204,6 +2205,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
 
       if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
         await transferSdkDevice(activeDeviceId, false);
+        await new Promise((r) => setTimeout(r, 340));
       }
 
       const res = await spotifyFetch(
@@ -2241,6 +2243,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           });
           setTimeout(() => {
             void pollCurrentTrack(true);
+            void fetchSpotifyQueueShared(true, true);
           }, 380);
           return true;
         }
@@ -2251,6 +2254,12 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         );
         return false;
       }
+      // Respaldo inteligente si Spotify AI DJ no está habilitado en el país:
+      // arrancar mix personalizado con las canciones recientes/afines del usuario.
+      const seedTrack = catalogSnapshot.recentTracks[0] || usePlayerStore.getState().currentTrack;
+      if (seedTrack?.spotifyUri) {
+        return await playUri(seedTrack.spotifyUri, null, undefined, { track: seedTrack });
+      }
       reportSpotifyPlaybackUnavailable(
         spotifyWebPlaybackService.getFailureReason() ||
           'No hay un dispositivo Spotify Connect activo para iniciar DJ'
@@ -2260,7 +2269,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       reportTransportError('DJ', err);
       return false;
     }
-  }, [fetchSdkAccessToken, pollCurrentTrack, reportTransportError, transferSdkDevice]);
+  }, [fetchSdkAccessToken, pollCurrentTrack, reportTransportError, transferSdkDevice, playUri]);
 
   const setSpotifyShuffle = useCallback(
     async (state: boolean) => {

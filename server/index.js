@@ -4837,6 +4837,236 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /api/spotify/home-feed
+ * Feed completo de Inicio estilo Square para Spotify en 1 sola llamada cacheada (5 min):
+ * - Artistas más escuchados
+ * - Novedades (álbumes recientes)
+ * - Especialmente para ti
+ * - Álbumes con canciones que te gustan
+ * - Más como <Artista más escuchado>
+ * - Podcasts
+ */
+const spotifyHomeFeedCache = new Map();
+const SPOTIFY_HOME_FEED_TTL_MS = 5 * 60 * 1000;
+
+app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const force = req.query.force === '1' || req.query.force === 'true';
+  const cached = spotifyHomeFeedCache.get(userId);
+  if (!force && cached && Date.now() - cached.timestamp < SPOTIFY_HOME_FEED_TTL_MS) {
+    return res.json(cached.data);
+  }
+
+  try {
+    const [topArtistsRes, recentRes, savedTracksRes, newRelRes, showsRes] = await Promise.all([
+      spotifyApiRequest(userId, '/me/top/artists?time_range=short_term&limit=10').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/player/recently-played?limit=30').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/tracks?limit=20').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/browse/new-releases?limit=10').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/shows?limit=10').catch(() => ({ status: 500, data: null })),
+    ]);
+
+    if (recentRes.status === 401 && savedTracksRes.status === 401) {
+      return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    }
+
+    const recentItems =
+      recentRes.status === 200 && Array.isArray(recentRes.data?.items) ? recentRes.data.items : [];
+    const savedTrackItems =
+      savedTracksRes.status === 200 && Array.isArray(savedTracksRes.data?.items)
+        ? savedTracksRes.data.items
+        : [];
+
+    // 1) Artistas más escuchados
+    let topArtists = [];
+    if (topArtistsRes.status === 200 && Array.isArray(topArtistsRes.data?.items) && topArtistsRes.data.items.length > 0) {
+      topArtists = topArtistsRes.data.items.slice(0, 10).map((a) => ({
+        id: a.id || a.name,
+        name: a.name || 'Artista',
+        coverUrl: a.images?.[0]?.url || '',
+        genres: Array.isArray(a.genres) ? a.genres.slice(0, 2) : [],
+        spotifyUri: a.uri || '',
+      }));
+    } else {
+      const counts = new Map();
+      for (const entry of [...recentItems, ...savedTrackItems]) {
+        const tr = entry?.track;
+        const firstArtist = tr?.artists?.[0];
+        if (!firstArtist?.name) continue;
+        const key = firstArtist.name.toLowerCase();
+        const prev = counts.get(key) || {
+          id: firstArtist.id || key,
+          name: firstArtist.name,
+          coverUrl: tr?.album?.images?.[0]?.url || '',
+          genres: [],
+          spotifyUri: firstArtist.uri || '',
+          count: 0,
+        };
+        prev.count += 1;
+        counts.set(key, prev);
+      }
+      topArtists = [...counts.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
+    }
+
+    const topArtistName = topArtists[0]?.name || '';
+
+    // 2) Álbumes con canciones que te gustan (desde /me/tracks)
+    const likedAlbumsMap = new Map();
+    for (const entry of savedTrackItems) {
+      const alb = entry?.track?.album;
+      if (!alb?.id || likedAlbumsMap.has(alb.id)) continue;
+      likedAlbumsMap.set(alb.id, {
+        id: alb.id,
+        name: alb.name || 'Álbum',
+        artist: Array.isArray(alb.artists) ? alb.artists.map((a) => a.name).join(', ') : '',
+        coverUrl: alb.images?.[0]?.url || '',
+        total: Number(alb.total_tracks || 0),
+        spotifyUri: alb.uri || `spotify:album:${alb.id}`,
+      });
+      if (likedAlbumsMap.size >= 10) break;
+    }
+    const likedAlbums = [...likedAlbumsMap.values()];
+
+    // 3) Novedades (new-releases o búsqueda de álbumes recientes)
+    let newReleases = [];
+    if (newRelRes.status === 200 && Array.isArray(newRelRes.data?.albums?.items)) {
+      newReleases = newRelRes.data.albums.items.slice(0, 10).map((alb) => ({
+        id: alb.id,
+        name: alb.name || 'Lanzamiento',
+        artist: Array.isArray(alb.artists) ? alb.artists.map((a) => a.name).join(', ') : '',
+        coverUrl: alb.images?.[0]?.url || '',
+        total: Number(alb.total_tracks || 0),
+        spotifyUri: alb.uri || `spotify:album:${alb.id}`,
+      }));
+    }
+
+    // 4) Podcasts guardados + descubrimiento de podcasts si está vacío
+    let podcasts = [];
+    if (showsRes.status === 200 && Array.isArray(showsRes.data?.items)) {
+      podcasts = showsRes.data.items
+        .map((entry) => entry?.show || entry)
+        .filter((s) => s?.id && s?.name)
+        .slice(0, 10)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          publisher: s.publisher || 'Podcast Spotify',
+          description: s.description || '',
+          coverUrl: s.images?.[0]?.url || '',
+          totalEpisodes: Number(s.total_episodes || 0),
+          spotifyUri: s.uri || `spotify:show:${s.id}`,
+        }));
+    }
+
+    // 5) Consultas paralelas ligeras (limit=10): "Más como <Artista #1>", Novedades fallback y Podcasts fallback
+    const extraReqs = [];
+    const wantMoreLike = Boolean(topArtistName);
+    const wantNewFallback = newReleases.length === 0;
+    const wantPodcastFallback = podcasts.length < 4;
+
+    extraReqs.push(
+      wantMoreLike
+        ? spotifyApiRequest(
+            userId,
+            `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`
+          ).catch(() => null)
+        : Promise.resolve(null)
+    );
+    extraReqs.push(
+      wantNewFallback
+        ? spotifyApiRequest(
+            userId,
+            `/search?q=${encodeURIComponent('tag:new')}&type=album&limit=10`
+          ).catch(() => null)
+        : Promise.resolve(null)
+    );
+    extraReqs.push(
+      wantPodcastFallback
+        ? spotifyApiRequest(
+            userId,
+            `/search?q=${encodeURIComponent('musica cultura')}&type=show&limit=10`
+          ).catch(() => null)
+        : Promise.resolve(null)
+    );
+
+    const [moreLikeRes, newFallbackRes, podFallbackRes] = await Promise.all(extraReqs);
+
+    const moreLikeTopArtist = [];
+    if (moreLikeRes?.status === 200 && Array.isArray(moreLikeRes.data?.tracks?.items)) {
+      const seen = new Set();
+      for (const item of moreLikeRes.data.tracks.items) {
+        const t = normalizeSpotifyTrack(item);
+        if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
+          seen.add(t.spotifyUri);
+          moreLikeTopArtist.push(t);
+        }
+      }
+    }
+
+    if (wantNewFallback && newFallbackRes?.status === 200 && Array.isArray(newFallbackRes.data?.albums?.items)) {
+      newReleases = newFallbackRes.data.albums.items.slice(0, 10).map((alb) => ({
+        id: alb.id,
+        name: alb.name || 'Novedad',
+        artist: Array.isArray(alb.artists) ? alb.artists.map((a) => a.name).join(', ') : '',
+        coverUrl: alb.images?.[0]?.url || '',
+        total: Number(alb.total_tracks || 0),
+        spotifyUri: alb.uri || `spotify:album:${alb.id}`,
+      }));
+    }
+
+    if (wantPodcastFallback && podFallbackRes?.status === 200 && Array.isArray(podFallbackRes.data?.shows?.items)) {
+      const seenShow = new Set(podcasts.map((p) => p.id));
+      for (const s of podFallbackRes.data.shows.items) {
+        if (!s?.id || !s?.name || seenShow.has(s.id)) continue;
+        seenShow.add(s.id);
+        podcasts.push({
+          id: s.id,
+          name: s.name,
+          publisher: s.publisher || 'Podcast Spotify',
+          description: s.description || '',
+          coverUrl: s.images?.[0]?.url || '',
+          totalEpisodes: Number(s.total_episodes || 0),
+          spotifyUri: s.uri || `spotify:show:${s.id}`,
+        });
+        if (podcasts.length >= 10) break;
+      }
+    }
+
+    // 6) Especialmente para ti (combinación deduplicada de tus favoritas + recientes + similares)
+    const madeForYou = [];
+    const seenForYou = new Set();
+    for (const raw of [
+      ...savedTrackItems.slice(0, 6).map((e) => normalizeSpotifyTrack(e?.track)),
+      ...recentItems.slice(0, 6).map((e) => normalizeSpotifyTrack(e?.track)),
+      ...moreLikeTopArtist.slice(0, 6),
+    ]) {
+      if (raw?.spotifyUri && !seenForYou.has(raw.spotifyUri)) {
+        seenForYou.add(raw.spotifyUri);
+        madeForYou.push(raw);
+        if (madeForYou.length >= 12) break;
+      }
+    }
+
+    const payload = {
+      topArtistName,
+      topArtists,
+      newReleases,
+      madeForYou,
+      likedAlbums,
+      moreLikeTopArtist,
+      podcasts,
+    };
+
+    spotifyHomeFeedCache.set(userId, { data: payload, timestamp: Date.now() });
+    return res.json(payload);
+  } catch (err) {
+    return res.status(500).json({ error: 'Error cargando Inicio de Spotify.', detail: String(err?.message || '') });
+  }
+});
+
+/**
  * GET /api/spotify/wrapped?range=short_term|medium_term|long_term
  * Genera el resumen estilo Spotify Wrapped / Square (Top Artistas, Top Canciones, Géneros, Aura Musical y Horario Pico).
  * Si la sesión aún no tiene `user-top-read`, calcula el resumen automáticamente desde `recently-played` sin errores.

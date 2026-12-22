@@ -15,7 +15,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { spotifyFetch, useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import {
@@ -323,6 +323,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
     refreshSpotifyAlbums,
     refreshSpotifyRecent,
     playUri,
+    playSpotifyDJ,
     connectSpotify,
     togglePlayPause: spotifyToggle,
   } = useSpotifyPlayer();
@@ -330,6 +331,17 @@ export const LinerExploreView: React.FC = React.memo(() => {
   const [region, setRegion] = useState<ChartRegionId>('us');
   const [waveConfigOpen, setWaveConfigOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [spotifyHomeTab, setSpotifyHomeTab] = useState<'for_you' | 'artists' | 'podcasts'>('for_you');
+  const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<{
+    topArtistName: string;
+    topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
+    newReleases: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
+    madeForYou: Track[];
+    likedAlbums: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
+    moreLikeTopArtist: Track[];
+    podcasts: Array<{ id: string; name: string; publisher: string; coverUrl: string; totalEpisodes?: number; spotifyUri?: string }>;
+  } | null>(null);
+  const [loadingSpotifyHomeFeed, setLoadingSpotifyHomeFeed] = useState(false);
   const [waveHintHidden, setWaveHintHidden] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('liner_wave_hint_hidden') === '1';
@@ -721,6 +733,131 @@ export const LinerExploreView: React.FC = React.memo(() => {
   }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
+  // Cargar feed completo estilo Square para Inicio de Spotify (`/api/spotify/home-feed`)
+  useEffect(() => {
+    if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected) return;
+    let cancelled = false;
+    setLoadingSpotifyHomeFeed(true);
+    void spotifyFetch('/home-feed')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json) {
+          setSpotifyHomeFeed(json);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoadingSpotifyHomeFeed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected]);
+
+  const openSpotifyAlbumItem = useCallback(
+    (alb: { id: string; name: string; artist: string; coverUrl?: string }) => {
+      setActiveArtist(null);
+      setActiveSpotifyPlaylistId(null);
+      setActiveSpotifyAlbumId(alb.id);
+      setActiveEntity({
+        kind: 'album',
+        title: alb.name,
+        subtitle: `${alb.artist} · Álbum de Spotify`,
+        contextUri: `spotify:album:${alb.id}`,
+        coverUrl: alb.coverUrl || undefined,
+        tracks: [],
+        loading: true,
+      });
+      void selectSpotifyAlbum(alb.id);
+    },
+    [selectSpotifyAlbum]
+  );
+
+  const spotifyTopArtistsShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.topArtists?.length) return [];
+    return spotifyHomeFeed.topArtists.map((a) => ({
+      id: `sp-top-art-${a.id}`,
+      title: a.name,
+      subtitle: a.genres?.[0] || 'Artista más escuchado',
+      coverUrl: a.coverUrl || undefined,
+      isArtist: true,
+      onPlay: () => setActiveArtist({ name: a.name, coverUrl: a.coverUrl || undefined }),
+    }));
+  }, [spotifyHomeFeed]);
+
+  const spotifyNewReleasesShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.newReleases?.length) return [];
+    return spotifyHomeFeed.newReleases.map((alb) => ({
+      id: `sp-new-${alb.id}`,
+      title: alb.name,
+      subtitle: alb.artist || 'Novedad Spotify',
+      coverUrl: alb.coverUrl || undefined,
+      onPlay: () => openSpotifyAlbumItem(alb),
+    }));
+  }, [spotifyHomeFeed, openSpotifyAlbumItem]);
+
+  const spotifyLikedAlbumsShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.likedAlbums?.length) return [];
+    return spotifyHomeFeed.likedAlbums.map((alb) => ({
+      id: `sp-liked-alb-${alb.id}`,
+      title: alb.name,
+      subtitle: alb.artist || 'Álbum con canciones que te gustan',
+      coverUrl: alb.coverUrl || undefined,
+      onPlay: () => openSpotifyAlbumItem(alb),
+    }));
+  }, [spotifyHomeFeed, openSpotifyAlbumItem]);
+
+  const spotifyMadeForYouShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.madeForYou?.length) return [];
+    return spotifyHomeFeed.madeForYou.map((t, idx) => ({
+      id: `sp-mfy-${t.spotifyUri || t.id}-${idx}`,
+      title: t.title,
+      subtitle: t.artist,
+      coverUrl: t.coverUrl || undefined,
+      onPlay: () => {
+        if (t.spotifyUri) {
+          const uris = spotifyHomeFeed.madeForYou
+            .map((x) => x.spotifyUri)
+            .filter((u): u is string => Boolean(u));
+          void playUri(t.spotifyUri, null, uris, { track: t });
+        }
+      },
+    }));
+  }, [spotifyHomeFeed, playUri]);
+
+  const spotifyMoreLikeShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.moreLikeTopArtist?.length) return [];
+    return spotifyHomeFeed.moreLikeTopArtist.map((t, idx) => ({
+      id: `sp-morelike-${t.spotifyUri || t.id}-${idx}`,
+      title: t.title,
+      subtitle: t.artist,
+      coverUrl: t.coverUrl || undefined,
+      onPlay: () => {
+        if (t.spotifyUri) {
+          const uris = spotifyHomeFeed.moreLikeTopArtist
+            .map((x) => x.spotifyUri)
+            .filter((u): u is string => Boolean(u));
+          void playUri(t.spotifyUri, null, uris, { track: t });
+        }
+      },
+    }));
+  }, [spotifyHomeFeed, playUri]);
+
+  const spotifyPodcastsShelf = useMemo<ShelfItem[]>(() => {
+    if (!spotifyHomeFeed?.podcasts?.length) return [];
+    return spotifyHomeFeed.podcasts.map((p) => ({
+      id: `sp-pod-${p.id}`,
+      title: p.name,
+      subtitle: p.totalEpisodes ? `${p.publisher} · ${p.totalEpisodes} episodios` : p.publisher,
+      coverUrl: p.coverUrl || undefined,
+      onPlay: () => {
+        if (p.spotifyUri) {
+          void playUri(p.spotifyUri, p.spotifyUri);
+        }
+      },
+    }));
+  }, [spotifyHomeFeed, playUri]);
+
   const playlistsShelf = useMemo<ShelfItem[]>(() => {
     if (isSpotifyEnv) {
       return spotifyPlaylists.slice(0, 14).map((pl) => ({
@@ -954,20 +1091,67 @@ export const LinerExploreView: React.FC = React.memo(() => {
                   </button>
 
                   {isSpotifyConnected && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setWrappedOpen(true)}
+                        title="Abrir tu Spotify Wrapped estilo Square"
+                        className="h-[40px] px-4 rounded-[10px] text-[12.5px] font-[700] text-white inline-flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98] shadow-lg border border-white/20"
+                        style={{
+                          background: 'linear-gradient(135deg, #1db954 0%, #0ea5e9 52%, #7c3aed 100%)',
+                        }}
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Wrapped</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void playSpotifyDJ()}
+                        title="Iniciar DJ Livi / Spotify AI DJ"
+                        className="h-[40px] px-3.5 rounded-[10px] bg-white/[0.10] hover:bg-white/[0.16] border border-white/15 text-[12.5px] font-[600] text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Disc3 className="w-4 h-4 text-[#1ed760]" />
+                        <span>DJ Livi</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Barra superior estilo Square para Spotify: Wrapped · Para ti · Artistas · Podcasts */}
+                {isSpotifyEnv && isSpotifyConnected && (
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setWrappedOpen(true)}
-                      title="Abrir tu Spotify Wrapped estilo Square"
-                      className="h-[40px] px-4 rounded-[10px] text-[12.5px] font-[700] text-white inline-flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98] shadow-lg border border-white/20"
+                      className="h-[32px] px-3.5 rounded-full text-[12.5px] font-[700] text-white cursor-pointer border border-white/20 transition-transform hover:scale-[1.03]"
                       style={{
-                        background: 'linear-gradient(135deg, #1db954 0%, #0ea5e9 52%, #7c3aed 100%)',
+                        background: 'linear-gradient(135deg, #1db954 0%, #06b6d4 55%, #7c3aed 100%)',
                       }}
                     >
-                      <Sparkles className="w-4 h-4" />
-                      <span>Spotify Wrapped</span>
+                      Wrapped
                     </button>
-                  )}
-                </div>
+                    {(
+                      [
+                        ['for_you', 'Para ti'],
+                        ['artists', 'Artistas'],
+                        ['podcasts', 'Podcasts'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSpotifyHomeTab(id)}
+                        className={`h-[32px] px-3.5 rounded-full text-[12.5px] font-[600] cursor-pointer transition-colors ${
+                          spotifyHomeTab === id
+                            ? 'bg-white text-black'
+                            : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.15] hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {!isSpotifyEnv && waveConfigOpen && (
                   <div className="liner-page-enter mt-3 flex flex-wrap items-center gap-1.5">
@@ -1073,6 +1257,71 @@ export const LinerExploreView: React.FC = React.memo(() => {
                   ))}
                 </div>
               </div>
+            ) : isSpotifyEnv ? (
+              <>
+                {spotifyHomeTab === 'podcasts' ? (
+                  <>
+                    <LinerHorizontalShelf
+                      title="Tus Podcasts y Programas"
+                      items={spotifyPodcastsShelf}
+                      marginTop="mt-[10px]"
+                    />
+                    {!loadingSpotifyHomeFeed && spotifyPodcastsShelf.length === 0 && (
+                      <div className="mx-[24px] mt-4 rounded-[14px] bg-white/[0.04] p-8 text-center text-[13.5px] text-white/50">
+                        No se encontraron podcasts disponibles en tu región de Spotify.
+                      </div>
+                    )}
+                  </>
+                ) : spotifyHomeTab === 'artists' ? (
+                  <>
+                    <LinerHorizontalShelf
+                      title="Artistas más escuchados"
+                      items={spotifyTopArtistsShelf.length > 0 ? spotifyTopArtistsShelf : artistsShelf}
+                      marginTop="mt-[10px]"
+                    />
+                    {spotifyHomeFeed?.topArtistName && (
+                      <LinerHorizontalShelf
+                        title={`Más como ${spotifyHomeFeed.topArtistName}`}
+                        items={spotifyMoreLikeShelf}
+                      />
+                    )}
+                    <LinerHorizontalShelf title="Artistas en tu biblioteca" items={artistsShelf} />
+                  </>
+                ) : (
+                  <>
+                    {/* Inicio completo estilo Square para Spotify */}
+                    <LinerHorizontalShelf
+                      title="Tus listas y playlists"
+                      items={playlistsShelf}
+                      marginTop="mt-[10px]"
+                    />
+                    <LinerHorizontalShelf
+                      title="Artistas más escuchados"
+                      items={spotifyTopArtistsShelf.length > 0 ? spotifyTopArtistsShelf : artistsShelf}
+                    />
+                    <LinerHorizontalShelf
+                      title="Especialmente para ti"
+                      items={spotifyMadeForYouShelf}
+                    />
+                    <LinerHorizontalShelf
+                      title="Álbumes con canciones que te gustan"
+                      items={spotifyLikedAlbumsShelf.length > 0 ? spotifyLikedAlbumsShelf : popularAlbumsShelf}
+                    />
+                    {spotifyHomeFeed?.topArtistName && (
+                      <LinerHorizontalShelf
+                        title={`Más como ${spotifyHomeFeed.topArtistName}`}
+                        items={spotifyMoreLikeShelf}
+                      />
+                    )}
+                    <LinerHorizontalShelf
+                      title="Novedades"
+                      items={spotifyNewReleasesShelf}
+                    />
+                    <LinerHorizontalShelf title="Vuelve a escuchar" items={recentShelf} />
+                    <LinerHorizontalShelf title="Podcasts para ti" items={spotifyPodcastsShelf} />
+                  </>
+                )}
+              </>
             ) : (
               <>
                 {/* 1. Álbumes destacados reales */}
