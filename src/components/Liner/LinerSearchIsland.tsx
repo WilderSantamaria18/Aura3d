@@ -16,7 +16,12 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
+import {
+  useSpotifyPlayer,
+  type SpotifyAlbumSummary,
+  type SpotifyArtistSummary,
+  type SpotifyPlaylistSummary,
+} from '../../hooks/useSpotifyPlayer';
 import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
@@ -29,7 +34,7 @@ import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDeta
 import { openLinerArtistPage } from './LinerArtistPage';
 import type { Track } from '../../types/audio';
 
-type SearchTab = 'all' | 'songs' | 'videos' | 'playlists' | 'artists';
+type SearchTab = 'all' | 'songs' | 'videos' | 'albums' | 'playlists' | 'artists';
 
 interface LinerYtItem {
   id?: string;
@@ -89,7 +94,16 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
   );
 
   const { loadYouTubeTrack } = useAudioPlayerActions();
-  const { searchSpotifyTracks, playUri } = useSpotifyActions();
+  const {
+    searchSpotifyCatalog,
+    playUri,
+    selectSpotifyPlaylist,
+    selectSpotifyAlbum,
+    spotifyPlaylistTracks,
+    spotifyAlbumTracks,
+    isLoadingSpotifyPlaylistTracks,
+    isLoadingSpotifyAlbumTracks,
+  } = useSpotifyPlayer({ subscribeCatalog: true });
 
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<SearchTab>('all');
@@ -99,8 +113,42 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
   const [ytPlaylists, setYtPlaylists] = useState<LinerPlaylistHit[]>([]);
   const [ytArtists, setYtArtists] = useState<YouTubeArtistSummary[]>([]);
   const [spResults, setSpResults] = useState<LinerSpItem[]>([]);
+  const [spAlbums, setSpAlbums] = useState<SpotifyAlbumSummary[]>([]);
+  const [spPlaylists, setSpPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
+  const [spArtists, setSpArtists] = useState<SpotifyArtistSummary[]>([]);
+  const [spEntityMode, setSpEntityMode] = useState<'playlist' | 'album' | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<LinerEntityDetail | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (spEntityMode === 'playlist') {
+      setSelectedPlaylist((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: spotifyPlaylistTracks,
+              loading: isLoadingSpotifyPlaylistTracks,
+            }
+          : null
+      );
+    } else if (spEntityMode === 'album') {
+      setSelectedPlaylist((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: spotifyAlbumTracks,
+              loading: isLoadingSpotifyAlbumTracks,
+            }
+          : null
+      );
+    }
+  }, [
+    spEntityMode,
+    spotifyPlaylistTracks,
+    isLoadingSpotifyPlaylistTracks,
+    spotifyAlbumTracks,
+    isLoadingSpotifyAlbumTracks,
+  ]);
 
   const recentQueries = useSyncExternalStore(
     (cb) => searchHistoryService.subscribe(cb),
@@ -135,6 +183,9 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       setYtPlaylists([]);
       setYtArtists([]);
       setSpResults([]);
+      setSpAlbums([]);
+      setSpPlaylists([]);
+      setSpArtists([]);
       setLoading(false);
       return;
     }
@@ -144,10 +195,10 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       setLoading(true);
       try {
         if (useSpotify) {
-          const hits = await searchSpotifyTracks(q);
+          const catalog = await searchSpotifyCatalog(q, 20);
           if (!ctrl.signal.aborted) {
             setSpResults(
-              (hits || []).slice(0, 18).map((h) => ({
+              (catalog.tracks || []).slice(0, 20).map((h) => ({
                 id: h.id,
                 title: h.title,
                 artist: h.artist,
@@ -156,6 +207,9 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                 duration: h.duration,
               }))
             );
+            setSpAlbums((catalog.albums || []).slice(0, 16));
+            setSpPlaylists((catalog.playlists || []).slice(0, 16));
+            setSpArtists((catalog.artists || []).slice(0, 16));
           }
         } else {
           const base = resolveBackendBaseUrl();
@@ -197,7 +251,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, isMiniPlayerOpen, useSpotify, searchSpotifyTracks]);
+  }, [query, isMiniPlayerOpen, useSpotify, searchSpotifyCatalog]);
 
   if (!isMiniPlayerOpen) return null;
 
@@ -291,7 +345,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       coverUrl: item.coverUrl,
       addedAt: Date.now(),
     };
-    void playUri(item.uri, null, undefined, { track });
+    void playUri(item.uri, null, [item.uri], { track });
   };
 
   const trimmed = query.trim();
@@ -299,7 +353,13 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
   const topHit = ytSongs[0];
 
   const tabs: Array<{ id: SearchTab; label: string }> = useSpotify
-    ? [{ id: 'all', label: 'Canciones' }]
+    ? [
+        { id: 'all', label: 'Todo' },
+        { id: 'songs', label: 'Canciones' },
+        { id: 'albums', label: 'Álbumes' },
+        { id: 'playlists', label: 'Playlists' },
+        { id: 'artists', label: 'Artistas' },
+      ]
     : [
         { id: 'all', label: 'Todo' },
         { id: 'songs', label: 'Canciones' },
@@ -319,8 +379,12 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
         {selectedPlaylist ? (
           <LinerEntityDetailView
             entity={selectedPlaylist}
-            onBack={() => setSelectedPlaylist(null)}
+            onBack={() => {
+              setSpEntityMode(null);
+              setSelectedPlaylist(null);
+            }}
             onAfterPlay={() => {
+              setSpEntityMode(null);
               setSelectedPlaylist(null);
               setMiniPlayerOpen(false);
             }}
@@ -460,36 +524,168 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                 ))}
               </div>
             ) : useSpotify ? (
-              <div className="rounded-[14px] bg-white/[0.04] p-2 space-y-1">
-                {spResults.length === 0 ? (
-                  <div className="py-14 text-center text-[13.5px] text-white/45">
+              <div className="space-y-7 pb-6">
+                {spResults.length === 0 &&
+                spAlbums.length === 0 &&
+                spPlaylists.length === 0 &&
+                spArtists.length === 0 ? (
+                  <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
                     Sin resultados en Spotify para «{trimmed}».
                   </div>
                 ) : (
-                  spResults.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => handlePlaySp(item)}
-                      className="group flex items-center gap-3 p-2.5 rounded-[10px] hover:bg-white/[0.08] cursor-pointer transition-colors"
-                    >
-                      <div className="w-[46px] h-[46px] rounded-[8px] overflow-hidden bg-[#141414] shrink-0 flex items-center justify-center">
-                        {item.coverUrl ? (
-                          <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <Music className="w-4 h-4 text-white/30" />
-                        )}
+                  <>
+                    {(activeTab === 'all' || activeTab === 'songs') && spResults.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                          Canciones ({spResults.length})
+                        </h2>
+                        <div className="rounded-[14px] bg-white/[0.04] p-2 space-y-1">
+                          {(activeTab === 'all' ? spResults.slice(0, 8) : spResults).map((item) => (
+                            <div
+                              key={item.id}
+                              onClick={() => handlePlaySp(item)}
+                              className="group flex items-center gap-3 p-2.5 rounded-[10px] hover:bg-white/[0.08] cursor-pointer transition-colors"
+                            >
+                              <div className="w-[46px] h-[46px] rounded-[8px] overflow-hidden bg-[#141414] shrink-0 flex items-center justify-center">
+                                {item.coverUrl ? (
+                                  <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
+                                ) : (
+                                  <Music className="w-4 h-4 text-white/30" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
+                                <div className="text-[12.5px] text-white/50 truncate">{item.artist}</div>
+                              </div>
+                              {item.duration ? (
+                                <span className="text-[12px] font-mono text-white/45 shrink-0">
+                                  {fmtDur(item.duration)}
+                                </span>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
-                        <div className="text-[12.5px] text-white/50 truncate">{item.artist}</div>
+                    )}
+
+                    {(activeTab === 'all' || activeTab === 'albums') && spAlbums.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                          Álbumes ({spAlbums.length})
+                        </h2>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                          {(activeTab === 'all' ? spAlbums.slice(0, 5) : spAlbums).map((alb) => (
+                            <div
+                              key={alb.id}
+                              onClick={() => {
+                                setSpEntityMode('album');
+                                setSelectedPlaylist({
+                                  kind: 'album',
+                                  title: alb.name,
+                                  subtitle: `${alb.artist} · Álbum de Spotify`,
+                                  coverUrl: alb.coverUrl || undefined,
+                                  tracks: [],
+                                  loading: true,
+                                });
+                                void selectSpotifyAlbum(alb.id);
+                              }}
+                              className="group p-2.5 rounded-[12px] bg-white/[0.04] hover:bg-white/[0.09] cursor-pointer transition-colors flex flex-col gap-2"
+                            >
+                              <div className="w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414]">
+                                {alb.coverUrl ? (
+                                  <img src={alb.coverUrl} alt={alb.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <Music className="w-7 h-7 text-white/30" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-[600] text-white truncate">{alb.name}</div>
+                                <div className="text-[12px] text-white/50 truncate">{alb.artist}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      {item.duration ? (
-                        <span className="text-[12px] font-mono text-white/45 shrink-0">
-                          {fmtDur(item.duration)}
-                        </span>
-                      ) : null}
-                    </div>
-                  ))
+                    )}
+
+                    {(activeTab === 'all' || activeTab === 'playlists') && spPlaylists.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                          Playlists ({spPlaylists.length})
+                        </h2>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                          {(activeTab === 'all' ? spPlaylists.slice(0, 5) : spPlaylists).map((pl) => (
+                            <div
+                              key={pl.id}
+                              onClick={() => {
+                                setSpEntityMode('playlist');
+                                setSelectedPlaylist({
+                                  kind: 'playlist',
+                                  title: pl.name,
+                                  subtitle: pl.description || 'Playlist de Spotify',
+                                  coverUrl: pl.coverUrl || undefined,
+                                  tracks: [],
+                                  loading: true,
+                                });
+                                void selectSpotifyPlaylist(pl.id);
+                              }}
+                              className="group p-2.5 rounded-[12px] bg-white/[0.04] hover:bg-white/[0.09] cursor-pointer transition-colors flex flex-col gap-2"
+                            >
+                              <div className="w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414]">
+                                {pl.coverUrl ? (
+                                  <img src={pl.coverUrl} alt={pl.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <ListMusic className="w-7 h-7 text-white/30" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-[600] text-white truncate">{pl.name}</div>
+                                <div className="text-[12px] text-white/50 truncate">
+                                  {pl.total ? `${pl.total} canciones` : 'Playlist'}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(activeTab === 'all' || activeTab === 'artists') && spArtists.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                          Artistas ({spArtists.length})
+                        </h2>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-3">
+                          {(activeTab === 'all' ? spArtists.slice(0, 6) : spArtists).map((art) => (
+                            <div
+                              key={art.id}
+                              onClick={() => {
+                                setMiniPlayerOpen(false);
+                                openLinerArtistPage(art.name, art.imageUrl);
+                              }}
+                              className="group p-3 rounded-[12px] bg-white/[0.04] hover:bg-white/[0.09] cursor-pointer transition-colors flex flex-col items-center text-center gap-2"
+                            >
+                              <div className="w-24 h-24 rounded-full overflow-hidden bg-[#141414]">
+                                {art.imageUrl ? (
+                                  <img src={art.imageUrl} alt={art.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <UserRound className="w-7 h-7 text-white/30" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="text-[13.5px] font-[600] text-white truncate w-full">{art.name}</div>
+                              <div className="text-[11.5px] text-white/45 truncate w-full">Artista</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             ) : (

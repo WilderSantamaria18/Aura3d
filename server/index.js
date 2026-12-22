@@ -4233,7 +4233,9 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(204).end();
   }
 
-  const { is_playing, progress_ms, item, context, device } = result.data;
+  const { is_playing, progress_ms, item, context, device, shuffle_state, repeat_state } = result.data;
+  const normalizedRepeatState =
+    repeat_state === 'track' ? 'one' : repeat_state === 'context' ? 'all' : 'off';
   const capturedAt = Date.now();
   // Compensar la mitad del RTT entre el servidor y la API de Spotify para evitar desfase acumulado
   const spotifyHalfRttMs = is_playing ? Math.min(350, Math.max(0, Math.round((capturedAt - apiReqStart) * 0.5))) : 0;
@@ -4248,6 +4250,8 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const trackInfo = {
     isPlaying: !!is_playing,
     is_playing: !!is_playing,
+    shuffleState: Boolean(shuffle_state),
+    repeatState: normalizedRepeatState,
     progressMs: syncedProgressMs,
     progress_ms: syncedProgressMs,
     title: item.name || 'Sin título',
@@ -4752,18 +4756,21 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
     .map((t) => t.trim())
     .filter((t) => allowedTypes.includes(t));
   const typeParam = requestedTypes.length > 0 ? requestedTypes.join(',') : 'track';
-  const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 10));
+  const limit = Math.min(25, Math.max(1, Number(req.query.limit) || 20));
   if (!q || q.length < 2) {
-    return res.json({ tracks: [], playlists: [], artists: [] });
+    return res.json({ tracks: [], albums: [], playlists: [], artists: [] });
   }
 
   const encoded = encodeURIComponent(q);
   let result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=${typeParam}&limit=${limit}`);
   if (result.status === 401) {
-    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada', tracks: [], playlists: [], artists: [] });
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada', tracks: [], albums: [], playlists: [], artists: [] });
   }
 
-  // Fallback automático si Spotify rechaza el límite o mercado en modo desarrollo
+  // Fallback automático si Spotify rechaza el límite en modo desarrollo
+  if (result.status === 400 && limit > 10) {
+    result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=${typeParam}&limit=10`);
+  }
   if (result.status === 400) {
     console.warn('[Spotify Search] 400 con limit=' + limit + ', reintentando con limit=5:', result.data);
     result = await spotifyApiRequest(userId, `/search?q=${encoded}&type=${typeParam}&limit=5`);
@@ -4826,7 +4833,20 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
       followers: Number(a.followers?.total || 0),
     }));
 
-  res.json({ tracks, playlists, artists });
+  const rawAlbums = Array.isArray(result.data?.albums?.items) ? result.data.albums.items : [];
+  const albums = rawAlbums
+    .filter((al) => al && al.id)
+    .map((al) => ({
+      id: al.id,
+      name: al.name || 'Álbum',
+      artist: Array.isArray(al.artists) ? al.artists.map((a) => a.name).filter(Boolean).join(', ') : 'Spotify',
+      uri: al.uri || `spotify:album:${al.id}`,
+      coverUrl: al.images?.[0]?.url || '',
+      releaseDate: al.release_date || '',
+      total: Number(al.total_tracks || 0),
+    }));
+
+  res.json({ tracks, albums, playlists, artists });
 });
 
 /**
@@ -4842,10 +4862,7 @@ app.get('/api/spotify/recent', authMiddleware, async (req, res) => {
 
   // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
   if (result.status === 403) {
-    if (cached && cached.data) {
-      return res.json(cached.data);
-    }
-    return res.status(204).end();
+    return res.json({ tracks: [] });
   }
   const seen = new Set();
   const tracks = [];
@@ -5269,11 +5286,28 @@ app.post('/api/spotify/seek', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const { position_ms } = req.body || {};
   const pos = Math.max(0, Math.round(position_ms || 0));
-  const deviceId =
+  const rawDeviceId =
     typeof req.body?.device_id === 'string' && req.body.device_id.trim()
-      ? `&device_id=${encodeURIComponent(req.body.device_id.trim())}`
+      ? req.body.device_id.trim()
       : '';
-  const result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}${deviceId}`, 'PUT');
+  const deviceParam = rawDeviceId ? `&device_id=${encodeURIComponent(rawDeviceId)}` : '';
+  let result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}${deviceParam}`, 'PUT');
+  // Si el device_id enviado quedó obsoleto (404), reintentar sin device_id hacia el dispositivo activo real
+  if (result.status === 404 && rawDeviceId) {
+    result = await spotifyApiRequest(userId, `/me/player/seek?position_ms=${pos}`, 'PUT');
+  }
+  if (result.status === 404) {
+    const devRes = await spotifyApiRequest(userId, '/me/player/devices');
+    const devices = Array.isArray(devRes.data?.devices) ? devRes.data.devices : [];
+    const activeDev = devices.find((d) => d && d.is_active && d.id) || devices.find((d) => d && d.id);
+    if (activeDev?.id) {
+      result = await spotifyApiRequest(
+        userId,
+        `/me/player/seek?position_ms=${pos}&device_id=${encodeURIComponent(activeDev.id)}`,
+        'PUT'
+      );
+    }
+  }
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true, position_ms: pos });

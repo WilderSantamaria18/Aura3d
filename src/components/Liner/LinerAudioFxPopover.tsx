@@ -129,10 +129,10 @@ const GraduatedRuler: React.FC<{
                 width: isCurrent ? '3px' : '2px',
                 height: isCurrent ? '22px' : isCenter ? '18px' : '13px',
                 backgroundColor: isCurrent
-                  ? 'var(--liner-accent-brand, #ffffff)'
+                  ? 'var(--liner-accent-brand-text, #ffffff)'
                   : isCenter
-                    ? 'rgba(255,255,255,0.45)'
-                    : 'rgba(255,255,255,0.16)',
+                    ? 'var(--liner-text-secondary, rgba(255,255,255,0.45))'
+                    : 'var(--liner-border, rgba(255,255,255,0.16))',
               }}
             />
           );
@@ -158,15 +158,33 @@ export const LinerAudioFxPopover: React.FC<LinerAudioFxPopoverProps> = ({
 
   const applyToEngine = (next: AudioFxState) => {
     const engine = AudioEngine.getInstance();
-    // Cuando Tono != 0 y no está vinculado, traducimos semitonos a factor suave si el motor usa playbackRate
-    const effectiveRate = next.linkSpeedPitch
-      ? next.rate
-      : Number((next.rate * Math.pow(2, next.pitchSt / 12)).toFixed(3));
-    engine.setPlaybackSpeed(
-      Math.max(0.5, Math.min(2.0, effectiveRate)),
-      !next.linkSpeedPitch && next.pitchSt === 0
-    );
-    engine.setReverbPreset(next.reverbOn ? 'concert' : 'off');
+    // Cuando Tono != 0, traducimos semitonos al factor multiplicador real (2^(st/12))
+    const effectiveRate =
+      next.pitchSt !== 0
+        ? Number((next.rate * Math.pow(2, next.pitchSt / 12)).toFixed(3))
+        : next.rate;
+    const clampedRate = Math.max(0.5, Math.min(2.0, effectiveRate));
+    // preservePitch = false cuando el usuario vincula velocidad y tono (estilo vinilo) o altera semitonos
+    const preservePitch = !next.linkSpeedPitch && next.pitchSt === 0;
+    engine.setPlaybackSpeed(clampedRate, preservePitch);
+    // Sincronizar inmediatamente con YouTube IFrame (GlobalYouTubePlayer escucha `aura:playback-speed`)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('aura:playback-speed', {
+          detail: { rate: clampedRate, pitchSt: next.pitchSt, linkSpeedPitch: next.linkSpeedPitch },
+        })
+      );
+    }
+    // Inicializar AudioEngine si aún no está listo para que la Reverberación Web Audio funcione al instante
+    if (next.reverbOn) {
+      void engine.init().then(() => {
+        engine.setReverbPreset('concert');
+      }).catch(() => {
+        engine.setReverbPreset('concert');
+      });
+    } else {
+      engine.setReverbPreset('off');
+    }
     try {
       localStorage.setItem(FX_STORAGE_KEY, JSON.stringify(next));
     } catch {

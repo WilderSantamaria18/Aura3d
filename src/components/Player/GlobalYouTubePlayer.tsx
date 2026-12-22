@@ -673,15 +673,36 @@ function applyTopHolder() {
 let ytPlayer: any = null;
 let ytPlayerReady = false;
 
-// Sincronizar velocidad de reproducción de AudioEngine con el iframe activo de YouTube
+// Sincronizar velocidad de reproducción de AudioEngine/LinerAudioFx con el iframe activo de YouTube
+let desiredYouTubePlaybackRate = 1.0;
+
+function applyYouTubePlaybackRate(targetPlayer: any, rawRate: number): void {
+  if (!targetPlayer || typeof targetPlayer.setPlaybackRate !== "function") return;
+  const clamped = Math.max(0.25, Math.min(2, rawRate));
+  try {
+    const avail: number[] =
+      typeof targetPlayer.getAvailablePlaybackRates === "function"
+        ? targetPlayer.getAvailablePlaybackRates()
+        : [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    let chosen = clamped;
+    if (Array.isArray(avail) && avail.length > 0) {
+      chosen = avail.reduce((best, cur) =>
+        Math.abs(cur - clamped) < Math.abs(best - clamped) ? cur : best
+      , avail[0]);
+    }
+    targetPlayer.setPlaybackRate(chosen);
+  } catch {
+    /* ignorar si el iframe aún no acepta playbackRate */
+  }
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("aura:playback-speed", (ev: Event) => {
     const rate = Number((ev as CustomEvent<{ rate?: number }>).detail?.rate);
-    if (!Number.isFinite(rate) || !ytPlayer || !ytPlayerReady) return;
-    try {
-      ytPlayer.setPlaybackRate?.(Math.max(0.5, Math.min(2, rate)));
-    } catch {
-      /* ignorar si el iframe aún no acepta playbackRate */
+    if (!Number.isFinite(rate)) return;
+    desiredYouTubePlaybackRate = Math.max(0.25, Math.min(2, rate));
+    if (ytPlayer && ytPlayerReady) {
+      applyYouTubePlaybackRate(ytPlayer, desiredYouTubePlaybackRate);
     }
   });
 }
@@ -1039,6 +1060,9 @@ function createOrUpdatePlayer(_handlers: {
               pauseRecoveryAttempts = 0;
               if (eventVideoId) bandwidthWatchService.playing(eventVideoId);
               applyQuality();
+              if (desiredYouTubePlaybackRate !== 1.0) {
+                applyYouTubePlaybackRate(e.target, desiredYouTubePlaybackRate);
+              }
               const startSecOnPlay = consumePendingYouTubeStartSeek(eventVideoId);
               if (startSecOnPlay !== null) {
                 try {

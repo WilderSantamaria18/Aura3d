@@ -269,12 +269,17 @@ export const glassAppearanceService = {
     return current;
   },
   update(patch: Partial<GlassAppearanceSettings>): GlassAppearanceSettings {
+    const prevUiStyle = current.uiStyle;
     current = { ...current, ...patch };
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
       } catch {
         /* ignorar */
+      }
+      // Al cambiar de arquitectura (Liquid Glass <-> Liner), liberar cachés temporales de RAM/VRAM al instante
+      if (patch.uiStyle && patch.uiStyle !== prevUiStyle) {
+        window.dispatchEvent(new CustomEvent('aura:purge-memory-caches'));
       }
     }
     applyGlassAppearanceToDom(current);

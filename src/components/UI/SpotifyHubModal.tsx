@@ -27,9 +27,11 @@ import { usePlayerStore, type MusicPlatform } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import {
   useSpotifyPlayer,
+  type SpotifyAlbumSummary,
   type SpotifyArtistSummary,
   type SpotifyPlaylistSummary,
 } from '../../hooks/useSpotifyPlayer';
+import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { IOS_EASE } from '../../motion/iosSprings';
@@ -244,6 +246,9 @@ const SpotifyHubContent: React.FC = () => {
         setQueue: s.setQueue,
       }))
     );
+  const [searchedSpAlbums, setSearchedSpAlbums] = useState<SpotifyAlbumSummary[]>([]);
+  const [trackFilter, setTrackFilter] = useState('');
+  const [loadingQuickMix, setLoadingQuickMix] = useState(false);
   const { loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
 
   const {
@@ -530,13 +535,15 @@ const SpotifyHubContent: React.FC = () => {
       setSearchedYtAlbums([]);
       if (isSpotifyConnected) {
         tasks.push(
-          searchSpotifyCatalog(q, 10).then((res) => {
+          searchSpotifyCatalog(q, 20).then((res) => {
             if (cancelled) return;
+            setSearchedSpAlbums(res.albums);
             setSearchedPlaylists(res.playlists);
             setSearchedArtists(res.artists);
           })
         );
       } else {
+        setSearchedSpAlbums([]);
         setSearchedPlaylists([]);
         setSearchedArtists([]);
       }
@@ -557,11 +564,14 @@ const SpotifyHubContent: React.FC = () => {
 
     if (hubPlatform === 'spotify') {
       if (mode === 'albums') {
-        const spList = q
-          ? spotifyAlbums.filter(
-              (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
-            )
-          : spotifyAlbums;
+        const spList =
+          q.length >= 2 && searchedSpAlbums.length > 0
+            ? searchedSpAlbums
+            : q
+              ? spotifyAlbums.filter(
+                  (a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+                )
+              : spotifyAlbums;
         return spList.map((a) => ({
           id: a.id,
           kind: 'albums',
@@ -1134,7 +1144,7 @@ const SpotifyHubContent: React.FC = () => {
     // Modo Artistas: buscar canciones top del artista centrado
     let cancelled = false;
     setIsLoadingArtistTracks(true);
-    searchSpotifyTracks(centeredCard.title, 10)
+    searchSpotifyTracks(centeredCard.title, 20)
       .then((tracks) => {
         if (!cancelled) setArtistTracks(tracks);
       })
@@ -1333,6 +1343,45 @@ const SpotifyHubContent: React.FC = () => {
 
             {/* Acciones derecha */}
             <div className="flex items-center gap-2">
+              {hubPlatform === 'youtube' && (currentTrack || displayedTracks.length > 0) && (
+                <button
+                  type="button"
+                  disabled={loadingQuickMix}
+                  onClick={() => {
+                    const seed = currentTrack || displayedTracks[0];
+                    if (!seed || loadingQuickMix) return;
+                    setLoadingQuickMix(true);
+                    void fetchSimilarTracksForSeed({
+                      youtubeId: seed.youtubeId,
+                      title: seed.title,
+                      artist: seed.artist,
+                    })
+                      .then((sim) => {
+                        if (sim.length > 0) {
+                          setQueue([seed, ...sim]);
+                          if (seed.youtubeId) {
+                            void loadYouTubeTrack(seed.youtubeId, {
+                              title: seed.title,
+                              artist: seed.artist,
+                              thumbnail: seed.coverUrl,
+                            });
+                          }
+                          setSpotifyHubOpen(false);
+                        }
+                      })
+                      .finally(() => setLoadingQuickMix(false));
+                  }}
+                  className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11.5px] font-semibold text-white/85 hover:text-white cursor-pointer disabled:opacity-50"
+                  title="Iniciar Mix Inteligente por estilo"
+                >
+                  {loadingQuickMix ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Radio className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">Mix</span>
+                </button>
+              )}
               {hubPlatform === 'spotify' && isSpotifyConnected && spotifyNeedsReauth && (
                 <button
                   type="button"
@@ -1880,10 +1929,52 @@ const SpotifyHubContent: React.FC = () => {
                       </p>
                     )}
                   </div>
-                  <span className="text-[11px] font-mono tabular-nums text-white/55 shrink-0">
-                    {isLoadingTracks ? 'Cargando...' : `${displayedTracks.length} pistas`}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {displayedTracks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const st = usePlayerStore.getState();
+                          for (const tr of displayedTracks.slice(0, 25)) {
+                            st.addToQueue(tr);
+                          }
+                        }}
+                        className="h-7 px-2.5 rounded-full ios-glass-tile ios-press text-[10.5px] font-semibold text-white/80 hover:text-white cursor-pointer"
+                        title="Añadir pistas a la cola"
+                      >
+                        + Cola
+                      </button>
+                    )}
+                    <span className="text-[11px] font-mono tabular-nums text-white/55">
+                      {isLoadingTracks ? 'Cargando...' : `${displayedTracks.length} pistas`}
+                    </span>
+                  </div>
                 </div>
+
+                {displayedTracks.length > 5 && (
+                  <div className="px-4 py-2 border-b border-white/[0.06] shrink-0">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={trackFilter}
+                        onChange={(e) => setTrackFilter(e.target.value)}
+                        placeholder="Filtrar canciones en esta lista..."
+                        className="w-full h-8 pl-8 pr-7 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] text-white placeholder-white/40 focus:outline-none focus:border-white/25"
+                      />
+                      {trackFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setTrackFilter('')}
+                          aria-label="Limpiar filtro"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/45 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div
                   onScroll={() => notifyGlassScrollActivity(140)}
@@ -1913,7 +2004,17 @@ const SpotifyHubContent: React.FC = () => {
                     </div>
                   ) : (
                     <VirtualTrackList
-                      items={displayedTracks}
+                      items={
+                        trackFilter.trim()
+                          ? displayedTracks.filter((tr) => {
+                              const qf = trackFilter.trim().toLowerCase();
+                              return (
+                                tr.title.toLowerCase().includes(qf) ||
+                                (tr.artist || '').toLowerCase().includes(qf)
+                              );
+                            })
+                          : displayedTracks
+                      }
                       itemHeight={66}
                       gapPx={6}
                       getKey={(track, idx) => `cf_hub_${track.id}_${idx}`}

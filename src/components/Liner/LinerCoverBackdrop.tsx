@@ -1,6 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
-import { linerAccentService } from '../../services/linerAccentService';
+import { linerAccentService, isLinerLightTheme } from '../../services/linerAccentService';
 import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
 
 interface LinerCoverBackdropProps {
@@ -37,7 +37,8 @@ export const LinerCoverBackdrop: React.FC<LinerCoverBackdropProps> = React.memo(
           ? 0.65
           : 1;
 
-    const baseOpacity = variant === 'stage' ? 0.34 : 0.18;
+    const lightMode = isLinerLightTheme(prefs);
+    const baseOpacity = variant === 'stage' ? (lightMode ? 0.22 : 0.34) : lightMode ? 0.14 : 0.18;
     const imgOpacity = Math.min(0.55, baseOpacity * intensityScale);
 
     return (
@@ -60,8 +61,11 @@ export const LinerCoverBackdrop: React.FC<LinerCoverBackdropProps> = React.memo(
         <div
           className="absolute inset-0 transition-opacity duration-700"
           style={{
-            background:
-              variant === 'stage'
+            background: lightMode
+              ? variant === 'stage'
+                ? 'radial-gradient(circle at 26% 42%, color-mix(in srgb, var(--chameleon-primary, #16a34a) 15%, transparent) 0%, transparent 58%), radial-gradient(ellipse at 30% 45%, rgba(244,245,247,0.52) 0%, rgba(244,245,247,0.90) 78%, #f4f5f7 100%)'
+                : 'radial-gradient(ellipse at 25% 18%, color-mix(in srgb, var(--chameleon-primary, #16a34a) 11%, transparent) 0%, transparent 55%), linear-gradient(180deg, rgba(244,245,247,0.72) 0%, rgba(244,245,247,0.93) 55%, #f4f5f7 100%)'
+              : variant === 'stage'
                 ? 'radial-gradient(circle at 26% 42%, color-mix(in srgb, var(--chameleon-primary, #dcf4ca) 22%, transparent) 0%, transparent 58%), radial-gradient(circle at 78% 58%, color-mix(in srgb, var(--chameleon-accent, #7dd3fc) 14%, transparent) 0%, transparent 54%), radial-gradient(ellipse at 30% 45%, rgba(10,10,10,0.22) 0%, rgba(10,10,10,0.82) 78%, #0a0a0a 100%)'
                 : 'radial-gradient(ellipse at 25% 18%, color-mix(in srgb, var(--chameleon-primary, #dcf4ca) 14%, transparent) 0%, transparent 55%), linear-gradient(180deg, rgba(10,10,10,0.58) 0%, rgba(10,10,10,0.88) 55%, #0a0a0a 100%)',
           }}

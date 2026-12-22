@@ -28,8 +28,17 @@ import type { Track } from '../../types/audio';
 
 export const OPEN_LINER_ARTIST_EVENT = 'aura:open-liner-artist';
 
+let pendingArtistOpen: { name: string; coverUrl?: string } | null = null;
+
+export function consumePendingLinerArtist(): { name: string; coverUrl?: string } | null {
+  const next = pendingArtistOpen;
+  pendingArtistOpen = null;
+  return next;
+}
+
 export function openLinerArtistPage(name: string, coverUrl?: string): void {
   if (typeof window === 'undefined' || !name.trim()) return;
+  pendingArtistOpen = { name: name.trim(), coverUrl: coverUrl || '' };
   useAestheticStore.getState().setCollectionOpen(false);
   useAestheticStore.getState().setSpotifyHubOpen(true);
   window.dispatchEvent(

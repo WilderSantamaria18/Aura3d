@@ -78,6 +78,8 @@ export const ProgressBar: React.FC = React.memo(() => {
   const currentLabelRef = useRef<HTMLSpanElement>(null);
   const widthRef = useRef(0);
   const dragRef = useRef<{ active: boolean; time: number }>({ active: false, time: 0 });
+  const seekLockUntilRef = useRef(0);
+  const lastCommittedAtRef = useRef(0);
   const lastSecondRef = useRef(-1);
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
   const durationRef = useRef(effectiveDuration);
@@ -241,7 +243,7 @@ export const ProgressBar: React.FC = React.memo(() => {
 
   usePlaybackLoop(
     (t, d) => {
-      if (dragRef.current.active) return;
+      if (dragRef.current.active || performance.now() < seekLockUntilRef.current) return;
       paintProgress(t, d);
     },
     isPlaying,
@@ -263,10 +265,15 @@ export const ProgressBar: React.FC = React.memo(() => {
 
   const posFromEvent = (e: React.PointerEvent | React.MouseEvent) => posFromClientX(e.clientX);
 
+  const getLiveDuration = () => {
+    const st = usePlayerStore.getState();
+    return durationRef.current || st.duration || st.currentTrack?.duration || 0;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
-    const dur = durationRef.current;
+    const dur = getLiveDuration();
     if (!dur) return;
     const t = posFromEvent(e) * dur;
     dragRef.current = { active: true, time: t };
@@ -279,7 +286,7 @@ export const ProgressBar: React.FC = React.memo(() => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const dur = durationRef.current;
+    const dur = getLiveDuration();
     if (!dur) return;
     if (dragRef.current.active) e.stopPropagation();
     const pos = posFromEvent(e);
@@ -292,8 +299,10 @@ export const ProgressBar: React.FC = React.memo(() => {
   };
 
   const commitSeek = (time: number) => {
-    const dur = durationRef.current;
+    const dur = getLiveDuration();
     const clamped = dur > 0 ? Math.max(0, Math.min(dur, time)) : Math.max(0, time);
+    seekLockUntilRef.current = performance.now() + 360;
+    lastCommittedAtRef.current = performance.now();
     positionClock.syncSeconds(clamped, usePlayerStore.getState().isPlaying);
     usePlayerStore.getState().setCurrentTime(clamped);
     paintProgress(clamped, dur);
@@ -304,7 +313,7 @@ export const ProgressBar: React.FC = React.memo(() => {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
     e.stopPropagation();
-    const dur = durationRef.current;
+    const dur = getLiveDuration();
     const t = dur > 0 ? posFromEvent(e) * dur : dragRef.current.time;
     dragRef.current.active = false;
     paintProgress(t, dur);
@@ -314,6 +323,15 @@ export const ProgressBar: React.FC = React.memo(() => {
     } catch {
       /* ya liberado */
     }
+  };
+
+  const handleFallbackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (performance.now() - lastCommittedAtRef.current < 160) return;
+    const dur = getLiveDuration();
+    if (!dur) return;
+    const t = posFromEvent(e) * dur;
+    commitSeek(t);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -350,6 +368,7 @@ export const ProgressBar: React.FC = React.memo(() => {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onClick={handleFallbackClick}
         onKeyDown={handleKeyDown}
         className="relative flex-1 h-6 group cursor-pointer touch-none outline-none focus-visible:ring-1 focus-visible:ring-white/40 rounded-md"
         title="Arrastra para buscar en la onda"

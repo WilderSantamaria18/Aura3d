@@ -80,11 +80,15 @@ export const LINER_ACCENT_PRESETS: readonly LinerAccentPreset[] = [
 ] as const;
 
 export type LinerBlurIntensity = 'subtle' | 'balanced' | 'vivid';
+export type LinerThemeMode = 'system' | 'light' | 'dark';
 
 export interface LinerAccentState {
   accentId: LinerAccentId;
   /** Alias legacy mantenido para compatibilidad con pruebas previas */
   preset?: LinerAccentId;
+  theme: LinerThemeMode;
+  rememberWindowBounds: boolean;
+  lyricsGlow: boolean;
   chromeBorder: boolean;
   showRecentShortcut: boolean;
   showLocalShortcut: boolean;
@@ -99,6 +103,9 @@ const STORAGE_KEY = 'aura3d_liner_accent_v1';
 const DEFAULT_STATE: LinerAccentState = {
   accentId: 'pistachio',
   preset: 'pistachio',
+  theme: 'dark',
+  rememberWindowBounds: false,
+  lyricsGlow: true,
   chromeBorder: false,
   showRecentShortcut: true,
   showLocalShortcut: true,
@@ -178,9 +185,14 @@ function loadState(): LinerAccentState {
       parsed.blurBackdropIntensity === 'subtle' || parsed.blurBackdropIntensity === 'vivid'
         ? parsed.blurBackdropIntensity
         : 'balanced';
+    const theme: LinerThemeMode =
+      parsed.theme === 'light' || parsed.theme === 'system' ? parsed.theme : 'dark';
     return {
       accentId,
       preset: accentId,
+      theme,
+      rememberWindowBounds: Boolean(parsed.rememberWindowBounds),
+      lyricsGlow: parsed.lyricsGlow !== false,
       chromeBorder: Boolean(parsed.chromeBorder),
       showRecentShortcut: parsed.showRecentShortcut !== false,
       showLocalShortcut: parsed.showLocalShortcut !== false,
@@ -197,21 +209,50 @@ function loadState(): LinerAccentState {
 let current: LinerAccentState = loadState();
 const listeners = new Set<() => void>();
 
+export function isLinerLightTheme(state: LinerAccentState = current): boolean {
+  const prefersLight =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches;
+  return state.theme === 'light' || (state.theme === 'system' && prefersLight);
+}
+
+function darkenHexForLightSurface(hex: string): string {
+  const rgb = parseHexToRgb(hex);
+  if (!rgb) return '#15803d';
+  const [r, g, b] = rgb;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum <= 0.45) return hex;
+  // Oscurecer colores pastel muy claros para alto contraste WCAG AA sobre fondo blanco
+  const factor = Math.max(0.32, 0.44 / Math.max(0.45, lum));
+  const dr = Math.round(r * factor);
+  const dg = Math.round(g * factor);
+  const db = Math.round(b * factor);
+  return `#${dr.toString(16).padStart(2, '0')}${dg.toString(16).padStart(2, '0')}${db.toString(16).padStart(2, '0')}`;
+}
+
 export function applyLinerAccentToDom(state: LinerAccentState = current): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const lightMode = isLinerLightTheme(state);
   const preset =
     LINER_ACCENT_PRESETS.find((p) => p.id === state.accentId) || LINER_ACCENT_PRESETS[2];
 
   if (preset.id === 'dynamic') {
     const adaptive = computeAdaptiveCoverAccent(lastDynamicCoverHex);
     root.style.setProperty('--liner-accent-brand', adaptive.brandHex);
-    root.style.setProperty('--liner-accent-brand-text', adaptive.brandHex);
+    root.style.setProperty(
+      '--liner-accent-brand-text',
+      lightMode ? darkenHexForLightSurface(adaptive.brandHex) : adaptive.brandHex
+    );
     root.style.setProperty('--liner-btn-primary-bg', adaptive.brandHex);
     root.style.setProperty('--liner-btn-primary-text', adaptive.textOnAccent);
   } else {
     root.style.setProperty('--liner-accent-brand', preset.hex);
-    root.style.setProperty('--liner-accent-brand-text', preset.hex);
+    root.style.setProperty(
+      '--liner-accent-brand-text',
+      lightMode ? darkenHexForLightSurface(preset.hex) : preset.hex
+    );
     root.style.setProperty('--liner-btn-primary-bg', preset.hex);
     root.style.setProperty('--liner-btn-primary-text', preset.textOnAccent);
   }
@@ -223,6 +264,13 @@ export function applyLinerAccentToDom(state: LinerAccentState = current): void {
   } else {
     root.removeAttribute('data-liner-chrome');
     root.removeAttribute('data-liner-chrome-variant');
+  }
+
+  root.setAttribute('data-liner-theme', lightMode ? 'light' : 'dark');
+  if (state.lyricsGlow !== false) {
+    root.setAttribute('data-liner-lyrics-glow', '1');
+  } else {
+    root.removeAttribute('data-liner-lyrics-glow');
   }
 }
 
@@ -240,6 +288,19 @@ export function syncLinerDynamicCoverAccent(primaryHex: string): void {
 
 if (typeof document !== 'undefined') {
   applyLinerAccentToDom(current);
+}
+
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  const mq = window.matchMedia('(prefers-color-scheme: light)');
+  const onOsThemeChange = () => {
+    if (current.theme === 'system') {
+      applyLinerAccentToDom(current);
+      listeners.forEach((fn) => fn());
+    }
+  };
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onOsThemeChange);
+  }
 }
 
 export const linerAccentService = {

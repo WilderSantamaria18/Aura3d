@@ -407,10 +407,19 @@ export const useLyrics = (): UseLyricsResult => {
                   !metadata.duration ||
                   metadata.duration <= 30 ||
                   lastLineTime <= metadata.duration + 45;
+                const lrclibLineCount = result.status === 'loaded' ? result.data.lines.length : 0;
+                const lineCountCompatible =
+                  preferredProvider !== 'auto' ||
+                  lrclibLineCount === 0 ||
+                  parsed.lines.length >= Math.max(4, Math.floor(lrclibLineCount * 0.55));
                 if (
                   parsed.lines.length > 0 &&
                   durationCompatible &&
-                  (preferredProvider !== 'auto' || parsed.isWordSynced || !result.data.synced || result.status !== 'loaded')
+                  lineCountCompatible &&
+                  (preferredProvider !== 'auto' ||
+                    (parsed.isWordSynced && parsed.synced) ||
+                    !result.data.synced ||
+                    result.status !== 'loaded')
                 ) {
                   const srcLabel =
                     llData.source === 'amll-ttml'

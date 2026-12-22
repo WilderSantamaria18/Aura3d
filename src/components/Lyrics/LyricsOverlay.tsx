@@ -11,6 +11,7 @@ import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { KawarpBackground } from './KawarpBackground';
 import { CollapsedLyricsPill } from './CollapsedLyricsPill';
 import { extractDominantColor } from '../../services/colorExtractor';
+import { positionClock } from '../../services/playbackClock';
 
 export type LyricsPosition = 'dock-right' | 'dock-left' | 'bottom-right' | 'center' | 'custom';
 export type LyricsSize = 'compact' | 'standard' | 'lateral' | 'fullscreen';
@@ -369,10 +370,14 @@ export const LyricsOverlay: React.FC = () => {
               }}
               onToggleZenMode={() => setPanelState('collapsed')}
               onSeek={(time) => {
+                const st = usePlayerStore.getState();
+                const targetSec = Math.max(0, time - (st.lyricsOffset || 0));
+                positionClock.syncSeconds(targetSec, st.isPlaying);
+                st.setCurrentTime(targetSec);
                 if (spotifyActive) {
-                  spotifySeek(Math.round(time * 1000));
+                  spotifySeek(Math.round(targetSec * 1000));
                 } else {
-                  seek(time);
+                  seek(targetSec);
                 }
               }}
               onClose={() => {

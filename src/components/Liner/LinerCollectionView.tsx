@@ -37,7 +37,10 @@ export interface LinerOpenCollectionDetail {
   ytPlaylist?: YouTubePlaylistSummary;
 }
 
+let pendingCollectionOpenDetail: LinerOpenCollectionDetail | null = null;
+
 export function openLinerCollection(detail?: LinerOpenCollectionDetail): void {
+  pendingCollectionOpenDetail = detail || null;
   useAestheticStore.getState().setSpotifyHubOpen(false);
   useAestheticStore.getState().setCollectionOpen(true);
   if (typeof window !== 'undefined' && detail) {
@@ -55,6 +58,7 @@ interface UnifiedPlaylistCard {
   trackCount: number;
   ytPlaylist?: YouTubePlaylistSummary;
   spotifyPlaylist?: SpotifyPlaylistSummary;
+  spotifyAlbum?: { id: string; name: string; artist: string; coverUrl?: string };
   localTracks?: Track[];
 }
 
@@ -127,12 +131,20 @@ export const LinerCollectionView: React.FC = React.memo(() => {
   const {
     playUri,
     spotifyPlaylists,
+    spotifyAlbums,
     spotifyPlaylistTracks,
+    spotifyAlbumTracks,
+    spotifyRecentTracks,
     isLoadingSpotifyPlaylists,
     isLoadingSpotifyPlaylistTracks,
+    isLoadingSpotifyAlbumTracks,
     selectSpotifyPlaylist,
+    selectSpotifyAlbum,
     refreshSpotifyPlaylists,
+    refreshSpotifyAlbums,
+    refreshSpotifyRecent,
   } = useSpotifyPlayer({ subscribeCatalog: true });
+  const [activeSpotifyAlbumKey, setActiveSpotifyAlbumKey] = useState<string | null>(null);
 
   const loadYouTubePlaylists = useCallback(async () => {
     setLoadingYtPlaylists(true);
@@ -175,6 +187,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
   const openSpotifyPlaylist = useCallback(
     (pl: SpotifyPlaylistSummary) => {
       entityAbortRef.current?.abort();
+      setActiveSpotifyAlbumKey(null);
       setActiveSpotifyPlaylistKey(pl.id);
       setSelectedEntity({
         kind: 'playlist',
@@ -187,6 +200,24 @@ export const LinerCollectionView: React.FC = React.memo(() => {
       void selectSpotifyPlaylist(pl.id);
     },
     [selectSpotifyPlaylist]
+  );
+
+  const openSpotifyAlbum = useCallback(
+    (alb: { id: string; name: string; artist: string; coverUrl?: string }) => {
+      entityAbortRef.current?.abort();
+      setActiveSpotifyPlaylistKey(null);
+      setActiveSpotifyAlbumKey(alb.id);
+      setSelectedEntity({
+        kind: 'album',
+        title: alb.name,
+        subtitle: `${alb.artist} · Álbum de Spotify`,
+        coverUrl: alb.coverUrl || undefined,
+        tracks: [],
+        loading: true,
+      });
+      void selectSpotifyAlbum(alb.id);
+    },
+    [selectSpotifyAlbum]
   );
 
   // Sincronizar pistas de Spotify cuando termina selectSpotifyPlaylist
@@ -203,6 +234,20 @@ export const LinerCollectionView: React.FC = React.memo(() => {
     );
   }, [activeSpotifyPlaylistKey, spotifyPlaylistTracks, isLoadingSpotifyPlaylistTracks]);
 
+  // Sincronizar pistas de álbum de Spotify cuando termina selectSpotifyAlbum
+  useEffect(() => {
+    if (!activeSpotifyAlbumKey) return;
+    setSelectedEntity((prev) =>
+      prev
+        ? {
+            ...prev,
+            tracks: spotifyAlbumTracks,
+            loading: isLoadingSpotifyAlbumTracks,
+          }
+        : null
+    );
+  }, [activeSpotifyAlbumKey, spotifyAlbumTracks, isLoadingSpotifyAlbumTracks]);
+
   // Cargar playlists remotas al abrir Biblioteca, conectar cuenta o completar OAuth
   useEffect(() => {
     if (!isCollectionOpen) return;
@@ -212,8 +257,10 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         void loadYouTubePlaylists();
       }
     });
-    if (isSpotifyConnected && spotifyPlaylists.length === 0) {
+    if (isSpotifyConnected) {
       void refreshSpotifyPlaylists();
+      void refreshSpotifyAlbums();
+      void refreshSpotifyRecent();
     }
     const onOAuth = () => {
       void youtubeAuthService.getStatus(true).then((st) => {
@@ -229,8 +276,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
 
   // Escuchar eventos directos desde LinerSidebarRail (cambiar pestaña o abrir playlist)
   useEffect(() => {
-    const onOpen = (ev: Event) => {
-      const detail = (ev as CustomEvent<LinerOpenCollectionDetail>).detail;
+    const applyDetail = (detail?: LinerOpenCollectionDetail) => {
       if (!detail) return;
       if (detail.tab) {
         setTab(detail.tab);
@@ -259,14 +305,34 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         }
       }
     };
+    // Si la vista se montó de forma condicional tras pulsar un acceso directo, consumir detalle pendiente
+    if (pendingCollectionOpenDetail) {
+      const pending = pendingCollectionOpenDetail;
+      pendingCollectionOpenDetail = null;
+      applyDetail(pending);
+    }
+    const onOpen = (ev: Event) => {
+      pendingCollectionOpenDetail = null;
+      applyDetail((ev as CustomEvent<LinerOpenCollectionDetail>).detail);
+    };
     window.addEventListener('aura:liner-open-collection', onOpen);
     return () => window.removeEventListener('aura:liner-open-collection', onOpen);
   }, [openYouTubePlaylist]);
 
-  const recentEntries = useMemo(
-    () => (isCollectionOpen ? playbackHistoryService.getAll().slice(0, 40) : []),
-    [isCollectionOpen]
-  );
+  const recentEntries = useMemo(() => {
+    if (!isCollectionOpen) return [];
+    const localEntries = playbackHistoryService.getAll().slice(0, 40);
+    if (!isSpotifyConnected || spotifyRecentTracks.length === 0) return localEntries;
+    const seen = new Set<string>(localEntries.map((e) => e.track.spotifyUri || e.track.id));
+    const merged = [...localEntries];
+    for (const tr of spotifyRecentTracks) {
+      const k = tr.spotifyUri || tr.id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push({ track: tr, playedAt: Date.now() });
+    }
+    return merged.slice(0, 50);
+  }, [isCollectionOpen, isSpotifyConnected, spotifyRecentTracks]);
 
   const unifiedPlaylists = useMemo<UnifiedPlaylistCard[]>(() => {
     const cards: UnifiedPlaylistCard[] = [];
@@ -297,6 +363,18 @@ export const LinerCollectionView: React.FC = React.memo(() => {
           spotifyPlaylist: pl,
         });
       }
+      for (const alb of spotifyAlbums) {
+        cards.push({
+          key: `sp-alb:${alb.id}`,
+          pinId: `sp-alb:${alb.id}`,
+          source: 'spotify',
+          title: alb.name,
+          subtitle: `${alb.artist} · Álbum Spotify`,
+          coverUrl: alb.coverUrl || undefined,
+          trackCount: alb.total || 0,
+          spotifyAlbum: alb,
+        });
+      }
     }
 
     for (const pl of playlists) {
@@ -321,7 +399,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
       if (bPin !== -1) return 1;
       return 0;
     });
-  }, [ytPlaylists, spotifyPlaylists, isSpotifyConnected, playlists, pinnedIds]);
+  }, [ytPlaylists, spotifyPlaylists, spotifyAlbums, isSpotifyConnected, playlists, pinnedIds]);
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault();
@@ -655,8 +733,11 @@ export const LinerCollectionView: React.FC = React.memo(() => {
                           openYouTubePlaylist(card.ytPlaylist);
                         } else if (card.spotifyPlaylist) {
                           openSpotifyPlaylist(card.spotifyPlaylist);
+                        } else if (card.spotifyAlbum) {
+                          openSpotifyAlbum(card.spotifyAlbum);
                         } else if (card.localTracks) {
                           setActiveSpotifyPlaylistKey(null);
+                          setActiveSpotifyAlbumKey(null);
                           setSelectedEntity({
                             kind: 'playlist',
                             title: card.title,

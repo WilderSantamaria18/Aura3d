@@ -875,7 +875,7 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         (!!stBeforeUpdate.currentTrack &&
           stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
           (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive));
-      const sdkClockFresh = Date.now() - spotifyWebPlaybackService.getLastClockUpdateAt() < 1200;
+      const sdkClockFresh = Date.now() - spotifyWebPlaybackService.getLastClockUpdateAt() < 3500;
       const sdkOwnsClock =
         !isOtherDeviceActive &&
         stBeforeUpdate.spotifyConnectMode === 'sdk' &&
@@ -884,7 +884,8 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         stBeforeUpdate.activePlaybackBackend === 'spotify-sdk' &&
         !stBeforeUpdate.isSpotifyYouTubeFallback;
       if (!otherSourceActive && !sdkOwnsClock) {
-        if (uriChanged || !remotePlaying) {
+        const driftMs = Math.abs(reportedProgressMs - positionClock.now());
+        if (uriChanged || !remotePlaying || driftMs > 900) {
           positionClock.sync(
             reportedProgressMs,
             remotePlaying,
@@ -920,7 +921,23 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         danceability: data.danceability,
       });
 
-      if (!spotifyQueueDetached) {
+      // Sincronizar estado real de Aleatorio (shuffle_state) y Repetir (repeat_state) de Spotify
+      const stAfter = usePlayerStore.getState();
+      const shuffleChanged =
+        typeof data.shuffleState === 'boolean' && data.shuffleState !== stAfter.isShuffled;
+      if (shuffleChanged) {
+        usePlayerStore.setState({ isShuffled: data.shuffleState });
+      }
+      if (
+        (data.repeatState === 'off' || data.repeatState === 'all' || data.repeatState === 'one') &&
+        data.repeatState !== stAfter.repeatMode
+      ) {
+        usePlayerStore.setState({ repeatMode: data.repeatState });
+      }
+
+      if (shuffleChanged) {
+        void fetchSpotifyQueueShared(true, true);
+      } else if (!spotifyQueueDetached) {
         if (uriChanged || contextChanged || force) {
           void fetchSpotifyQueueShared(true);
         } else {
@@ -1406,6 +1423,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       lastPlayUriAt = nowMs;
 
       const myGen = usePlayerStore.getState().nextPlaybackGen();
+      spotifyWebPlaybackService.resetLoopBreaker();
       const targetMeta = findSpotifyTrackMeta(trackUri, localMeta?.track);
       // Desacoplar la cola en cuanto el usuario elige una pista desde Aura Studio
       spotifyQueueDetached = true;
@@ -1455,7 +1473,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             } else {
               fallbackUris.forEach(pushUri);
             }
-          } else {
+          } else if (contextUri !== null) {
             const sourceList =
               catalogSnapshot.activePlaylistId && catalogSnapshot.playlistTracks.length > 0
                 ? catalogSnapshot.playlistTracks
@@ -1531,6 +1549,18 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         // Fallback cliente adicional preservando TODA la lista desde la canción elegida
         if (!res.ok && usableContext) {
           res = await sendPlay({ uris: orderedUris });
+        }
+        // Si falló con 404 usando un device_id SDK inactivo, reintentar una vez sin device_id para Spotify Connect activo
+        if (!res.ok && res.status === 404 && activeDeviceId) {
+          res = await spotifyFetch('/play', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              usableContext
+                ? { context_uri: usableContext, offset: { uri: trackUri }, fallback_uris: orderedUris }
+                : { uris: orderedUris }
+            ),
+          });
         }
         if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
 
@@ -1698,7 +1728,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           if (sdkSeeked) return;
         }
         const activeDeviceId = usePlayerStore.getState().spotifyActiveDeviceId;
-        const sendSeek = () =>
+        const sendSeek = (withDeviceId: boolean) =>
           spotifyFetch(
             '/seek',
             {
@@ -1706,7 +1736,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 position_ms: clampedMs,
-                ...(activeDeviceId ? { device_id: activeDeviceId } : {}),
+                ...(withDeviceId && activeDeviceId ? { device_id: activeDeviceId } : {}),
               }),
             },
             { bypassBackoff: true }
@@ -1714,13 +1744,20 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
 
         let res: Response;
         try {
-          res = await sendSeek();
+          res = await sendSeek(true);
         } catch {
           // Reintento único automático si el servidor local estaba reiniciando (ERR_CONNECTION_REFUSED/RESET)
           await new Promise((r) => setTimeout(r, 650));
-          res = await sendSeek();
+          res = await sendSeek(true);
+        }
+        if (!res.ok && res.status === 404 && activeDeviceId) {
+          res = await sendSeek(false);
         }
         if (res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body && body.success === false && activeDeviceId) {
+            res = await sendSeek(false);
+          }
           setTimeout(() => void pollCurrentTrack(true), 450);
         }
       } catch (err) {
@@ -2045,10 +2082,10 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     [reportTransportError]
   );
 
-  const searchSpotifyTracks = useCallback(async (query: string, limit = 10): Promise<Track[]> => {
+  const searchSpotifyTracks = useCallback(async (query: string, limit = 20): Promise<Track[]> => {
     const q = query.trim();
     if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) return [];
-    const safeLimit = Math.min(10, Math.max(1, limit));
+    const safeLimit = Math.min(25, Math.max(1, limit));
     const cacheKey = `spotify:tracks:${q.toLowerCase()}:${safeLimit}`;
     const cached = catalogCacheService.get<Track[]>(cacheKey);
     if (cached) return cached;
@@ -2081,34 +2118,36 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
   const searchSpotifyCatalog = useCallback(
     async (
       query: string,
-      limit = 8
+      limit = 20
     ): Promise<{
       tracks: Track[];
+      albums: SpotifyAlbumSummary[];
       playlists: SpotifyPlaylistSummary[];
       artists: SpotifyArtistSummary[];
     }> => {
       const q = query.trim();
       if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) {
-        return { tracks: [], playlists: [], artists: [] };
+        return { tracks: [], albums: [], playlists: [], artists: [] };
       }
-      const safeLimit = Math.min(10, Math.max(1, limit));
+      const safeLimit = Math.min(25, Math.max(1, limit));
       try {
         const res = await spotifyFetch(
-          `/search?q=${encodeURIComponent(q)}&type=track,playlist,artist&limit=${safeLimit}`,
+          `/search?q=${encodeURIComponent(q)}&type=track,album,playlist,artist&limit=${safeLimit}`,
           {},
           { bypassBackoff: true }
         );
-        if (!res.ok) return { tracks: [], playlists: [], artists: [] };
+        if (!res.ok) return { tracks: [], albums: [], playlists: [], artists: [] };
         const data = await res.json();
         const rawTracks: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
         const tracks = rawTracks
           .map(normalizeServerSpotifyTrack)
           .filter((t): t is Track => Boolean(t));
+        const albums: SpotifyAlbumSummary[] = Array.isArray(data?.albums) ? data.albums : [];
         const playlists: SpotifyPlaylistSummary[] = Array.isArray(data?.playlists) ? data.playlists : [];
         const artists: SpotifyArtistSummary[] = Array.isArray(data?.artists) ? data.artists : [];
-        return { tracks, playlists, artists };
+        return { tracks, albums, playlists, artists };
       } catch {
-        return { tracks: [], playlists: [], artists: [] };
+        return { tracks: [], albums: [], playlists: [], artists: [] };
       }
     },
     []

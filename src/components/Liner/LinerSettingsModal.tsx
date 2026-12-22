@@ -25,9 +25,11 @@ import {
   profileToPerformanceTier,
 } from '../../services/glassAppearanceService';
 import { clearAppCache, formatBytes } from '../../services/appCleanupService';
+import { useTranslation } from 'react-i18next';
 import {
   LINER_ACCENT_PRESETS,
   linerAccentService,
+  type LinerThemeMode,
 } from '../../services/linerAccentService';
 import {
   audioOutputDeviceService,
@@ -162,6 +164,7 @@ const TabIcon: React.FC<{ id: SettingsTab }> = ({ id }) => {
  * Renderizado vía `createPortal(..., document.body)` para garantizar centrado perfecto y 0 bloqueos de clic.
  */
 export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, onClose }) => {
+  const { i18n } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>('appearance');
   const [searchQuery, setSearchQuery] = useState('');
   const [hwSnap, setHwSnap] = useState(() => audioOutputDeviceService.getSnapshot());
@@ -330,7 +333,7 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                       }`}
                     >
                       <span
-                        style={active ? { color: 'var(--liner-accent-brand, #dcf4ca)' } : undefined}
+                        style={active ? { color: 'var(--liner-accent-brand-text, #dcf4ca)' } : undefined}
                         className={active ? '' : 'text-white/45'}
                       >
                         <TabIcon id={id} />
@@ -549,6 +552,91 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                       >
                         Cambiar a Liquid Glass
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Idioma, Tema (Sistema / Claro / Oscuro), Ventana y Reverberación de letras — 1:1 Captura 3 de Liner */}
+                  <div className="rounded-[12px] bg-white/[0.04] divide-y divide-white/[0.06]">
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[14px] font-[500] text-white">Idioma</div>
+                        <div className="text-[12px] text-white/45 mt-0.5">
+                          Selecciona el idioma de la interfaz
+                        </div>
+                      </div>
+                      <select
+                        value={(i18n.language || 'es').startsWith('en') ? 'en' : 'es'}
+                        onChange={(e) => void i18n.changeLanguage(e.target.value)}
+                        aria-label="Idioma de la interfaz"
+                        className="h-[34px] px-3 rounded-[8px] bg-[#1a1a1c] border border-white/[0.10] text-[13px] text-white outline-none cursor-pointer"
+                      >
+                        <option value="es">Español</option>
+                        <option value="en">English</option>
+                      </select>
+                    </div>
+
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[14px] font-[500] text-white">Tema</div>
+                        <div className="text-[12px] text-white/45 mt-0.5">
+                          Elige la apariencia general de la aplicación
+                        </div>
+                      </div>
+                      <div className="inline-flex items-center p-1 rounded-[10px] bg-black/40 border border-white/[0.07]">
+                        {(
+                          [
+                            ['system', 'Sistema'],
+                            ['light', 'Claro'],
+                            ['dark', 'Oscuro'],
+                          ] as Array<[LinerThemeMode, string]>
+                        ).map(([mode, label]) => {
+                          const active = (linerAccent.theme || 'dark') === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => linerAccentService.update({ theme: mode })}
+                              className={`h-[28px] px-3 rounded-[7px] text-[12.5px] font-[500] cursor-pointer transition-colors ${
+                                active ? 'bg-white/[0.16] text-white' : 'text-white/55 hover:text-white'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[13.5px] font-[500] text-white">
+                          Recordar tamaño y posición de la ventana
+                        </div>
+                        <div className="text-[12px] text-white/45 mt-0.5">
+                          Abrir la ventana con el mismo tamaño y en el mismo lugar donde la dejaste
+                        </div>
+                      </div>
+                      <LinerToggle
+                        checked={Boolean(linerAccent.rememberWindowBounds)}
+                        onChange={(next) => linerAccentService.update({ rememberWindowBounds: next })}
+                        ariaLabel="Recordar tamaño y posición de la ventana"
+                      />
+                    </div>
+
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[13.5px] font-[500] text-white">
+                          Reverberación luminosa en letras
+                        </div>
+                        <div className="text-[12px] text-white/45 mt-0.5">
+                          Halo suave y desenfoque ambiental en la línea activa estilo Liner
+                        </div>
+                      </div>
+                      <LinerToggle
+                        checked={linerAccent.lyricsGlow !== false}
+                        onChange={(next) => linerAccentService.update({ lyricsGlow: next })}
+                        ariaLabel="Reverberación luminosa en letras"
+                      />
                     </div>
                   </div>
 

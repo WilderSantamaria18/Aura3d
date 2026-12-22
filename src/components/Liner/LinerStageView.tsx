@@ -71,6 +71,7 @@ export const LinerStageView: React.FC = React.memo(() => {
     lyricsOffset,
     lyricsAutoScroll,
     favorites,
+    isSidebarOpen,
     setLyricsOffset,
     toggleFavorite,
     toggleShuffle,
@@ -89,6 +90,7 @@ export const LinerStageView: React.FC = React.memo(() => {
       lyricsOffset: s.lyricsOffset,
       lyricsAutoScroll: s.lyricsAutoScroll,
       favorites: s.favorites,
+      isSidebarOpen: s.isSidebarOpen,
       setLyricsOffset: s.setLyricsOffset,
       toggleFavorite: s.toggleFavorite,
       toggleShuffle: s.toggleShuffle,
@@ -292,7 +294,7 @@ export const LinerStageView: React.FC = React.memo(() => {
   );
 
   return (
-    <div className="liner-page-enter relative w-full h-full overflow-hidden bg-[#0a0a0a] text-white select-none flex flex-col">
+    <div className="liner-page-enter liner-light-surface relative w-full h-full overflow-hidden bg-[#0a0a0a] text-white select-none flex flex-col">
       {/* 1. Fondo difuminado de la portada actual + Halo ambiental reactivo */}
       <LinerCoverBackdrop variant="stage" />
 
@@ -367,18 +369,27 @@ export const LinerStageView: React.FC = React.memo(() => {
         </button>
       )}
 
-      {/* 2. Escenario principal estilo Liner (proporción 16:9 adaptativa al activar Vídeo, 1:1 en Portada) */}
+      {/* 2. Escenario principal estilo Liner (si Vídeo y Cola están activos a la vez, oculta letras para dar espacio al vídeo) */}
+      {(() => {
+        const hideLyricsForVideoQueue = inlineVideoActive && isSidebarOpen && !isFullscreen;
+        return (
       <div
         className={`relative z-10 flex-1 min-h-0 w-full mx-auto px-6 md:px-10 py-6 grid items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          inlineVideoActive
-            ? 'max-w-[1440px] grid-cols-1 lg:grid-cols-[minmax(420px,52vw)_minmax(0,1fr)] gap-8 lg:gap-12'
-            : 'max-w-[1280px] grid-cols-1 lg:grid-cols-[minmax(280px,420px)_minmax(0,1fr)] gap-8 lg:gap-14'
+          hideLyricsForVideoQueue
+            ? 'max-w-[920px] grid-cols-1 gap-6'
+            : inlineVideoActive
+              ? 'max-w-[1440px] grid-cols-1 lg:grid-cols-[minmax(420px,52vw)_minmax(0,1fr)] gap-8 lg:gap-12'
+              : 'max-w-[1280px] grid-cols-1 lg:grid-cols-[minmax(280px,420px)_minmax(0,1fr)] gap-8 lg:gap-14'
         }`}
       >
         {/* Columna izquierda: Carátula 1:1 o Vídeo 16:9 proporcional a la pantalla */}
         <div
-          className={`flex flex-col items-center lg:items-start gap-4 w-full mx-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            inlineVideoActive ? 'max-w-[min(740px,52vw)]' : 'max-w-[400px]'
+          className={`flex flex-col items-center ${hideLyricsForVideoQueue ? 'items-center' : 'lg:items-start'} gap-4 w-full mx-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            hideLyricsForVideoQueue
+              ? 'max-w-[min(760px,100%)]'
+              : inlineVideoActive
+                ? 'max-w-[min(740px,52vw)]'
+                : 'max-w-[400px]'
           }`}
         >
           <div
@@ -634,7 +645,8 @@ export const LinerStageView: React.FC = React.memo(() => {
           )}
         </div>
 
-        {/* Columna derecha: Letras sincronizadas estilo Liner con niebla de bordes */}
+        {/* Columna derecha: Letras sincronizadas estilo Liner (se oculta automáticamente si Vídeo + Cola están abiertos) */}
+        {!hideLyricsForVideoQueue && (
         <div className="relative h-full max-h-[68vh] min-h-[240px] flex flex-col justify-center overflow-hidden">
           {isLoading ? (
             <div className="space-y-4 px-2">
@@ -673,12 +685,13 @@ export const LinerStageView: React.FC = React.memo(() => {
                       transformOrigin: 'left center',
                       transform: isActive ? 'scale(1.03)' : 'scale(0.97)',
                       opacity: isActive ? 1 : isPast ? 0.34 : 0.48,
+                      filter: isActive ? 'none' : 'blur(0.45px)',
                       transition:
-                        'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 320ms ease, filter 320ms ease',
                     }}
-                    className={`block w-full text-left border-0 bg-transparent p-0 font-[700] tracking-tight leading-[1.28] text-[clamp(20px,2.4vw,30px)] hover:!opacity-90 ${
+                    className={`block w-full text-left border-0 bg-transparent p-0 font-[700] tracking-tight leading-[1.28] text-[clamp(20px,2.4vw,30px)] hover:!opacity-90 hover:!blur-none ${
                       isSynced ? 'cursor-pointer' : 'cursor-default'
-                    } ${isActive ? 'text-white' : 'text-white/90'}`}
+                    } ${isActive ? 'text-white liner-lyric-active-glow' : 'text-white/90'}`}
                   >
                     {line.text || (isPlaying && isActive ? '•••' : '')}
                   </button>
@@ -687,7 +700,10 @@ export const LinerStageView: React.FC = React.memo(() => {
             </div>
           )}
         </div>
+        )}
       </div>
+        );
+      })()}
     </div>
   );
 });

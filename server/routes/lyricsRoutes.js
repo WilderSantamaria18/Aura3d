@@ -243,14 +243,19 @@ async function fetchNetEaseLyrics(title, artist, durationSec, signal) {
       const id = Number(song?.id);
       if (!Number.isFinite(id) || id <= 0) continue;
 
-      if (targetArtistLower) {
-        const songArtists = Array.isArray(song.artists)
-          ? song.artists.map((a) => String(a?.name || '').toLowerCase())
-          : [];
-        const matchesArtist = songArtists.some(
-          (a) => a && (a.includes(targetArtistLower) || targetArtistLower.includes(a))
-        );
-        if (!matchesArtist) continue;
+      const songArtistStr = Array.isArray(song.artists)
+        ? song.artists.map((a) => String(a?.name || '')).filter(Boolean).join(', ')
+        : '';
+      const songDurSec = Number(song?.duration || 0) / 1000;
+      if (
+        !isLrclibCandidateMatch(
+          { trackName: song?.name || '', artistName: songArtistStr, duration: songDurSec },
+          title,
+          artist,
+          durationSec
+        )
+      ) {
+        continue;
       }
 
       const songDurMs = Number(song?.duration || 0);
@@ -365,10 +370,21 @@ async function fetchKuGouLyrics(title, artist, durationSec, signal) {
     const candidates = Array.isArray(searchData?.candidates) ? searchData.candidates : [];
     const valid = candidates.filter((c) => {
       if (!c?.id || !c?.accesskey) return false;
-      if (durationMs > 0 && Number.isFinite(Number(c.duration))) {
-        return Math.abs(Number(c.duration) - durationMs) <= 4500;
+      const candDurSec = Number.isFinite(Number(c.duration)) ? Number(c.duration) / 1000 : 0;
+      if (durationMs > 0 && candDurSec > 0 && Math.abs(Number(c.duration) - durationMs) > 4500) {
+        return false;
       }
-      return true;
+      // Validar estrictamente título y artista para jamás devolver una canción equivocada de KuGou
+      return isLrclibCandidateMatch(
+        {
+          trackName: c.song || c.title || '',
+          artistName: c.singer || c.artist || '',
+          duration: candDurSec,
+        },
+        title,
+        artist,
+        durationSec
+      );
     });
     if (valid.length === 0) return null;
     valid.sort((a, b) => {

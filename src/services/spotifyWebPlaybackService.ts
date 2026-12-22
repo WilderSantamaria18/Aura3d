@@ -516,11 +516,17 @@ export const spotifyWebPlaybackService = {
             resolve(null);
           });
           player.addListener('playback_error', (errPayload) => {
-            console.warn('[Spotify SDK] Error de reproducción DRM/media:', errPayload);
             const msg =
               typeof errPayload?.message === 'string' && errPayload.message
                 ? errPayload.message
                 : 'Error de reproducción en Spotify Web Playback SDK';
+            // "Cannot perform operation; no list was loaded." es un aviso benigno cuando se envía
+            // play/next/pause antes de cargar una lista en el SDK: no es un error DRM ni debe desconectar el SDK.
+            if (/no list was loaded/i.test(msg)) {
+              console.debug('[Spotify SDK] Aviso benigno ignorado:', msg);
+              return;
+            }
+            console.warn('[Spotify SDK] Error de reproducción DRM/media:', errPayload);
             // Patrón Square WebSdkPlayer.kt: pausar inmediatamente el SDK ante playback_error
             // para evitar que Spotify salte en bucle 15 canciones seguidas una tras otra.
             void player.pause?.().catch?.(() => undefined);
@@ -624,7 +630,16 @@ export const spotifyWebPlaybackService = {
         const currentState = await playerInstance.getCurrentState();
         if (!currentState) return false;
       }
-      await playerInstance.seek(Math.max(0, Math.round(positionMs)));
+      const safeMs = Math.max(0, Math.round(positionMs));
+      await playerInstance.seek(safeMs);
+      lastSdkClockUpdateAt = Date.now();
+      positionClock.sync(
+        safeMs,
+        usePlayerStore.getState().isPlaying,
+        1,
+        undefined,
+        SPOTIFY_SDK_EXTRAPOLATION_MS
+      );
       return true;
     } catch {
       return false;
@@ -638,6 +653,11 @@ export const spotifyWebPlaybackService = {
     } catch {
       /* ignorar */
     }
+  },
+
+  resetLoopBreaker(): void {
+    rapidTrackChanges = [];
+    rapidLoopBreakerUntil = 0;
   },
 
   disconnect(): void {

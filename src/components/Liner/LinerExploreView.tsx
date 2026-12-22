@@ -28,7 +28,11 @@ import {
   type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
 import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
-import { LinerArtistPage, OPEN_LINER_ARTIST_EVENT } from './LinerArtistPage';
+import {
+  LinerArtistPage,
+  OPEN_LINER_ARTIST_EVENT,
+  consumePendingLinerArtist,
+} from './LinerArtistPage';
 import { LinerSongRow } from './LinerSongRow';
 import { LinerWaveGlyph } from './LinerWaveGlyph';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
@@ -100,7 +104,7 @@ const LinerSectionHeading: React.FC<{ title: string; marginTop?: string }> = ({
         {accent ? (
           <>
             {' '}
-            <span style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}>{accent}</span>
+            <span style={{ color: 'var(--liner-accent-brand-text, #dcf4ca)' }}>{accent}</span>
           </>
         ) : null}
       </h2>
@@ -308,9 +312,15 @@ export const LinerExploreView: React.FC = React.memo(() => {
     spotifyAlbums,
     spotifyPlaylistTracks,
     isLoadingSpotifyPlaylistTracks,
+    spotifyAlbumTracks,
+    isLoadingSpotifyAlbumTracks,
+    spotifyRecentTracks,
     selectSpotifyPlaylist,
+    selectSpotifyAlbum,
+    refreshSpotifyPlaylists,
+    refreshSpotifyAlbums,
+    refreshSpotifyRecent,
     playUri,
-    playSpotifyAlbum,
     connectSpotify,
     togglePlayPause: spotifyToggle,
   } = useSpotifyPlayer();
@@ -334,6 +344,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
 
   const [activeEntity, setActiveEntity] = useState<LinerEntityDetail | null>(null);
   const [activeSpotifyPlaylistId, setActiveSpotifyPlaylistId] = useState<string | null>(null);
+  const [activeSpotifyAlbumId, setActiveSpotifyAlbumId] = useState<string | null>(null);
   const [activeArtist, setActiveArtist] = useState<{ name: string; coverUrl?: string } | null>(null);
 
   useEffect(() => {
@@ -349,12 +360,31 @@ export const LinerExploreView: React.FC = React.memo(() => {
     );
   }, [activeSpotifyPlaylistId, spotifyPlaylistTracks, isLoadingSpotifyPlaylistTracks]);
 
+  useEffect(() => {
+    if (!activeSpotifyAlbumId) return;
+    setActiveEntity((prev) =>
+      prev
+        ? {
+            ...prev,
+            tracks: spotifyAlbumTracks,
+            loading: isLoadingSpotifyAlbumTracks,
+          }
+        : null
+    );
+  }, [activeSpotifyAlbumId, spotifyAlbumTracks, isLoadingSpotifyAlbumTracks]);
+
   const isSpotifyEnv = activeMusicPlatform === 'spotify';
 
   useEffect(() => {
+    const pending = consumePendingLinerArtist();
+    if (pending?.name) {
+      setActiveEntity(null);
+      setActiveArtist(pending);
+    }
     const onOpenArtist = (ev: Event) => {
       const detail = (ev as CustomEvent<{ name?: string; coverUrl?: string }>).detail;
       if (detail?.name) {
+        consumePendingLinerArtist();
         setActiveEntity(null);
         setActiveArtist({ name: detail.name, coverUrl: detail.coverUrl });
       }
@@ -364,7 +394,15 @@ export const LinerExploreView: React.FC = React.memo(() => {
   }, []);
 
   useEffect(() => {
-    if (!isSpotifyHubOpen || isSpotifyEnv) return;
+    if (!isSpotifyHubOpen) return;
+    if (isSpotifyEnv) {
+      if (isSpotifyConnected) {
+        void refreshSpotifyPlaylists();
+        void refreshSpotifyAlbums();
+        void refreshSpotifyRecent();
+      }
+      return;
+    }
     const ctrl = new AbortController();
     const base = resolveBackendBaseUrl();
     setLoadingFeed(true);
@@ -389,7 +427,15 @@ export const LinerExploreView: React.FC = React.memo(() => {
       });
 
     return () => ctrl.abort();
-  }, [isSpotifyHubOpen, isSpotifyEnv, region]);
+  }, [
+    isSpotifyHubOpen,
+    isSpotifyEnv,
+    isSpotifyConnected,
+    region,
+    refreshSpotifyPlaylists,
+    refreshSpotifyAlbums,
+    refreshSpotifyRecent,
+  ]);
 
   // Reproducir cualquier Track reconocido (resolviendo youtubeId si viene de iTunes/Charts)
   const playResolvedTrack = useCallback(
@@ -491,8 +537,18 @@ export const LinerExploreView: React.FC = React.memo(() => {
         subtitle: alb.artist,
         coverUrl: alb.coverUrl,
         onPlay: () => {
-          void playSpotifyAlbum(alb.id);
-          setSpotifyHubOpen(false);
+          setActiveArtist(null);
+          setActiveSpotifyPlaylistId(null);
+          setActiveSpotifyAlbumId(alb.id);
+          setActiveEntity({
+            kind: 'album',
+            title: alb.name,
+            subtitle: `${alb.artist} · Álbum de Spotify`,
+            coverUrl: alb.coverUrl || undefined,
+            tracks: [],
+            loading: true,
+          });
+          void selectSpotifyAlbum(alb.id);
         },
       }));
     }
@@ -504,11 +560,14 @@ export const LinerExploreView: React.FC = React.memo(() => {
       explicit: alb.explicit,
       onPlay: () => openOfficialAlbum(alb),
     }));
-  }, [isSpotifyEnv, spotifyAlbums, catalogAlbums, playSpotifyAlbum, setSpotifyHubOpen, openOfficialAlbum]);
+  }, [isSpotifyEnv, spotifyAlbums, catalogAlbums, selectSpotifyAlbum, openOfficialAlbum]);
 
-  // 2. Escuchando ahora mismo (cuadrícula 3×3 con las 9 canciones top reconocidas)
+  // 2. Escuchando ahora mismo (cuadrícula 3×3 con las 9 canciones top reconocidas o recientes de Spotify)
   const listeningNowTracks = useMemo<Track[]>(() => {
     if (isSpotifyEnv) {
+      if (spotifyRecentTracks.length > 0) {
+        return spotifyRecentTracks.slice(0, 9);
+      }
       return playbackHistoryService
         .getAll()
         .slice(0, 9)
@@ -524,7 +583,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
       coverUrl: s.coverUrl,
       addedAt: Date.now(),
     }));
-  }, [isSpotifyEnv, catalogSongs]);
+  }, [isSpotifyEnv, catalogSongs, spotifyRecentTracks]);
 
   // 3. Vuelve a escuchar (historial real deduplicado)
   const recentShelf = useMemo<ShelfItem[]>(() => {
@@ -625,22 +684,37 @@ export const LinerExploreView: React.FC = React.memo(() => {
     }
 
     for (const alb of spotifyAlbums) {
-      const name = alb.artist?.trim();
+      const name = alb.artist?.split(/,|&|\bfeat\.?\b/i)[0]?.trim();
       const key = name?.toLowerCase();
       if (!name || !key || seen.has(key)) continue;
       seen.add(key);
       out.push({
         id: `sp-art-${key}`,
         title: name,
-        subtitle: 'Artista',
+        subtitle: 'De tus álbumes',
         coverUrl: alb.coverUrl,
         circular: true,
         onPlay: () => openArtistDetail(name, alb.coverUrl),
       });
       if (out.length >= 12) break;
     }
+    for (const tr of spotifyRecentTracks) {
+      const name = (tr.artist || '').split(/,|&|\bfeat\.?\b/i)[0]?.trim();
+      const key = name?.toLowerCase();
+      if (!name || !key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `sp-rec-art-${key}`,
+        title: name,
+        subtitle: 'Escuchado en Spotify',
+        coverUrl: tr.coverUrl,
+        circular: true,
+        onPlay: () => openArtistDetail(name, tr.coverUrl),
+      });
+      if (out.length >= 14) break;
+    }
     return out;
-  }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, openArtistDetail]);
+  }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
   const playlistsShelf = useMemo<ShelfItem[]>(() => {
@@ -652,6 +726,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
         coverUrl: pl.coverUrl,
         onPlay: () => {
           setActiveArtist(null);
+          setActiveSpotifyAlbumId(null);
           setActiveSpotifyPlaylistId(pl.id);
           setActiveEntity({
             kind: 'playlist',
@@ -797,10 +872,12 @@ export const LinerExploreView: React.FC = React.memo(() => {
             entity={activeEntity}
             onBack={() => {
               setActiveSpotifyPlaylistId(null);
+              setActiveSpotifyAlbumId(null);
               setActiveEntity(null);
             }}
             onAfterPlay={() => {
               setActiveSpotifyPlaylistId(null);
+              setActiveSpotifyAlbumId(null);
               setActiveEntity(null);
               setSpotifyHubOpen(false);
             }}

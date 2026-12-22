@@ -199,7 +199,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
   return (
     <aside
       aria-label="Barra lateral estilo Liner"
-      className="flex fixed left-[6px] top-[6px] bottom-[6px] w-[56px] z-[66] flex-col items-center gap-[6px] pointer-events-auto select-none bg-transparent"
+      className="liner-sidebar-rail flex fixed left-[6px] top-[6px] bottom-[6px] w-[56px] z-[66] flex-col items-center gap-[6px] pointer-events-auto select-none bg-transparent"
     >
       <div className="w-full min-h-0 flex-1 flex flex-col">
         <nav className="shrink-0 flex flex-col items-center gap-[8px] pt-[11px] pb-[12px]">
@@ -222,7 +222,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               className="h-[25px] w-auto select-none transition-colors duration-200"
-              style={{ fill: 'var(--liner-accent-brand, #dcf4ca)' }}
+              style={{ fill: 'var(--liner-accent-brand-text, #dcf4ca)' }}
             >
               <path d="M4 0C1.79086 0 0 1.79086 0 4V27.2081C0 30.2751 3.30951 32.201 5.97608 30.6859L13.9629 26.1478C16.6295 24.6327 19.939 26.5587 19.939 29.6256V31C19.939 33.2091 21.7298 35 23.939 35H41C43.2091 35 45 33.2091 45 31V27.5586C45 25.3494 43.2091 23.5586 41 23.5586H35.2783C33.0691 23.5586 31.2783 21.7677 31.2783 19.5586V10.0519C31.2783 6.98497 27.9688 5.05899 25.3022 6.57411L17.3153 11.1121C14.6488 12.6273 11.3393 10.7013 11.3393 7.63433V4C11.3393 1.79086 9.54843 0 7.33929 0H4Z" />
             </svg>
@@ -288,10 +288,10 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
             onClick={() => openLinerCollection({ tab: 'favorites' })}
             title={`Favoritos (${favorites.length})`}
             aria-label="Abrir Favoritos"
-            className="group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#2d3b66] via-[#212442] to-[#131526] hover:brightness-115"
+            className="liner-tile-favorites group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#2d3b66] via-[#212442] to-[#131526] hover:brightness-115"
             style={
               isCollectionOpen
-                ? { boxShadow: '0 0 0 2px var(--liner-accent-brand, #dcf4ca)' }
+                ? { boxShadow: '0 0 0 2px var(--liner-accent-brand-text, #dcf4ca)' }
                 : undefined
             }
           >
@@ -305,7 +305,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
               onClick={() => openLinerCollection({ tab: 'recent' })}
               title="Escuchado recientemente"
               aria-label="Escuchado recientemente"
-              className="group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#5c361d] via-[#3d2212] to-[#1f120a] hover:brightness-115"
+              className="liner-tile-recent group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#5c361d] via-[#3d2212] to-[#1f120a] hover:brightness-115"
             >
               <Clock className="w-[18px] h-[18px] text-[#ffb07a]" />
             </button>
@@ -318,7 +318,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
               onClick={() => openLinerCollection({ tab: 'playlists' })}
               title="Biblioteca y Playlists"
               aria-label="Biblioteca y Playlists"
-              className="group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#1d4d4f] via-[#153338] to-[#0d1f24] hover:brightness-115"
+              className="liner-tile-library group relative w-[40px] h-[40px] shrink-0 rounded-[9px] overflow-hidden flex items-center justify-center cursor-pointer transition-transform duration-150 active:scale-[0.95] bg-gradient-to-br from-[#1d4d4f] via-[#153338] to-[#0d1f24] hover:brightness-115"
             >
               <FolderOpen className="w-[18px] h-[18px] text-[#7ae0db]" />
             </button>
@@ -425,7 +425,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
             <UserRound className="w-[18px] h-[18px]" />
           )}
           <span
-            className={`absolute -right-[1px] -bottom-[1px] w-[11px] h-[11px] rounded-full border-2 border-[#000000] ${
+            className={`absolute -right-[1px] -bottom-[1px] w-[11px] h-[11px] rounded-full border-2 border-[var(--liner-bg-surface,#000000)] ${
               anyConnected ? 'bg-[#4ade80]' : 'bg-white/30'
             }`}
             aria-hidden="true"

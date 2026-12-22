@@ -256,12 +256,14 @@ export const useAudioPlayerActions = () => {
         track?.youtubeId ||
           (track?.id?.startsWith('yt_') && track.id.length > 3)
       );
+      const hasLocalAudioLoaded = audioEngine.getDuration() > 0;
       const isIframeTrack = Boolean(
         track &&
           (track.isIframePlayback === true ||
             (hasYouTubeId &&
-              track.isIframePlayback !== false &&
-              (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))))
+              (!hasLocalAudioLoaded ||
+                (track.isIframePlayback !== false &&
+                  (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))))))
       );
 
       if (!isIframeTrack) {

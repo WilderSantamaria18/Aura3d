@@ -1130,14 +1130,14 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
       ? 'linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)'
       : undefined;
     return (
-    <div className="relative flex-1 min-w-0 w-full h-full min-h-0 flex flex-col overflow-hidden">
+    <div className="relative flex-1 min-w-0 w-full h-full min-h-0 flex flex-col overflow-hidden pointer-events-auto">
       <div
         ref={scrollerRef}
         onWheel={handleManualScroll}
         onTouchMove={handleManualScroll}
         role="list"
         aria-label="Visualizador global de letras sincronizadas"
-        className={`ll-stage ${fontClass} flex-1 w-full h-full ${
+        className={`ll-stage ${fontClass} pointer-events-auto flex-1 w-full h-full ${
           hasLines
             ? `overflow-y-auto ${
                 compactStacked ? 'py-10 sm:py-14 space-y-4 sm:space-y-5' : 'py-24 sm:py-32 space-y-6 sm:space-y-8'

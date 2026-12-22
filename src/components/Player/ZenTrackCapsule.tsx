@@ -4,7 +4,7 @@ import { Disc, Play, Pause, SkipBack, SkipForward, ChevronUp } from 'lucide-reac
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { MiniSpectrumBars } from '../UI/MiniSpectrumBars';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
@@ -55,7 +55,7 @@ export const ZenTrackCapsule: React.FC<ZenTrackCapsuleProps> = React.memo(({ onE
     togglePlayPause: spotifyTogglePlayPause,
     playNext: spotifyPlayNext,
     playPrevious: spotifyPlayPrevious,
-  } = useSpotifyPlayer();
+  } = useSpotifyActions();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
 
   const handleTogglePlayPause = useCallback(() => {
