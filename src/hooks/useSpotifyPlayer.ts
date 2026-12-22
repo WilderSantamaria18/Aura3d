@@ -284,7 +284,7 @@ function normalizeServerSpotifyTrack(raw: Record<string, unknown>): Track | null
     sourceType: 'spotify',
     explicit: Boolean(raw.explicit),
     releaseDate: typeof raw.releaseDate === 'string' ? raw.releaseDate : undefined,
-    addedAt: Date.now(),
+    addedAt: typeof raw.addedAt === 'number' && raw.addedAt > 0 ? raw.addedAt : 0,
   };
   if (adGuardService.isAdTrack(normalized)) return null;
   cacheSpotifyCover(normalized);

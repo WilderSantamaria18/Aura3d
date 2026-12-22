@@ -346,6 +346,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
     recentContextPlaylists?: Array<{ id: string; name: string; description: string; coverUrl: string; total: number; owner?: string; spotifyUri: string }>;
     topArtistName: string;
     topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
+    followedArtists?: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
     newReleases: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
     madeForYou: Track[];
     likedAlbums: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
@@ -746,20 +747,36 @@ export const LinerExploreView: React.FC = React.memo(() => {
       return out;
     }
 
-    for (const alb of spotifyAlbums) {
-      const name = alb.artist?.split(/,|&|\bfeat\.?\b/i)[0]?.trim();
+    // Orden oficial de Spotify: 1) Artistas seguidos en tu biblioteca, 2) Top Artists, 3) Recientes, 4) Álbumes
+    for (const a of spotifyHomeFeed?.followedArtists || []) {
+      const name = a.name?.trim();
       const key = name?.toLowerCase();
       if (!name || !key || seen.has(key)) continue;
       seen.add(key);
       out.push({
-        id: `sp-art-${key}`,
+        id: `sp-fol-art-${a.id || key}`,
         title: name,
-        subtitle: 'De tus álbumes',
-        coverUrl: alb.coverUrl,
+        subtitle: a.genres?.[0] ? `Siguiendo · ${a.genres[0]}` : 'Siguiendo en Spotify',
+        coverUrl: a.coverUrl || undefined,
         circular: true,
-        onPlay: () => openArtistDetail(name, alb.coverUrl),
+        onPlay: () => openArtistDetail(name, a.coverUrl),
       });
-      if (out.length >= 12) break;
+      if (out.length >= 20) break;
+    }
+    for (const a of spotifyHomeFeed?.topArtists || []) {
+      const name = a.name?.trim();
+      const key = name?.toLowerCase();
+      if (!name || !key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `sp-top-lib-art-${a.id || key}`,
+        title: name,
+        subtitle: a.genres?.[0] || 'Artista en Spotify',
+        coverUrl: a.coverUrl || undefined,
+        circular: true,
+        onPlay: () => openArtistDetail(name, a.coverUrl),
+      });
+      if (out.length >= 20) break;
     }
     for (const tr of spotifyRecentTracks) {
       const name = (tr.artist || '').split(/,|&|\bfeat\.?\b/i)[0]?.trim();
@@ -774,10 +791,25 @@ export const LinerExploreView: React.FC = React.memo(() => {
         circular: true,
         onPlay: () => openArtistDetail(name, tr.coverUrl),
       });
-      if (out.length >= 14) break;
+      if (out.length >= 20) break;
+    }
+    for (const alb of spotifyAlbums) {
+      const name = alb.artist?.split(/,|&|\bfeat\.?\b/i)[0]?.trim();
+      const key = name?.toLowerCase();
+      if (!name || !key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `sp-art-${key}`,
+        title: name,
+        subtitle: 'De tus álbumes',
+        coverUrl: alb.coverUrl,
+        circular: true,
+        onPlay: () => openArtistDetail(name, alb.coverUrl),
+      });
+      if (out.length >= 20) break;
     }
     return out;
-  }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
+  }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyHomeFeed, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
   // Cargar feed completo estilo Square en tiempo real (se actualiza automáticamente al cambiar de pista o playlist en Spotify)
@@ -1020,17 +1052,18 @@ export const LinerExploreView: React.FC = React.memo(() => {
     if (isSpotifyEnv) {
       const seenIds = new Set<string>();
       const merged: ShelfItem[] = [];
-      // 0) Playlist activa en tiempo real desde SDK/Connect (0 ms de espera incluso antes de que responda /home-feed)
-      const livePlMatch = spotifyContextUri?.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
-      if (livePlMatch) {
+      const libraryIdSet = new Set(spotifyPlaylists.map((p) => p.id));
+      const activeLiveUri = spotifyContextUri || spotifyHomeFeed?.liveContextUri || null;
+
+      // 0) Si estás escuchando una playlist externa/algorítmica que NO está en tu biblioteca guardada
+      // (ej. "Tu top de canciones de 2026"), mostrarla al inicio sin alterar el orden de tus playlists guardadas
+      const livePlMatch = activeLiveUri?.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
+      if (livePlMatch && !libraryIdSet.has(livePlMatch[1])) {
         const liveId = livePlMatch[1];
         const fromFeed = (spotifyHomeFeed?.recentContextPlaylists || []).find((p) => p.id === liveId);
-        const fromLibrary = spotifyPlaylists.find((p) => p.id === liveId);
-        const resolvedName =
-          fromFeed?.name || fromLibrary?.name || spotifyContextName || 'Escuchando en Spotify';
+        const resolvedName = fromFeed?.name || spotifyContextName || 'Escuchando en Spotify';
         const resolvedCover =
           fromFeed?.coverUrl ||
-          fromLibrary?.coverUrl ||
           (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
           undefined;
         seenIds.add(liveId);
@@ -1048,34 +1081,34 @@ export const LinerExploreView: React.FC = React.memo(() => {
             }),
         });
       }
-      // 1) Playlists recientes resueltas desde reproducción en Spotify
-      for (const pl of spotifyHomeFeed?.recentContextPlaylists || []) {
+
+      // 1) Tus playlists guardadas en el ORDEN EXACTO de Spotify (/me/playlists), sin reordenarlas
+      for (const pl of spotifyPlaylists.slice(0, 30)) {
         if (!pl?.id || seenIds.has(pl.id)) continue;
         seenIds.add(pl.id);
-        const isLiveNow = Boolean(
-          (spotifyContextUri && spotifyContextUri === pl.spotifyUri) ||
-            (spotifyHomeFeed?.liveContextUri && spotifyHomeFeed.liveContextUri === pl.spotifyUri)
-        );
+        const plUri = `spotify:playlist:${pl.id}`;
+        const isLiveNow = Boolean(activeLiveUri && activeLiveUri === plUri);
         merged.push({
-          id: `sp-live-pl-${pl.id}`,
+          id: `sp-pl-${pl.id}`,
           title: pl.name,
           subtitle: isLiveNow
             ? 'Escuchando ahora · Spotify'
             : pl.total
-              ? `${pl.total} canciones · Reciente`
-              : 'Reciente en Spotify',
+              ? `${pl.total} canciones · Spotify`
+              : 'Playlist de Spotify',
           coverUrl: pl.coverUrl || undefined,
           onPlay: () => openSpotifyPlaylistById(pl),
         });
       }
-      // 2) Luego tus playlists guardadas de Spotify
-      for (const pl of spotifyPlaylists.slice(0, 14)) {
+
+      // 2) Otras playlists recientes no guardadas (ej. editoriales/algorítmicas escuchadas recientemente)
+      for (const pl of spotifyHomeFeed?.recentContextPlaylists || []) {
         if (!pl?.id || seenIds.has(pl.id)) continue;
         seenIds.add(pl.id);
         merged.push({
-          id: `sp-pl-${pl.id}`,
+          id: `sp-rec-pl-${pl.id}`,
           title: pl.name,
-          subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist de Spotify',
+          subtitle: pl.total ? `${pl.total} canciones · Reciente` : 'Reciente en Spotify',
           coverUrl: pl.coverUrl || undefined,
           onPlay: () => openSpotifyPlaylistById(pl),
         });

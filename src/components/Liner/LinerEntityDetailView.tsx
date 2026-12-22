@@ -69,6 +69,7 @@ function formatTotalAlbumDuration(tracks: Track[]): string {
 export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React.memo(
   ({ entity, onBack, onAfterPlay }) => {
     const [filter, setFilter] = useState('');
+    const [sortMode, setSortMode] = useState<'original' | 'recent' | 'alpha'>('original');
     const [resolvingId, setResolvingId] = useState<string | null>(null);
     const [savedNotice, setSavedNotice] = useState(false);
 
@@ -99,11 +100,21 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
 
     const filteredTracks = useMemo(() => {
       const q = filter.trim().toLowerCase();
-      if (!q) return entity.tracks;
-      return entity.tracks.filter(
-        (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
-      );
-    }, [entity.tracks, filter]);
+      const base = q
+        ? entity.tracks.filter(
+            (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
+          )
+        : entity.tracks;
+      if (sortMode === 'original') return base;
+      if (sortMode === 'recent') {
+        const hasAddedAt = base.some((t) => Number(t.addedAt || 0) > 0);
+        if (hasAddedAt) {
+          return [...base].sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        }
+        return [...base].reverse();
+      }
+      return [...base].sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
+    }, [entity.tracks, filter, sortMode]);
 
     const playSingleTrack = async (t: Track, list: Track[]) => {
       const startIdx = Math.max(
@@ -496,7 +507,7 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
             <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2">
               <button
                 type="button"
-                disabled={entity.loading || entity.tracks.length === 0}
+                disabled={entity.loading || (entity.tracks.length === 0 && !(entity.contextUri && isSpotifyConnected))}
                 onClick={() => handlePlayAll(false)}
                 className="h-[38px] px-5 rounded-[9px] text-[13.5px] font-[600] inline-flex items-center gap-2 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40"
                 style={{
@@ -535,25 +546,50 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
         </div>
 
         {!entity.loading && entity.tracks.length > 0 && (
-          <div className="flex items-center gap-2 h-[38px] max-w-[360px] px-3 rounded-[9px] bg-[#141414] border border-white/[0.06]">
-            <Search className="w-3.5 h-3.5 text-white/40 shrink-0" />
-            <input
-              type="text"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filtrar canciones..."
-              className="flex-1 bg-transparent border-0 outline-none text-[13px] text-white placeholder:text-white/35"
-            />
-            {filter && (
-              <button
-                type="button"
-                onClick={() => setFilter('')}
-                aria-label="Limpiar filtro"
-                className="text-white/45 hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 h-[38px] w-full max-w-[360px] px-3 rounded-[9px] bg-[#141414] border border-white/[0.06]">
+              <Search className="w-3.5 h-3.5 text-white/40 shrink-0" />
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Filtrar canciones..."
+                className="flex-1 bg-transparent border-0 outline-none text-[13px] text-white placeholder:text-white/35"
+              />
+              {filter && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('')}
+                  aria-label="Limpiar filtro"
+                  className="text-white/45 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-[9px] bg-[#141414] border border-white/[0.06]">
+              {(
+                [
+                  { id: 'original', label: 'Orden original' },
+                  { id: 'recent', label: 'Recientes' },
+                  { id: 'alpha', label: 'A–Z' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortMode(opt.id)}
+                  className={`h-[28px] px-2.5 rounded-[7px] text-[12px] font-[500] transition-colors cursor-pointer ${
+                    sortMode === opt.id
+                      ? 'bg-white/[0.14] text-white'
+                      : 'text-white/55 hover:text-white/85'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

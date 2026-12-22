@@ -3694,6 +3694,7 @@ const SPOTIFY_SCOPES = [
   'playlist-modify-private',
   'user-read-recently-played',
   'user-top-read',
+  'user-follow-read',
   'user-library-read',
   'user-library-modify',
   'user-read-private',
@@ -4443,7 +4444,7 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
     return res.json(cached.data);
   }
 
-  const result = await spotifyApiRequest(userId, '/me/playlists?limit=35');
+  const result = await spotifyApiRequest(userId, '/me/playlists?limit=50&offset=0');
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
   }
@@ -4458,24 +4459,31 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
 
   const MIX_TRANSITION_RE = /\b(mix|mezcla|transition|transici[oó]n|dj|blend|continuo|continuous|set|sesi[oó]n|nonstop|non-stop|crossfade)\b/i;
 
-  const playlists = Array.isArray(result.data?.items)
-    ? result.data.items
-        .filter((p) => p && p.id)
-        .map((p) => {
-          const name = p.name || 'Playlist';
-          const description = typeof p.description === 'string' ? p.description : '';
-          return {
-            id: p.id,
-            name,
-            description,
-            uri: p.uri || `spotify:playlist:${p.id}`,
-            coverUrl: p.images?.[0]?.url || '',
-            // Spotify Web API 2026 renombró `tracks` a `items`; leer ambos campos para no mostrar 0 canciones
-            total: Number(p.items?.total ?? p.tracks?.total ?? 0),
-            hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
-          };
-        })
-    : [];
+  let rawItems = Array.isArray(result.data?.items) ? [...result.data.items] : [];
+  if (result.status === 200 && result.data?.next && rawItems.length >= 50) {
+    const page2 = await spotifyApiRequest(userId, '/me/playlists?limit=50&offset=50').catch(() => null);
+    if (page2?.status === 200 && Array.isArray(page2.data?.items)) {
+      rawItems = [...rawItems, ...page2.data.items];
+    }
+  }
+
+  // Preservar estrictamente el orden exacto de Spotify (/me/playlists)
+  const playlists = rawItems
+    .filter((p) => p && p.id)
+    .map((p) => {
+      const name = p.name || 'Playlist';
+      const description = typeof p.description === 'string' ? p.description : '';
+      return {
+        id: p.id,
+        name,
+        description,
+        uri: p.uri || `spotify:playlist:${p.id}`,
+        coverUrl: p.images?.[0]?.url || '',
+        // Spotify Web API 2026 renombró `tracks` a `items`; leer ambos campos para no mostrar 0 canciones
+        total: Number(p.items?.total ?? p.tracks?.total ?? 0),
+        hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
+      };
+    });
 
   const payload = { playlists };
   spotifyPlaylistsCache.set(userId, { data: payload, timestamp: now });
@@ -5061,8 +5069,10 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
   }
 
   try {
-    const [topArtistsRes, recentRes, savedTracksRes, newRelRes, showsRes] = await Promise.all([
-      spotifyApiRequest(userId, '/me/top/artists?time_range=short_term&limit=10').catch(() => ({ status: 500, data: null })),
+    const [topArtistsMedRes, topArtistsShortRes, followingRes, recentRes, savedTracksRes, newRelRes, showsRes] = await Promise.all([
+      spotifyApiRequest(userId, '/me/top/artists?time_range=medium_term&limit=20').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/top/artists?time_range=short_term&limit=20').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/following?type=artist&limit=50').catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, '/me/player/recently-played?limit=30').catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, '/me/tracks?limit=20').catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, '/browse/new-releases?limit=10').catch(() => ({ status: 500, data: null })),
@@ -5080,10 +5090,17 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
         ? savedTracksRes.data.items
         : [];
 
-    // 1) Artistas más escuchados
+    // 1) Artistas más escuchados (orden oficial de Spotify: medium_term → short_term)
+    const primaryTopArtistsRaw =
+      topArtistsMedRes.status === 200 && Array.isArray(topArtistsMedRes.data?.items) && topArtistsMedRes.data.items.length > 0
+        ? topArtistsMedRes.data.items
+        : topArtistsShortRes.status === 200 && Array.isArray(topArtistsShortRes.data?.items)
+          ? topArtistsShortRes.data.items
+          : [];
+
     let topArtists = [];
-    if (topArtistsRes.status === 200 && Array.isArray(topArtistsRes.data?.items) && topArtistsRes.data.items.length > 0) {
-      topArtists = topArtistsRes.data.items.slice(0, 10).map((a) => ({
+    if (primaryTopArtistsRaw.length > 0) {
+      topArtists = primaryTopArtistsRaw.slice(0, 20).map((a) => ({
         id: a.id || a.name,
         name: a.name || 'Artista',
         coverUrl: a.images?.[0]?.url || '',
@@ -5110,8 +5127,20 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       }
       topArtists = [...counts.values()]
         .sort((a, b) => b.count - a.count)
-        .slice(0, 10);
+        .slice(0, 20);
     }
+
+    // Artistas seguidos en tu biblioteca de Spotify (orden exacto de Spotify)
+    const followedArtists =
+      followingRes.status === 200 && Array.isArray(followingRes.data?.artists?.items)
+        ? followingRes.data.artists.items.map((a) => ({
+            id: a.id || a.name,
+            name: a.name || 'Artista',
+            coverUrl: a.images?.[0]?.url || '',
+            genres: Array.isArray(a.genres) ? a.genres.slice(0, 2) : [],
+            spotifyUri: a.uri || '',
+          }))
+        : [];
 
     const topArtistName = topArtists[0]?.name || '';
 
@@ -5264,6 +5293,7 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       recentContextPlaylists,
       topArtistName,
       topArtists,
+      followedArtists,
       newReleases,
       madeForYou,
       likedAlbums,
@@ -5670,8 +5700,8 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.json(cached.data);
   }
 
-  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id)
-  let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=50`).catch(() => ({
+  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id) — paginado hasta 200 pistas en orden exacto de Spotify
+  let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=0`).catch(() => ({
     status: 500,
     data: null,
   }));
@@ -5680,10 +5710,16 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
   }
 
   let rawEntries =
-    result.status === 200 && Array.isArray(result.data?.items) ? result.data.items : [];
+    result.status === 200 && Array.isArray(result.data?.items) ? [...result.data.items] : [];
+  if (result.status === 200 && result.data?.next && rawEntries.length >= 100) {
+    const p2 = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=100`).catch(() => null);
+    if (p2?.status === 200 && Array.isArray(p2.data?.items)) {
+      rawEntries = [...rawEntries, ...p2.data.items];
+    }
+  }
 
   if (rawEntries.length === 0) {
-    const legacyRes = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`).catch(() => ({
+    const legacyRes = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=100&offset=0`).catch(() => ({
       status: 500,
       data: null,
     }));
@@ -5691,8 +5727,14 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
       return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
     }
     if (legacyRes.status === 200 && Array.isArray(legacyRes.data?.items)) {
-      rawEntries = legacyRes.data.items;
+      rawEntries = [...legacyRes.data.items];
       result = legacyRes;
+      if (legacyRes.data?.next && rawEntries.length >= 100) {
+        const p2 = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=100&offset=100`).catch(() => null);
+        if (p2?.status === 200 && Array.isArray(p2.data?.items)) {
+          rawEntries = [...rawEntries, ...p2.data.items];
+        }
+      }
     }
   }
 
@@ -5711,16 +5753,17 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 
   const seen = new Set();
   const tracks = [];
-  const pushTrack = (t) => {
+  const pushTrack = (t, addedAtMs = 0) => {
     if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
       seen.add(t.spotifyUri);
-      tracks.push(t);
+      tracks.push(addedAtMs ? { ...t, addedAt: addedAtMs } : t);
     }
   };
 
   for (const entry of rawEntries) {
     const candidate = entry?.item || entry?.track || entry;
-    pushTrack(normalizeSpotifyTrack(candidate));
+    const addedAtMs = typeof entry?.added_at === 'string' ? Date.parse(entry.added_at) || 0 : 0;
+    pushTrack(normalizeSpotifyTrack(candidate), addedAtMs);
   }
 
   // Capa 2: Spotify Embed JSON (funciona para playlists editoriales/algorítmicas 37i9dQZF1... bloqueadas en Web API 2026)
