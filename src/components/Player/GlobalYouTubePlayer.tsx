@@ -688,6 +688,17 @@ function applyTopHolder() {
 let ytPlayer: any = null;
 let ytPlayerReady = false;
 
+/** Verifica que `ytPlayer` esté listo Y su `<iframe>` siga conectado al DOM (evita spam de www-widgetapi.js). */
+function isYtPlayerAttached(): boolean {
+  if (!ytPlayer || !ytPlayerReady) return false;
+  try {
+    const iframe = ytPlayer.getIframe?.() as HTMLIFrameElement | null;
+    return Boolean(iframe && iframe.isConnected);
+  } catch {
+    return false;
+  }
+}
+
 // Sincronizar velocidad de reproducción de AudioEngine/LinerAudioFx con el iframe activo de YouTube
 let desiredYouTubePlaybackRate = 1.0;
 
@@ -799,7 +810,7 @@ const QUALITY_RANK: Record<string, number> = {
 };
 
 function syncReportedYouTubeQuality() {
-  if (!ytPlayer || !ytPlayerReady) return;
+  if (!isYtPlayerAttached()) return;
   try {
     const active = typeof ytPlayer.getPlaybackQuality === "function" ? ytPlayer.getPlaybackQuality() : null;
     const levels = Array.isArray(ytPlayer.getAvailableQualityLevels?.())
@@ -820,7 +831,7 @@ function syncReportedYouTubeQuality() {
  */
 function applyQuality(force = false, fromUserSettingChange = false) {
   syncPortalVirtualViewport();
-  if (!ytPlayer || !ytPlayerReady || !ytCurrentVideoId) return;
+  if (!isYtPlayerAttached() || !ytCurrentVideoId) return;
   const isVideoVisible =
     isPortalFullscreen() || (lastPlacedKey !== "hidden" && lastPlacedKey !== "hidden-keepalive");
   const pref = streamingPrefsService.getYouTubeQualityPreference(isVideoVisible);
@@ -936,7 +947,7 @@ function applyQuality(force = false, fromUserSettingChange = false) {
 }
 
 function playSafe() {
-  if (!latest.videoId || !latest.isPlaying) return;
+  if (!latest.videoId || !latest.isPlaying || !isYtPlayerAttached()) return;
   try {
     ytPlayer?.playVideo?.();
   } catch {
@@ -952,6 +963,11 @@ function createOrUpdatePlayer(_handlers: {
   const videoId = latest.videoId;
   if (!window.YT || !window.YT.Player || !videoId) return;
   getOrCreatePortal();
+
+  // Si el reproductor existía pero su iframe fue desconectado del DOM, reiniciarlo de inmediato
+  if (ytPlayer && ytPlayerReady && !isYtPlayerAttached()) {
+    resetPlayer("iframe desconectado del DOM antes de cargar vídeo");
+  }
 
   // Si el reproductor se está inicializando aún, NO lo destruimos al cambiar de vídeo:
   // `onReady` lee `latest.videoId` y cargará el vídeo más reciente en cuanto termine de arrancar.
@@ -990,6 +1006,19 @@ function createOrUpdatePlayer(_handlers: {
             syncReportedYouTubeQuality();
           },
           onReady: (e: { target: any }) => {
+            if (e.target !== ytPlayer) {
+              try {
+                e.target?.destroy?.();
+              } catch {
+                /* ignorar */
+              }
+              return;
+            }
+            const readyIframeCheck = e.target.getIframe?.() as HTMLIFrameElement | null;
+            if (!readyIframeCheck || !readyIframeCheck.isConnected) {
+              resetPlayer("onReady recibido sobre iframe desconectado del DOM");
+              return;
+            }
             if (readyTimer) {
               clearTimeout(readyTimer);
               readyTimer = undefined;
@@ -1720,7 +1749,7 @@ export const GlobalYouTubeController: React.FC = () => {
       latest.isPlaying = false;
       userPauseIntentUntil = performance.now() + 1800;
       positionClock.syncSeconds(positionClock.nowSeconds(), false);
-      if (!ytPlayer || !ytPlayerReady) return;
+      if (!isYtPlayerAttached()) return;
       try {
         ytPlayer.pauseVideo?.();
       } catch {
@@ -1814,7 +1843,7 @@ export const GlobalYouTubeController: React.FC = () => {
     let gaveUp = false;
 
     const nudge = () => {
-      if (!ytPlayer || !ytPlayerReady) return;
+      if (!isYtPlayerAttached()) return;
       try {
         const t = ytPlayer.getCurrentTime?.() || 0;
         if (nudgeStep === 0) {
@@ -1831,7 +1860,7 @@ export const GlobalYouTubeController: React.FC = () => {
     };
 
     const softReload = () => {
-      if (!ytPlayer || !ytPlayerReady) return;
+      if (!isYtPlayerAttached()) return;
       const id = latest.videoId;
       if (!id) return;
       try {
@@ -1850,6 +1879,13 @@ export const GlobalYouTubeController: React.FC = () => {
     let idleTicks = 0;
     intervalRef.current = window.setInterval(() => {
       if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
+      if (!isYtPlayerAttached()) {
+        resetPlayer("iframe desconectado durante sondeo");
+        if (latest.videoId && latest.isPlaying) {
+          createOrUpdatePlayer(liveHandlers);
+        }
+        return;
+      }
       const now = performance.now();
       // En pausa estable (sin seek pendiente ni ventana de pausa reciente), evitar llamadas al IFrame (0% CPU)
       if (
