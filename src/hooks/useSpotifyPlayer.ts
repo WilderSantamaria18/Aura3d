@@ -650,22 +650,29 @@ async function fetchSpotifyPlaylistsShared(force = false) {
 
 let isAlbumsFetchInFlight = false;
 let isRecentFetchInFlight = false;
+let profileFetchPromise: Promise<void> | null = null;
 
 async function fetchSpotifyProfileShared() {
   if (!usePlayerStore.getState().isSpotifyConnected || hasFetchedProfile) return;
   if (Date.now() < backendDownUntil) return;
-  hasFetchedProfile = true;
-  try {
-    const res = await spotifyFetch('/profile');
-    if (!res.ok) return;
-    const data = await res.json();
-    emitCatalogUpdate({
-      isPremium: Boolean(data?.isPremium),
-      profileName: typeof data?.displayName === 'string' ? data.displayName : '',
-    });
-  } catch {
-    hasFetchedProfile = false;
-  }
+  if (profileFetchPromise) return profileFetchPromise;
+  profileFetchPromise = (async () => {
+    try {
+      const res = await spotifyFetch('/profile');
+      if (!res.ok) return;
+      const data = await res.json();
+      hasFetchedProfile = true;
+      emitCatalogUpdate({
+        isPremium: Boolean(data?.isPremium),
+        profileName: typeof data?.displayName === 'string' ? data.displayName : '',
+      });
+    } catch {
+      /* permitir reintento en la siguiente interacción */
+    } finally {
+      profileFetchPromise = null;
+    }
+  })();
+  return profileFetchPromise;
 }
 
 async function fetchSpotifyAlbumsShared(force = false) {
@@ -1557,7 +1564,12 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         const env = await detectPlaybackEnv({ isSpotifyPremium: catalogSnapshot.isPremium });
         if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         let activeDeviceId: string | null = null;
-        if (env.hasWidevineDrm && env.isSpotifyPremium && !env.isMobile) {
+        // Conectar/activar el SDK de Aura Studio automáticamente salvo que confirmemos cuenta Free
+        const canUseSdk =
+          env.hasWidevineDrm &&
+          !env.isMobile &&
+          (!hasFetchedProfile || catalogSnapshot.isPremium);
+        if (canUseSdk) {
           spotifyWebPlaybackService.activateAudioElement();
           activeDeviceId =
             spotifyWebPlaybackService.getDeviceId() ||
@@ -1573,12 +1585,11 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         }
 
         // Si el SDK de Aura Studio está listo, asegurar transferencia explícita antes de `/play?device_id=...`
-        // y esperar 280 ms para que Spotify Connect registre el dispositivo antes de lanzar /play
-        // (evita que Spotify espere a la app externa de escritorio).
+        // y esperar 420 ms para que Spotify Connect registre el dispositivo sin necesitar abrir Spotify externo.
         if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
           await transferSdkDevice(activeDeviceId, false);
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-          await new Promise((r) => setTimeout(r, 280));
+          await new Promise((r) => setTimeout(r, 420));
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         }
 
