@@ -10,9 +10,47 @@ const GOOGLE_USER_CONTENT_RE =
   /^(https:\/\/(?:lh3|yt3)\.googleusercontent\.com\/.*?)=w\d+-h\d+.*$/i;
 const GGPHT_SIZE_RE = /^(https:\/\/yt3\.ggpht\.com\/.*?)=s\d+.*$/i;
 const YTIMG_LOW_RE =
-  /^https:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\/vi\/([a-zA-Z0-9_-]{11})\/(?:default|mqdefault|hqdefault)\.jpg(?:\?.*)?$/i;
+  /^https:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\/vi\/([a-zA-Z0-9_-]{11})\/(?:default|mqdefault|hqdefault|sddefault|maxresdefault)\.jpg(?:\?.*)?$/i;
+const MZSTATIC_SIZE_RE =
+  /^(https:\/\/is\d+-ssl\.mzstatic\.com\/image\/thumb\/.*?\/)\d+x\d+([a-z0-9_-]*\.(?:jpg|jpeg|webp|png))(\?.*)?$/i;
 
 export const DEFAULT_COVER_SIZE = 720;
+
+/**
+ * Solicita el tamaño exacto para miniaturas pequeñas (filas de 44-56px, tarjetas de 180-240px)
+ * evitando descargar y decodificar portadas de 1200x1200 en RAM.
+ */
+export function optimizeThumbnailUrl(url?: string | null, size = 128): string {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+
+  const safeSize = Math.max(64, Math.min(600, Math.round(size)));
+
+  const guc = trimmed.match(GOOGLE_USER_CONTENT_RE);
+  if (guc) {
+    return `${guc[1]}=w${safeSize}-h${safeSize}-p-l85-rj`;
+  }
+
+  const gg = trimmed.match(GGPHT_SIZE_RE);
+  if (gg) {
+    return `${gg[1]}=s${safeSize}`;
+  }
+
+  const yt = trimmed.match(YTIMG_LOW_RE);
+  if (yt) {
+    return safeSize <= 240
+      ? `https://i.ytimg.com/vi/${yt[1]}/mqdefault.jpg`
+      : `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+  }
+
+  const mz = trimmed.match(MZSTATIC_SIZE_RE);
+  if (mz) {
+    return `${mz[1]}${safeSize}x${safeSize}${mz[2]}${mz[3] || ''}`;
+  }
+
+  return trimmed;
+}
 
 export function upgradeCoverUrl(url?: string | null, size = DEFAULT_COVER_SIZE): string {
   if (!url || typeof url !== 'string') return '';

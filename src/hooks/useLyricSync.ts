@@ -13,9 +13,27 @@ import { subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
 import { usePlayerStore } from '../stores/playerStore';
 
-export function findActiveLine(lines: ReadonlyArray<{ time: number }>, t: number): number {
+export function findActiveLine(
+  lines: ReadonlyArray<{ time: number }>,
+  t: number,
+  hintIndex?: number
+): number {
+  const len = lines.length;
+  if (len === 0) return -1;
+
+  // Fast-path O(1) para reproducción secuencial (99% de los ticks)
+  if (typeof hintIndex === 'number' && hintIndex >= 0 && hintIndex < len) {
+    const cur = lines[hintIndex].time;
+    const next = hintIndex + 1 < len ? lines[hintIndex + 1].time : Infinity;
+    if (t >= cur && t < next) return hintIndex;
+    if (hintIndex + 1 < len) {
+      const nextNext = hintIndex + 2 < len ? lines[hintIndex + 2].time : Infinity;
+      if (t >= next && t < nextNext) return hintIndex + 1;
+    }
+  }
+
   let lo = 0;
-  let hi = lines.length - 1;
+  let hi = len - 1;
   let result = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;

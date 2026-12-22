@@ -257,8 +257,23 @@ let userPauseIntentUntil = 0;
 let lastFadeInVideoId: string | null = null;
 let ytFadeInTimer: ReturnType<typeof setInterval> | null = null;
 const sponsorSegmentsMap = new Map<string, SkipSegment[]>();
+const MAX_SPONSOR_SEGMENTS_CACHE = 60;
 let lastSponsorSkipAt = 0;
 let resumedLongTrackId: string | null = null;
+
+function setSponsorSegmentsCached(videoId: string, segments: SkipSegment[]): void {
+  if (sponsorSegmentsMap.size >= MAX_SPONSOR_SEGMENTS_CACHE) {
+    const oldest = sponsorSegmentsMap.keys().next().value;
+    if (oldest !== undefined) sponsorSegmentsMap.delete(oldest);
+  }
+  sponsorSegmentsMap.set(videoId, segments);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('aura:purge-memory-caches', () => {
+    sponsorSegmentsMap.clear();
+  });
+}
 
 function runYouTubeFadeIn(player: { setVolume?: (v: number) => void } | null, videoId: string) {
   if (!player || lastFadeInVideoId === videoId) return;
@@ -1832,8 +1847,21 @@ export const GlobalYouTubeController: React.FC = () => {
     };
 
     let hiddenTicks = 0;
+    let idleTicks = 0;
     intervalRef.current = window.setInterval(() => {
       if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
+      const now = performance.now();
+      // En pausa estable (sin seek pendiente ni ventana de pausa reciente), evitar llamadas al IFrame (0% CPU)
+      if (
+        !latest.isPlaying &&
+        now >= userPauseIntentUntil &&
+        youtubeSeekGuard.getState().seekTarget === null
+      ) {
+        idleTicks += 1;
+        if (idleTicks % 10 !== 0) return; // sondeo mínimo de respaldo cada 2s en pausa
+      } else {
+        idleTicks = 0;
+      }
       // En segundo plano reducimos el sondeo de 5 Hz a 1 Hz para ahorrar CPU/batería
       if (document.hidden) {
         hiddenTicks += 1;
@@ -1842,7 +1870,6 @@ export const GlobalYouTubeController: React.FC = () => {
         hiddenTicks = 0;
       }
       try {
-        const now = performance.now();
         const t = ytPlayer.getCurrentTime?.();
         const d = ytPlayer.getDuration?.();
         const state = ytPlayer.getPlayerState?.();
@@ -1944,9 +1971,9 @@ export const GlobalYouTubeController: React.FC = () => {
               if (sponsorBlockService.isEnabled()) {
                 const segs = sponsorSegmentsMap.get(activeVid);
                 if (segs === undefined) {
-                  sponsorSegmentsMap.set(activeVid, []);
+                  setSponsorSegmentsCached(activeVid, []);
                   void sponsorBlockService.getSegments(activeVid).then((found) => {
-                    sponsorSegmentsMap.set(activeVid, found);
+                    setSponsorSegmentsCached(activeVid, found);
                   });
                 } else if (segs.length > 0) {
                   const hit = sponsorBlockService.findSkipTarget(segs, t);

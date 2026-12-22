@@ -5,10 +5,36 @@ import { useAestheticStore } from '../../stores/aestheticStore';
 import { IOS_EASE } from '../../motion/iosSprings';
 
 const PLATFORM_SWITCH_EVENT = 'aura:platform-switch-transition';
+const PLATFORM_AUTH_EVENT = 'aura:platform-auth-transition';
+
+export interface PlatformTransitionPayload {
+  platform: MusicPlatform;
+  subtitle?: string;
+  shouldSwitch?: boolean;
+}
 
 export function triggerPlatformSwitch(target: MusicPlatform): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<MusicPlatform>(PLATFORM_SWITCH_EVENT, { detail: target }));
+}
+
+export function triggerPlatformAuthTransition(
+  platform: MusicPlatform,
+  action: 'login' | 'logout'
+): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<PlatformTransitionPayload>(PLATFORM_AUTH_EVENT, {
+      detail: {
+        platform,
+        subtitle:
+          action === 'login'
+            ? `Sesión iniciada · Actualizando catálogo`
+            : `Sesión cerrada · Actualizando entorno`,
+        shouldSwitch: false,
+      },
+    })
+  );
 }
 
 const SpotifyGlyph: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -31,87 +57,120 @@ const YouTubeGlyph: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' 
  * manteniendo estable el layout y permitiendo que el sidebar transicione en sitio sin saltos.
  */
 export const PlatformSwitchOverlay: React.FC = () => {
-  const [target, setTarget] = useState<MusicPlatform | null>(null);
+  const [transition, setTransition] = useState<PlatformTransitionPayload | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     let switchTimer: number | null = null;
     let closeTimer: number | null = null;
 
-    const onTrigger = (e: Event) => {
-      const nextPlatform = (e as CustomEvent<MusicPlatform>).detail;
-      if (nextPlatform !== 'youtube' && nextPlatform !== 'spotify') return;
-
+    const showOverlay = (payload: PlatformTransitionPayload) => {
       if (switchTimer) window.clearTimeout(switchTimer);
       if (closeTimer) window.clearTimeout(closeTimer);
 
-      setTarget(nextPlatform);
+      setTransition(payload);
 
-      // Cambio limpio tras el inicio del crossfade sin cerrar bruscamente el sidebar si estaba abierto
-      switchTimer = window.setTimeout(() => {
-        const ps = usePlayerStore.getState();
-        ps.setMiniPlayerOpen(false);
-        const aes = useAestheticStore.getState();
-        aes.setSpotifyHubOpen(false);
-        ps.switchMusicPlatform(nextPlatform);
-      }, 110);
+      if (payload.shouldSwitch !== false) {
+        switchTimer = window.setTimeout(() => {
+          const ps = usePlayerStore.getState();
+          ps.setMiniPlayerOpen(false);
+          const aes = useAestheticStore.getState();
+          aes.setSpotifyHubOpen(false);
+          ps.switchMusicPlatform(payload.platform);
+        }, 120);
+      }
 
       closeTimer = window.setTimeout(() => {
-        setTarget(null);
-      }, 640);
+        setTransition(null);
+      }, 950);
+    };
+
+    const onTrigger = (e: Event) => {
+      const nextPlatform = (e as CustomEvent<MusicPlatform>).detail;
+      if (nextPlatform !== 'youtube' && nextPlatform !== 'spotify') return;
+      showOverlay({
+        platform: nextPlatform,
+        subtitle:
+          nextPlatform === 'spotify'
+            ? 'Cambiando al catálogo de Spotify'
+            : 'Cambiando al catálogo de YouTube Music',
+        shouldSwitch: true,
+      });
+    };
+
+    const onAuthTransition = (e: Event) => {
+      const detail = (e as CustomEvent<PlatformTransitionPayload>).detail;
+      if (!detail || (detail.platform !== 'youtube' && detail.platform !== 'spotify')) return;
+      showOverlay(detail);
+    };
+
+    const onOAuthCompleted = (e: Event) => {
+      const detail = (e as CustomEvent<{ provider?: string }>).detail;
+      const platform: MusicPlatform = detail?.provider === 'spotify' ? 'spotify' : 'youtube';
+      showOverlay({
+        platform,
+        subtitle: `Cuenta conectada · Actualizando catálogo`,
+        shouldSwitch: false,
+      });
     };
 
     window.addEventListener(PLATFORM_SWITCH_EVENT, onTrigger);
+    window.addEventListener(PLATFORM_AUTH_EVENT, onAuthTransition);
+    window.addEventListener('aura:oauth-completed', onOAuthCompleted);
     return () => {
       window.removeEventListener(PLATFORM_SWITCH_EVENT, onTrigger);
+      window.removeEventListener(PLATFORM_AUTH_EVENT, onAuthTransition);
+      window.removeEventListener('aura:oauth-completed', onOAuthCompleted);
       if (switchTimer) window.clearTimeout(switchTimer);
       if (closeTimer) window.clearTimeout(closeTimer);
     };
   }, []);
 
+  const target = transition?.platform ?? null;
   const isSpotify = target === 'spotify';
   const accent = isSpotify ? '#1DB954' : '#ff3b5c';
 
   return (
     <AnimatePresence>
       {target && (
-        <React.Fragment key={`platform-switch-${target}`}>
+        <React.Fragment key={`platform-switch-${target}-${transition?.subtitle || ''}`}>
           {/* Velo ambiental óptico sutil y no bloqueante */}
           <motion.div
             aria-hidden="true"
             initial={{ opacity: 0 }}
-            animate={{ opacity: 0.42 }}
+            animate={{ opacity: 0.52 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.28, ease: IOS_EASE.out }}
-            className="fixed inset-0 z-[115] pointer-events-none select-none"
+            className="fixed inset-0 z-[115] pointer-events-none select-none backdrop-blur-[2px]"
             style={{
-              background: `radial-gradient(ellipse 65% 42% at 50% 0%, ${accent}30 0%, transparent 72%)`,
+              background: `radial-gradient(ellipse 70% 50% at 50% 0%, ${accent}38 0%, rgba(0,0,0,0.28) 72%)`,
             }}
           />
 
-          {/* Cápsula flotante Liquid Glass (estilo Dynamic Island) */}
+          {/* Cápsula flotante con indicador de plataforma y estado */}
           <motion.div
             role="status"
             aria-live="polite"
-            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.96 }}
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -14, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.96 }}
             transition={{ duration: 0.24, ease: IOS_EASE.out }}
-            className="fixed top-[78px] left-1/2 -translate-x-1/2 z-[120] pointer-events-none select-none ios-glass-chrome rounded-full pl-2.5 pr-4 py-1.5 border border-white/[0.14] flex items-center gap-2.5 shadow-[0_14px_40px_-10px_rgba(0,0,0,0.75)]"
+            className="fixed top-[72px] left-1/2 -translate-x-1/2 z-[120] pointer-events-none select-none ios-glass-chrome rounded-full pl-2.5 pr-4 py-2 border flex items-center gap-2.5 shadow-[0_18px_48px_-10px_rgba(0,0,0,0.85)]"
+            style={{ borderColor: `${accent}55` }}
           >
             <span
-              className="w-7 h-7 rounded-full ios-glass-tile flex items-center justify-center shrink-0"
-              style={{ color: accent }}
+              className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+              style={{ color: accent, backgroundColor: `${accent}22` }}
             >
               {isSpotify ? <SpotifyGlyph /> : <YouTubeGlyph />}
             </span>
             <div className="flex items-center gap-2 whitespace-nowrap">
-              <span className="font-aesthetic text-[12.5px] font-semibold text-white tracking-[-0.01em]">
-                {isSpotify ? 'Spotify' : 'YouTube'}
+              <span className="font-aesthetic text-[13px] font-semibold text-white tracking-[-0.01em]">
+                {isSpotify ? 'Spotify' : 'YouTube Music'}
               </span>
               <span className="text-white/25">·</span>
-              <span className="font-editorial-serif italic text-[12.5px] text-white/65">
-                {isSpotify ? 'Entorno activo' : 'Entorno activo'}
+              <span className="text-[12px] text-white/75">
+                {transition?.subtitle || 'Entorno activo'}
               </span>
             </div>
           </motion.div>

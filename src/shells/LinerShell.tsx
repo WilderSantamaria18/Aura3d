@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import '../styles/linerTheme.css';
 import { usePlayerStore } from '../stores/playerStore';
 import { useAestheticStore } from '../stores/aestheticStore';
 

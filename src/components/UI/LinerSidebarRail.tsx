@@ -18,8 +18,7 @@ import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { linerAccentService } from '../../services/linerAccentService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { youtubeAuthService, type YouTubePlaylistSummary } from '../../services/youtubeAuthService';
-import { openLinerSettingsModal } from '../Liner/LinerTopHeader';
-import { openLinerProfileModal } from '../Liner/LinerProfileModal';
+import { openLinerSettingsModal, openLinerProfileModal } from '../../services/linerNavigationEvents';
 import { openLinerCollection } from '../Liner/LinerCollectionView';
 
 interface NavBtnProps {

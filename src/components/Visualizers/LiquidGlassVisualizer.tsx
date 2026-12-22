@@ -8,6 +8,7 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { AudioEngine } from '../../services/audioEngine';
+import { releaseCanvasMemory } from '../../utils/gpuDisposal';
 import { extractDominantColor } from '../../services/colorExtractor';
 import { IOS_SPRING, IOS_EASE } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
@@ -818,6 +819,7 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      releaseCanvasMemory(canvas);
     };
   }, [isActive]);
 

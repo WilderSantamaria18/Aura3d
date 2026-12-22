@@ -43,6 +43,7 @@ import {
 } from '../../services/streamingPrefsService';
 import { adGuardService } from '../../services/adGuardService';
 import { sponsorBlockService } from '../../services/sponsorBlockService';
+import { MINI_ISLAND_POSITIONS, miniIslandService } from '../../services/miniIslandService';
 import { youtubeAuthService } from '../../services/youtubeAuthService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { appUpdaterService } from '../../services/appUpdaterService';
@@ -214,6 +215,11 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
     }))
   );
   const [reverbPreset, setReverbPreset] = useState<ReverbPreset>('off');
+  const [miniIslandCfg, setMiniIslandCfg] = useState(() => miniIslandService.get());
+
+  useEffect(() => {
+    return miniIslandService.subscribe(() => setMiniIslandCfg(miniIslandService.get()));
+  }, []);
 
   const applyEqPreset = (gains: number[]) => {
     const engine = AudioEngine.getInstance();
@@ -786,6 +792,74 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                           ariaLabel="Solo playlists fijadas"
                         />
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Mini-reproductor flotante al minimizar en escritorio (diseño único cuadrado estilo Apple Music) */}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[13.5px] font-[600] text-white/90">
+                        Diseño al minimizar (Escritorio)
+                      </span>
+                      {isDesktopApp() && miniIslandCfg.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => miniIslandService.preview()}
+                          className="h-[26px] px-2.5 rounded-[7px] bg-white/[0.08] hover:bg-white/[0.15] text-[11.5px] font-[500] text-white/85 hover:text-white cursor-pointer"
+                        >
+                          Vista previa
+                        </button>
+                      )}
+                    </div>
+                    <div className="rounded-[12px] bg-white/[0.04] divide-y divide-white/[0.06]">
+                      <div className="p-4 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[13.5px] font-[500] text-white">
+                            Portada Apple Music al minimizar
+                          </div>
+                          <div className="text-[12px] text-white/45 mt-0.5">
+                            Muestra un cuadro minimalista arrastrable con la portada y controles (Anterior, Play/Pausa, Siguiente)
+                          </div>
+                        </div>
+                        <LinerToggle
+                          checked={miniIslandCfg.enabled}
+                          onChange={(next) =>
+                            miniIslandService.update({ enabled: next, preset: 'minimal' })
+                          }
+                          ariaLabel="Activar diseño al minimizar"
+                        />
+                      </div>
+                      {miniIslandCfg.enabled && (
+                        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <div className="text-[13px] font-[500] text-white">Posición inicial</div>
+                            <div className="text-[11.5px] text-white/45 mt-0.5">
+                              Luego puedes arrastrarlo libremente a cualquier lugar de la pantalla
+                            </div>
+                          </div>
+                          <div className="inline-flex items-center rounded-[8px] bg-white/[0.07] p-[3px] gap-1 shrink-0">
+                            {MINI_ISLAND_POSITIONS.map((pos) => {
+                              const active = miniIslandCfg.position === pos.id;
+                              return (
+                                <button
+                                  key={pos.id}
+                                  type="button"
+                                  onClick={() =>
+                                    miniIslandService.update({ position: pos.id, preset: 'minimal' })
+                                  }
+                                  className={`h-[26px] px-2.5 rounded-[6px] text-[12px] font-[500] cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-white/[0.16] text-white'
+                                      : 'text-white/55 hover:text-white'
+                                  }`}
+                                >
+                                  {pos.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </>

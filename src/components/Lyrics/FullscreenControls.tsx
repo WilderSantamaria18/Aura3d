@@ -22,6 +22,7 @@ import {
   Volume2
 } from 'lucide-react';
 import type { VocalMode } from '../../types/audio';
+import { usePlaybackClockStore } from '../../stores/playbackClockStore';
 
 export interface FullscreenControlsProps {
   isPlaying: boolean;
@@ -59,8 +60,8 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
   onSkipBack,
   onSkipForward,
   onToggleFullscreen,
-  currentTime = 0,
-  duration = 0,
+  currentTime: currentTimeProp,
+  duration: durationProp,
   onSeek,
   vocalMode = 'off',
   onToggleVocalMode,
@@ -69,6 +70,10 @@ export const FullscreenControls: React.FC<FullscreenControlsProps> = ({
   title,
   artist,
 }) => {
+  const clockTime = usePlaybackClockStore((s) => s.currentTime);
+  const clockDuration = usePlaybackClockStore((s) => s.duration);
+  const currentTime = currentTimeProp && currentTimeProp > 0 ? currentTimeProp : clockTime;
+  const duration = durationProp && durationProp > 0 ? durationProp : clockDuration;
   const progressBarRef = useRef<HTMLDivElement>(null);
 
   const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;

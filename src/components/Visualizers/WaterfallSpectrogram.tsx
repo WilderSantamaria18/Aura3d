@@ -1,6 +1,8 @@
 import React, { useRef, useEffect } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { AudioEngine } from '../../services/audioEngine';
+import { getTierCanvasBudget } from '../../utils/canvasPerfBudget';
+import { releaseCanvasMemory } from '../../utils/gpuDisposal';
 import { hexToRgba } from '../../types/audio';
 
 interface WaterfallSpectrogramProps {
@@ -58,30 +60,52 @@ export const WaterfallSpectrogram: React.FC<WaterfallSpectrogramProps> = ({
       }
     }
 
-    const render = () => {
+    const topGrad = ctx.createLinearGradient(0, 0, 0, 8);
+    topGrad.addColorStop(0, hexToRgba(activeColor, 0.25));
+    topGrad.addColorStop(1, 'rgba(0,0,0,0)');
+
+    let pausedFadeFrames = 0;
+    let lastDrawTs = 0;
+
+    const render = (now: number) => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
+
+      const budget = getTierCanvasBudget(usePlayerStore.getState().performanceTier);
+      if (now - lastDrawTs < budget.minFrameMs - 2) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
+      lastDrawTs = now;
+
       const parent = canvas.parentElement;
       const W = parent?.clientWidth || 600;
       const H = height;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, budget.maxDpr);
 
-      if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
-        canvas.width = W * dpr;
-        canvas.height = H * dpr;
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
         canvas.style.width = `${W}px`;
         canvas.style.height = `${H}px`;
-        ctx.scale(dpr, dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, W, H);
       }
 
       if (!isPlaying || prefersReduced) {
-        // En pausa, desvanecer lentamente hacia transparente
+        // En pausa, desvanecer 24 frames y detener el loop RAF por completo (0% GPU)
+        if (pausedFadeFrames >= 24) return;
+        pausedFadeFrames += 1;
         ctx.save();
-        ctx.fillStyle = 'rgba(10, 10, 16, 0.08)';
+        ctx.fillStyle = 'rgba(10, 10, 16, 0.14)';
         ctx.fillRect(0, 0, W, H);
         ctx.restore();
         animId = requestAnimationFrame(render);
         return;
       }
+      pausedFadeFrames = 0;
 
       const freqData = AudioEngine.getInstance().getFrequencyData();
       const raw = freqData.raw;
@@ -90,7 +114,7 @@ export const WaterfallSpectrogram: React.FC<WaterfallSpectrogramProps> = ({
       const scrollStep = 2.0;
       ctx.drawImage(
         canvas,
-        0, 0, W * dpr, (H - scrollStep) * dpr,
+        0, 0, Math.round(W * dpr), Math.round((H - scrollStep) * dpr),
         0, scrollStep, W, H - scrollStep
       );
 
@@ -111,10 +135,7 @@ export const WaterfallSpectrogram: React.FC<WaterfallSpectrogramProps> = ({
           }
         }
 
-        // Resplandor difuminado suave en el borde superior de la cascada
-        const topGrad = ctx.createLinearGradient(0, 0, 0, 8);
-        topGrad.addColorStop(0, hexToRgba(activeColor, 0.25));
-        topGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        // Resplandor difuminado suave reutilizando el gradiente precalculado (0 GC/frame)
         ctx.fillStyle = topGrad;
         ctx.fillRect(0, 0, W, 8);
       }
@@ -123,7 +144,10 @@ export const WaterfallSpectrogram: React.FC<WaterfallSpectrogramProps> = ({
     };
 
     animId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(animId);
+    return () => {
+      cancelAnimationFrame(animId);
+      releaseCanvasMemory(canvas);
+    };
   }, [isPlaying, isLucid, activeColor, secondaryColor, height]);
 
   return (

@@ -4,7 +4,6 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
-  Minimize2,
   Pause,
   Play,
   Radio,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { usePlaybackClockStore } from '../../stores/playbackClockStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
@@ -46,12 +46,122 @@ function fmtTime(sec: number): string {
  *           + Timeline delgado `max-w-[460px]` con relleno `#dcf4ca`
  * - Derecha: Stats para Nerds, Cola (`RightDrawer`), Volumen perceptual y Ajustes
  */
+interface LinerBottomSeekBarProps {
+  trackId?: string;
+  fallbackDuration: number;
+  spotifyActive: boolean;
+  spotifySeek: (ms: number) => void;
+  seek: (sec: number) => void;
+}
+
+const LinerBottomSeekBar: React.FC<LinerBottomSeekBarProps> = React.memo(
+  ({ trackId, fallbackDuration, spotifyActive, spotifySeek, seek }) => {
+    const currentTime = usePlaybackClockStore((s) => s.currentTime);
+    const duration = usePlaybackClockStore((s) => s.duration);
+    const [dragRatio, setDragRatio] = useState<number | null>(null);
+    const trackBarRef = useRef<HTMLDivElement>(null);
+
+    const effectiveDuration = duration > 0 ? duration : fallbackDuration;
+    const ratio =
+      dragRatio !== null
+        ? dragRatio
+        : effectiveDuration > 0
+          ? Math.max(0, Math.min(1, currentTime / effectiveDuration))
+          : 0;
+    const shownTime = dragRatio !== null ? dragRatio * effectiveDuration : currentTime;
+
+    useEffect(() => {
+      setDragRatio(null);
+    }, [trackId]);
+
+    const commitSeek = useCallback(
+      (nextRatio: number) => {
+        if (!effectiveDuration || effectiveDuration <= 0) return;
+        const targetSec = Math.max(0, Math.min(effectiveDuration, nextRatio * effectiveDuration));
+        positionClock.syncSeconds(targetSec, usePlayerStore.getState().isPlaying);
+        usePlayerStore.getState().setCurrentTime(targetSec);
+        if (spotifyActive) {
+          spotifySeek(Math.round(targetSec * 1000));
+        } else {
+          seek(targetSec);
+        }
+      },
+      [effectiveDuration, spotifyActive, spotifySeek, seek]
+    );
+
+    const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+      const el = trackBarRef.current;
+      if (!el || !effectiveDuration) return;
+      const calc = (clientX: number) => {
+        const rect = el.getBoundingClientRect();
+        return Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      };
+      const r0 = calc(e.clientX);
+      setDragRatio(r0);
+      const onMove = (ev: PointerEvent) => setDragRatio(calc(ev.clientX));
+      const onUp = (ev: PointerEvent) => {
+        const finalR = calc(ev.clientX);
+        setDragRatio(null);
+        commitSeek(finalR);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    return (
+      <div className="w-full max-w-[460px] flex items-center gap-[8px] h-[14px]">
+        <span className="text-[11px] font-mono tabular-nums text-white/45 w-[34px] text-right shrink-0">
+          {fmtTime(shownTime)}
+        </span>
+        <div
+          ref={trackBarRef}
+          onPointerDown={handleBarPointerDown}
+          onKeyDown={(e) => {
+            if (!effectiveDuration) return;
+            if (e.key === 'ArrowRight') commitSeek(Math.min(1, ratio + 5 / effectiveDuration));
+            if (e.key === 'ArrowLeft') commitSeek(Math.max(0, ratio - 5 / effectiveDuration));
+          }}
+          role="slider"
+          aria-label="Progreso de reproducción"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(effectiveDuration || 0)}
+          aria-valuenow={Math.round(shownTime || 0)}
+          tabIndex={0}
+          className="group relative flex-1 h-[14px] flex items-center cursor-pointer"
+        >
+          <div className="w-full h-[3px] group-hover:h-[4px] rounded-full bg-white/[0.18] overflow-hidden transition-[height] duration-150">
+            <div
+              className="h-full rounded-full"
+              style={{
+                width: `${(ratio * 100).toFixed(2)}%`,
+                backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
+              }}
+            />
+          </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[10px] h-[10px] rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"
+            style={{
+              left: `${(ratio * 100).toFixed(2)}%`,
+              backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
+            }}
+          />
+        </div>
+        <span className="text-[11px] font-mono tabular-nums text-white/45 w-[34px] shrink-0">
+          {fmtTime(effectiveDuration || 0)}
+        </span>
+      </div>
+    );
+  }
+);
+LinerBottomSeekBar.displayName = 'LinerBottomSeekBar';
+
 export const LinerBottomBar: React.FC = React.memo(() => {
   const {
     currentTrack,
     isPlaying,
-    duration,
-    currentTime,
     isShuffled,
     repeatMode,
     isSpotifyConnected,
@@ -66,8 +176,6 @@ export const LinerBottomBar: React.FC = React.memo(() => {
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
-      duration: s.duration,
-      currentTime: s.currentTime,
       isShuffled: s.isShuffled,
       repeatMode: s.repeatMode,
       isSpotifyConnected: s.isSpotifyConnected,
@@ -90,19 +198,6 @@ export const LinerBottomBar: React.FC = React.memo(() => {
   const [loadingMix, setLoadingMix] = useState(false);
   const [fxOpen, setFxOpen] = useState(false);
   const [fxAnchor, setFxAnchor] = useState<DOMRect | null>(null);
-  const [isMinimized, setIsMinimized] = useState(false);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (isMinimized) {
-      document.documentElement.setAttribute('data-liner-minimized', '1');
-    } else {
-      document.documentElement.removeAttribute('data-liner-minimized');
-    }
-    return () => {
-      document.documentElement.removeAttribute('data-liner-minimized');
-    };
-  }, [isMinimized]);
 
   const isFav = usePlayerStore((s) =>
     s.currentTrack ? s.favorites.some((t) => t.id === s.currentTrack!.id) : false
@@ -119,58 +214,6 @@ export const LinerBottomBar: React.FC = React.memo(() => {
   } = useSpotifyActions();
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
-
-  const [dragRatio, setDragRatio] = useState<number | null>(null);
-  const trackBarRef = useRef<HTMLDivElement>(null);
-
-  const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
-  const ratio =
-    dragRatio !== null
-      ? dragRatio
-      : effectiveDuration > 0
-        ? Math.max(0, Math.min(1, currentTime / effectiveDuration))
-        : 0;
-  const shownTime = dragRatio !== null ? dragRatio * effectiveDuration : currentTime;
-
-  const commitSeek = useCallback(
-    (nextRatio: number) => {
-      if (!effectiveDuration || effectiveDuration <= 0) return;
-      const targetSec = Math.max(0, Math.min(effectiveDuration, nextRatio * effectiveDuration));
-      positionClock.syncSeconds(targetSec, usePlayerStore.getState().isPlaying);
-      usePlayerStore.getState().setCurrentTime(targetSec);
-      if (spotifyActive) {
-        spotifySeek(Math.round(targetSec * 1000));
-      } else {
-        seek(targetSec);
-      }
-    },
-    [effectiveDuration, spotifyActive, spotifySeek, seek]
-  );
-
-  const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = trackBarRef.current;
-    if (!el || !effectiveDuration) return;
-    const calc = (clientX: number) => {
-      const rect = el.getBoundingClientRect();
-      return Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    };
-    const r0 = calc(e.clientX);
-    setDragRatio(r0);
-    const onMove = (ev: PointerEvent) => setDragRatio(calc(ev.clientX));
-    const onUp = (ev: PointerEvent) => {
-      const finalR = calc(ev.clientX);
-      setDragRatio(null);
-      commitSeek(finalR);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  useEffect(() => {
-    setDragRatio(null);
-  }, [currentTrack?.id]);
 
   const handlePlayPause = () => {
     if (spotifyActive) void spotifyTogglePlayPause();
@@ -339,48 +382,13 @@ export const LinerBottomBar: React.FC = React.memo(() => {
             </button>
           </div>
 
-          <div className="w-full max-w-[460px] flex items-center gap-[8px] h-[14px]">
-            <span className="text-[11px] font-mono tabular-nums text-white/45 w-[34px] text-right shrink-0">
-              {fmtTime(shownTime)}
-            </span>
-            <div
-              ref={trackBarRef}
-              onPointerDown={handleBarPointerDown}
-              onKeyDown={(e) => {
-                if (!duration) return;
-                if (e.key === 'ArrowRight') commitSeek(Math.min(1, ratio + 5 / duration));
-                if (e.key === 'ArrowLeft') commitSeek(Math.max(0, ratio - 5 / duration));
-              }}
-              role="slider"
-              aria-label="Progreso de reproducción"
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration || 0)}
-              aria-valuenow={Math.round(shownTime || 0)}
-              tabIndex={0}
-              className="group relative flex-1 h-[14px] flex items-center cursor-pointer"
-            >
-              <div className="w-full h-[3px] group-hover:h-[4px] rounded-full bg-white/[0.18] overflow-hidden transition-[height] duration-150">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${(ratio * 100).toFixed(2)}%`,
-                    backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
-                  }}
-                />
-              </div>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[10px] h-[10px] rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"
-                style={{
-                  left: `${(ratio * 100).toFixed(2)}%`,
-                  backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
-                }}
-              />
-            </div>
-            <span className="text-[11px] font-mono tabular-nums text-white/45 w-[34px] shrink-0">
-              {fmtTime(duration || 0)}
-            </span>
-          </div>
+          <LinerBottomSeekBar
+            trackId={currentTrack?.id}
+            fallbackDuration={currentTrack?.duration || 0}
+            spotifyActive={spotifyActive}
+            spotifySeek={spotifySeek}
+            seek={seek}
+          />
         </div>
 
         {/* ── COLUMNA 3: Utilidades limpias (FX, Mix, Cola, Volumen, Pantalla Completa y Minimizar) ── */}
@@ -442,95 +450,8 @@ export const LinerBottomBar: React.FC = React.memo(() => {
           >
             <Maximize2 className="w-[15px] h-[15px]" />
           </button>
-
-          <button
-            type="button"
-            onClick={() => setIsMinimized((v) => !v)}
-            title={isMinimized ? 'Restaurar vista completa' : 'Minimizar a MiniPlayer compacto'}
-            aria-label={isMinimized ? 'Restaurar vista completa' : 'Minimizar a MiniPlayer compacto'}
-            aria-pressed={isMinimized}
-            className={iconBtn}
-          >
-            <Minimize2 className="w-[15px] h-[15px]" />
-          </button>
         </div>
       </div>
-
-      {/* Tarjeta MiniPlayer compacto flotante cuando se activa Minimizar */}
-      {isMinimized && (
-        <div className="liner-modal-enter fixed right-4 bottom-4 z-[85] w-[min(350px,calc(100vw-32px))] rounded-[16px] bg-[#101012]/95 backdrop-blur-xl border border-white/[0.12] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] overflow-hidden">
-          <div className="p-3 flex items-center gap-3">
-            <div className="w-[46px] h-[46px] rounded-[9px] overflow-hidden bg-[#1a1a1a] shrink-0">
-              <CrossfadeCover
-                src={currentTrack?.coverUrl || ''}
-                alt={currentTrack?.title || ''}
-                youtubeId={currentTrack?.youtubeId}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-[600] text-white truncate">
-                {currentTrack?.title || 'Sin reproducción'}
-              </div>
-              <div className="text-[12px] text-white/50 truncate">
-                {currentTrack?.artist || 'Auralis Studio'}
-              </div>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={handlePrev}
-                aria-label="Anterior"
-                className="w-8 h-8 rounded-[8px] hover:bg-white/[0.08] flex items-center justify-center text-white/75 hover:text-white cursor-pointer bg-transparent border-0"
-              >
-                <SkipBack className="w-4 h-4 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={handlePlayPause}
-                aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer border-0"
-                style={{
-                  backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
-                  color: 'var(--liner-btn-primary-text, #10140d)',
-                }}
-              >
-                {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current translate-x-[1px]" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleNext}
-                aria-label="Siguiente"
-                className="w-8 h-8 rounded-[8px] hover:bg-white/[0.08] flex items-center justify-center text-white/75 hover:text-white cursor-pointer bg-transparent border-0"
-              >
-                <SkipForward className="w-4 h-4 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsMinimized(false)}
-                title="Expandir Auralis"
-                aria-label="Expandir Auralis"
-                className="w-8 h-8 rounded-[8px] hover:bg-white/[0.10] flex items-center justify-center text-white/70 hover:text-white cursor-pointer bg-transparent border-0"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-          <div className="w-full h-[3px] bg-white/[0.10]">
-            <div
-              className="h-full transition-[width] duration-200"
-              style={{
-                width: `${(ratio * 100).toFixed(2)}%`,
-                backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       <LinerAudioFxPopover
         isOpen={fxOpen}

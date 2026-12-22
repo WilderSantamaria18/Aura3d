@@ -204,7 +204,6 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const isInlineVideoActive = showInlineVideo && isVideoTrack;
   const duration = usePlayerStore((s) => s.duration);
-  const playerCurrentTime = usePlayerStore((s) => s.currentTime);
 
   const activeColor =
     accentColorProp ||
@@ -1030,7 +1029,7 @@ export const LyricsPanel: React.FC<LyricsPanelProps> = ({
           onSkipBack={onSkipBack}
           onSkipForward={onSkipForward}
           onToggleFullscreen={onToggleFullscreen}
-          currentTime={currentTime || playerCurrentTime}
+          currentTime={currentTime}
           duration={duration}
           onSeek={onSeek}
           vocalMode={vocalMode}

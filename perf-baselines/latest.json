@@ -1,0 +1,153 @@
+{
+  "version": "1.0.31",
+  "capturedAt": "2026-12-22T18:09:54.457Z",
+  "nodeVersion": "v22.14.0",
+  "dependenciesCount": 22,
+  "devDependenciesCount": 19,
+  "bundle": {
+    "fileCount": 157,
+    "jsCount": 154,
+    "cssCount": 3,
+    "totalJsKb": 2849.3,
+    "totalCssKb": 305.3,
+    "keyChunksKb": {
+      "entryIndexJs": 306.2,
+      "playerStoreJs": 138.5,
+      "vendorMotionJs": 133.1,
+      "vendorReactJs": 359.3,
+      "entryIndexCss": 272.9,
+      "linerShellJs": 6.5,
+      "liquidShellJs": 44.2
+    },
+    "top15": [
+      {
+        "name": "vendor-react-DP-EgQa8.js",
+        "kb": 359.3
+      },
+      {
+        "name": "index-B38XTZZV.js",
+        "kb": 306.2
+      },
+      {
+        "name": "index-BkVF08QK.css",
+        "kb": 272.9
+      },
+      {
+        "name": "vendor-charts-_g-fQh1A.js",
+        "kb": 192.4
+      },
+      {
+        "name": "playerStore-CQ5QuI7x.js",
+        "kb": 138.5
+      },
+      {
+        "name": "vendor-motion-B6rq_ZbB.js",
+        "kb": 133.1
+      },
+      {
+        "name": "LyricsOverlay-DEC5HqOi.js",
+        "kb": 114.2
+      },
+      {
+        "name": "IOSControlCenter-1eZmhN8G.js",
+        "kb": 91.5
+      },
+      {
+        "name": "RainbowBlobVisualizer-CZMrXUcP.js",
+        "kb": 87.5
+      },
+      {
+        "name": "LiquidPlaybackDock-RapqhAsn.js",
+        "kb": 73.5
+      },
+      {
+        "name": "AdminDashboard-BkvTOMtB.js",
+        "kb": 68
+      },
+      {
+        "name": "LandingMinimal-BS9k0DOd.js",
+        "kb": 60.5
+      },
+      {
+        "name": "StudioCoverFlowModal-CnWg_isi.js",
+        "kb": 58.3
+      },
+      {
+        "name": "PlaylistSidebar-wvi-nZqV.js",
+        "kb": 56.7
+      },
+      {
+        "name": "LinerSettingsModal-B13pWg7X.js",
+        "kb": 55.5
+      }
+    ]
+  },
+  "sourcesKb": {
+    "server/index.js": 286,
+    "src/index.css": 110.1,
+    "src/styles/linerTheme.css": 34.1,
+    "src/stores/playerStore.ts": 73.8,
+    "src/services/audioEngine.ts": 94.6,
+    "src/components/Player/GlobalYouTubePlayer.tsx": 90.7,
+    "src/hooks/useSpotifyPlayer.ts": 83.8,
+    "src/components/Lyrics/LyricsPanel.tsx": 78.6,
+    "electron/main.cjs": 50.3
+  },
+  "backend": {
+    "reachable": true,
+    "status": 200,
+    "latencyMs": 57.6
+  },
+  "budgetsKb": {
+    "entryIndexJs": 190,
+    "playerStoreJs": 70,
+    "vendorMotionJs": 65,
+    "entryIndexCss": 140,
+    "totalJs": 2200,
+    "totalCss": 320
+  },
+  "checks": [
+    {
+      "key": "entryIndexJs",
+      "actual": 306.2,
+      "budget": 190,
+      "deltaKb": 116.2,
+      "pass": false
+    },
+    {
+      "key": "playerStoreJs",
+      "actual": 138.5,
+      "budget": 70,
+      "deltaKb": 68.5,
+      "pass": false
+    },
+    {
+      "key": "vendorMotionJs",
+      "actual": 133.1,
+      "budget": 65,
+      "deltaKb": 68.1,
+      "pass": false
+    },
+    {
+      "key": "entryIndexCss",
+      "actual": 272.9,
+      "budget": 140,
+      "deltaKb": 132.9,
+      "pass": false
+    },
+    {
+      "key": "totalJs",
+      "actual": 2849.3,
+      "budget": 2200,
+      "deltaKb": 649.3,
+      "pass": false
+    },
+    {
+      "key": "totalCss",
+      "actual": 305.3,
+      "budget": 320,
+      "deltaKb": -14.7,
+      "pass": true
+    }
+  ]
+}

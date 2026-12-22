@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check,
   Clock,
@@ -9,6 +9,7 @@ import {
   Minus,
   Music,
   Pause,
+  Pencil,
   Play,
   Plus,
   Radio,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { usePlaybackClockStore } from '../../stores/playbackClockStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useLyrics } from '../../hooks/useLyrics';
 import { useLyricSync } from '../../hooks/useLyricSync';
@@ -41,6 +43,27 @@ import type { EnhancedLyricLine } from '../../types/lyrics';
 
 const EMPTY_LINES: EnhancedLyricLine[] = [];
 
+const LyricsSyncEditorModal = lazy(() =>
+  import('../Lyrics/LyricsSyncEditorModal').then((m) => ({ default: m.LyricsSyncEditorModal }))
+);
+
+type LinerLyricTransitionId = 'smooth' | 'apple' | 'elastic' | 'dynamic';
+const LINER_LYRIC_TRANSITIONS: ReadonlyArray<{
+  id: LinerLyricTransitionId;
+  label: string;
+  timing: string;
+  activeScale: number;
+  inactiveScale: number;
+  inactiveBlur: number;
+  activeShiftX: number;
+}> = [
+  { id: 'smooth', label: 'Suave', timing: 'cubic-bezier(0.22,1,0.36,1)', activeScale: 1.03, inactiveScale: 0.97, inactiveBlur: 0.6, activeShiftX: 0 },
+  { id: 'apple', label: 'Apple Sing', timing: 'cubic-bezier(0.16,1,0.3,1)', activeScale: 1.06, inactiveScale: 0.94, inactiveBlur: 1.4, activeShiftX: 6 },
+  { id: 'elastic', label: 'Elástica', timing: 'cubic-bezier(0.34,1.56,0.64,1)', activeScale: 1.07, inactiveScale: 0.95, inactiveBlur: 0.8, activeShiftX: 4 },
+  { id: 'dynamic', label: 'Dinámica', timing: 'cubic-bezier(0.2,0.9,0.2,1)', activeScale: 1.05, inactiveScale: 0.92, inactiveBlur: 1.8, activeShiftX: 10 },
+];
+const LINER_LYRIC_TRANSITION_KEY = 'aura3d_liner_lyric_transition_v1';
+
 function fmtStageTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
   const m = Math.floor(sec / 60);
@@ -59,12 +82,59 @@ export function toggleLinerFullscreen(): void {
  * LinerStageView — Visualizador y escenario exclusivo del modo Liner Minimal
  * (portado 1:1 de `tryliner/desktop`: `FullscreenPlayer` + `FullscreenTransportControls` + `DynamicBlurBackground`).
  */
+const LinerStageTimeline: React.FC<{
+  fallbackDuration: number;
+  spotifyActive: boolean;
+  spotifySeek: (ms: number) => void;
+  engineSeek: (sec: number) => void;
+}> = React.memo(({ fallbackDuration, spotifyActive, spotifySeek, engineSeek }) => {
+  const currentTime = usePlaybackClockStore((s) => s.currentTime);
+  const storeDuration = usePlaybackClockStore((s) => s.duration);
+  const duration = storeDuration > 0 ? storeDuration : fallbackDuration;
+  return (
+    <div className="w-full space-y-1">
+      <div
+        role="slider"
+        aria-label="Progreso en pantalla completa"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration || 0)}
+        aria-valuenow={Math.round(currentTime || 0)}
+        tabIndex={0}
+        onClick={(e) => {
+          if (!duration) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+          const sec = r * duration;
+          positionClock.syncSeconds(sec, usePlayerStore.getState().isPlaying);
+          usePlayerStore.getState().setCurrentTime(sec);
+          if (spotifyActive) spotifySeek(Math.round(sec * 1000));
+          else engineSeek(sec);
+        }}
+        className="group relative h-[14px] flex items-center cursor-pointer"
+      >
+        <div className="w-full h-[3.5px] group-hover:h-[5px] rounded-full bg-white/[0.18] overflow-hidden transition-[height] duration-150">
+          <div
+            className="h-full rounded-full"
+            style={{
+              width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100).toFixed(2) : 0}%`,
+              backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
+            }}
+          />
+        </div>
+      </div>
+      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white/45">
+        <span>{fmtStageTime(currentTime)}</span>
+        <span>{fmtStageTime(duration)}</span>
+      </div>
+    </div>
+  );
+});
+LinerStageTimeline.displayName = 'LinerStageTimeline';
+
 export const LinerStageView: React.FC = React.memo(() => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     isShuffled,
     repeatMode,
     isSpotifyConnected,
@@ -82,8 +152,6 @@ export const LinerStageView: React.FC = React.memo(() => {
     useShallow((s) => ({
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
-      currentTime: s.currentTime,
-      duration: s.duration,
       isShuffled: s.isShuffled,
       repeatMode: s.repeatMode,
       isSpotifyConnected: s.isSpotifyConnected,
@@ -120,6 +188,32 @@ export const LinerStageView: React.FC = React.memo(() => {
 
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [loadingMix, setLoadingMix] = useState(false);
+  const [syncEditorOpen, setSyncEditorOpen] = useState(false);
+  const [lyricTransitionId, setLyricTransitionId] = useState<LinerLyricTransitionId>(() => {
+    try {
+      const saved = localStorage.getItem(LINER_LYRIC_TRANSITION_KEY) as LinerLyricTransitionId | null;
+      if (saved && LINER_LYRIC_TRANSITIONS.some((t) => t.id === saved)) return saved;
+    } catch {
+      /* ignorar */
+    }
+    return 'apple';
+  });
+  const activeLyricTransition = useMemo(
+    () => LINER_LYRIC_TRANSITIONS.find((t) => t.id === lyricTransitionId) || LINER_LYRIC_TRANSITIONS[0],
+    [lyricTransitionId]
+  );
+  const cycleLyricTransition = useCallback(() => {
+    setLyricTransitionId((prev) => {
+      const idx = LINER_LYRIC_TRANSITIONS.findIndex((t) => t.id === prev);
+      const next = LINER_LYRIC_TRANSITIONS[(idx + 1) % LINER_LYRIC_TRANSITIONS.length].id;
+      try {
+        localStorage.setItem(LINER_LYRIC_TRANSITION_KEY, next);
+      } catch {
+        /* ignorar */
+      }
+      return next;
+    });
+  }, []);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [manualControlsHidden, setManualControlsHidden] = useState(false);
   const [idleControlsHidden, setIdleControlsHidden] = useState(false);
@@ -327,6 +421,27 @@ export const LinerStageView: React.FC = React.memo(() => {
             <span className="h-3 w-px bg-white/15" />
             <button
               type="button"
+              onClick={cycleLyricTransition}
+              title={`Transición de letras: ${activeLyricTransition.label} (pulsa para cambiar)`}
+              className="h-[22px] px-2 rounded-full hover:bg-white/[0.10] text-white/80 hover:text-white font-medium inline-flex items-center gap-1 transition-colors cursor-pointer bg-transparent border-0"
+            >
+              <Sparkles className="w-3 h-3 text-[var(--liner-accent-brand,#dcf4ca)]" />
+              <span>{activeLyricTransition.label}</span>
+            </button>
+            <span className="h-3 w-px bg-white/15" />
+            <button
+              type="button"
+              onClick={() => setSyncEditorOpen(true)}
+              title="Editar y sincronizar letras manualmente"
+              aria-label="Editar letras"
+              className="h-[22px] px-2 rounded-full hover:bg-white/[0.10] text-white/75 hover:text-white font-medium inline-flex items-center gap-1 transition-colors cursor-pointer bg-transparent border-0"
+            >
+              <Pencil className="w-3 h-3" />
+              <span className="hidden sm:inline">Editar</span>
+            </button>
+            <span className="h-3 w-px bg-white/15" />
+            <button
+              type="button"
               onClick={() => setLyricsOffset(Math.round(((lyricsOffset || 0) - 0.1) * 10) / 10)}
               title="Adelantar letra -0.1s"
               aria-label="Restar 0.1 segundos de desfase"
@@ -516,39 +631,12 @@ export const LinerStageView: React.FC = React.memo(() => {
                 controlsHidden ? 'opacity-0 pointer-events-none translate-y-2' : 'opacity-100 translate-y-0'
               }`}
             >
-              <div className="w-full space-y-1">
-                <div
-                  role="slider"
-                  aria-label="Progreso en pantalla completa"
-                  aria-valuemin={0}
-                  aria-valuemax={Math.round(duration || 0)}
-                  aria-valuenow={Math.round(currentTime || 0)}
-                  tabIndex={0}
-                  onClick={(e) => {
-                    if (!duration) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                    const sec = r * duration;
-                    if (spotifyActive) spotifySeek(Math.round(sec * 1000));
-                    else engineSeek(sec);
-                  }}
-                  className="group relative h-[14px] flex items-center cursor-pointer"
-                >
-                  <div className="w-full h-[3.5px] group-hover:h-[5px] rounded-full bg-white/[0.18] overflow-hidden transition-[height] duration-150">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100).toFixed(2) : 0}%`,
-                        backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white/45">
-                  <span>{fmtStageTime(currentTime)}</span>
-                  <span>{fmtStageTime(duration)}</span>
-                </div>
-              </div>
+              <LinerStageTimeline
+                fallbackDuration={currentTrack.duration || 0}
+                spotifyActive={spotifyActive}
+                spotifySeek={spotifySeek}
+                engineSeek={engineSeek}
+              />
 
               <div className="flex w-full items-center justify-center gap-4">
                 <button
@@ -675,6 +763,11 @@ export const LinerStageView: React.FC = React.memo(() => {
               {lines.map((line, idx) => {
                 const isActive = isSynced && idx === activeIdx;
                 const isPast = isSynced && idx < activeIdx;
+                const dist = isSynced ? Math.abs(idx - activeIdx) : 0;
+                const blurPx =
+                  !isSynced || isActive
+                    ? 0
+                    : Math.min(activeLyricTransition.inactiveBlur * Math.min(dist, 2.5), 3.2);
                 return (
                   <button
                     key={`${idx}-${line.time}`}
@@ -683,11 +776,12 @@ export const LinerStageView: React.FC = React.memo(() => {
                     onClick={() => isSynced && handleSeekLine(line.time, idx)}
                     style={{
                       transformOrigin: 'left center',
-                      transform: isActive ? 'scale(1.03)' : 'scale(0.97)',
+                      transform: isActive
+                        ? `translateX(${activeLyricTransition.activeShiftX}px) scale(${activeLyricTransition.activeScale})`
+                        : `translateX(0px) scale(${activeLyricTransition.inactiveScale})`,
+                      filter: blurPx > 0.1 ? `blur(${blurPx.toFixed(1)}px)` : 'none',
+                      transition: `transform 420ms ${activeLyricTransition.timing}, opacity 340ms ease, filter 340ms ease, text-shadow 320ms ease, color 260ms ease`,
                       opacity: isActive ? 1 : isPast ? 0.34 : 0.48,
-                      filter: isActive ? 'none' : 'blur(0.45px)',
-                      transition:
-                        'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 320ms ease, filter 320ms ease',
                     }}
                     className={`block w-full text-left border-0 bg-transparent p-0 font-[700] tracking-tight leading-[1.28] text-[clamp(20px,2.4vw,30px)] hover:!opacity-90 hover:!blur-none ${
                       isSynced ? 'cursor-pointer' : 'cursor-default'
@@ -704,6 +798,21 @@ export const LinerStageView: React.FC = React.memo(() => {
       </div>
         );
       })()}
+
+      {/* Editor de sincronización de letras integrado en Liner */}
+      {syncEditorOpen && (
+        <Suspense fallback={null}>
+          <LyricsSyncEditorModal
+            isOpen={syncEditorOpen}
+            onClose={() => setSyncEditorOpen(false)}
+            existingLyrics={lyricsData ?? undefined}
+            onSaved={() => {
+              setSyncEditorOpen(false);
+              retry();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 });

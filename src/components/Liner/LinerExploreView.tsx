@@ -36,6 +36,7 @@ import {
 import { LinerSongRow } from './LinerSongRow';
 import { LinerWaveGlyph } from './LinerWaveGlyph';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
+import { triggerPlatformSwitch } from '../UI/PlatformSwitchOverlay';
 import type { Track } from '../../types/audio';
 
 type ChartRegionId = 'us' | 'es' | 'mx' | 'co' | 'ar';
@@ -935,6 +936,28 @@ export const LinerExploreView: React.FC = React.memo(() => {
                       <SlidersHorizontal className="w-4 h-4" />
                     </button>
                   )}
+
+                  {/* Indicador claro del entorno activo (Spotify vs YouTube Music) con cambio rápido */}
+                  <button
+                    type="button"
+                    onClick={() => triggerPlatformSwitch(isSpotifyEnv ? 'youtube' : 'spotify')}
+                    title={
+                      isSpotifyEnv
+                        ? 'Catálogo activo: Spotify · Pulsa para cambiar a YouTube Music'
+                        : 'Catálogo activo: YouTube Music · Pulsa para cambiar a Spotify'
+                    }
+                    className={`h-[40px] px-3.5 rounded-[10px] border text-[12.5px] font-[600] inline-flex items-center gap-2 transition-all cursor-pointer ${
+                      isSpotifyEnv
+                        ? 'bg-[#1db954]/15 border-[#1db954]/40 text-[#4ade80] hover:bg-[#1db954]/25'
+                        : 'bg-[#ff0033]/14 border-[#ff0033]/35 text-[#ff6b81] hover:bg-[#ff0033]/22'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: isSpotifyEnv ? '#1db954' : '#ff3b5c' }}
+                    />
+                    <span>{isSpotifyEnv ? 'Catálogo Spotify' : 'Catálogo YouTube'}</span>
+                  </button>
                 </div>
 
                 {!isSpotifyEnv && waveConfigOpen && (

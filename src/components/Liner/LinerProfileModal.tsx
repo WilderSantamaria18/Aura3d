@@ -19,17 +19,15 @@ import { youtubeAuthService } from '../../services/youtubeAuthService';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
-import { openLinerSettingsModal } from './LinerTopHeader';
+import {
+  OPEN_LINER_PROFILE_EVENT,
+  openLinerProfileModal,
+  openLinerSettingsModal,
+} from '../../services/linerNavigationEvents';
 import { openLinerArtistPage } from './LinerArtistPage';
 import type { Track } from '../../types/audio';
 
-export const OPEN_LINER_PROFILE_EVENT = 'aura:open-liner-profile';
-
-export function openLinerProfileModal(): void {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(OPEN_LINER_PROFILE_EVENT));
-  }
-}
+export { OPEN_LINER_PROFILE_EVENT, openLinerProfileModal };
 
 const CUSTOM_NAME_KEY = 'aura3d_liner_display_name';
 

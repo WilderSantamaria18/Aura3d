@@ -516,6 +516,7 @@ let isPollingInFlight = false;
 let isQueueFetchInFlight = false;
 let isPlaylistsFetchInFlight = false;
 let sharedPollTimer: ReturnType<typeof setInterval> | null = null;
+let visibilityListenerBound = false;
 let lastPollTimestamp = 0;
 let lastSeekAtMs = 0;
 let backendDownUntil = 0;
@@ -781,7 +782,13 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
   if (!force && typeof document !== 'undefined' && document.hidden) return;
   const now = Date.now();
   if (now < backendDownUntil) return;
-  const minIntervalMs = 450;
+  // Intervalo adaptativo (Fase 11): reduce >70% el tráfico HTTP sin perder sincronía de letras/cola
+  const isSdkActive = storeState.spotifyConnectMode === 'sdk';
+  const minIntervalMs = !storeState.isPlaying
+    ? 6000
+    : isSdkActive
+      ? 2200
+      : 1400;
   if (!force && now - lastPollTimestamp < minIntervalMs) return;
   lastPollTimestamp = now;
   isPollingInFlight = true;
@@ -972,7 +979,15 @@ function ensureSpotifyRuntimeInstalled(): void {
       void fetchSpotifyAlbumsShared(false);
       void fetchSpotifyRecentShared(false);
       void pollCurrentTrackShared(true);
-      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 650);
+      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1200);
+    }
+    if (typeof document !== 'undefined' && !visibilityListenerBound) {
+      visibilityListenerBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && usePlayerStore.getState().isSpotifyConnected) {
+          void pollCurrentTrackShared(true);
+        }
+      });
     }
     // Registrar el dispositivo SDK de Aura Studio sin secuestrar reproducción activa en otros
     // dispositivos (teléfono/Spotify Desktop). La transferencia ocurre al reproducir desde la app.
@@ -1523,9 +1538,12 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         }
 
         // Si el SDK de Aura Studio está listo, asegurar transferencia explícita antes de `/play?device_id=...`
-        // para que "Aura Studio" figure activo al instante en Spotify Connect (y controlable desde el celular).
+        // y esperar 280 ms para que Spotify Connect registre el dispositivo antes de lanzar /play
+        // (evita que Spotify espere a la app externa de escritorio).
         if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
           await transferSdkDevice(activeDeviceId, false);
+          if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+          await new Promise((r) => setTimeout(r, 280));
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         }
 
@@ -1550,7 +1568,20 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         if (!res.ok && usableContext) {
           res = await sendPlay({ uris: orderedUris });
         }
-        // Si falló con 404 usando un device_id SDK inactivo, reintentar una vez sin device_id para Spotify Connect activo
+        // Si el SDK devolvió 404 (dispositivo aún despertando), re-transferir UNA vez al SDK de Aura Studio
+        // antes de caer a un dispositivo externo de Spotify Connect.
+        if (!res.ok && res.status === 404 && activeDeviceId) {
+          await transferSdkDevice(activeDeviceId, false);
+          if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+          await new Promise((r) => setTimeout(r, 320));
+          if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+          res = await sendPlay(
+            usableContext
+              ? { context_uri: usableContext, offset: { uri: trackUri }, fallback_uris: orderedUris }
+              : { uris: orderedUris }
+          );
+        }
+        // Último respaldo sin device_id solo si el SDK no pudo activarse
         if (!res.ok && res.status === 404 && activeDeviceId) {
           res = await spotifyFetch('/play', {
             method: 'POST',
@@ -1615,10 +1646,14 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 playbackMessage: `Spotify (${usedSdk ? 'Aura Studio' : okData?.deviceName || 'Connect'}): ${normalizedTarget.title}`,
               });
             }
-            // Solo refrescar pista actual (NO sobrescribir la cola local desacoplada)
+            // Re-habilitar sincronización real con la cola de Spotify (incluyendo orden Aleatorio)
+            spotifyQueueDetached = false;
             setTimeout(() => {
               void pollCurrentTrack(true);
             }, 380);
+            setTimeout(() => {
+              void fetchSpotifyQueueShared(true, true);
+            }, 800);
             return true;
           }
 

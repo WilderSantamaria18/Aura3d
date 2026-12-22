@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FilesetResolver, HandLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { HandLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { Point3DOneEuroFilter } from '../utils/oneEuroFilter';
 import { GestureEngine } from '../spatial/gestures/GestureEngine';
 import { SpatialState } from '../spatial/state/SpatialState';
@@ -145,6 +145,7 @@ export class SpatialVisionService {
 
   private async doLoadModels(): Promise<void> {
     try {
+      const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision');
       if (!this.visionResolver) {
         this.visionResolver = await FilesetResolver.forVisionTasks(
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm'
@@ -203,6 +204,7 @@ export class SpatialVisionService {
     if (this.poseLandmarker || !this.visionResolver) return;
 
     try {
+      const { PoseLandmarker } = await import('@mediapipe/tasks-vision');
       this.poseLandmarker = await PoseLandmarker.createFromOptions(this.visionResolver, {
         baseOptions: {
           modelAssetPath:

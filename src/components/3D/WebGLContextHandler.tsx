@@ -19,17 +19,13 @@ export const WebGLContextHandler: React.FC = () => {
       console.info('[Aura3D Studio] WebGL Context successfully restored.');
     };
 
-    const canvases = document.querySelectorAll('canvas');
-    canvases.forEach((canvas) => {
-      canvas.addEventListener('webglcontextlost', handleContextLost, false);
-      canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
-    });
+    // Delegación en fase de captura: cubre también canvases montados perezosamente tras el arranque
+    window.addEventListener('webglcontextlost', handleContextLost, true);
+    window.addEventListener('webglcontextrestored', handleContextRestored, true);
 
     return () => {
-      canvases.forEach((canvas) => {
-        canvas.removeEventListener('webglcontextlost', handleContextLost);
-        canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-      });
+      window.removeEventListener('webglcontextlost', handleContextLost, true);
+      window.removeEventListener('webglcontextrestored', handleContextRestored, true);
     };
   }, []);
 

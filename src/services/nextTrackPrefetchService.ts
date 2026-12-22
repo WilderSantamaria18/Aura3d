@@ -4,9 +4,15 @@ import { extractChameleonPalette } from './chameleonPaletteService';
 import { upgradeCoverUrl } from '../utils/coverUrlUpgrade';
 import type { Track } from '../types/audio';
 
-const DWELL_MS = 350;
-const MAX_DECODED_COVERS = 24;
+const DWELL_MS = 450;
+const MAX_DECODED_COVERS = 18;
 const decodedCoverCache = new Set<string>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('aura:purge-memory-caches', () => {
+    decodedCoverCache.clear();
+  });
+}
 
 /**
  * Resuelve la siguiente pista real en la cola a partir del estado actual.
@@ -90,6 +96,12 @@ export function installNextTrackPrefetch(): () => void {
     dwellTimer = setTimeout(() => {
       dwellTimer = null;
       const st = usePlayerStore.getState();
+      // Fase 18: evitar precargas de red/GPU en pausa, segundo plano o con ahorro de datos activo
+      if (!st.isPlaying) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+      if (conn?.saveData) return;
+
       const upcoming = resolveUpcomingTrack(st.queue, st.currentTrack, st.repeatMode);
       if (!upcoming || upcoming.id === st.currentTrack?.id) return;
       if (upcoming.id === lastPrefetchedTrackId) return;

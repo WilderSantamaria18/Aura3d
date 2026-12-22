@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { VirtualTrackList } from '../Common/VirtualTrackList';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer, type SpotifyPlaylistSummary } from '../../hooks/useSpotifyPlayer';
@@ -595,9 +596,12 @@ export const LinerCollectionView: React.FC = React.memo(() => {
                 Aún no tienes canciones en favoritos. Pulsa el corazón en cualquier pista.
               </div>
             ) : (
-              <div className="rounded-[14px] bg-white/[0.04] p-[4px] space-y-0.5">
-                {favorites.map((t, i) => renderSongRow(t, `fav-${t.id}-${i}`))}
-              </div>
+              <VirtualTrackList
+                items={favorites}
+                itemHeight={58}
+                className="rounded-[14px] bg-white/[0.04] p-[4px] space-y-0.5"
+                renderItem={(t, i) => renderSongRow(t, `fav-${t.id}-${i}`)}
+              />
             )}
           </div>
         )}

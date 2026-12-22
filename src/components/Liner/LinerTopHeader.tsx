@@ -1,6 +1,10 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { youtubeAuthService } from '../../services/youtubeAuthService';
-import { OPEN_LINER_PROFILE_EVENT } from './LinerProfileModal';
+import {
+  OPEN_LINER_PROFILE_EVENT,
+  OPEN_LINER_SETTINGS_EVENT,
+  openLinerSettingsModal,
+} from '../../services/linerNavigationEvents';
 
 const LinerSettingsModal = lazy(() =>
   import('./LinerSettingsModal').then((m) => ({ default: m.LinerSettingsModal }))
@@ -9,13 +13,7 @@ const LinerProfileModal = lazy(() =>
   import('./LinerProfileModal').then((m) => ({ default: m.LinerProfileModal }))
 );
 
-export const OPEN_LINER_SETTINGS_EVENT = 'aura:open-liner-settings';
-
-export function openLinerSettingsModal(): void {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(OPEN_LINER_SETTINGS_EVENT));
-  }
-}
+export { OPEN_LINER_SETTINGS_EVENT, openLinerSettingsModal };
 
 /**
  * LinerTopHeader — Aloja únicamente los modales de Ajustes y Perfil en modo Liner

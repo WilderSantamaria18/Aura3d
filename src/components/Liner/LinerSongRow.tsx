@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Track } from '../../types/audio';
+import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 
 function formatTrackDuration(sec?: number): string {
   if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
@@ -54,9 +55,11 @@ export const LinerSongRow: React.FC<LinerSongRowProps> = React.memo(
     const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    const thumb =
-      track.coverUrl ||
-      (track.youtubeId ? `https://i.ytimg.com/vi/${track.youtubeId}/mqdefault.jpg` : '');
+    const thumb = track.coverUrl
+      ? optimizeThumbnailUrl(track.coverUrl, 120)
+      : track.youtubeId
+        ? `https://i.ytimg.com/vi/${track.youtubeId}/mqdefault.jpg`
+        : '';
 
     useEffect(() => {
       if (!menuPos) return;
@@ -118,6 +121,7 @@ export const LinerSongRow: React.FC<LinerSongRowProps> = React.memo(
                   src={thumb}
                   alt={track.title}
                   loading="lazy"
+                  decoding="async"
                   draggable={false}
                   className={`w-full h-full object-cover transition-all ${
                     isActive ? 'brightness-75' : 'group-hover:brightness-75'

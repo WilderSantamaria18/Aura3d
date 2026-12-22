@@ -2,1224 +2,365 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Auralis Studio — Isla Dinámica</title>
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Cormorant+Garamond:ital,wght@0,500;1,500;1,600&family=JetBrains+Mono:wght@400;500&display=swap"
-      media="print"
-      onload="this.media='all'"
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' 'unsafe-inline' https: data: blob:; img-src 'self' https: http: data: blob:;"
     />
+    <title>Auralis Mini</title>
     <style>
-      :root {
-        --cover-primary: #7dd3fc;
-        --cover-secondary: #a855f7;
-        --cover-accent: #38bdf8;
-        --cover-primary-rgb: 125, 211, 252;
-        --cover-secondary-rgb: 168, 85, 247;
-        --cover-accent-rgb: 56, 189, 248;
-        --progress: 0;
-        --font-display: 'Bricolage Grotesque', 'SF Pro Display', 'Segoe UI Variable', system-ui, sans-serif;
-        --font-ui: 'Bricolage Grotesque', 'SF Pro Text', 'Segoe UI Variable', system-ui, sans-serif;
-        --font-editorial: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
-        --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
-      }
-
       * {
         box-sizing: border-box;
-        user-select: none;
-        -webkit-user-select: none;
         margin: 0;
         padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
       }
 
       html,
       body {
         width: 100%;
         height: 100%;
-        overflow: hidden;
         background: transparent;
-        font-family: var(--font-ui);
-        color: #f8fafc;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      /* ── Contenedor raíz ── */
-      .stage {
-        width: 100%;
-        height: 100%;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', sans-serif;
+        color: #ffffff;
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 7px;
+        padding: 8px;
       }
 
-      .preset-view {
-        display: none;
+      /* Tarjeta cuadrada minimalista estilo Apple Music — arrastrable por toda la portada */
+      .apple-card {
         position: relative;
         width: 100%;
         height: 100%;
-      }
-
-      body[data-preset='island'] .preset-view[data-view='island'],
-      body[data-preset='caustic'] .preset-view[data-view='island'],
-      body[data-preset='compact'] .preset-view[data-view='compact'],
-      body[data-preset='editorial'] .preset-view[data-view='editorial'],
-      body[data-preset='minimal'] .preset-view[data-view='minimal'] {
-        display: flex;
-      }
-
-      /* Preset 5: Cáustica OLED (#000000 puro + arcos Fresnel ópticos localizados) */
-      body[data-preset='caustic'] .glass-shell {
-        background:
-          radial-gradient(95% 110% at 8% 50%, rgba(16, 18, 24, 0.85) 0%, #000000 62%),
-          #000000;
-        box-shadow:
-          0 18px 42px rgba(0, 0, 0, 0.94),
-          inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      }
-
-      body[data-preset='caustic'] .glass-shell::after {
-        padding: 1.5px;
-        background: conic-gradient(
-          from var(--chrome-angle) at 50% 50%,
-          rgba(255, 255, 255, 0.04) 0deg,
-          rgba(255, 255, 255, 0.04) 44deg,
-          rgba(139, 92, 246, 0.86) 62deg,
-          rgba(34, 211, 238, 0.95) 76deg,
-          rgba(255, 255, 255, 0.98) 86deg,
-          rgba(251, 146, 60, 0.92) 96deg,
-          rgba(244, 63, 94, 0.72) 110deg,
-          rgba(255, 255, 255, 0.04) 128deg,
-          rgba(255, 255, 255, 0.04) 224deg,
-          rgba(56, 189, 248, 0.80) 242deg,
-          rgba(255, 255, 255, 0.92) 254deg,
-          rgba(251, 146, 60, 0.76) 266deg,
-          rgba(139, 92, 246, 0.54) 280deg,
-          rgba(255, 255, 255, 0.04) 296deg,
-          rgba(255, 255, 255, 0.04) 360deg
-        );
-      }
-
-      /* ── Material Black Liquid Chrome Animado (Obsidiana + Plata Fundida + Dispersión Óptica) ── */
-      @property --chrome-angle {
-        syntax: '<angle>';
-        inherits: false;
-        initial-value: 215deg;
-      }
-
-      @keyframes chrome-glide {
-        from {
-          --chrome-angle: 215deg;
-        }
-        to {
-          --chrome-angle: 575deg;
-        }
-      }
-
-      @keyframes island-enter {
-        from {
-          opacity: 0;
-          transform: translate3d(0, 6px, 0) scale(0.96);
-        }
-        to {
-          opacity: 1;
-          transform: translate3d(0, 0, 0) scale(1);
-        }
-      }
-
-      .glass-shell {
-        position: relative;
-        width: 100%;
-        height: 100%;
+        border-radius: 26px;
         overflow: hidden;
-        background:
-          radial-gradient(120% 100% at 8% 0%, rgba(190, 220, 255, 0.14) 0%, transparent 48%),
-          radial-gradient(110% 110% at 94% 100%, rgba(235, 198, 226, 0.11) 0%, transparent 52%),
-          linear-gradient(148deg, rgba(22, 24, 32, 0.90) 0%, rgba(7, 8, 12, 0.95) 58%, rgba(14, 16, 22, 0.92) 100%);
-        border: none;
+        background: #141418;
         box-shadow:
-          0 16px 36px rgba(0, 0, 0, 0.78),
-          inset 0 1px 0 rgba(255, 255, 255, 0.22);
-        backdrop-filter: blur(26px) saturate(1.45);
-        -webkit-backdrop-filter: blur(26px) saturate(1.45);
-        animation: island-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
-        transition:
-          border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
-          box-shadow 340ms cubic-bezier(0.16, 1, 0.3, 1),
-          transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      .glass-shell::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        border-radius: inherit;
-        background: linear-gradient(
-          180deg,
-          rgba(255, 255, 255, 0.14) 0%,
-          rgba(255, 255, 255, 0.02) 30%,
-          transparent 56%
-        );
-      }
-
-      /* Borde de cromo líquido animado con dispersión óptica localizada en aristas curvas */
-      .glass-shell::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        padding: 1px;
-        pointer-events: none;
-        z-index: 2;
-        background: conic-gradient(
-          from var(--chrome-angle) at 50% 50%,
-          rgba(255, 255, 255, 0.88) 0deg,
-          rgba(218, 226, 240, 0.42) 42deg,
-          rgba(255, 255, 255, 0.10) 98deg,
-          rgba(255, 255, 255, 0.03) 156deg,
-          rgba(225, 232, 244, 0.56) 212deg,
-          rgba(255, 255, 255, 0.22) 252deg,
-          rgba(255, 255, 255, 0.06) 306deg,
-          rgba(255, 255, 255, 0.88) 360deg
-        );
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        mask-composite: exclude;
-        opacity: 0.78;
-        animation: chrome-glide 13s linear infinite;
-        animation-play-state: paused;
-        transition: opacity 260ms ease;
-      }
-
-      body.playing .glass-shell::after {
-        opacity: 0.96;
-        animation-play-state: running;
-      }
-
-      .glass-shell:hover {
-        box-shadow:
-          0 18px 40px rgba(0, 0, 0, 0.88),
-          -10px -4px 24px -12px rgba(176, 216, 255, 0.30),
-          10px 4px 24px -12px rgba(242, 194, 224, 0.24),
-          inset 0 1px 0 rgba(255, 255, 255, 0.34);
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .glass-shell,
-        .glass-shell::after {
-          animation: none !important;
-        }
-      }
-
-      .drag-zone {
+          0 16px 36px -8px rgba(0, 0, 0, 0.72),
+          0 0 0 1px rgba(255, 255, 255, 0.14) inset;
         -webkit-app-region: drag;
+        cursor: grab;
       }
 
-      .no-drag,
-      button,
-      [data-cmd],
-      [data-action] {
-        position: relative;
-        z-index: 10;
-        -webkit-app-region: no-drag;
-        pointer-events: auto;
+      .apple-card:active {
+        cursor: grabbing;
       }
 
-      button svg,
-      button path {
-        pointer-events: none;
+      /* Portada / logo de la canción a sangre completa */
+      .cover-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
       }
 
-      /* ── Carátula con borde de luz dinámico ── */
-      .art-frame {
-        position: relative;
-        flex-shrink: 0;
-        overflow: hidden;
-        background: linear-gradient(
-          135deg,
-          rgba(var(--cover-primary-rgb), 0.30),
-          rgba(var(--cover-secondary-rgb), 0.26)
-        );
-        border: 1px solid rgba(var(--cover-primary-rgb), 0.42);
-        box-shadow:
-          0 4px 12px rgba(0, 0, 0, 0.42),
-          inset 0 1px 0 rgba(255, 255, 255, 0.30);
-        cursor: pointer;
-        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      .cover-fallback {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 30% 25%, #2a2f3a 0%, #101218 100%);
+        color: rgba(255, 255, 255, 0.35);
       }
 
-      .art-frame:hover {
+      .apple-card:hover .cover-img {
         transform: scale(1.03);
       }
 
-      .art-frame .art-img {
-        width: 100%;
-        height: 100%;
-        background-size: cover;
-        background-position: center;
-        display: none;
-      }
-
-      .art-frame .art-img.loaded {
-        display: block;
-      }
-
-      .art-fallback {
+      /* Degradado inferior suave para mantener siempre visible la portada */
+      .scrim-bottom {
         position: absolute;
         inset: 0;
+        background: linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.24) 0%,
+          rgba(0, 0, 0, 0) 34%,
+          rgba(0, 0, 0, 0.42) 64%,
+          rgba(0, 0, 0, 0.86) 100%
+        );
+        pointer-events: none;
+      }
+
+      /* Acciones superiores (Expandir y Cerrar) */
+      .top-actions {
+        position: absolute;
+        top: 10px;
+        right: 10px;
         display: flex;
         align-items: center;
-        justify-content: center;
-        color: rgba(255, 255, 255, 0.85);
+        gap: 6px;
+        opacity: 0;
+        transform: translateY(-3px);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        -webkit-app-region: no-drag;
+        z-index: 4;
       }
 
-      .art-frame .art-img.loaded + .art-fallback {
-        display: none;
+      .apple-card:hover .top-actions {
+        opacity: 1;
+        transform: translateY(0);
       }
 
-      /* ── Indicador real de estado (sin barras falsas eqBounce) ── */
-      .state-beacon {
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        flex-shrink: 0;
-        background: rgba(255, 255, 255, 0.30);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        transition: background 260ms ease, border-color 260ms ease, transform 260ms ease;
-      }
-
-      body.playing .state-beacon {
-        background: var(--cover-primary);
-        border-color: rgba(255, 255, 255, 0.65);
-        transform: scale(1.1);
-      }
-
-      /* ── Jerarquía óptica de botones (Play/Pause protagonista, prev/next secundarios) ── */
-      .ctrl-group {
-        display: flex;
-        align-items: center;
-        gap: 3px;
-        flex-shrink: 0;
-      }
-
-      .btn-secondary {
+      .mini-icon-btn {
         width: 26px;
         height: 26px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: rgba(248, 250, 252, 0.62);
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(16, 16, 20, 0.62);
+        backdrop-filter: blur(12px);
+        color: rgba(255, 255, 255, 0.88);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: background 180ms ease, color 180ms ease, transform 140ms ease;
+        -webkit-app-region: no-drag;
+        transition: background-color 0.15s ease, transform 0.12s ease, color 0.15s ease;
       }
 
-      .btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.10);
+      .mini-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.22);
         color: #ffffff;
       }
 
-      .btn-secondary:active {
-        transform: scale(0.9);
-      }
-
-      .btn-play {
-        width: 34px;
-        height: 34px;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.94);
-        background: linear-gradient(180deg, #ffffff 0%, #e4eaf4 100%);
-        color: #05070c;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        box-shadow:
-          0 6px 16px rgba(0, 0, 0, 0.65),
-          inset 0 1px 0 rgba(255, 255, 255, 1);
-        transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease;
-      }
-
-      .btn-play:hover {
-        transform: scale(1.07);
-        box-shadow:
-          0 8px 20px rgba(0, 0, 0, 0.75),
-          0 0 14px -2px rgba(255, 255, 255, 0.42),
-          inset 0 1px 0 rgba(255, 255, 255, 1);
-      }
-
-      .btn-play:active {
+      .mini-icon-btn:active {
         transform: scale(0.92);
       }
 
-      .btn-micro {
-        width: 22px;
-        height: 22px;
-        border: none;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.05);
-        color: rgba(248, 250, 252, 0.55);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: background 180ms ease, color 180ms ease, opacity 180ms ease;
-      }
-
-      .btn-micro:hover {
-        background: rgba(255, 255, 255, 0.14);
-        color: #ffffff;
-      }
-
-      svg {
-        width: 14px;
-        height: 14px;
-        fill: currentColor;
-        display: block;
-      }
-
-      .btn-play svg {
-        width: 15px;
-        height: 15px;
-      }
-
-      .btn-micro svg {
-        width: 11px;
-        height: 11px;
-      }
-
-      /* ── Progreso teñido con la paleta de portada (clicable para scrub) ── */
-      .scrub-track {
-        position: relative;
-        width: 100%;
-        height: 4px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.12);
-        overflow: hidden;
-        cursor: pointer;
-      }
-
-      .scrub-fill {
-        height: 100%;
-        width: 100%;
-        transform-origin: left center;
-        transform: scaleX(var(--progress));
-        border-radius: 999px;
-        background: linear-gradient(90deg, rgba(210, 220, 236, 0.86) 0%, #ffffff 100%);
-        box-shadow: 0 0 8px rgba(255, 255, 255, 0.48);
-        transition: transform 240ms linear;
-      }
-
-      .time-mono {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-        color: rgba(248, 250, 252, 0.56);
-        letter-spacing: -0.02em;
-      }
-
-      /* ═══════════════════════════════════════════════════════════
-         PRESET 1: ISLAND — Píldora Dinámica
-         ═══════════════════════════════════════════════════════════ */
-      .island-shell {
-        border-radius: 999px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 8px 12px 8px 10px;
-      }
-
-      .island-shell .art-frame {
-        width: 46px;
-        height: 46px;
-        border-radius: 14px;
-      }
-
-      .island-meta {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-      }
-
-      .island-title-row {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        min-width: 0;
-      }
-
-      .island-title {
-        font-family: var(--font-display);
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        color: #ffffff;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .island-artist {
-        font-size: 11px;
-        color: rgba(248, 250, 252, 0.58);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .island-progress-row {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        margin-top: 2px;
-      }
-
-      .island-actions-aux {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        opacity: 0.45;
-        transition: opacity 200ms ease;
-      }
-
-      .island-shell:hover .island-actions-aux {
-        opacity: 1;
-      }
-
-      /* ═══════════════════════════════════════════════════════════
-         PRESET 2: COMPACT — Barra de Estudio horizontal
-         ═══════════════════════════════════════════════════════════ */
-      .compact-shell {
-        border-radius: 13px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 7px 11px 9px 8px;
-        background: linear-gradient(180deg, rgba(18, 20, 26, 0.95) 0%, rgba(6, 7, 10, 0.98) 100%);
-      }
-
-      .compact-shell .art-frame {
-        width: 32px;
-        height: 32px;
-        border-radius: 9px;
-      }
-
-      .compact-line {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-        overflow: hidden;
-      }
-
-      .compact-title {
-        font-family: var(--font-display);
-        font-size: 12.5px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        color: #ffffff;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 62%;
-      }
-
-      .compact-artist {
-        font-size: 11px;
-        color: rgba(248, 250, 252, 0.52);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        flex: 1;
-        min-width: 0;
-      }
-
-      .compact-shell .btn-play {
-        width: 28px;
-        height: 28px;
-      }
-
-      .compact-shell .btn-secondary {
-        width: 23px;
-        height: 23px;
-      }
-
-      .compact-bottom-scrub {
+      /* Bloque inferior: título + artista + controles Anterior / Play-Pause / Siguiente */
+      .bottom-bar {
         position: absolute;
         left: 0;
         right: 0;
         bottom: 0;
-        height: 4px;
-        background: rgba(255, 255, 255, 0.08);
-        cursor: pointer;
-        transform-origin: bottom center;
-        transform: scaleY(0.75);
-        transition: transform 160ms ease;
-      }
-
-      .compact-shell:hover .compact-bottom-scrub {
-        transform: scaleY(1.25);
-      }
-
-      .compact-bottom-scrub .scrub-fill {
-        border-radius: 0 3px 3px 0;
-      }
-
-      /* ═══════════════════════════════════════════════════════════
-         PRESET 3: EDITORIAL — Tarjeta Asimétrica con Letra Viva
-         ═══════════════════════════════════════════════════════════ */
-      .editorial-shell {
-        border-radius: 24px;
+        padding: 10px 12px 12px;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        padding: 12px 14px 10px;
-        gap: 10px;
-      }
-
-      .editorial-top {
-        display: flex;
-        align-items: stretch;
-        gap: 12px;
-        min-height: 0;
-        flex: 1;
-      }
-
-      .editorial-shell .art-frame {
-        width: 72px;
-        height: 72px;
-        border-radius: 16px;
-        align-self: center;
-      }
-
-      .editorial-body {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 4px;
-      }
-
-      .editorial-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
         gap: 8px;
+        z-index: 3;
       }
 
-      .editorial-track-meta {
-        display: flex;
-        align-items: center;
-        gap: 6px;
+      .meta {
         min-width: 0;
+        pointer-events: none;
       }
 
-      .editorial-title {
-        font-family: var(--font-display);
+      .title {
         font-size: 12.5px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        color: rgba(255, 255, 255, 0.92);
+        font-weight: 650;
+        line-height: 1.2;
+        color: #ffffff;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
       }
 
-      .editorial-lyric-box {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        min-width: 0;
-      }
-
-      .editorial-lyric {
-        font-family: var(--font-editorial);
-        font-style: italic;
-        font-weight: 500;
-        font-size: 17px;
-        line-height: 1.18;
-        color: #ffffff;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-      }
-
-      .editorial-lyric.is-fallback {
-        font-size: 15.5px;
-        color: rgba(248, 250, 252, 0.72);
-      }
-
-      .editorial-sub {
+      .artist {
         font-size: 11px;
-        color: rgba(248, 250, 252, 0.52);
+        font-weight: 450;
+        line-height: 1.2;
+        color: rgba(255, 255, 255, 0.72);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         margin-top: 2px;
       }
 
-      .editorial-footer {
+      .controls {
         display: flex;
         align-items: center;
+        justify-content: center;
         gap: 10px;
-        padding-top: 8px;
-        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        -webkit-app-region: no-drag;
       }
 
-      .editorial-scrub-wrap {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        gap: 7px;
-      }
-
-      .editorial-shell .btn-play {
-        width: 30px;
-        height: 30px;
-      }
-
-      /* ═══════════════════════════════════════════════════════════
-         PRESET 4: MINIMAL — Micro-indicador (Carátula + Halo + Hover Play)
-         ═══════════════════════════════════════════════════════════ */
-      .minimal-wrap {
-        position: relative;
-        width: 74px;
-        height: 74px;
-        margin: auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-
-      .minimal-halo {
-        position: absolute;
-        inset: -3px;
-        border-radius: 24px;
-        background: conic-gradient(
-          from var(--chrome-angle) at 50% 50%,
-          rgba(255, 255, 255, 0.55) 0deg,
-          rgba(168, 218, 255, 0.45) 60deg,
-          rgba(204, 184, 255, 0.38) 130deg,
-          rgba(246, 212, 162, 0.35) 210deg,
-          rgba(240, 184, 216, 0.38) 280deg,
-          rgba(255, 255, 255, 0.55) 360deg
-        );
-        filter: blur(9px);
-        opacity: 0.42;
-        pointer-events: none;
-        animation: chrome-glide 12s linear infinite;
-        animation-play-state: paused;
-        transition: opacity 320ms ease, transform 320ms ease;
-      }
-
-      body.playing .minimal-halo {
-        opacity: 0.78;
-        transform: scale(1.05);
-        animation-play-state: running;
-      }
-
-      .minimal-ring {
-        position: absolute;
-        inset: 0;
-        width: 74px;
-        height: 74px;
-        pointer-events: none;
-        transform: rotate(-90deg);
-      }
-
-      .minimal-ring-bg {
-        fill: none;
-        stroke: rgba(255, 255, 255, 0.14);
-        stroke-width: 2.2;
-      }
-
-      .minimal-ring-fill {
-        fill: none;
-        stroke: #d6e4f8;
-        stroke-width: 2.4;
-        stroke-linecap: round;
-        stroke-dasharray: 214;
-        stroke-dashoffset: 214;
-        filter: drop-shadow(0 0 4px rgba(168, 218, 255, 0.65));
-        transition: stroke-dashoffset 260ms linear, stroke 320ms ease;
-      }
-
-      .minimal-tile {
-        position: relative;
-        width: 64px;
-        height: 64px;
-        border-radius: 20px;
-        overflow: hidden;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: linear-gradient(
-          135deg,
-          rgba(var(--cover-primary-rgb), 0.32),
-          rgba(var(--cover-secondary-rgb), 0.26)
-        );
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
-        cursor: pointer;
-      }
-
-      .minimal-tile .art-img {
-        width: 100%;
-        height: 100%;
-        background-size: cover;
-        background-position: center;
-        display: none;
-        transition: transform 240ms ease;
-      }
-
-      .minimal-tile .art-img.loaded {
-        display: block;
-      }
-
-      .minimal-tile .art-img.loaded + .art-fallback {
-        display: none;
-      }
-
-      .minimal-hover-overlay {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(7, 9, 16, 0.52);
-        backdrop-filter: blur(6px);
-        -webkit-backdrop-filter: blur(6px);
-        opacity: 0;
-        transition: opacity 180ms ease;
-      }
-
-      .minimal-tile:hover .minimal-hover-overlay {
-        opacity: 1;
-      }
-
-      .minimal-tile:hover .art-img.loaded {
-        transform: scale(1.06);
-      }
-
-      .minimal-restore-chip {
-        position: absolute;
-        top: 2px;
-        right: 2px;
-        width: 18px;
-        height: 18px;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.24);
-        background: rgba(12, 16, 28, 0.85);
-        color: rgba(255, 255, 255, 0.85);
+      .ctrl-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: 0;
+        background: rgba(255, 255, 255, 0.12);
+        backdrop-filter: blur(10px);
+        color: rgba(255, 255, 255, 0.92);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        opacity: 0;
-        transition: opacity 180ms ease, transform 140ms ease;
+        -webkit-app-region: no-drag;
+        transition: background-color 0.15s ease, transform 0.12s ease;
       }
 
-      .minimal-wrap:hover .minimal-restore-chip {
-        opacity: 1;
+      .ctrl-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
       }
 
-      .minimal-restore-chip:hover {
-        transform: scale(1.1);
+      .ctrl-btn:active {
+        transform: scale(0.92);
       }
 
-      .minimal-restore-chip svg {
-        width: 10px;
-        height: 10px;
+      .ctrl-btn.play-btn {
+        width: 38px;
+        height: 38px;
+        background: rgba(255, 255, 255, 0.94);
+        color: #0b0c10;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      }
+
+      .ctrl-btn.play-btn:hover {
+        background: #ffffff;
+        transform: scale(1.05);
+      }
+
+      /* Barra de progreso delgada en el borde inferior */
+      .progress-track {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        bottom: 4px;
+        height: 2.5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.2);
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: #ffffff;
+        transition: width 0.25s linear;
       }
     </style>
   </head>
-  <body data-preset="island">
-    <div class="stage">
-      <!-- ═══════════════ 1. ISLAND (Píldora Dinámica) ═══════════════ -->
-      <section class="preset-view" data-view="island" aria-label="Isla Dinámica">
-        <div class="glass-shell island-shell">
-          <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
-            <div class="art-img" data-role="cover" aria-hidden="true"></div>
-            <div class="art-fallback" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" /></svg>
-            </div>
-          </div>
+  <body>
+    <div class="apple-card" id="card">
+      <div class="cover-fallback" id="coverFallback">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M9 18V5l12-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="18" cy="16" r="3" />
+        </svg>
+      </div>
+      <img class="cover-img" id="coverImg" alt="" style="display: none" />
+      <div class="scrim-bottom"></div>
 
-          <div class="island-meta">
-            <div class="island-title-row drag-zone">
-              <span class="state-beacon" aria-hidden="true"></span>
-              <span class="island-title" data-role="title">Auralis Studio</span>
-            </div>
-            <div class="island-artist drag-zone" data-role="artist">Listo para reproducir</div>
-            <div class="island-progress-row no-drag">
-              <span class="time-mono" data-role="time-current">0:00</span>
-              <div class="scrub-track" data-role="scrub" title="Ir a posición">
-                <div class="scrub-fill"></div>
-              </div>
-              <span class="time-mono" data-role="time-total">0:00</span>
-            </div>
-          </div>
-
-          <div class="ctrl-group no-drag">
-            <button class="btn-secondary" data-cmd="previous" title="Anterior" aria-label="Anterior">
-              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
-            </button>
-            <button class="btn-play" data-cmd="play-pause" title="Reproducir o pausar" aria-label="Reproducir o pausar">
-              <svg data-role="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-            </button>
-            <button class="btn-secondary" data-cmd="next" title="Siguiente" aria-label="Siguiente">
-              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
-            </button>
-          </div>
-
-          <div class="island-actions-aux no-drag">
-            <button class="btn-micro" data-action="restore" title="Restaurar ventana" aria-label="Restaurar ventana">
-              <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" /></svg>
-            </button>
-            <button class="btn-micro" data-action="dismiss" title="Ocultar barra flotante" aria-label="Ocultar barra flotante">
-              <svg viewBox="0 0 24 24"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.7 2.88 18.29 9.17 12 2.88 5.71 4.29 4.3l6.3 6.29 6.29-6.3z" /></svg>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- ═══════════════ 2. COMPACT (Barra de Estudio) ═══════════════ -->
-      <section class="preset-view" data-view="compact" aria-label="Barra de Estudio">
-        <div class="glass-shell compact-shell">
-          <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
-            <div class="art-img" data-role="cover" aria-hidden="true"></div>
-            <div class="art-fallback" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" /></svg>
-            </div>
-          </div>
-
-          <span class="state-beacon" aria-hidden="true"></span>
-
-          <div class="compact-line drag-zone">
-            <span class="compact-title" data-role="title">Auralis Studio</span>
-            <span class="compact-artist" data-role="artist">En espera</span>
-          </div>
-
-          <div class="ctrl-group no-drag">
-            <button class="btn-secondary" data-cmd="previous" title="Anterior" aria-label="Anterior">
-              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
-            </button>
-            <button class="btn-play" data-cmd="play-pause" title="Reproducir o pausar" aria-label="Reproducir o pausar">
-              <svg data-role="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-            </button>
-            <button class="btn-secondary" data-cmd="next" title="Siguiente" aria-label="Siguiente">
-              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
-            </button>
-            <button class="btn-micro" data-action="restore" title="Restaurar Auralis" aria-label="Restaurar Auralis">
-              <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" /></svg>
-            </button>
-          </div>
-
-          <div class="compact-bottom-scrub no-drag" data-role="scrub" title="Ir a posición">
-            <div class="scrub-fill"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ═══════════════ 3. EDITORIAL (Tarjeta con Letra Viva) ═══════════════ -->
-      <section class="preset-view" data-view="editorial" aria-label="Tarjeta Editorial con Letra Viva">
-        <div class="glass-shell editorial-shell">
-          <div class="editorial-top">
-            <div class="art-frame no-drag" data-action="restore" title="Abrir Auralis Studio">
-              <div class="art-img" data-role="cover" aria-hidden="true"></div>
-              <div class="art-fallback" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" /></svg>
-              </div>
-            </div>
-
-            <div class="editorial-body">
-              <div class="editorial-header">
-                <div class="editorial-track-meta drag-zone">
-                  <span class="state-beacon" aria-hidden="true"></span>
-                  <span class="editorial-title" data-role="title">Auralis Studio</span>
-                </div>
-                <div class="ctrl-group no-drag">
-                  <button class="btn-micro" data-action="restore" title="Abrir Auralis" aria-label="Abrir Auralis">
-                    <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" /></svg>
-                  </button>
-                  <button class="btn-micro" data-action="dismiss" title="Ocultar" aria-label="Ocultar">
-                    <svg viewBox="0 0 24 24"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.7 2.88 18.29 9.17 12 2.88 5.71 4.29 4.3l6.3 6.29 6.29-6.3z" /></svg>
-                  </button>
-                </div>
-              </div>
-
-              <div class="editorial-lyric-box drag-zone">
-                <div class="editorial-lyric is-fallback" data-role="lyric">Listo para reproducir</div>
-                <div class="editorial-sub" data-role="editorial-sub">Auralis Studio</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="editorial-footer no-drag">
-            <div class="editorial-scrub-wrap">
-              <span class="time-mono" data-role="time-current">0:00</span>
-              <div class="scrub-track" data-role="scrub" title="Ir a posición">
-                <div class="scrub-fill"></div>
-              </div>
-              <span class="time-mono" data-role="time-total">0:00</span>
-            </div>
-
-            <div class="ctrl-group">
-              <button class="btn-secondary" data-cmd="previous" title="Anterior" aria-label="Anterior">
-                <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
-              </button>
-              <button class="btn-play" data-cmd="play-pause" title="Reproducir o pausar" aria-label="Reproducir o pausar">
-                <svg data-role="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-              </button>
-              <button class="btn-secondary" data-cmd="next" title="Siguiente" aria-label="Siguiente">
-                <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ═══════════════ 4. MINIMAL (Micro-indicador) ═══════════════ -->
-      <section class="preset-view" data-view="minimal" aria-label="Micro-indicador">
-        <div class="minimal-wrap">
-          <div class="minimal-halo" aria-hidden="true"></div>
-          <svg class="minimal-ring" viewBox="0 0 74 74" aria-hidden="true">
-            <rect class="minimal-ring-bg" x="2" y="2" width="70" height="70" rx="22" ry="22" />
-            <rect class="minimal-ring-fill" data-role="minimal-ring" x="2" y="2" width="70" height="70" rx="22" ry="22" />
+      <div class="top-actions">
+        <button class="mini-icon-btn" id="btnRestore" title="Abrir Auralis Studio" aria-label="Abrir Auralis Studio">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <line x1="21" y1="3" x2="14" y2="10" />
+            <line x1="3" y1="21" x2="10" y2="14" />
           </svg>
-          <div class="minimal-tile no-drag" title="Pasa el cursor para pausar o doble clic para abrir Auralis">
-            <div class="art-img" data-role="cover" aria-hidden="true"></div>
-            <div class="art-fallback" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" /></svg>
-            </div>
-            <div class="minimal-hover-overlay">
-              <button class="btn-play" data-cmd="play-pause" aria-label="Reproducir o pausar">
-                <svg data-role="play-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-              </button>
-            </div>
-          </div>
-          <button class="minimal-restore-chip no-drag" data-action="restore" title="Restaurar Auralis" aria-label="Restaurar Auralis">
-            <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" /></svg>
+        </button>
+        <button class="mini-icon-btn" id="btnDismiss" title="Ocultar mini-reproductor" aria-label="Ocultar">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="bottom-bar">
+        <div class="meta">
+          <div class="title" id="trackTitle">Auralis Studio</div>
+          <div class="artist" id="trackArtist">Listo para reproducir</div>
+        </div>
+        <div class="controls">
+          <button class="ctrl-btn" id="btnPrev" title="Anterior" aria-label="Anterior">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="19 20 9 12 19 4 19 20" />
+              <rect x="5" y="4" width="2.4" height="16" rx="1" />
+            </svg>
+          </button>
+          <button class="ctrl-btn play-btn" id="btnPlayPause" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+            <svg id="iconPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="7 4 20 12 7 20 7 4" />
+            </svg>
+            <svg id="iconPause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display: none">
+              <rect x="6" y="4" width="4.2" height="16" rx="1.2" />
+              <rect x="13.8" y="4" width="4.2" height="16" rx="1.2" />
+            </svg>
+          </button>
+          <button class="ctrl-btn" id="btnNext" title="Siguiente" aria-label="Siguiente">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5 4 15 12 5 20 5 4" />
+              <rect x="16.6" y="4" width="2.4" height="16" rx="1" />
+            </svg>
           </button>
         </div>
-      </section>
+      </div>
+
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
     </div>
 
     <script>
-      (function () {
-        const PLAY_PATH = '<path d="M8 5v14l11-7z"/>';
-        const PAUSE_PATH = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
-        const RING_PERIMETER = 242;
+      const coverImg = document.getElementById('coverImg');
+      const coverFallback = document.getElementById('coverFallback');
+      const trackTitle = document.getElementById('trackTitle');
+      const trackArtist = document.getElementById('trackArtist');
+      const iconPlay = document.getElementById('iconPlay');
+      const iconPause = document.getElementById('iconPause');
+      const progressFill = document.getElementById('progressFill');
 
-        const root = document.documentElement;
-        const coverImgs = Array.from(document.querySelectorAll('[data-role="cover"]'));
-        const titleEls = Array.from(document.querySelectorAll('[data-role="title"]'));
-        const artistEls = Array.from(document.querySelectorAll('[data-role="artist"]'));
-        const playIcons = Array.from(document.querySelectorAll('[data-role="play-icon"]'));
-        const timeCurrentEls = Array.from(document.querySelectorAll('[data-role="time-current"]'));
-        const timeTotalEls = Array.from(document.querySelectorAll('[data-role="time-total"]'));
-        const scrubEls = Array.from(document.querySelectorAll('[data-role="scrub"]'));
-        const lyricEl = document.querySelector('[data-role="lyric"]');
-        const editorialSubEl = document.querySelector('[data-role="editorial-sub"]');
-        const minimalRing = document.querySelector('[data-role="minimal-ring"]');
+      let lastCover = '';
 
-        let lastCover = '';
-        let lastDuration = 0;
-        let lastLyric = '';
+      document.getElementById('btnPrev').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.auraIsland?.sendCommand('prev');
+      });
+      document.getElementById('btnPlayPause').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.auraIsland?.sendCommand('play-pause');
+      });
+      document.getElementById('btnNext').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.auraIsland?.sendCommand('next');
+      });
+      document.getElementById('btnRestore').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.auraIsland?.restore();
+      });
+      document.getElementById('btnDismiss').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.auraIsland?.dismiss();
+      });
 
-        function hexToRgbTriplet(hex, fallback) {
-          if (typeof hex !== 'string') return fallback;
-          const clean = hex.replace('#', '').trim();
-          const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-          const n = parseInt(full.slice(0, 6), 16);
-          if (!Number.isFinite(n)) return fallback;
-          return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+      window.auraIsland?.onState((st) => {
+        if (!st) return;
+        trackTitle.textContent = st.title || 'Auralis Studio';
+        trackArtist.textContent = st.artist || (st.isPlaying ? 'Reproduciendo' : 'En pausa');
+
+        const playing = Boolean(st.isPlaying);
+        iconPlay.style.display = playing ? 'none' : 'block';
+        iconPause.style.display = playing ? 'block' : 'none';
+
+        const dur = Number(st.duration) || 0;
+        const cur = Number(st.currentTime) || 0;
+        const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+        progressFill.style.width = pct.toFixed(1) + '%';
+
+        const nextCover = typeof st.coverUrl === 'string' ? st.coverUrl.trim() : '';
+        if (nextCover && nextCover !== lastCover) {
+          lastCover = nextCover;
+          coverImg.src = nextCover;
+          coverImg.style.display = 'block';
+          coverFallback.style.display = 'none';
+        } else if (!nextCover && lastCover) {
+          lastCover = '';
+          coverImg.style.display = 'none';
+          coverFallback.style.display = 'flex';
         }
-
-        function formatTime(sec) {
-          const safe = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
-          const m = Math.floor(safe / 60);
-          const s = safe % 60;
-          return `${m}:${String(s).padStart(2, '0')}`;
-        }
-
-        function applyPalette(state) {
-          const primary = state.primaryColor || '#7dd3fc';
-          const secondary = state.secondaryColor || '#a855f7';
-          const accent = state.accentColor || primary;
-          root.style.setProperty('--cover-primary', primary);
-          root.style.setProperty('--cover-secondary', secondary);
-          root.style.setProperty('--cover-accent', accent);
-          root.style.setProperty('--cover-primary-rgb', hexToRgbTriplet(primary, '125, 211, 252'));
-          root.style.setProperty('--cover-secondary-rgb', hexToRgbTriplet(secondary, '168, 85, 247'));
-          root.style.setProperty('--cover-accent-rgb', hexToRgbTriplet(accent, '56, 189, 248'));
-        }
-
-        function updateCovers(url) {
-          if (url === lastCover) return;
-          lastCover = url;
-          if (!url) {
-            coverImgs.forEach((el) => {
-              el.classList.remove('loaded');
-              el.style.backgroundImage = '';
-            });
-            return;
-          }
-          const loader = new Image();
-          loader.onload = () => {
-            if (lastCover !== url) return;
-            coverImgs.forEach((el) => {
-              el.style.backgroundImage = `url("${url.replace(/"/g, '\\"')}")`;
-              el.classList.add('loaded');
-            });
-          };
-          loader.onerror = () => {
-            if (lastCover !== url) return;
-            coverImgs.forEach((el) => {
-              el.classList.remove('loaded');
-              el.style.backgroundImage = '';
-            });
-          };
-          loader.src = url;
-        }
-
-        function renderState(state) {
-          if (!state || typeof state !== 'object') return;
-          const preset = ['island', 'compact', 'editorial', 'minimal', 'caustic'].includes(state.preset)
-            ? state.preset
-            : 'island';
-          document.body.dataset.preset = preset;
-          document.body.classList.toggle('playing', Boolean(state.isPlaying));
-
-          applyPalette(state);
-
-          const title = state.title || 'Auralis Studio';
-          const artist = state.artist || (state.isPlaying ? 'Reproduciendo' : 'En pausa');
-          const album = state.album || '';
-          titleEls.forEach((el) => {
-            el.textContent = title;
-          });
-          artistEls.forEach((el) => {
-            el.textContent = artist;
-          });
-
-          const iconMarkup = state.isPlaying ? PAUSE_PATH : PLAY_PATH;
-          playIcons.forEach((svg) => {
-            svg.innerHTML = iconMarkup;
-          });
-
-          const cur = Number(state.currentTime) || 0;
-          const dur = Number(state.duration) || 0;
-          lastDuration = dur;
-          const ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
-          root.style.setProperty('--progress', ratio.toFixed(4));
-
-          timeCurrentEls.forEach((el) => {
-            el.textContent = formatTime(cur);
-          });
-          timeTotalEls.forEach((el) => {
-            el.textContent = formatTime(dur);
-          });
-
-          if (minimalRing) {
-            minimalRing.style.strokeDasharray = String(RING_PERIMETER);
-            minimalRing.style.strokeDashoffset = String(RING_PERIMETER * (1 - ratio));
-          }
-
-          if (lyricEl) {
-            const liveLyric = typeof state.activeLyric === 'string' ? state.activeLyric.trim() : '';
-            const hasLyric = liveLyric.length > 0;
-            const displayLine = hasLyric ? liveLyric : album ? `${artist} · ${album}` : artist;
-            if (displayLine !== lastLyric) {
-              lastLyric = displayLine;
-              lyricEl.textContent = displayLine;
-            }
-            lyricEl.classList.toggle('is-fallback', !hasLyric);
-          }
-
-          if (editorialSubEl) {
-            const sub = album && artist ? `${artist} — ${album}` : artist || 'Auralis Studio';
-            editorialSubEl.textContent = sub;
-          }
-
-          updateCovers(typeof state.coverUrl === 'string' ? state.coverUrl : '');
-        }
-
-        // Enlazar botones y acciones táctiles (dispara al primer clic incluso en ventana inactiva de Windows)
-        let lastActionMs = 0;
-        const bindInstant = (el, fn) => {
-          const trigger = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const now = Date.now();
-            if (now - lastActionMs < 160) return;
-            lastActionMs = now;
-            fn();
-          };
-          el.addEventListener('pointerdown', trigger);
-          el.addEventListener('click', trigger);
-        };
-
-        document.querySelectorAll('[data-cmd]').forEach((el) => {
-          bindInstant(el, () => {
-            const cmd = el.getAttribute('data-cmd');
-            if (cmd && window.auraIsland?.sendCommand) {
-              window.auraIsland.sendCommand(cmd);
-            }
-          });
-        });
-
-        document.querySelectorAll('[data-action="restore"]').forEach((el) => {
-          bindInstant(el, () => {
-            window.auraIsland?.restore?.();
-          });
-        });
-
-        document.querySelectorAll('[data-action="dismiss"]').forEach((el) => {
-          bindInstant(el, () => {
-            window.auraIsland?.dismiss?.();
-          });
-        });
-
-        // Doble clic en el micro-indicador restaura la ventana principal
-        const minimalTile = document.querySelector('.minimal-tile');
-        if (minimalTile) {
-          minimalTile.addEventListener('dblclick', (e) => {
-            e.stopPropagation();
-            window.auraIsland?.restore?.();
-          });
-        }
-
-        // Scrub clicable en las barras de progreso
-        scrubEls.forEach((track) => {
-          track.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (!lastDuration || !window.auraIsland?.sendCommand) return;
-            const rect = track.getBoundingClientRect();
-            if (rect.width <= 0) return;
-            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            const targetSec = Math.round(pct * lastDuration);
-            window.auraIsland.sendCommand(`seek:${targetSec}`);
-          });
-        });
-
-        if (window.auraIsland?.onState) {
-          window.auraIsland.onState(renderState);
-        }
-      })();
+      });
     </script>
   </body>
 </html>

@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Disc, Play, Pause, SkipBack, SkipForward, ChevronUp } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
+import { usePlaybackClockStore } from '../../stores/playbackClockStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
@@ -13,8 +14,8 @@ interface ZenTrackCapsuleProps {
 }
 
 const ZenProgressBar: React.FC = React.memo(() => {
-  const currentTime = usePlayerStore((s) => s.currentTime);
-  const duration = usePlayerStore((s) => s.duration);
+  const currentTime = usePlaybackClockStore((s) => s.currentTime);
+  const duration = usePlaybackClockStore((s) => s.duration);
   if (duration <= 0) return null;
   const progressRatio = Math.min(1, Math.max(0, currentTime / duration));
   return (

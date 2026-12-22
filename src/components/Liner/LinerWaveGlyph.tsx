@@ -1,4 +1,6 @@
 import React, { memo, useEffect, useRef } from 'react';
+import { usePlayerStore } from '../../stores/playerStore';
+import { getTierCanvasBudget } from '../../utils/canvasPerfBudget';
 
 const ACTIVE_FRAME_MS = 1000 / 30;
 const IDLE_FRAME_MS = 1000 / 15;
@@ -49,7 +51,7 @@ export const LinerWaveGlyph: React.FC<LinerWaveGlyphProps> = memo(({ playing = f
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     const cell = 5;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, getTierCanvasBudget(usePlayerStore.getState().performanceTier).maxDpr);
     let drawW = 0;
     let drawH = 0;
     let cols = 0;
@@ -60,7 +62,8 @@ export const LinerWaveGlyph: React.FC<LinerWaveGlyphProps> = memo(({ playing = f
     const syncMetrics = () => {
       const w = Math.max(1, Math.round(canvas.clientWidth));
       const h = Math.max(1, Math.round(canvas.clientHeight));
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const budget = getTierCanvasBudget(usePlayerStore.getState().performanceTier);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, budget.maxDpr);
       if (w === drawW && h === drawH && nextDpr === dpr) return;
       drawW = w;
       drawH = h;
@@ -86,8 +89,11 @@ export const LinerWaveGlyph: React.FC<LinerWaveGlyphProps> = memo(({ playing = f
     const shouldAnimate = () =>
       !reducedMotion && inView && focused && document.visibilityState === 'visible';
 
-    const frameMs = () =>
-      playingRef.current || hoveredRef.current || energy > 0.05 ? ACTIVE_FRAME_MS : IDLE_FRAME_MS;
+    const frameMs = () => {
+      const budget = getTierCanvasBudget(usePlayerStore.getState().performanceTier);
+      const base = playingRef.current || hoveredRef.current || energy > 0.05 ? ACTIVE_FRAME_MS : IDLE_FRAME_MS;
+      return Math.max(base, budget.minFrameMs);
+    };
 
     const render = (now: number) => {
       syncMetrics();

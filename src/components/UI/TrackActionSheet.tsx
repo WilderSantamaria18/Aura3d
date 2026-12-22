@@ -53,7 +53,6 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
 }) => {
   const {
     currentTrack,
-    currentTime,
     favorites,
     playlists,
     toggleFavorite,
@@ -66,7 +65,6 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
   } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
-      currentTime: s.currentTime,
       favorites: s.favorites,
       playlists: s.playlists,
       toggleFavorite: s.toggleFavorite,
@@ -150,7 +148,8 @@ const TrackActionSheetContent: React.FC<{ track: Track; onClose: () => void }> =
         setStatusMsg('No se encontró una versión alternativa compatible.');
         return;
       }
-      const resumeAt = isCurrent && currentTime > 2 ? currentTime : 0;
+      const liveTime = usePlayerStore.getState().currentTime;
+      const resumeAt = isCurrent && liveTime > 2 ? liveTime : 0;
       await loadYouTubeTrack(counterpart.youtubeId, {
         title: counterpart.title,
         artist: counterpart.artist,

@@ -602,7 +602,8 @@ export const useLyrics = (): UseLyricsResult => {
     }
     let last = -2;
     const tick = () => {
-      const idx = findActiveLine(lines, getLyricTime());
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const idx = findActiveLine(lines, getLyricTime(), last >= 0 ? last : undefined);
       if (idx !== last) {
         last = idx;
         setActiveLineIndex(idx);

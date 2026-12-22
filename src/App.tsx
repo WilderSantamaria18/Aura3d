@@ -10,7 +10,6 @@ import { PlatformSwitchOverlay } from './components/UI/PlatformSwitchOverlay';
 import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
-import { MotionConfig } from 'framer-motion';
 import { glassAppearanceService, notifyGlassMotionActivity } from './services/glassAppearanceService';
 import './services/linerAccentService';
 import { installNextTrackPrefetch } from './services/nextTrackPrefetchService';
@@ -503,10 +502,12 @@ export const App: React.FC = () => {
       <Suspense fallback={null}>
         <KeyboardShortcutsModal />
         <AccountOnboardingModal />
-        <SystemRequirementsModal
-          isOpen={isSysReqModalOpen}
-          onClose={() => setSysReqModalOpen(false)}
-        />
+        {isSysReqModalOpen && (
+          <SystemRequirementsModal
+            isOpen={isSysReqModalOpen}
+            onClose={() => setSysReqModalOpen(false)}
+          />
+        )}
         <UniversalCommandPalette />
         <StatsForNerdsModal />
       </Suspense>
@@ -528,11 +529,9 @@ export const App: React.FC = () => {
 
 export const AppWithProviders: React.FC = () => (
   <ErrorBoundary>
-    <MotionConfig reducedMotion="user">
-      <AutoThemeProvider>
-        <App />
-      </AutoThemeProvider>
-    </MotionConfig>
+    <AutoThemeProvider>
+      <App />
+    </AutoThemeProvider>
   </ErrorBoundary>
 );
 

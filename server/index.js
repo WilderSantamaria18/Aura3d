@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import ytdl from '@distube/ytdl-core';
 import wallpapersRouter from './routes/wallpapers.js';
 import lyricsRouter, { pruneLyricsCaches } from './routes/lyricsRoutes.js';
+import { createJsonPerfMiddleware } from './middleware/perfMiddleware.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -112,31 +113,8 @@ const app = express();
 app.use(cors({ origin: '*' }));
 app.use(express.json());
 
-// Compresión gzip ligera nativa (node:zlib) para respuestas JSON de catálogo/letras (ahorra ~75% de ancho de banda)
-app.use((req, res, next) => {
-  if (req.path.includes('/stream') || req.path.includes('/socket.io')) return next();
-  const acceptEncoding = String(req.headers['accept-encoding'] || '');
-  if (!/\bgzip\b/i.test(acceptEncoding)) return next();
-
-  const originalJson = res.json.bind(res);
-  res.json = (body) => {
-    try {
-      const payload = JSON.stringify(body);
-      if (payload.length < 1024) {
-        return originalJson(body);
-      }
-      const compressed = zlib.gzipSync(Buffer.from(payload, 'utf8'), { level: 5 });
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Vary', 'Accept-Encoding');
-      res.setHeader('Content-Length', String(compressed.length));
-      return res.send(compressed);
-    } catch {
-      return originalJson(body);
-    }
-  };
-  return next();
-});
+// Compresión gzip asíncrona (libuv) + ETag 304 para respuestas JSON de catálogo/letras (Fase 17)
+app.use(createJsonPerfMiddleware());
 
 app.use('/api/wallpapers', wallpapersRouter);
 
@@ -401,10 +379,16 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Health Check
 app.get(['/api/health', '/health'], (req, res) => {
+  const mem = process.memoryUsage();
   res.json({
     status: 'online',
     activeSessions: activeSessions.size,
     activeUsers: activeUsers.size,
+    uptimeSec: Math.round(process.uptime()),
+    memory: {
+      rssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+      heapUsedMb: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
+    },
     timestamp: new Date().toISOString(),
   });
 });
@@ -6420,7 +6404,8 @@ app.get('/api/youtube/artists', authMiddleware, async (req, res) => {
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
     if (!r.ok) {
-      return res.status(r.status).json({ error: 'No se pudieron cargar tus suscripciones de YouTube.' });
+      // Degradación limpia (ej. token TV/InnerTube sin scope Data API v3): evita errores 403 en consola
+      return res.json({ items: [], unavailable: true, upstreamStatus: r.status });
     }
     const data = await r.json();
     const items = (data.items || [])

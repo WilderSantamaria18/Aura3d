@@ -63,6 +63,16 @@ export class AudioEngine {
   private chromaValues = new Float32Array(12);
   private chromaPeak = 1.0;
   private chromaStamp = 0;
+  /** Buffers reutilizables sin GC para reposo y cálculo de RMS (Fase 9) */
+  private readonly emptyFrequencyResult = {
+    raw: new Uint8Array(256),
+    bass: 0,
+    mids: 0,
+    highs: 0,
+    energy: 0,
+  };
+  private rmsTimeBuffer: Float32Array<ArrayBuffer> | null = null;
+  private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private audioElement: HTMLAudioElement;
 
@@ -1028,7 +1038,35 @@ export class AudioEngine {
     }
   }
 
+  private cancelIdleSuspend(): void {
+    if (this.idleSuspendTimer !== null) {
+      clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = null;
+    }
+  }
+
+  private scheduleIdleSuspend(): void {
+    this.cancelIdleSuspend();
+    if (!this.audioContext || this.audioContext.state !== 'running') return;
+    if (this.micStream || this.systemStream) return;
+    this.idleSuspendTimer = setTimeout(() => {
+      this.idleSuspendTimer = null;
+      if (
+        this.audioContext &&
+        this.audioContext.state === 'running' &&
+        typeof this.audioContext.suspend === 'function' &&
+        !this.bufferIsPlaying &&
+        this.audioElement.paused &&
+        !this.micStream &&
+        !this.systemStream
+      ) {
+        void Promise.resolve(this.audioContext.suspend()).catch(() => undefined);
+      }
+    }, 3500);
+  }
+
   public async play(): Promise<void> {
+    this.cancelIdleSuspend();
     this.cancelPauseFade(false);
     this.setLiveInputsEnabled(true);
     await this.init();
@@ -1087,6 +1125,7 @@ export class AudioEngine {
         this.bufferIsPlaying = false;
         this.listeners.stateChange.forEach((cb) => cb(false));
       }
+      this.scheduleIdleSuspend();
       return;
     }
     // Micro-fade suave de 140 ms (estilo SkipFadePlayer de Square) para evitar clicks al pausar
@@ -1112,6 +1151,7 @@ export class AudioEngine {
           this.masterGain.gain.cancelScheduledValues(t);
           this.masterGain.gain.setValueAtTime(this.savedMasterGain || 0.85, t);
         }
+        this.scheduleIdleSuspend();
       }, 145);
       return;
     }
@@ -1498,17 +1538,11 @@ export class AudioEngine {
     const isSpotifyPlaying =
       playerState.isSpotifyConnected && playerState.isPlaying && playerState.currentTrack?.sourceType === 'spotify';
 
-    if (!this.analyser || !this.frequencyBuffer) {
+    if (!this.analyser || !this.frequencyBuffer || this.audioContext?.state === 'suspended') {
       if (isSpotifyPlaying) {
         return this.generateSyntheticBeat(performance.now());
       }
-      return {
-        raw: new Uint8Array(256),
-        bass: 0,
-        mids: 0,
-        highs: 0,
-        energy: 0,
-      };
+      return this.emptyFrequencyResult;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2210,9 +2244,13 @@ export class AudioEngine {
 
   /** Returns normalized real-time RMS amplitude [0..1] for silence detection. */
   public getRealtimeRms(): number {
-    if (!this.analyser) return 0;
+    if (!this.analyser || this.audioContext?.state === 'suspended') return 0;
     try {
-      const buf = new Float32Array(this.analyser.fftSize);
+      const needed = this.analyser.fftSize;
+      if (!this.rmsTimeBuffer || this.rmsTimeBuffer.length !== needed) {
+        this.rmsTimeBuffer = new Float32Array(needed);
+      }
+      const buf = this.rmsTimeBuffer;
       this.analyser.getFloatTimeDomainData(buf);
       let sum = 0;
       for (let i = 0; i < buf.length; i++) {

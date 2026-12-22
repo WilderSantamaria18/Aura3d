@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { usePlaybackClockStore } from './playbackClockStore';
 import type {
   Track,
   Playlist,
@@ -1394,20 +1395,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return prev;
   },
 
-  setIsPlaying: (isPlaying) => set({ isPlaying }),
+  setIsPlaying: (isPlaying) =>
+    set((state) => (state.isPlaying === isPlaying ? state : { isPlaying })),
 
   setPlaybackStatus: (playbackStatus, playbackMessage = null) =>
-    set({ playbackStatus, playbackMessage }),
+    set((state) =>
+      state.playbackStatus === playbackStatus && state.playbackMessage === playbackMessage
+        ? state
+        : { playbackStatus, playbackMessage }
+    ),
 
   togglePlay: () => set((state) => ({ isPlaying: !state.isPlaying })),
 
-  setCurrentTime: (currentTime) => set({ currentTime }),
+  setCurrentTime: (currentTime) => {
+    const safe = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+    usePlaybackClockStore.getState().setCurrentTime(safe);
+    set((state) => (state.currentTime === safe ? state : { currentTime: safe }));
+  },
 
-  setDuration: (duration) => set({ duration }),
+  setDuration: (duration) => {
+    const safe = Number.isFinite(duration) && duration >= 0 ? duration : 0;
+    usePlaybackClockStore.getState().setDuration(safe);
+    set((state) => (state.duration === safe ? state : { duration: safe }));
+  },
 
   setVolume: (volume) => {
-    StorageService.saveVolume(volume);
-    set({ volume, isMuted: volume === 0 });
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
+    const prev = get();
+    if (prev.volume === clamped && prev.isMuted === (clamped === 0)) return;
+    StorageService.saveVolume(clamped);
+    set({ volume: clamped, isMuted: clamped === 0 });
   },
 
   toggleMute: () => {
@@ -1800,7 +1817,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   })),
   setUserInteracting: (userInteracting) => set({ userInteracting }),
   setSpotifyConnected: (connected) => set({ isSpotifyConnected: connected }),
-  setAudioError: (audioError) => set({ audioError }),
+  setAudioError: (audioError) =>
+    set((state) => (state.audioError === audioError ? state : { audioError })),
   updateFromSpotify: (data) => {
     set((state) => {
       const prevSpotifyTrack =

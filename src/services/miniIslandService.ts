@@ -7,11 +7,11 @@ export const MINI_ISLAND_PRESETS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { id: 'island', label: 'Cápsula Mercurio', description: 'Píldora obsidiana con borde de cromo líquido animado y Play metálico' },
-  { id: 'compact', label: 'Monolito DAC', description: 'Chasis horizontal de perfil bajo con filamento de progreso inferior' },
-  { id: 'editorial', label: 'Lámina Editorial', description: 'Tarjeta asimétrica con carátula enmarcada y verso en vivo' },
-  { id: 'minimal', label: 'Gota de Cromo', description: 'Carátula flotante con anillo orbital de progreso y control al hover' },
-  { id: 'caustic', label: 'Cáustica OLED', description: 'Cápsula negro puro #000000 con bisel Fresnel dispersivo en las curvas' },
+  {
+    id: 'minimal',
+    label: 'Portada Apple Music',
+    description: 'Cuadrado minimalista con bordes redondeados, arrastrable y controles de reproducción',
+  },
 ];
 
 export const MINI_ISLAND_POSITIONS: ReadonlyArray<{
@@ -25,8 +25,8 @@ export const MINI_ISLAND_POSITIONS: ReadonlyArray<{
 
 const DEFAULT_CONFIG: MiniIslandConfig = {
   enabled: true,
-  preset: 'island',
-  position: 'top-center',
+  preset: 'minimal',
+  position: 'bottom-right',
 };
 
 function loadConfig(): MiniIslandConfig {

@@ -1,5 +1,6 @@
 import { usePlayerStore } from '../stores/playerStore';
 import type { Track } from '../types/audio';
+import { asyncKvStore, scheduleDeferredPersist } from './asyncKvStore';
 
 export interface PlaybackHistoryEntry {
   track: Track;
@@ -29,12 +30,20 @@ let lastRecordedId: string | null = entries[0]?.track?.id ?? null;
 const listeners = new Set<() => void>();
 
 function persist() {
+  const snapshot = entries;
   if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    } catch {
-      /* ignorar */
-    }
+    scheduleDeferredPersist(
+      STORAGE_KEY,
+      () => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        } catch {
+          /* ignorar */
+        }
+        void asyncKvStore.set(STORAGE_KEY, snapshot);
+      },
+      600
+    );
   }
   listeners.forEach((fn) => fn());
 }

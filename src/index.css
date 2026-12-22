@@ -1,6 +1,4 @@
 @import "tailwindcss";
-@import "./styles/liquidLyrics.css";
-@import "./styles/linerTheme.css";
 
 /* ── Tokens tipográficos de Tailwind (DESIGN.md §8) ──────────────────────────
    Sin este bloque, `font-mono` caía en la pila por defecto de Tailwind
@@ -214,11 +212,32 @@
   --saturate-elev: 175%;
 }
 
-[data-glass-tier="low"] {
-  --blur-glass: 10px;
-  --blur-elevated: 14px;
-  --saturate-glass: 140%;
-  --saturate-elev: 150%;
+[data-glass-tier="low"],
+[data-glass-tier="eco"] {
+  --blur-glass: 8px;
+  --blur-elevated: 10px;
+  --saturate-glass: 125%;
+  --saturate-elev: 135%;
+}
+
+/* En modo Optimizado (eco/low), desactiva animaciones cromáticas costosas y aísla repaints */
+:root[data-glass-tier="low"] .aura-dock-capsule::after,
+:root[data-glass-tier="eco"] .aura-dock-capsule::after,
+:root[data-glass-tier="low"] .aura-transport-cluster::after,
+:root[data-glass-tier="eco"] .aura-transport-cluster::after,
+:root[data-glass-tier="low"] .liquify-card::after,
+:root[data-glass-tier="eco"] .liquify-card::after,
+:root[data-glass-tier="low"] .aura-ambient-mesh-blob-a,
+:root[data-glass-tier="eco"] .aura-ambient-mesh-blob-a,
+:root[data-glass-tier="low"] .aura-ambient-mesh-blob-b,
+:root[data-glass-tier="eco"] .aura-ambient-mesh-blob-b {
+  animation: none !important;
+}
+
+.ios-glass-sheet,
+.ios-glass-modal,
+.liquify-card {
+  contain: layout style;
 }
 
 /* ── Unified Liquify + Glassify + Editorial iOS 26 Liquid Glass Surfaces ── */

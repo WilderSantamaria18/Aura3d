@@ -389,28 +389,33 @@ function updateWindowsTaskbarIntegration(forceThumbar = false) {
 
 let miniIslandConfig = {
   enabled: true,
-  preset: 'island',
-  position: 'top-center',
+  preset: 'minimal',
+  position: 'bottom-right',
 };
 let miniIslandPreviewTimer = null;
 
-function getMiniIslandDimensions(preset) {
-  switch (preset) {
-    case 'compact':
-      return { width: 392, height: 60 };
-    case 'editorial':
-      return { width: 404, height: 142 };
-    case 'minimal':
-      return { width: 92, height: 92 };
-    case 'caustic':
-    case 'island':
-    default:
-      return { width: 432, height: 82 };
+function getMiniIslandDimensions(_preset) {
+  // Diseño único cuadrado minimalista estilo Apple Music (224×224 con margen de sombra y bordes redondos)
+  return { width: 224, height: 224 };
+}
+
+let miniIslandDestroyTimer = null;
+let lastTaskbarUpdateMs = 0;
+
+function cancelMiniIslandDestroy() {
+  if (miniIslandDestroyTimer) {
+    clearTimeout(miniIslandDestroyTimer);
+    miniIslandDestroyTimer = null;
   }
 }
 
-function pushMiniIslandState() {
-  if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.webContents) {
+function pushMiniIslandState(force = false) {
+  if (
+    miniIslandWindow &&
+    !miniIslandWindow.isDestroyed() &&
+    miniIslandWindow.webContents &&
+    (force || miniIslandWindow.isVisible())
+  ) {
     miniIslandWindow.webContents.send('aura:island-state', {
       ...playbackState,
       preset: miniIslandConfig.preset,
@@ -438,6 +443,7 @@ function positionMiniIsland(win) {
 }
 
 function showMiniIsland(forcePreview = false) {
+  cancelMiniIslandDestroy();
   if (isQuitting) return;
   if (!forcePreview && miniIslandConfig.enabled === false) return;
   const dims = getMiniIslandDimensions(miniIslandConfig.preset);
@@ -468,7 +474,7 @@ function showMiniIsland(forcePreview = false) {
     positionMiniIsland(miniIslandWindow);
 
     miniIslandWindow.webContents.on('did-finish-load', () => {
-      pushMiniIslandState();
+      pushMiniIslandState(true);
       if (!isQuitting && (forcePreview || (mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized()))) {
         miniIslandWindow?.showInactive();
       }
@@ -480,13 +486,24 @@ function showMiniIsland(forcePreview = false) {
   }
 
   positionMiniIsland(miniIslandWindow);
-  pushMiniIslandState();
+  pushMiniIslandState(true);
   miniIslandWindow.showInactive();
 }
 
 function hideMiniIsland() {
   if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.isVisible()) {
     miniIslandWindow.hide();
+  }
+  // Fase 19: destruir la segunda ventana Chromium tras 15 s oculta (libera ~45-75 MB de RAM)
+  cancelMiniIslandDestroy();
+  if (miniIslandWindow && !miniIslandWindow.isDestroyed()) {
+    miniIslandDestroyTimer = setTimeout(() => {
+      miniIslandDestroyTimer = null;
+      if (miniIslandWindow && !miniIslandWindow.isDestroyed() && !miniIslandWindow.isVisible()) {
+        destroyMiniIsland();
+      }
+    }, 15000);
+    miniIslandDestroyTimer.unref?.();
   }
 }
 
@@ -1108,9 +1125,13 @@ function registerIpcHandlers() {
     if (prevTrackSig !== nextTrackSig) {
       refreshTrayMenu();
       discordRpc.updatePresence(nextState);
+      lastTaskbarUpdateMs = Date.now();
+      updateWindowsTaskbarIntegration();
+    } else if (Date.now() - lastTaskbarUpdateMs >= 1500) {
+      lastTaskbarUpdateMs = Date.now();
+      updateWindowsTaskbarIntegration();
     }
     updatePowerSaveBlocker(playbackState.isPlaying);
-    updateWindowsTaskbarIntegration();
     pushMiniIslandState();
   });
 

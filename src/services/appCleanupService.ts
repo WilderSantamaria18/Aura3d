@@ -9,6 +9,7 @@ import { catalogCacheService } from './catalogCacheService';
 import { lyricsPipeline } from './lyrics/lyricsPipeline';
 import { offlineAudioCache } from './offlineAudioCache';
 import { youtubeAuthService } from './youtubeAuthService';
+import { purgeAllBoundedCaches } from '../utils/boundedLruCache';
 
 export interface AppCacheStats {
   catalogEntries: number;
@@ -84,7 +85,7 @@ export async function getAppCacheStats(): Promise<AppCacheStats> {
 
 export async function clearAppCache(options: { includeOfflineAudio?: boolean } = {}): Promise<AppCleanupResult> {
   const before = await getAppCacheStats();
-  let clearedEntries = before.catalogEntries + before.lyricsEntries;
+  let clearedEntries = before.catalogEntries + before.lyricsEntries + purgeAllBoundedCaches();
   let freedOfflineBytes = 0;
   let clearedSwCaches = 0;
 

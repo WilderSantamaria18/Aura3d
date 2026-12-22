@@ -52,6 +52,7 @@ export interface UpdaterSnapshot {
 }
 
 const CHANNEL_KEY = 'aura3d_update_channel_v1';
+const GH_RATELIMIT_KEY = 'aura3d_gh_ratelimit_until_v1';
 const GITHUB_RELEASES_LIST_API = 'https://api.github.com/repos/WilderSantamaria18/Aura3d/releases?per_page=10';
 
 /** Detecta el sistema operativo real (Electron `process.platform` o navegador) para aislar instaladores. */
@@ -441,6 +442,14 @@ class AppUpdaterService {
           assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
         };
 
+        // Respetar enfriamiento local si GitHub respondió 403 (límite de peticiones) recientemente
+        if (typeof localStorage !== 'undefined') {
+          const blockedUntil = Number(localStorage.getItem(GH_RATELIMIT_KEY) || '0');
+          if (blockedUntil > Date.now()) {
+            this.emit({ status: 'up_to_date', lastCheckedAt: Date.now() });
+            return this.snapshot;
+          }
+        }
         const isBeta = this.snapshot.channel === 'beta';
         const targetOs = detectTargetPlatform();
         const res = await fetch(GITHUB_RELEASES_LIST_API, {
@@ -448,6 +457,15 @@ class AppUpdaterService {
           signal: ctrl.signal,
         });
 
+        if (res.status === 403) {
+          try {
+            localStorage.setItem(GH_RATELIMIT_KEY, String(Date.now() + 30 * 60 * 1000));
+          } catch {
+            /* ignorar */
+          }
+          this.emit({ status: 'up_to_date', lastCheckedAt: Date.now() });
+          return this.snapshot;
+        }
         if (!res.ok) {
           throw new Error(`GitHub respondió ${res.status}`);
         }

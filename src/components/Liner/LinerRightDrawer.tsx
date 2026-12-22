@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
+import { VirtualTrackList } from '../Common/VirtualTrackList';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
@@ -340,7 +341,11 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
               <span>La cola está vacía</span>
             </div>
           ) : q ? (
-            <div className="space-y-0.5">{filteredQueue.map((t) => renderSongRow(t, true))}</div>
+            <VirtualTrackList
+              items={filteredQueue}
+              itemHeight={58}
+              renderItem={(t) => renderSongRow(t, true)}
+            />
           ) : (
             (() => {
               const activeIdx = currentTrack
@@ -384,9 +389,11 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
                         Se añadirán canciones del mismo estilo automáticamente.
                       </div>
                     ) : (
-                      <div className="space-y-0.5">
-                        {upNext.map((t) => renderSongRow(t, true))}
-                      </div>
+                      <VirtualTrackList
+                        items={upNext}
+                        itemHeight={58}
+                        renderItem={(t) => renderSongRow(t, true)}
+                      />
                     )}
                   </div>
 
@@ -412,7 +419,11 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
               <span>Sin canciones favoritas</span>
             </div>
           ) : (
-            <div className="space-y-0.5">{filteredFavorites.map((t) => renderSongRow(t, false))}</div>
+            <VirtualTrackList
+              items={filteredFavorites}
+              itemHeight={58}
+              renderItem={(t) => renderSongRow(t, false)}
+            />
           ))}
 
         {tab === 'playlists' &&

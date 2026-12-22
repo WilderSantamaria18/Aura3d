@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
-import { motion } from 'framer-motion';
+import { motion, MotionConfig } from 'framer-motion';
 import { useShallow } from 'zustand/react/shallow';
+import '../styles/liquidLyrics.css';
 import { usePlayerStore } from '../stores/playerStore';
 import { useAestheticStore } from '../stores/aestheticStore';
 import { WebGLContextHandler } from '../components/3D/WebGLContextHandler';
@@ -114,7 +115,7 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
     );
 
     return (
-      <>
+      <MotionConfig reducedMotion="user">
         {/* 0. Capas de vidrio líquido y atmósferas reactivas */}
         <LiquifyGlassFilterHost />
         {!shouldPauseGpuScene && <LivingAlbumBackdrop />}
@@ -258,7 +259,7 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         </Suspense>
 
         <WebGLContextHandler />
-      </>
+      </MotionConfig>
     );
   }
 );

@@ -35,6 +35,14 @@ export default defineConfig({
         clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+        globIgnores: [
+          '**/vendor-charts-*.js',
+          '**/vendor-three-*.js',
+          '**/vendor-mediapipe-*.js',
+          '**/vendor-cjk-*.js',
+          '**/AdminDashboard-*.js',
+          '**/AdminModal-*.js',
+        ],
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.destination === 'style' || request.destination === 'worker',
@@ -128,7 +136,9 @@ export default defineConfig({
             !dep.includes('Admin') &&
             !dep.includes('vendor-cjk') &&
             !dep.includes('vendor-charts') &&
-            !dep.includes('vendor-socket')
+            !dep.includes('vendor-socket') &&
+            !dep.includes('vendor-motion') &&
+            !dep.includes('GlobalYouTubePlayer')
         );
       },
     },

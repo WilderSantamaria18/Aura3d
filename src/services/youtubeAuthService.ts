@@ -121,6 +121,9 @@ let cachedStatus: { ts: number; value: YouTubeAuthStatus } | null = null;
 let inFlightStatus: Promise<YouTubeAuthStatus> | null = null;
 let inFlightPlaylists: Promise<YouTubePlaylistSummary[]> | null = null;
 let inFlightArtists: Promise<YouTubeArtistSummary[]> | null = null;
+let cachedArtists: YouTubeArtistSummary[] | null = null;
+let cachedArtistsExpiresAt = 0;
+let artistsAuthDeniedUntil = 0;
 const statusListeners = new Set<(status: YouTubeAuthStatus) => void>();
 
 function setCachedStatusAndNotify(next: YouTubeAuthStatus): void {
@@ -163,6 +166,9 @@ export const youtubeAuthService = {
     inFlightStatus = null;
     inFlightPlaylists = null;
     inFlightArtists = null;
+    cachedArtists = null;
+    cachedArtistsExpiresAt = 0;
+    artistsAuthDeniedUntil = 0;
   },
 
   async getStatus(force = false): Promise<YouTubeAuthStatus> {
@@ -419,13 +425,24 @@ export const youtubeAuthService = {
   },
 
   async getArtists(): Promise<YouTubeArtistSummary[]> {
+    // Evitar spam 401/403 cuando YouTube OAuth no está conectado o fue rechazado recientemente
+    if (!cachedStatus?.value.connected) return [];
+    if (Date.now() < artistsAuthDeniedUntil) return [];
+    if (cachedArtists && Date.now() < cachedArtistsExpiresAt) return cachedArtists;
     if (inFlightArtists) return inFlightArtists;
     inFlightArtists = (async () => {
       try {
         const res = await authedFetch('/api/youtube/artists');
+        if (res.status === 401 || res.status === 403) {
+          artistsAuthDeniedUntil = Date.now() + 120_000;
+          return [];
+        }
         if (!res.ok) return [];
         const data = (await res.json()) as { items?: YouTubeArtistSummary[] };
-        return Array.isArray(data.items) ? data.items : [];
+        const items = Array.isArray(data.items) ? data.items : [];
+        cachedArtists = items;
+        cachedArtistsExpiresAt = Date.now() + 180_000;
+        return items;
       } catch {
         return [];
       } finally {
