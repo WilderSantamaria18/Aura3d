@@ -1785,6 +1785,9 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     try {
       const st = usePlayerStore.getState();
       const curUri = st.currentTrack?.spotifyUri || '';
+      if (st.currentTrack?.sourceType === 'spotify' && curUri) {
+        pushSpotifySessionHistory(st.currentTrack);
+      }
       const activeDevId =
         spotifyWebPlaybackService.getDeviceId() || st.spotifyActiveDeviceId || undefined;
       spotifyQueueDetached = false;

@@ -5297,6 +5297,7 @@ app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
  * Devuelve pistas reales de Spotify para continuar la reproducción si la cola está vacía o `skipping_next` está restringido.
  */
 app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const userId = req.user.userId || req.user.id;
   const excludeUri = String(req.query.excludeUri || '').trim();
   let artist = String(req.query.artist || '').trim();
@@ -5314,49 +5315,75 @@ app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
       }
     };
 
-    // 1) Obtener artista exacto desde la pista de Spotify (si tenemos spotify:track:<id>)
-    let primaryArtistId = null;
+    // 1) Si no llegó el artista, leerlo desde /tracks/<id>
     const trackIdMatch = excludeUri.match(/^spotify:track:([a-zA-Z0-9]+)$/);
-    if (trackIdMatch) {
+    if (!artist && trackIdMatch) {
       const trRes = await spotifyApiRequest(userId, `/tracks/${trackIdMatch[1]}`).catch(() => null);
-      if (trRes?.status === 200 && trRes.data?.artists?.[0]) {
-        primaryArtistId = trRes.data.artists[0].id || null;
-        if (!artist && trRes.data.artists[0].name) {
-          artist = trRes.data.artists[0].name;
-        }
+      if (trRes?.status === 200 && Array.isArray(trRes.data?.artists)) {
+        artist = trRes.data.artists.map((a) => a?.name).filter(Boolean).join(', ');
       }
     }
 
-    // 2) Consultar en paralelo Top Tracks del artista + búsqueda relacionada en Spotify (100% compatible con API 2026)
-    const primaryArtistName = artist.split(/[,&·]/)[0]?.trim() || artist;
+    // 2) Spotify Web API 2026 limita `/search` a `limit=10` máximo (limit=20 devuelve 400 Invalid limit).
+    // Hacemos 2-3 consultas paralelas con `limit=10` (artista principal offset 0 y 10 + colaborador/título)
+    // para llenar la cola real de Spotify con ~18-20 canciones afines al instante.
+    const artistParts = artist
+      .split(/[,&·]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const primaryArtistName = artistParts[0] || '';
+    const secondaryArtistName = artistParts[1] || '';
+
     const requests = [];
-    if (primaryArtistId) {
-      requests.push(
-        spotifyApiRequest(userId, `/artists/${primaryArtistId}/top-tracks`).catch(() => null)
-      );
-    }
-    if (primaryArtistName || title) {
-      const q = primaryArtistName || title;
+    if (primaryArtistName) {
       requests.push(
         spotifyApiRequest(
           userId,
-          `/search?q=${encodeURIComponent(q)}&type=track&limit=20`
+          `/search?q=${encodeURIComponent(primaryArtistName)}&type=track&limit=10&offset=0`
+        ).catch(() => null)
+      );
+      requests.push(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(primaryArtistName)}&type=track&limit=10&offset=10`
+        ).catch(() => null)
+      );
+    }
+    if (secondaryArtistName) {
+      requests.push(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(secondaryArtistName)}&type=track&limit=10&offset=0`
+        ).catch(() => null)
+      );
+    } else if (!primaryArtistName && title) {
+      requests.push(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(title)}&type=track&limit=10&offset=0`
         ).catch(() => null)
       );
     }
 
     const results = await Promise.all(requests);
     for (const r of results) {
-      if (r?.status === 200 && Array.isArray(r.data?.tracks)) {
-        for (const item of r.data.tracks) {
-          pushNormalized(item);
-          if (candidates.length >= 20) break;
-        }
-      } else if (r?.status === 200 && Array.isArray(r.data?.tracks?.items)) {
+      if (r?.status === 200 && Array.isArray(r.data?.tracks?.items)) {
         for (const item of r.data.tracks.items) {
           pushNormalized(item);
           if (candidates.length >= 20) break;
         }
+      }
+    }
+
+    // Respaldo con limit=5 si el plan/mercado restringe a 5
+    if (candidates.length === 0 && (primaryArtistName || title)) {
+      const q = primaryArtistName || title;
+      const fallbackRes = await spotifyApiRequest(
+        userId,
+        `/search?q=${encodeURIComponent(q)}&type=track&limit=5`
+      ).catch(() => null);
+      if (fallbackRes?.status === 200 && Array.isArray(fallbackRes.data?.tracks?.items)) {
+        fallbackRes.data.tracks.items.forEach(pushNormalized);
       }
     }
 

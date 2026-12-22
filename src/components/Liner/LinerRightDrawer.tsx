@@ -378,6 +378,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
                 ? queue.findIndex(
                     (t) =>
                       t.id === currentTrack.id ||
+                      (currentTrack.spotifyUri && t.spotifyUri === currentTrack.spotifyUri) ||
                       (currentTrack.youtubeId && t.youtubeId === currentTrack.youtubeId)
                   )
                 : -1;
@@ -399,7 +400,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
                       <span className="text-[11px] font-[600] uppercase tracking-wider text-white/45">
                         A continuación {upNext.length > 0 ? `· ${upNext.length}` : ''}
                       </span>
-                      {currentTrack && (
+                      {currentTrack && !isSpotifyQueueMode && (
                         <button
                           type="button"
                           disabled={loadingSimilar}
