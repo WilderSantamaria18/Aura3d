@@ -5095,11 +5095,15 @@ app.get('/api/spotify/wrapped', authMiddleware, async (req, res) => {
     rawRange === 'short_term' || rawRange === 'long_term' ? rawRange : 'medium_term';
 
   try {
-    const [profileRes, topArtistsRes, topTracksRes, recentRes] = await Promise.all([
+    const year = new Date().getFullYear();
+    const [profileRes, topArtistsRes, topTracksRes, recentRes, userPlRes, wrappedGlobalRes, wrappedLatamRes] = await Promise.all([
       spotifyApiRequest(userId, '/me').catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, `/me/top/artists?time_range=${range}&limit=10`).catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, `/me/top/tracks?time_range=${range}&limit=10`).catch(() => ({ status: 500, data: null })),
       spotifyApiRequest(userId, '/me/player/recently-played?limit=50').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/playlists?limit=50').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/search?q=${encodeURIComponent(`Top Tracks of ${year}`)}&type=playlist&limit=10`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/search?q=${encodeURIComponent(`Top Canciones ${year}`)}&type=playlist&limit=10`).catch(() => ({ status: 500, data: null })),
     ]);
 
     if (profileRes.status === 401 || recentRes.status === 401) {
@@ -5244,9 +5248,63 @@ app.get('/api/spotify/wrapped', authMiddleware, async (req, res) => {
       auraColors = ['#10b981', '#06b6d4', '#6366f1'];
     }
 
+    // 6) Playlists personales de Wrapped del usuario (Your top songs / Tus canciones más escuchadas)
+    const userPlaylistsRaw =
+      userPlRes?.status === 200 && Array.isArray(userPlRes.data?.items) ? userPlRes.data.items : [];
+    const personalWrappedRe = /tus canciones más escuchadas|tus canciones mas escuchadas|your top songs|wrapped|on repeat|tu resumen/i;
+    const personalWrappedPlaylists = [];
+    const seenPlId = new Set();
+    for (const pl of userPlaylistsRaw) {
+      if (!pl?.id || !pl?.name || seenPlId.has(pl.id)) continue;
+      if (!personalWrappedRe.test(pl.name)) continue;
+      seenPlId.add(pl.id);
+      personalWrappedPlaylists.push({
+        id: pl.id,
+        name: pl.name,
+        description: pl.description || 'Las canciones que más has escuchado',
+        coverUrl: pl.images?.[0]?.url || '',
+        total: Number(pl.tracks?.total || 0),
+        owner: pl.owner?.display_name || 'Spotify',
+        spotifyUri: pl.uri || `spotify:playlist:${pl.id}`,
+      });
+    }
+
+    // 7) Playlists editoriales oficiales de Wrapped <year> (Top Tracks of <year> Global, Top Canciones <país>, etc.)
+    const editorialRaw = [
+      ...(wrappedLatamRes?.status === 200 && Array.isArray(wrappedLatamRes.data?.playlists?.items)
+        ? wrappedLatamRes.data.playlists.items
+        : []),
+      ...(wrappedGlobalRes?.status === 200 && Array.isArray(wrappedGlobalRes.data?.playlists?.items)
+        ? wrappedGlobalRes.data.playlists.items
+        : []),
+    ].filter((pl) => pl && pl.id && pl.name);
+
+    // Priorizar playlists oficiales de Spotify (`owner.id === 'spotify'`) primero
+    editorialRaw.sort((a, b) => {
+      const aOfficial = String(a?.owner?.id || '').toLowerCase() === 'spotify' ? 0 : 1;
+      const bOfficial = String(b?.owner?.id || '').toLowerCase() === 'spotify' ? 0 : 1;
+      return aOfficial - bOfficial;
+    });
+
+    const wrappedPlaylists = [];
+    for (const pl of editorialRaw) {
+      if (seenPlId.has(pl.id)) continue;
+      seenPlId.add(pl.id);
+      wrappedPlaylists.push({
+        id: pl.id,
+        name: pl.name,
+        description: pl.description || `Wrapped ${year}`,
+        coverUrl: pl.images?.[0]?.url || '',
+        total: Number(pl.tracks?.total || 0),
+        owner: pl.owner?.display_name || 'Spotify',
+        spotifyUri: pl.uri || `spotify:playlist:${pl.id}`,
+      });
+      if (wrappedPlaylists.length >= 12) break;
+    }
+
     return res.json({
       range,
-      year: new Date().getFullYear(),
+      year,
       needsTopScope,
       user: {
         displayName: profileRes.data?.display_name || 'Tu Cuenta Spotify',
@@ -5266,6 +5324,8 @@ app.get('/api/spotify/wrapped', authMiddleware, async (req, res) => {
       topArtists,
       topTracks,
       topGenres,
+      personalWrappedPlaylists,
+      wrappedPlaylists,
     });
   } catch (err) {
     return res.status(500).json({ error: 'No se pudo generar tu Spotify Wrapped.', detail: String(err?.message || '') });
