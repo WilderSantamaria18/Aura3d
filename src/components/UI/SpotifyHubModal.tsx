@@ -249,7 +249,7 @@ const SpotifyHubContent: React.FC = () => {
   const [searchedSpAlbums, setSearchedSpAlbums] = useState<SpotifyAlbumSummary[]>([]);
   const [trackFilter, setTrackFilter] = useState('');
   const [loadingQuickMix, setLoadingQuickMix] = useState(false);
-  const { loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
+  const { loadYouTubeTrack, loadYouTubePlaylist, playTrack } = useAudioPlayerActions();
 
   const {
     isSpotifyConnected,
@@ -783,7 +783,7 @@ const SpotifyHubContent: React.FC = () => {
       uri: `youtube:artist:${ar.id}`,
       editorialTag: 'YOUTUBE',
     }));
-  }, [hubPlatform, mode, debouncedQuery, spotifyAlbums, spotifyPlaylists, ytAlbums, searchedYtAlbums, ytPlaylists, ytArtists, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
+  }, [hubPlatform, mode, debouncedQuery, spotifyAlbums, searchedSpAlbums, spotifyPlaylists, ytAlbums, searchedYtAlbums, ytPlaylists, ytArtists, searchedPlaylists, searchedArtists, searchedYtArtists, pinnedIds, liveCharts, liveMoods, favorites]);
 
   const safeIdx = cards.length > 0 ? Math.min(centerIdx, cards.length - 1) : 0;
   const centeredCard = cards[safeIdx] || null;
@@ -858,13 +858,9 @@ const SpotifyHubContent: React.FC = () => {
       contextUri: string | null,
       orderedUris: string[]
     ) => {
-      if (track.sourceType === 'youtube' && track.youtubeId) {
+      if (track.sourceType === 'youtube' || Boolean(track.youtubeId) || !track.spotifyUri) {
         setQueue(tracksList, idx);
-        void loadYouTubeTrack(track.youtubeId, {
-          title: track.title,
-          artist: track.artist,
-          thumbnail: track.coverUrl,
-        });
+        void playTrack(track);
         return;
       }
       const ok = await playUri(track.spotifyUri || track.id, contextUri, orderedUris, {
@@ -879,7 +875,7 @@ const SpotifyHubContent: React.FC = () => {
           );
       }
     },
-    [playUri, loadYouTubeTrack, setQueue]
+    [playUri, playTrack, setQueue]
   );
 
   // Cargar automáticamente las canciones del elemento centrado en el Cover Flow 3D
@@ -1228,12 +1224,17 @@ const SpotifyHubContent: React.FC = () => {
       centeredCard.kind === 'moods'
     ) {
       const first = displayedTracks[0];
-      if (first?.youtubeId) {
+      if (first) {
         setQueue(displayedTracks, 0);
-        void loadYouTubeTrack(first.youtubeId, {
-          title: first.title,
-          artist: first.artist,
-          thumbnail: first.coverUrl,
+        void playTrack(first);
+      } else if (centeredCard.id.startsWith('ytal:')) {
+        const browseId = centeredCard.id.slice(5);
+        void youtubeAuthService.getAlbumTracks(browseId, centeredCard.title).then((tracks) => {
+          if (tracks.length > 0) {
+            setYtAlbumTracks(tracks);
+            setQueue(tracks, 0);
+            void playTrack(tracks[0]);
+          }
         });
       }
       return;

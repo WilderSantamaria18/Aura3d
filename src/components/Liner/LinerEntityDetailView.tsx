@@ -93,7 +93,7 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
       }))
     );
 
-    const { loadYouTubeTrack, playTrack } = useAudioPlayerActions();
+    const { playTrack } = useAudioPlayerActions();
     const { playUri } = useSpotifyActions();
 
     const filteredTracks = useMemo(() => {
@@ -105,41 +105,38 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
     }, [entity.tracks, filter]);
 
     const playSingleTrack = async (t: Track, list: Track[]) => {
+      const startIdx = Math.max(
+        0,
+        list.findIndex((item) => item.id === t.id || (t.spotifyUri && item.spotifyUri === t.spotifyUri))
+      );
       if (t.spotifyUri && isSpotifyConnected) {
         const spUris = list
           .map((item) => item.spotifyUri)
           .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-        setQueue(list);
+        setQueue(list, startIdx);
         void playUri(t.spotifyUri, undefined, spUris, { track: t, queueTracks: list });
         onAfterPlay?.();
         return;
       }
       if (t.youtubeId) {
-        setQueue(list);
-        void loadYouTubeTrack(t.youtubeId, {
-          title: t.title,
-          artist: t.artist,
-          thumbnail: t.coverUrl,
-        });
+        setQueue(list, startIdx);
+        void playTrack(t);
         onAfterPlay?.();
         return;
       }
-      // Pista oficial de álbum (iTunes): resolver youtubeId oficial limpio en 1 s
+      // Pista oficial de álbum (iTunes): resolver youtubeId oficial limpio y mantener toda la cola con índice exacto
       setResolvingId(t.id);
       try {
         const ytId = await resolveYouTubeIdForTrack(t.artist, t.title);
         if (ytId) {
-          const resolved: Track = { ...t, id: `yt_${ytId}`, youtubeId: ytId };
+          const resolved: Track = { ...t, id: `yt_${ytId}`, youtubeId: ytId, sourceType: 'youtube', isIframePlayback: true };
           const updatedList = list.map((item) => (item.id === t.id ? resolved : item));
-          setQueue(updatedList);
-          void loadYouTubeTrack(ytId, {
-            title: t.title,
-            artist: t.artist,
-            thumbnail: t.coverUrl,
-          });
+          setQueue(updatedList, startIdx);
+          void playTrack(resolved);
           onAfterPlay?.();
         } else {
-          playTrack(t);
+          setQueue(list, startIdx);
+          void playTrack(t);
         }
       } finally {
         setResolvingId(null);

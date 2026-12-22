@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { audioEngine } from '../services/audioEngine';
+import { resolveYouTubeIdForTrack } from '../services/linerRadioService';
 import { autoMixService } from '../services/autoMixService';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { usePlayerStore } from '../stores/playerStore';
@@ -372,18 +373,36 @@ export const useAudioPlayerActions = () => {
             URL.revokeObjectURL(activeBlobUrlRef.current);
             activeBlobUrlRef.current = null;
           }
-          const resolvedYtId = ytId || track.youtubeId || '';
+          let resolvedYtId = ytId || track.youtubeId || '';
+          if (!resolvedYtId && track.title) {
+            setPlaybackStatus('searching', `Buscando ${track.title} en YouTube…`);
+            resolvedYtId = (await resolveYouTubeIdForTrack(track.artist || '', track.title)) || '';
+            assertCurrent();
+          }
+          if (!resolvedYtId) {
+            throw new Error(`No se encontró una versión reproducible en YouTube para "${track.title}".`);
+          }
           // Motor principal estable: YouTube IFrame oficial (0 ms, CDN Google, cero MEDIA_ELEMENT_ERROR
           // de códecs en Electron/Windows). Si un vídeo bloquea embed (Error 101/150),
           // GlobalYouTubePlayer lo rescata automáticamente con `/api/youtube/stream` sin cambiar la canción.
           const cleanTrack: Track = {
             ...track,
+            id: track.id?.startsWith('yt_') ? track.id : `yt_${resolvedYtId}`,
             sourceType: 'youtube',
-            youtubeId: resolvedYtId || track.youtubeId,
+            youtubeId: resolvedYtId,
             isIframePlayback: true,
             url: undefined,
             duration: track.duration || 210,
           };
+
+          // Persistir el youtubeId resuelto en la cola para que Anterior/Siguiente sean instantáneos
+          const curQ = usePlayerStore.getState().queue;
+          if (curQ.some((q) => q.id === track.id && !q.youtubeId)) {
+            const patchedQ = curQ.map((q) =>
+              q.id === track.id ? { ...q, id: cleanTrack.id, youtubeId: resolvedYtId, isIframePlayback: true } : q
+            );
+            usePlayerStore.setState({ queue: patchedQ });
+          }
 
           audioEngine.releaseSources();
           audioEngine.setIframeMode(true);
@@ -413,18 +432,23 @@ export const useAudioPlayerActions = () => {
 
         // Sincronizar cola de reproducción automáticamente (estrictamente aislada en la plataforma activa)
         const latestStore = usePlayerStore.getState();
+        const activeAfterLoad = latestStore.currentTrack || track;
+        const resolvedIdAfter = activeAfterLoad.youtubeId || ytId;
         const currentQ = latestStore.queue.filter((t) => t.sourceType !== 'spotify');
         const qIdx = currentQ.findIndex(
-          (t) => t.id === track.id || (Boolean(ytId) && (t.youtubeId === ytId || t.id === `yt_${ytId}`))
+          (t) =>
+            t.id === track.id ||
+            t.id === activeAfterLoad.id ||
+            (Boolean(resolvedIdAfter) && (t.youtubeId === resolvedIdAfter || t.id === `yt_${resolvedIdAfter}`))
         );
         if (qIdx >= 0) {
           latestStore.setPlatformSessionQueue('youtube', currentQ, qIdx);
         } else if (currentQ.length > 0) {
           const curIndex = Math.min(latestStore.queueIndex, currentQ.length - 1);
-          const updatedQ = [...currentQ.slice(0, curIndex + 1), track, ...currentQ.slice(curIndex + 1)];
+          const updatedQ = [...currentQ.slice(0, curIndex + 1), activeAfterLoad, ...currentQ.slice(curIndex + 1)];
           latestStore.setPlatformSessionQueue('youtube', updatedQ, curIndex + 1);
         } else {
-          latestStore.setPlatformSessionQueue('youtube', [track], 0);
+          latestStore.setPlatformSessionQueue('youtube', [activeAfterLoad], 0);
         }
 
         setCurrentTime(0);

@@ -450,23 +450,25 @@ export const LinerCollectionView: React.FC = React.memo(() => {
 
   if (!isCollectionOpen) return null;
 
-  const handlePlayTrack = (t: Track) => {
+  const handlePlayTrack = (t: Track, list?: Track[]) => {
+    const startIdx = list && list.length > 0
+      ? Math.max(0, list.findIndex((item) => item.id === t.id || (t.spotifyUri && item.spotifyUri === t.spotifyUri)))
+      : 0;
     if (t.spotifyUri && isSpotifyConnected) {
-      void playUri(t.spotifyUri, undefined, undefined, { track: t });
+      const spUris = list
+        ?.map((item) => item.spotifyUri)
+        .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
+      if (list && list.length > 0) setQueue(list, startIdx);
+      void playUri(t.spotifyUri, undefined, spUris, { track: t, queueTracks: list });
       return;
     }
-    if (t.youtubeId) {
-      void loadYouTubeTrack(t.youtubeId, {
-        title: t.title,
-        artist: t.artist,
-        thumbnail: t.coverUrl,
-      });
-      return;
+    if (list && list.length > 0) {
+      setQueue(list, startIdx);
     }
-    playTrack(t);
+    void playTrack(t);
   };
 
-  const renderSongRow = (t: Track, key: string) => {
+  const renderSongRow = (t: Track, key: string, sourceList?: Track[]) => {
     const isActive = currentTrack?.id === t.id;
     const isFav = favorites.some((f) => f.id === t.id);
     return (
@@ -476,7 +478,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         isActive={isActive}
         isPlaying={isPlaying}
         isFavorite={isFav}
-        onPlay={() => handlePlayTrack(t)}
+        onPlay={() => handlePlayTrack(t, sourceList)}
         onToggleFavorite={() => toggleFavorite(t)}
         onAddToQueue={() => addToQueue(t)}
         onStartMix={() => {
@@ -600,7 +602,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
                 items={favorites}
                 itemHeight={58}
                 className="rounded-[14px] bg-white/[0.04] p-[4px] space-y-0.5"
-                renderItem={(t, i) => renderSongRow(t, `fav-${t.id}-${i}`)}
+                renderItem={(t, i) => renderSongRow(t, `fav-${t.id}-${i}`, favorites)}
               />
             )}
           </div>

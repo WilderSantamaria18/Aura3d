@@ -27,6 +27,7 @@ import { searchHistoryService } from '../../services/pinnedAndSearchHistoryServi
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
 import {
   youtubeAuthService,
+  type YouTubeAlbumSummary,
   type YouTubeArtistSummary,
 } from '../../services/youtubeAuthService';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
@@ -93,10 +94,11 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
     }))
   );
 
-  const { loadYouTubeTrack } = useAudioPlayerActions();
+  const { loadYouTubeTrack, playTrack } = useAudioPlayerActions();
   const {
     searchSpotifyCatalog,
     playUri,
+    playSpotifyAlbum,
     selectSpotifyPlaylist,
     selectSpotifyAlbum,
     spotifyPlaylistTracks,
@@ -110,6 +112,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
   const [loading, setLoading] = useState(false);
   const [ytSongs, setYtSongs] = useState<LinerYtItem[]>([]);
   const [ytVideos, setYtVideos] = useState<LinerYtItem[]>([]);
+  const [ytAlbums, setYtAlbums] = useState<YouTubeAlbumSummary[]>([]);
   const [ytPlaylists, setYtPlaylists] = useState<LinerPlaylistHit[]>([]);
   const [ytArtists, setYtArtists] = useState<YouTubeArtistSummary[]>([]);
   const [spResults, setSpResults] = useState<LinerSpItem[]>([]);
@@ -180,6 +183,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
     if (q.length < 2) {
       setYtSongs([]);
       setYtVideos([]);
+      setYtAlbums([]);
       setYtPlaylists([]);
       setYtArtists([]);
       setSpResults([]);
@@ -213,7 +217,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
           }
         } else {
           const base = resolveBackendBaseUrl();
-          const [songsRes, videosRes, playlistsRes, artistsList] = await Promise.all([
+          const [songsRes, videosRes, albumsList, playlistsRes, artistsList] = await Promise.all([
             fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
               .then((r) => (r.ok ? r.json() : { results: [] }))
               .catch(() => ({ results: [] })),
@@ -222,6 +226,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
             })
               .then((r) => (r.ok ? r.json() : { results: [] }))
               .catch(() => ({ results: [] })),
+            youtubeAuthService.searchAlbums(q, ctrl.signal).catch(() => []),
             fetch(`${base}/api/youtube/playlists/search?q=${encodeURIComponent(q)}`, {
               signal: ctrl.signal,
             })
@@ -236,6 +241,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
             const rawPlaylists = (playlistsRes?.items || []) as LinerPlaylistHit[];
             setYtSongs(rawSongs.slice(0, 16));
             setYtVideos(rawVideos.slice(0, 12));
+            setYtAlbums(Array.isArray(albumsList) ? albumsList.slice(0, 12) : []);
             setYtPlaylists(rawPlaylists.slice(0, 12));
             setYtArtists(Array.isArray(artistsList) ? artistsList.slice(0, 10) : []);
           }
@@ -364,9 +370,36 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
         { id: 'all', label: 'Todo' },
         { id: 'songs', label: 'Canciones' },
         { id: 'videos', label: 'Vídeos' },
+        { id: 'albums', label: 'Álbumes' },
         { id: 'playlists', label: 'Playlists' },
         { id: 'artists', label: 'Artistas' },
       ];
+
+  const handleOpenYtAlbum = (alb: YouTubeAlbumSummary, autoplay = false) => {
+    setSpEntityMode(null);
+    if (!autoplay) {
+      setSelectedPlaylist({
+        kind: 'album',
+        title: alb.title,
+        subtitle: `${alb.artist || 'YouTube Music'} · Álbum`,
+        artistName: alb.artist,
+        coverUrl: alb.coverUrl || undefined,
+        tracks: [],
+        loading: true,
+      });
+    }
+    void youtubeAuthService.getAlbumTracks(alb.id, alb.title).then((tracks) => {
+      if (autoplay && tracks.length > 0) {
+        setQueue(tracks, 0);
+        void playTrack(tracks[0]);
+        setMiniPlayerOpen(false);
+        return;
+      }
+      setSelectedPlaylist((prev) =>
+        prev && prev.title === alb.title ? { ...prev, tracks, loading: false } : prev
+      );
+    });
+  };
 
   return (
     <section
@@ -591,7 +624,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                               }}
                               className="group p-2.5 rounded-[12px] bg-white/[0.04] hover:bg-white/[0.09] cursor-pointer transition-colors flex flex-col gap-2"
                             >
-                              <div className="w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414]">
+                              <div className="relative w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414]">
                                 {alb.coverUrl ? (
                                   <img src={alb.coverUrl} alt={alb.name} className="w-full h-full object-cover" />
                                 ) : (
@@ -599,6 +632,18 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                     <Music className="w-7 h-7 text-white/30" />
                                   </div>
                                 )}
+                                <button
+                                  type="button"
+                                  aria-label={`Reproducir ${alb.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void playSpotifyAlbum(alb.uri);
+                                    setMiniPlayerOpen(false);
+                                  }}
+                                  className="absolute right-2 bottom-2 w-9 h-9 rounded-full bg-[#1db954] text-black flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all shadow-lg cursor-pointer border-0"
+                                >
+                                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                                </button>
                               </div>
                               <div className="min-w-0">
                                 <div className="text-[13.5px] font-[600] text-white truncate">{alb.name}</div>
@@ -1053,6 +1098,56 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                     })}
                   </div>
                 )}
+
+                {/* TAB: ÁLBUMES (YouTube Music) */}
+                {activeTab === 'albums' &&
+                  (ytAlbums.length === 0 ? (
+                    <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
+                      No se encontraron álbumes para «{trimmed}».
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                      {ytAlbums.map((alb) => (
+                        <div
+                          key={`ytalb-${alb.id}`}
+                          onClick={() => handleOpenYtAlbum(alb, false)}
+                          className="group p-2.5 rounded-[12px] hover:bg-white/[0.07] cursor-pointer transition-colors flex flex-col gap-2"
+                        >
+                          <div className="relative w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414] flex items-center justify-center">
+                            {alb.coverUrl ? (
+                              <img
+                                src={alb.coverUrl}
+                                alt={alb.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Music className="w-8 h-8 text-white/25" />
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Reproducir álbum ${alb.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenYtAlbum(alb, true);
+                              }}
+                              className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all shadow-lg cursor-pointer border-0"
+                              style={{
+                                backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                                color: 'var(--liner-btn-primary-text, #10140d)',
+                              }}
+                            >
+                              <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                            </button>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-[500] text-white truncate">{alb.title}</div>
+                            <div className="text-[12px] text-white/45 truncate">{alb.artist || 'YouTube Music'}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
 
                 {/* TAB: PLAYLISTS */}
                 {activeTab === 'playlists' &&

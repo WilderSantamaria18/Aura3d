@@ -208,14 +208,15 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
     });
 
     const playArtistTrack = async (row: ArtistTopTrack, list: ArtistTopTrack[]) => {
+      const startIdx = Math.max(0, list.findIndex((item) => item.id === row.id));
       const ytId = row.youtubeId || (await resolveYouTubeIdForTrack(row.artist || artistName, row.title));
       if (!ytId) return;
       const mapped = list.map((item) =>
         item.id === row.id
-          ? { ...toTrack(item), id: `yt_${ytId}`, youtubeId: ytId }
+          ? { ...toTrack(item), id: `yt_${ytId}`, youtubeId: ytId, isIframePlayback: true }
           : toTrack(item)
       );
-      setQueue(mapped);
+      setQueue(mapped, startIdx);
       void loadYouTubeTrack(ytId, {
         title: row.title,
         artist: row.artist || artistName,
