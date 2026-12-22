@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useState } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
+import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { adGuardService } from '../services/adGuardService';
 import { catalogCacheService } from '../services/catalogCacheService';
 import { persistentContextCache } from '../services/persistentContextCache';
@@ -516,6 +517,7 @@ let isPollingInFlight = false;
 let isQueueFetchInFlight = false;
 let isPlaylistsFetchInFlight = false;
 let sharedPollTimer: ReturnType<typeof setInterval> | null = null;
+let spotifyClockTickTimer: ReturnType<typeof setInterval> | null = null;
 let visibilityListenerBound = false;
 let lastPollTimestamp = 0;
 let lastSeekAtMs = 0;
@@ -982,6 +984,17 @@ function ensureSpotifyRuntimeInstalled(): void {
       setTimeout(() => void fetchSpotifyRecentShared(false), 900);
       sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1600);
     }
+    if (!spotifyClockTickTimer) {
+      // Reloj ligero de 250 ms exclusivo para barras de progreso (usePlaybackClockStore, 0 re-renders en playerStore)
+      spotifyClockTickTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const st = usePlayerStore.getState();
+        if (st.activeMusicPlatform !== 'spotify' || !st.isPlaying || !st.currentTrack) return;
+        const dur = st.duration || st.currentTrack.duration || 0;
+        const pos = Math.min(dur > 0 ? dur : Number.MAX_SAFE_INTEGER, Math.max(0, positionClock.nowSeconds()));
+        usePlaybackClockStore.getState().syncClock(pos, dur);
+      }, 250);
+    }
     if (typeof document !== 'undefined' && !visibilityListenerBound) {
       visibilityListenerBound = true;
       document.addEventListener('visibilitychange', () => {
@@ -999,6 +1012,10 @@ function ensureSpotifyRuntimeInstalled(): void {
     if (sharedPollTimer) {
       clearInterval(sharedPollTimer);
       sharedPollTimer = null;
+    }
+    if (spotifyClockTickTimer) {
+      clearInterval(spotifyClockTickTimer);
+      spotifyClockTickTimer = null;
     }
   };
 

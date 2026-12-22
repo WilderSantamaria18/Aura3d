@@ -1897,6 +1897,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const rawProgressMs = data.progressMs !== undefined ? data.progressMs : data.currentTime * 1000;
       const energy = data.energy !== undefined ? data.energy : (state.spotifyEnergy || 0.85);
       const danceability = data.danceability !== undefined ? data.danceability : (state.spotifyDanceability || 0.75);
+      const nextDuration = data.duration || state.duration;
+      usePlaybackClockStore.getState().syncClock(data.currentTime, nextDuration);
 
       return {
         currentTrack: track,
@@ -1905,7 +1907,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           currentTrack: track,
         },
         currentTime: data.currentTime,
-        duration: data.duration || state.duration,
+        duration: nextDuration,
         isPlaying: data.isPlaying,
         isSpotifyConnected: true,
         bpm,
