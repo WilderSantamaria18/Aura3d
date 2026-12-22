@@ -1562,7 +1562,7 @@ export const CoverFlowCarousel: React.FC<CoverFlowCarouselProps> = ({
                     }
                     className="h-6 px-2.5 rounded-full ios-glass-tile border border-white/15 text-[10px] font-mono tabular-nums font-semibold text-white/85 hover:text-white transition-colors cursor-pointer"
                   >
-                    {isCroppedSquare ? '1:1 HD' : '16:9'}
+                    {isCroppedSquare ? '1:1' : '16:9'}
                   </button>
                 </div>
               )}

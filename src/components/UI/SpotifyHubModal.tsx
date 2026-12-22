@@ -1,10 +1,9 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
   Disc3,
-  Sparkles,
   Flame,
   ListMusic,
   Loader2,
@@ -226,8 +225,6 @@ interface LiveDiscoverItem {
  * Derecha: Panel de cristal con únicamente las canciones del álbum/playlist/artista centrado
  * listas para reproducir (las letras viven exclusivamente en los visualizadores).
  */
-const SpotifyWrappedModal = lazy(() => import('../Liner/SpotifyWrappedModal'));
-
 export const SpotifyHubModal: React.FC = () => {
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
   if (!isSpotifyHubOpen) return null;
@@ -252,7 +249,6 @@ const SpotifyHubContent: React.FC = () => {
   const [searchedSpAlbums, setSearchedSpAlbums] = useState<SpotifyAlbumSummary[]>([]);
   const [trackFilter, setTrackFilter] = useState('');
   const [loadingQuickMix, setLoadingQuickMix] = useState(false);
-  const [wrappedOpen, setWrappedOpen] = useState(false);
   const { loadYouTubeTrack, loadYouTubePlaylist, playTrack } = useAudioPlayerActions();
 
   const {
@@ -1402,18 +1398,6 @@ const SpotifyHubContent: React.FC = () => {
                 <>
                   <button
                     type="button"
-                    onClick={() => setWrappedOpen(true)}
-                    className="h-9 px-3 rounded-full text-[11.5px] font-bold text-white inline-flex items-center gap-1.5 cursor-pointer border border-white/20 transition-transform hover:scale-[1.03]"
-                    style={{
-                      background: 'linear-gradient(135deg, #1db954 0%, #0ea5e9 55%, #7c3aed 100%)',
-                    }}
-                    title="Abrir tu Spotify Wrapped"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Wrapped</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => void playSpotifyDJ()}
                     className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11.5px] font-semibold text-white/90 hover:text-white cursor-pointer"
                     title="Iniciar DJ Livi / Spotify AI DJ"
@@ -2141,11 +2125,6 @@ const SpotifyHubContent: React.FC = () => {
                 })()}
               </div>
             </div>
-          )}
-          {wrappedOpen && (
-            <Suspense fallback={null}>
-              <SpotifyWrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
-            </Suspense>
           )}
         </motion.div>
   );

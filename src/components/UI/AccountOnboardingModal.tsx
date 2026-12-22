@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Disc3, PlayCircle, Sparkles, UserRound, Loader2, KeyRound, Copy, Check, ExternalLink } from 'lucide-react';
+import { UserRound, Loader2, KeyRound, Copy, Check, ExternalLink } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { youtubeAuthService, type YouTubeDeviceCodeSession } from '../../services/youtubeAuthService';
@@ -256,46 +256,55 @@ export const AccountOnboardingModal: React.FC = () => {
           className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/55 backdrop-blur-2xl pointer-events-auto select-none"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            initial={{ opacity: 0, scale: 0.97, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={IOS_SPRING.sheet}
-            className="w-full max-w-[440px] ios-glass-sheet rounded-[30px] p-6 border border-white/[0.16] text-white space-y-5 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.88)]"
+            className="w-full max-w-[404px] rounded-[20px] bg-[#0e0f12] p-6 border border-white/[0.09] text-white space-y-5 shadow-[0_28px_72px_-16px_rgba(0,0,0,0.9)]"
           >
-            {/* Cabecera */}
-            <div className="text-center space-y-1.5">
-              <div className="w-12 h-12 rounded-2xl liquify-card mx-auto flex items-center justify-center border border-white/[0.14]">
-                <Sparkles className="w-5 h-5 text-white" />
+            {/* Cabecera minimalista */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/favicon.svg"
+                  alt=""
+                  className="w-7 h-7 rounded-[7px]"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+                <span className="text-[12px] font-medium text-white/55 tracking-tight">
+                  Auralis Studio
+                </span>
               </div>
-              <h2 className="font-aesthetic text-[20px] font-bold text-white tracking-[-0.02em]">
+              <h2 className="text-[22px] font-semibold text-white tracking-[-0.025em] leading-tight">
                 Bienvenido a Auralis
               </h2>
-              <p className="font-editorial-serif italic text-[14px] text-white/65 leading-relaxed">
-                Conecta tu cuenta para sincronizar tus playlists o entra como invitado con YouTube.
+              <p className="text-[13px] text-white/55 leading-relaxed">
+                Elige un servicio para sincronizar tus listas o entra directo con YouTube.
               </p>
             </div>
 
             {errorMsg && (
-              <div className="rounded-2xl bg-rose-500/15 border border-rose-400/35 px-3.5 py-2.5 text-xs text-rose-200 text-center">
+              <div className="rounded-[12px] bg-rose-500/10 border border-rose-400/25 px-3.5 py-2.5 text-[12px] text-rose-200">
                 {errorMsg}
               </div>
             )}
 
-            {/* Tarjeta de código de dispositivo YouTube (estilo Liner: google.com/device) */}
+            {/* Tarjeta de código de dispositivo YouTube (google.com/device) */}
             {ytDeviceSession && (
-              <div className="rounded-2xl bg-white/[0.05] border border-white/[0.14] p-4 space-y-3 text-center">
-                <p className="text-[11.5px] text-white/75 leading-snug">
-                  Abre <span className="font-semibold text-white">google.com/device</span> en tu navegador
-                  e ingresa este código para conectar tu cuenta de YouTube:
+              <div className="rounded-[14px] bg-white/[0.04] border border-white/[0.10] p-4 space-y-3 text-center">
+                <p className="text-[12px] text-white/70 leading-snug">
+                  Abre <span className="font-medium text-white">google.com/device</span> e ingresa este código:
                 </p>
                 <div className="flex items-center justify-center gap-2">
-                  <code className="text-[20px] font-mono font-bold tracking-[0.16em] text-white bg-black/50 border border-white/[0.14] rounded-xl px-4 py-2 select-all">
+                  <code className="text-[19px] font-mono font-semibold tracking-[0.16em] text-white bg-black/50 border border-white/[0.10] rounded-[10px] px-4 py-1.5 select-all">
                     {ytDeviceSession.userCode}
                   </code>
                   <button
                     type="button"
                     onClick={handleCopyYouTubeCode}
-                    className="h-10 px-3 rounded-xl ios-glass-tile text-[11px] font-semibold text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3 rounded-[10px] bg-white/[0.07] hover:bg-white/[0.12] text-[11.5px] font-medium text-white/85 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     title="Copiar código"
                   >
                     {copiedYtCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -306,7 +315,7 @@ export const AccountOnboardingModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handleOpenYouTubeDevicePage()}
-                    className="flex-1 h-9 rounded-full ios-pill-active text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 h-9 rounded-[10px] bg-white text-[#0b0c0e] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-white/90 transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Abrir google.com/device</span>
@@ -314,41 +323,47 @@ export const AccountOnboardingModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setYtDeviceSession(null)}
-                    className="h-9 px-3 rounded-full ios-glass-tile text-[11.5px] text-white/70 hover:text-white cursor-pointer"
+                    className="h-9 px-3 rounded-[10px] bg-white/[0.06] hover:bg-white/[0.10] text-[12px] text-white/70 hover:text-white cursor-pointer transition-colors"
                   >
                     Cancelar
                   </button>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-white/50">
+                <div className="flex items-center justify-center gap-1.5 text-[11px] text-white/45">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   <span>Esperando autorización de Google…</span>
                 </div>
               </div>
             )}
 
-            {/* Opciones de conexión */}
-            <div className="space-y-2.5">
+            {/* Opciones de conexión con iconos oficiales */}
+            <div className="space-y-2">
               <button
                 type="button"
                 disabled={busyProvider !== null}
                 onClick={() => void handleConnectYouTube()}
-                className="w-full p-3.5 rounded-[20px] ios-glass-tile ios-press border border-white/[0.12] hover:border-white/25 flex items-center gap-3.5 text-left transition-all cursor-pointer disabled:opacity-50"
+                className="w-full px-3.5 py-3 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-50"
               >
-                <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[10px] bg-[#ff0033]/12 flex items-center justify-center shrink-0">
                   {busyProvider === 'youtube' ? (
-                    <Loader2 className="w-5 h-5 text-rose-300 animate-spin" />
+                    <Loader2 className="w-4 h-4 text-[#ff3b5c] animate-spin" />
                   ) : (
-                    <PlayCircle className="w-5 h-5 text-rose-400" />
+                    <svg viewBox="0 0 24 24" className="w-[19px] h-[19px]" aria-hidden="true">
+                      <path
+                        fill="#FF0033"
+                        d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.4-1.9.5-3.8.5-5.8s-.1-3.9-.5-5.8Z"
+                      />
+                      <path fill="#FFFFFF" d="M9.75 15.5v-7L15.8 12l-6.05 3.5Z" />
+                    </svg>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold text-white leading-tight">
-                    Conectar con YouTube (Google)
+                  <div className="text-[13.5px] font-medium text-white leading-tight">
+                    YouTube Music
                   </div>
-                  <div className="text-[11.5px] text-white/55 mt-0.5">
+                  <div className="text-[11.5px] text-white/45 mt-0.5 truncate">
                     {isDesktop
-                      ? 'Acceso directo a YouTube Music (sin verificación OAuth)'
-                      : 'Tus playlists, artistas y Me gusta con Google'}
+                      ? 'Sincroniza tus listas y Me gusta'
+                      : 'Conectar con tu cuenta de Google'}
                   </div>
                 </div>
               </button>
@@ -357,55 +372,59 @@ export const AccountOnboardingModal: React.FC = () => {
                 type="button"
                 disabled={busyProvider !== null}
                 onClick={() => void handleConnectSpotify()}
-                className="w-full p-3.5 rounded-[20px] ios-glass-tile ios-press border border-white/[0.12] hover:border-white/25 flex items-center gap-3.5 text-left transition-all cursor-pointer disabled:opacity-50"
+                className="w-full px-3.5 py-3 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-50"
               >
-                <div className="w-10 h-10 rounded-2xl bg-[#1DB954]/20 border border-[#1DB954]/35 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[10px] bg-[#1DB954]/12 flex items-center justify-center shrink-0">
                   {busyProvider === 'spotify' ? (
-                    <Loader2 className="w-5 h-5 text-[#1DB954] animate-spin" />
+                    <Loader2 className="w-4 h-4 text-[#1DB954] animate-spin" />
                   ) : (
-                    <Disc3 className="w-5 h-5 text-[#1DB954]" />
+                    <svg viewBox="0 0 24 24" className="w-[19px] h-[19px]" aria-hidden="true">
+                      <path
+                        fill="#1DB954"
+                        d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.58 14.43a.62.62 0 0 1-.86.21c-2.36-1.44-5.33-1.77-8.83-.97a.62.62 0 1 1-.28-1.22c3.83-.87 7.11-.5 9.76 1.12.29.18.39.56.21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.7-1.66-6.82-2.14-10.02-1.17a.78.78 0 1 1-.45-1.5c3.65-1.11 8.19-.57 11.28 1.33.37.23.49.71.26 1.08Zm.11-2.84C14.67 8.95 9.33 8.77 6.24 9.71a.94.94 0 1 1-.55-1.8c3.55-1.08 9.45-.87 13.18 1.34a.94.94 0 0 1-.96 1.62Z"
+                      />
+                    </svg>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-semibold text-white leading-tight">
-                    Conectar con Spotify
+                  <div className="text-[13.5px] font-medium text-white leading-tight">
+                    Spotify
                   </div>
-                  <div className="text-[11.5px] text-white/55 mt-0.5">
+                  <div className="text-[11.5px] text-white/45 mt-0.5 truncate">
                     {customSpotifyClientId.trim()
-                      ? 'Usando tu Spotify Client ID propio (PKCE)'
-                      : 'Sincroniza tu biblioteca y reproduce directo en Auralis'}
+                      ? 'Usando Client ID propio (PKCE)'
+                      : 'Biblioteca, cola y reproducción directa'}
                   </div>
                 </div>
               </button>
 
-              {/* Opción avanzada estilo Square (WebApiAccount.kt): Client ID propio con PKCE (sin secret) */}
+              {/* Opción avanzada: Client ID propio (PKCE) */}
               <div className="pt-0.5">
                 <button
                   type="button"
                   onClick={() => setShowCustomSpotifyId((v) => !v)}
-                  className="w-full flex items-center justify-center gap-1.5 text-[11px] text-white/55 hover:text-white/85 py-1 transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-center gap-1.5 text-[11px] text-white/45 hover:text-white/75 py-1 transition-colors cursor-pointer bg-transparent border-0"
                 >
                   <KeyRound className="w-3 h-3" />
                   <span>
                     {showCustomSpotifyId
-                      ? 'Ocultar Client ID propio de Spotify'
-                      : '¿Spotify te bloquea? Usa tu propio Client ID (PKCE)'}
+                      ? 'Ocultar Client ID propio'
+                      : 'Usar Client ID propio de Spotify (PKCE)'}
                   </span>
                 </button>
                 {showCustomSpotifyId && (
-                  <div className="mt-2 rounded-2xl bg-white/[0.04] border border-white/[0.10] p-3 space-y-2 text-left">
-                    <p className="text-[10.5px] text-white/65 leading-snug">
-                      Sin contraseña ni Client Secret (PKCE): crea una app en Spotify Developer Dashboard,
-                      agrega esta Redirect URI y pega tu Client ID aquí:
+                  <div className="mt-2 rounded-[12px] bg-white/[0.03] border border-white/[0.08] p-3 space-y-2 text-left">
+                    <p className="text-[11px] text-white/60 leading-snug">
+                      Agrega esta Redirect URI en tu Spotify Developer Dashboard y pega tu Client ID:
                     </p>
                     <div className="flex items-center gap-1.5">
-                      <code className="flex-1 text-[10px] font-mono bg-black/40 border border-white/[0.10] rounded-lg px-2 py-1 text-white/80 truncate">
+                      <code className="flex-1 text-[10px] font-mono bg-black/40 border border-white/[0.08] rounded-[8px] px-2 py-1 text-white/75 truncate">
                         {spotifyRedirectUri}
                       </code>
                       <button
                         type="button"
                         onClick={handleCopyRedirectUri}
-                        className="h-7 px-2 rounded-lg ios-glass-tile text-[10px] text-white/85 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        className="h-7 px-2 rounded-[8px] bg-white/[0.07] hover:bg-white/[0.12] text-[10.5px] text-white/85 inline-flex items-center gap-1 cursor-pointer shrink-0"
                         title="Copiar Redirect URI"
                       >
                         {copiedRedirect ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
@@ -416,8 +435,8 @@ export const AccountOnboardingModal: React.FC = () => {
                       type="text"
                       value={customSpotifyClientId}
                       onChange={(e) => setCustomSpotifyClientId(e.target.value)}
-                      placeholder="Pega tu Spotify Client ID (32 caracteres)"
-                      className="w-full h-8 px-2.5 rounded-lg bg-black/45 border border-white/[0.14] text-[11.5px] font-mono text-white placeholder:text-white/35 outline-none focus:border-white/35"
+                      placeholder="Spotify Client ID (32 caracteres)"
+                      className="w-full h-8 px-2.5 rounded-[8px] bg-black/45 border border-white/[0.10] text-[11.5px] font-mono text-white placeholder:text-white/30 outline-none focus:border-white/30"
                     />
                   </div>
                 )}
@@ -425,19 +444,16 @@ export const AccountOnboardingModal: React.FC = () => {
             </div>
 
             {/* Invitado (Solo YouTube) */}
-            <div className="pt-1 border-t border-white/[0.08]">
+            <div className="pt-3 border-t border-white/[0.07]">
               <button
                 type="button"
                 disabled={busyProvider !== null}
                 onClick={handleContinueGuest}
-                className="w-full h-11 rounded-full ios-pill-active ios-press text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full h-10 rounded-[12px] bg-white hover:bg-white/90 text-[#0b0c0e] text-[13px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
               >
                 <UserRound className="w-4 h-4" />
-                <span>Continuar como invitado (Solo YouTube)</span>
+                <span>Continuar como invitado</span>
               </button>
-              <p className="text-center text-[11px] text-white/45 mt-2">
-                Puedes conectar Spotify o YouTube en cualquier momento desde Ajustes.
-              </p>
             </div>
           </motion.div>
         </motion.div>

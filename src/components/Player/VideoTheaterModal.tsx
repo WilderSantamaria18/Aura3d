@@ -428,7 +428,7 @@ const VideoTheaterContent: React.FC = () => {
                       : 'Mostrando 16:9 — clic para recortar bandas oscuras a 1:1 HD'
                   }
                 >
-                  {isCroppedSquare ? '1:1 HD' : '16:9'}
+                  {isCroppedSquare ? '1:1' : '16:9'}
                 </button>
               )}
               <span className="liquify-badge flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-white/90">

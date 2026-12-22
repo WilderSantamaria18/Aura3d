@@ -1373,18 +1373,66 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
               )}
 
               {tab === 'about' && (
-                <div className="rounded-[12px] bg-white/[0.04] p-5 space-y-3">
-                  <div className="text-[15px] font-[600] text-white">Auralis Studio</div>
-                  <div className="text-[12.5px] text-white/55 font-mono">
-                    Versión v{getAppVersion()} · {isDesktopApp() ? 'Electron Desktop' : 'Web / PWA'} · Estilo Liner Minimal
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src="/favicon.svg"
+                        alt=""
+                        className="w-9 h-9 rounded-[9px]"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                      <div>
+                        <div className="text-[16px] font-[600] text-white tracking-[-0.02em]">
+                          Auralis Studio
+                        </div>
+                        <div className="text-[12px] text-white/45">
+                          Reproductor de audio y visualizador en tiempo real
+                        </div>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-[7px] bg-white/[0.06] text-[12px] font-mono tabular-nums text-white/80">
+                      v{getAppVersion()}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void appUpdaterService.checkForUpdates()}
-                    className="h-[34px] px-3.5 rounded-[8px] bg-white/[0.08] hover:bg-white/[0.14] text-[12.5px] font-[500] text-white cursor-pointer"
-                  >
-                    {updater.status === 'checking' ? 'Buscando actualizaciones...' : 'Buscar actualizaciones'}
-                  </button>
+
+                  <dl className="divide-y divide-white/[0.06] text-[13px]">
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-white/50">Entorno</dt>
+                      <dd className="font-mono text-white/90">
+                        {isDesktopApp() ? 'Electron Desktop' : 'Web / PWA'}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-white/50">Motores</dt>
+                      <dd className="text-white/85">Spotify SDK · YouTube · Web Audio</dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-white/50">Actualizaciones</dt>
+                      <dd className="text-white/75">
+                        {updater.status === 'checking'
+                          ? 'Comprobando…'
+                          : updater.status === 'up_to_date'
+                            ? 'Al día'
+                            : updater.status === 'available'
+                              ? `Disponible v${updater.latestVersion || ''}`
+                              : 'Manual'}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="pt-1 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={updater.status === 'checking'}
+                      onClick={() => void appUpdaterService.checkForUpdates()}
+                      className="h-[34px] px-3.5 rounded-[8px] bg-white text-[#0b0c0e] hover:bg-white/90 text-[12.5px] font-[600] cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {updater.status === 'checking' ? 'Buscando…' : 'Buscar actualizaciones'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

@@ -14,7 +14,7 @@ const YTIMG_LOW_RE =
 const MZSTATIC_SIZE_RE =
   /^(https:\/\/is\d+-ssl\.mzstatic\.com\/image\/thumb\/.*?\/)\d+x\d+([a-z0-9_-]*\.(?:jpg|jpeg|webp|png))(\?.*)?$/i;
 
-export const DEFAULT_COVER_SIZE = 720;
+export const DEFAULT_COVER_SIZE = 1200;
 
 /**
  * Solicita el tamaño exacto para miniaturas pequeñas (filas de 44-56px, tarjetas de 180-240px)
@@ -57,11 +57,11 @@ export function upgradeCoverUrl(url?: string | null, size = DEFAULT_COVER_SIZE):
   const trimmed = url.trim();
   if (!trimmed) return '';
 
-  const safeSize = Math.max(120, Math.min(1200, Math.round(size)));
+  const safeSize = Math.max(120, Math.min(1400, Math.round(size)));
 
   const guc = trimmed.match(GOOGLE_USER_CONTENT_RE);
   if (guc) {
-    return `${guc[1]}=w${safeSize}-h${safeSize}-p-l90-rj`;
+    return `${guc[1]}=w${safeSize}-h${safeSize}-p-l95-rj`;
   }
 
   const gg = trimmed.match(GGPHT_SIZE_RE);
@@ -69,13 +69,17 @@ export function upgradeCoverUrl(url?: string | null, size = DEFAULT_COVER_SIZE):
     return `${gg[1]}=s${safeSize}`;
   }
 
-  // Para miniaturas pequeñas (<=320px), `hqdefault.jpg` existe en 100% de videos YouTube (cero 404).
-  // Para portadas grandes (>=480px), se usa `sddefault.jpg` con fallback automático a `hqdefault.jpg`.
+  const mz = trimmed.match(MZSTATIC_SIZE_RE);
+  if (mz) {
+    return `${mz[1]}${safeSize}x${safeSize}${mz[2]}${mz[3] || ''}`;
+  }
+
+  // Alta resolución real para portadas grandes: maxresdefault -> sddefault -> hqdefault (cascada automática en onError)
   const yt = trimmed.match(YTIMG_LOW_RE);
   if (yt) {
-    return safeSize <= 320
-      ? `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`
-      : `https://i.ytimg.com/vi/${yt[1]}/sddefault.jpg`;
+    if (safeSize <= 320) return `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+    if (safeSize < 600) return `https://i.ytimg.com/vi/${yt[1]}/sddefault.jpg`;
+    return `https://i.ytimg.com/vi/${yt[1]}/maxresdefault.jpg`;
   }
 
   return trimmed;
@@ -91,6 +95,9 @@ export function getFallbackCoverUrl(failedSrc?: string | null, youtubeId?: strin
     (youtubeId ? youtubeId.replace(/^yt_/, '').trim() : '');
 
   if (vidFromSrc && vidFromSrc.length === 11) {
+    if (src.includes('/maxresdefault.jpg')) {
+      return `https://i.ytimg.com/vi/${vidFromSrc}/sddefault.jpg`;
+    }
     if (!src.includes('/hqdefault.jpg')) {
       return `https://i.ytimg.com/vi/${vidFromSrc}/hqdefault.jpg`;
     }

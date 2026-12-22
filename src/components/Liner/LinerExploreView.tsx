@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -28,7 +28,6 @@ import {
   type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
 import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
-const SpotifyWrappedModal = lazy(() => import('./SpotifyWrappedModal'));
 import {
   LinerArtistPage,
   OPEN_LINER_ARTIST_EVENT,
@@ -330,8 +329,10 @@ export const LinerExploreView: React.FC = React.memo(() => {
 
   const [region, setRegion] = useState<ChartRegionId>('us');
   const [waveConfigOpen, setWaveConfigOpen] = useState(false);
-  const [wrappedOpen, setWrappedOpen] = useState(false);
-  const [spotifyHomeTab, setSpotifyHomeTab] = useState<'for_you' | 'artists' | 'podcasts'>('for_you');
+  const [spotifyHomeTab, setSpotifyHomeTab] = useState<'wrapped' | 'for_you' | 'artists' | 'podcasts'>('for_you');
+  const [wrappedTopTracks, setWrappedTopTracks] = useState<Track[]>([]);
+  const [wrappedTopArtists, setWrappedTopArtists] = useState<Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>>([]);
+  const [loadingWrappedTab, setLoadingWrappedTab] = useState(false);
   const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<{
     topArtistName: string;
     topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
@@ -754,6 +755,144 @@ export const LinerExploreView: React.FC = React.memo(() => {
     };
   }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected]);
 
+  // Cargar datos de la pestaña Wrapped (playlists de Wrapped + Top canciones + Top artistas) cuando se abre la pestaña
+  useEffect(() => {
+    if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected || spotifyHomeTab !== 'wrapped') return;
+    if (wrappedTopTracks.length > 0 || loadingWrappedTab) return;
+    let cancelled = false;
+    setLoadingWrappedTab(true);
+    void spotifyFetch('/wrapped?range=long_term')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        if (Array.isArray(json.topTracks)) setWrappedTopTracks(json.topTracks);
+        if (Array.isArray(json.topArtists)) setWrappedTopArtists(json.topArtists);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoadingWrappedTab(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected, spotifyHomeTab, wrappedTopTracks.length, loadingWrappedTab]);
+
+  // Playlists oficiales de Wrapped en la biblioteca del usuario + listas generadas de tus más escuchadas
+  const spotifyWrappedPlaylistsShelf = useMemo<ShelfItem[]>(() => {
+    const items: ShelfItem[] = [];
+    const currentYear = new Date().getFullYear();
+
+    // 1. Playlists reales de Wrapped / Top Songs / On Repeat guardadas en Spotify del usuario
+    const wrappedRe = /wrapped|top songs|tus canciones|más escuchadas|mas escuchadas|on repeat|tu resumen|repeat rewind/i;
+    for (const pl of spotifyPlaylists) {
+      if (!wrappedRe.test(pl.name || '')) continue;
+      items.push({
+        id: `sp-wrap-pl-${pl.id}`,
+        title: pl.name,
+        subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist Wrapped',
+        coverUrl: pl.coverUrl || undefined,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveSpotifyAlbumId(null);
+          setActiveSpotifyPlaylistId(pl.id);
+          setActiveEntity({
+            kind: 'playlist',
+            title: pl.name,
+            subtitle: pl.description || 'Playlist Wrapped de Spotify',
+            contextUri: `spotify:playlist:${pl.id}`,
+            coverUrl: pl.coverUrl || undefined,
+            tracks: [],
+            loading: true,
+          });
+          void selectSpotifyPlaylist(pl.id);
+        },
+      });
+    }
+
+    // 2. Playlist generada con tus Top canciones del año (si hay datos)
+    const topList = wrappedTopTracks.length > 0 ? wrappedTopTracks : spotifyHomeFeed?.madeForYou || [];
+    if (topList.length > 0) {
+      items.unshift({
+        id: `sp-wrap-top-${currentYear}`,
+        title: `Tus canciones más escuchadas ${currentYear}`,
+        subtitle: `${topList.length} canciones · Wrapped`,
+        coverUrl: topList[0]?.coverUrl || undefined,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveSpotifyPlaylistId(null);
+          setActiveSpotifyAlbumId(null);
+          setActiveEntity({
+            kind: 'playlist',
+            title: `Tus canciones más escuchadas ${currentYear}`,
+            subtitle: 'Spotify Wrapped',
+            coverUrl: topList[0]?.coverUrl || undefined,
+            tracks: topList,
+            loading: false,
+          });
+        },
+      });
+    }
+
+    // 3. Playlist del artista más escuchado (si existe)
+    if (spotifyHomeFeed?.topArtistName && spotifyHomeFeed.moreLikeTopArtist.length > 0) {
+      items.push({
+        id: 'sp-wrap-artist-mix',
+        title: `Mix de ${spotifyHomeFeed.topArtistName}`,
+        subtitle: `${spotifyHomeFeed.moreLikeTopArtist.length} canciones · Tu artista #1`,
+        coverUrl:
+          spotifyHomeFeed.topArtists[0]?.coverUrl ||
+          spotifyHomeFeed.moreLikeTopArtist[0]?.coverUrl ||
+          undefined,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveSpotifyPlaylistId(null);
+          setActiveSpotifyAlbumId(null);
+          setActiveEntity({
+            kind: 'playlist',
+            title: `Mix de ${spotifyHomeFeed.topArtistName}`,
+            subtitle: 'Basado en tu artista más escuchado',
+            coverUrl:
+              spotifyHomeFeed.topArtists[0]?.coverUrl ||
+              spotifyHomeFeed.moreLikeTopArtist[0]?.coverUrl ||
+              undefined,
+            tracks: spotifyHomeFeed.moreLikeTopArtist,
+            loading: false,
+          });
+        },
+      });
+    }
+
+    return items;
+  }, [spotifyPlaylists, wrappedTopTracks, spotifyHomeFeed, selectSpotifyPlaylist]);
+
+  const spotifyWrappedTracksShelf = useMemo<ShelfItem[]>(() => {
+    const src = wrappedTopTracks.length > 0 ? wrappedTopTracks : spotifyHomeFeed?.madeForYou || [];
+    return src.map((t, idx) => ({
+      id: `sp-wrap-tr-${t.spotifyUri || t.id}-${idx}`,
+      title: t.title,
+      subtitle: t.artist,
+      coverUrl: t.coverUrl || undefined,
+      onPlay: () => {
+        if (t.spotifyUri) {
+          const uris = src.map((x) => x.spotifyUri).filter((u): u is string => Boolean(u));
+          void playUri(t.spotifyUri, null, uris, { track: t });
+        }
+      },
+    }));
+  }, [wrappedTopTracks, spotifyHomeFeed, playUri]);
+
+  const spotifyWrappedArtistsShelf = useMemo<ShelfItem[]>(() => {
+    const src = wrappedTopArtists.length > 0 ? wrappedTopArtists : spotifyHomeFeed?.topArtists || [];
+    return src.map((a) => ({
+      id: `sp-wrap-art-${a.id}`,
+      title: a.name,
+      subtitle: a.genres?.[0] || 'Artista destacado',
+      coverUrl: a.coverUrl || undefined,
+      isArtist: true,
+      onPlay: () => setActiveArtist({ name: a.name, coverUrl: a.coverUrl || undefined }),
+    }));
+  }, [wrappedTopArtists, spotifyHomeFeed]);
+
   const openSpotifyAlbumItem = useCallback(
     (alb: { id: string; name: string; artist: string; coverUrl?: string }) => {
       setActiveArtist(null);
@@ -1091,47 +1230,24 @@ export const LinerExploreView: React.FC = React.memo(() => {
                   </button>
 
                   {isSpotifyConnected && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setWrappedOpen(true)}
-                        title="Abrir tu Spotify Wrapped estilo Square"
-                        className="h-[40px] px-4 rounded-[10px] text-[12.5px] font-[700] text-white inline-flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98] shadow-lg border border-white/20"
-                        style={{
-                          background: 'linear-gradient(135deg, #1db954 0%, #0ea5e9 52%, #7c3aed 100%)',
-                        }}
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        <span>Wrapped</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void playSpotifyDJ()}
-                        title="Iniciar DJ Livi / Spotify AI DJ"
-                        className="h-[40px] px-3.5 rounded-[10px] bg-white/[0.10] hover:bg-white/[0.16] border border-white/15 text-[12.5px] font-[600] text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
-                      >
-                        <Disc3 className="w-4 h-4 text-[#1ed760]" />
-                        <span>DJ Livi</span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => void playSpotifyDJ()}
+                      title="Iniciar DJ Livi / Spotify AI DJ"
+                      className="h-[40px] px-3.5 rounded-[10px] bg-white/[0.10] hover:bg-white/[0.16] border border-white/15 text-[12.5px] font-[600] text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <Disc3 className="w-4 h-4 text-[#1ed760]" />
+                      <span>DJ Livi</span>
+                    </button>
                   )}
                 </div>
 
                 {/* Barra superior estilo Square para Spotify: Wrapped · Para ti · Artistas · Podcasts */}
                 {isSpotifyEnv && isSpotifyConnected && (
                   <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setWrappedOpen(true)}
-                      className="h-[32px] px-3.5 rounded-full text-[12.5px] font-[700] text-white cursor-pointer border border-white/20 transition-transform hover:scale-[1.03]"
-                      style={{
-                        background: 'linear-gradient(135deg, #1db954 0%, #06b6d4 55%, #7c3aed 100%)',
-                      }}
-                    >
-                      Wrapped
-                    </button>
                     {(
                       [
+                        ['wrapped', 'Wrapped'],
                         ['for_you', 'Para ti'],
                         ['artists', 'Artistas'],
                         ['podcasts', 'Podcasts'],
@@ -1259,7 +1375,30 @@ export const LinerExploreView: React.FC = React.memo(() => {
               </div>
             ) : isSpotifyEnv ? (
               <>
-                {spotifyHomeTab === 'podcasts' ? (
+                {spotifyHomeTab === 'wrapped' ? (
+                  <>
+                    <LinerHorizontalShelf
+                      title="Playlists de tu Wrapped"
+                      items={spotifyWrappedPlaylistsShelf}
+                      marginTop="mt-[10px]"
+                    />
+                    <LinerHorizontalShelf
+                      title="Tus canciones más escuchadas"
+                      items={spotifyWrappedTracksShelf}
+                    />
+                    <LinerHorizontalShelf
+                      title="Tus artistas de Wrapped"
+                      items={spotifyWrappedArtistsShelf}
+                    />
+                    {!loadingWrappedTab &&
+                      spotifyWrappedPlaylistsShelf.length === 0 &&
+                      spotifyWrappedTracksShelf.length === 0 && (
+                        <div className="mx-[24px] mt-4 rounded-[14px] bg-white/[0.04] p-8 text-center text-[13.5px] text-white/50">
+                          Aún no hay suficientes reproducciones en tu cuenta para armar las playlists de Wrapped.
+                        </div>
+                      )}
+                  </>
+                ) : spotifyHomeTab === 'podcasts' ? (
                   <>
                     <LinerHorizontalShelf
                       title="Tus Podcasts y Programas"
@@ -1368,11 +1507,6 @@ export const LinerExploreView: React.FC = React.memo(() => {
           </>
         )}
       </div>
-      {wrappedOpen && (
-        <Suspense fallback={null}>
-          <SpotifyWrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
-        </Suspense>
-      )}
     </section>
   );
 });
