@@ -165,6 +165,7 @@ export const LinerBottomBar: React.FC = React.memo(() => {
     isShuffled,
     repeatMode,
     isSpotifyConnected,
+    activeMusicPlatform,
     isSidebarOpen,
     toggleShuffle,
     setRepeatMode,
@@ -179,6 +180,7 @@ export const LinerBottomBar: React.FC = React.memo(() => {
       isShuffled: s.isShuffled,
       repeatMode: s.repeatMode,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       isSidebarOpen: s.isSidebarOpen,
       toggleShuffle: s.toggleShuffle,
       setRepeatMode: s.setRepeatMode,
@@ -213,7 +215,7 @@ export const LinerBottomBar: React.FC = React.memo(() => {
     setSpotifyRepeat,
   } = useSpotifyActions();
 
-  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack, activeMusicPlatform });
 
   const handlePlayPause = () => {
     if (spotifyActive) void spotifyTogglePlayPause();

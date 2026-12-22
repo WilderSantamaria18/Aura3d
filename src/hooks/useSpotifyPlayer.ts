@@ -1880,7 +1880,16 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           void fetchSpotifyQueueShared(true, true);
         }, 1100);
       } else {
-        // Si Spotify restringió `skipping_prev` (primera canción), reiniciar en 0:00 sin error
+        // Si Spotify restringió `skipping_prev` (ej. pista suelta sin lista), buscar la pista anterior en recientes
+        const curUri = st.currentTrack?.spotifyUri || '';
+        const prevRecent = catalogSnapshot.recentTracks.find(
+          (r) => r.spotifyUri && r.spotifyUri !== curUri
+        );
+        if (prevRecent?.spotifyUri) {
+          await playUri(prevRecent.spotifyUri, null, undefined, { track: prevRecent });
+          return;
+        }
+        // Si no hay anterior, reiniciar en 0:00 sin error
         const sdkSought = await spotifyWebPlaybackService.seek(0);
         if (!sdkSought) {
           await spotifyFetch(
@@ -1898,7 +1907,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     } catch (err) {
       reportTransportError('Previous', err);
     }
-  }, [pollCurrentTrack, reportTransportError]);
+  }, [pollCurrentTrack, reportTransportError, playUri]);
 
   const seek = useCallback(
     async (positionMs: number) => {

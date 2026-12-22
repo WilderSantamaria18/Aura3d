@@ -35,6 +35,11 @@ export interface SpotifySdkState {
   loading?: boolean;
   position: number;
   duration: number;
+  disallows?: {
+    skipping_next?: boolean;
+    skipping_prev?: boolean;
+    seeking?: boolean;
+  };
   track_window?: {
     current_track?: SpotifySdkTrack | null;
     previous_tracks?: SpotifySdkTrack[];
@@ -651,6 +656,12 @@ export const spotifyWebPlaybackService = {
       if (typeof playerInstance.getCurrentState === 'function') {
         const currentState = await playerInstance.getCurrentState();
         if (!currentState) return false;
+        const nextTracks = currentState.track_window?.next_tracks;
+        // Si Spotify SDK no tiene pistas siguientes o bloqueó skipping_next, devolver false
+        // para que useSpotifyPlayer use la cola/candidatos reales sin quedarse mudo.
+        if (!Array.isArray(nextTracks) || nextTracks.length === 0 || currentState.disallows?.skipping_next) {
+          return false;
+        }
       }
       await playerInstance.nextTrack();
       return true;
@@ -667,6 +678,10 @@ export const spotifyWebPlaybackService = {
       if (typeof playerInstance.getCurrentState === 'function') {
         const currentState = await playerInstance.getCurrentState();
         if (!currentState) return false;
+        const prevTracks = currentState.track_window?.previous_tracks;
+        if (!Array.isArray(prevTracks) || prevTracks.length === 0 || currentState.disallows?.skipping_prev) {
+          return false;
+        }
       }
       await playerInstance.previousTrack();
       return true;
