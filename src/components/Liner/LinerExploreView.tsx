@@ -1207,7 +1207,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
                     </button>
                   )}
 
-                  {/* Indicador claro del entorno activo (Spotify vs YouTube Music) con cambio rápido */}
+                  {/* Selector de entorno minimalista con iconos oficiales (Spotify / YouTube) */}
                   <button
                     type="button"
                     onClick={() => triggerPlatformSwitch(isSpotifyEnv ? 'youtube' : 'spotify')}
@@ -1216,27 +1216,41 @@ export const LinerExploreView: React.FC = React.memo(() => {
                         ? 'Catálogo activo: Spotify · Pulsa para cambiar a YouTube Music'
                         : 'Catálogo activo: YouTube Music · Pulsa para cambiar a Spotify'
                     }
-                    className={`h-[40px] px-3.5 rounded-[10px] border text-[12.5px] font-[600] inline-flex items-center gap-2 transition-all cursor-pointer ${
-                      isSpotifyEnv
-                        ? 'bg-[#1db954]/15 border-[#1db954]/40 text-[#4ade80] hover:bg-[#1db954]/25'
-                        : 'bg-[#ff0033]/14 border-[#ff0033]/35 text-[#ff6b81] hover:bg-[#ff0033]/22'
-                    }`}
+                    className="h-[38px] px-3.5 rounded-[10px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[12.5px] font-[500] text-white/90 inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: isSpotifyEnv ? '#1db954' : '#ff3b5c' }}
-                    />
-                    <span>{isSpotifyEnv ? 'Catálogo Spotify' : 'Catálogo YouTube'}</span>
+                    {isSpotifyEnv ? (
+                      <svg viewBox="0 0 24 24" className="w-[15px] h-[15px] shrink-0" aria-hidden="true">
+                        <path
+                          fill="#1DB954"
+                          d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.58 14.43a.62.62 0 0 1-.86.21c-2.36-1.44-5.33-1.77-8.83-.97a.62.62 0 1 1-.28-1.22c3.83-.87 7.11-.5 9.76 1.12.29.18.39.56.21.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.7-1.66-6.82-2.14-10.02-1.17a.78.78 0 1 1-.45-1.5c3.65-1.11 8.19-.57 11.28 1.33.37.23.49.71.26 1.08Zm.11-2.84C14.67 8.95 9.33 8.77 6.24 9.71a.94.94 0 1 1-.55-1.8c3.55-1.08 9.45-.87 13.18 1.34a.94.94 0 0 1-.96 1.62Z"
+                        />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" className="w-[15px] h-[15px] shrink-0" aria-hidden="true">
+                        <path
+                          fill="#FF0033"
+                          d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.4-1.9.5-3.8.5-5.8s-.1-3.9-.5-5.8Z"
+                        />
+                        <path fill="#FFFFFF" d="M9.75 15.5v-7L15.8 12l-6.05 3.5Z" />
+                      </svg>
+                    )}
+                    <span>{isSpotifyEnv ? 'Spotify' : 'YouTube'}</span>
                   </button>
 
-                  {isSpotifyConnected && (
+                  {isSpotifyConnected && isSpotifyEnv && (
                     <button
                       type="button"
                       onClick={() => void playSpotifyDJ()}
-                      title="Iniciar DJ Livi / Spotify AI DJ"
-                      className="h-[40px] px-3.5 rounded-[10px] bg-white/[0.10] hover:bg-white/[0.16] border border-white/15 text-[12.5px] font-[600] text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      title="Iniciar DJ Livi en Spotify"
+                      className="h-[38px] px-3.5 rounded-[10px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[12.5px] font-[500] text-white/90 inline-flex items-center gap-2 cursor-pointer transition-colors"
                     >
-                      <Disc3 className="w-4 h-4 text-[#1ed760]" />
+                      <svg viewBox="0 0 24 24" className="w-[14px] h-[14px] shrink-0 text-white/80" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M4 10v4" />
+                        <path d="M8 7v10" />
+                        <path d="M12 4v16" />
+                        <path d="M16 7v10" />
+                        <path d="M20 10v4" />
+                      </svg>
                       <span>DJ Livi</span>
                     </button>
                   )}

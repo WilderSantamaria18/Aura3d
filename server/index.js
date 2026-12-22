@@ -1710,17 +1710,23 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
   if (!name || name.length < 2) {
     return res.status(400).json({ error: 'Nombre de artista requerido' });
   }
-  const cacheKey = `v4_${name.toLowerCase()}`;
+  const cacheKey = `v5_${name.toLowerCase()}`;
   const cached = artistProfileCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 20 * 60 * 1000) {
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
     return res.json(cached.payload);
   }
 
+  const withSoftTimeout = (promise, ms, fallback) =>
+    Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
+
   try {
-    // 1) Buscar artistId oficial en iTunes para obtener TODOS sus álbumes de estudio (no solo 1 por mezcla de sencillos)
+    // 1) Buscar artistId oficial en iTunes con timeouts estrictos (máx ~2.2 s total)
     const artistLookupPromise = fetchJsonWithTimeout(
       `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=musicArtist&limit=5`,
-      4000
+      1800
     )
       .then(async (d) => {
         const list = Array.isArray(d?.results) ? d.results : [];
@@ -1732,32 +1738,43 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
         if (!exact?.artistId) return null;
         return fetchJsonWithTimeout(
           `https://itunes.apple.com/lookup?id=${encodeURIComponent(String(exact.artistId))}&entity=album&limit=60`,
-          4500
+          2000
         );
       })
       .catch(() => null);
 
     const [itunesArtistAlbumsLookup, itunesAlbumsFallback, itunesSongsData, ytTopRaw, wikiBio, artistPlaylists] = await Promise.all([
-      artistLookupPromise,
-      fetchJsonWithTimeout(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=40`,
-        4500
-      ).catch(() => null),
-      fetchJsonWithTimeout(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&limit=25`,
-        4500
-      ).catch(() => null),
-      searchYouTubeDirect(`${name} official audio`).catch(() => []),
-      fetch(`https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, {
-        headers: { 'User-Agent': 'Aura3D/1.0' },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => ({
-          bio: typeof d?.extract === 'string' ? d.extract.slice(0, 680) : '',
-          avatar: d?.thumbnail?.source || '',
-        }))
-        .catch(() => ({ bio: '', avatar: '' })),
-      fetchArtistPlaylistsFromYtMusic(name).catch(() => []),
+      withSoftTimeout(artistLookupPromise, 2400, null),
+      withSoftTimeout(
+        fetchJsonWithTimeout(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=40`,
+          2000
+        ),
+        2100,
+        null
+      ),
+      withSoftTimeout(
+        fetchJsonWithTimeout(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&limit=25`,
+          2000
+        ),
+        2100,
+        null
+      ),
+      withSoftTimeout(searchYouTubeDirect(`${name} official audio`), 2200, []),
+      withSoftTimeout(
+        fetch(`https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, {
+          headers: { 'User-Agent': 'Aura3D/1.0' },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => ({
+            bio: typeof d?.extract === 'string' ? d.extract.slice(0, 680) : '',
+            avatar: d?.thumbnail?.source || '',
+          })),
+        1800,
+        { bio: '', avatar: '' }
+      ),
+      withSoftTimeout(fetchArtistPlaylistsFromYtMusic(name), 2200, []),
     ]);
 
     const targetLower = name.toLowerCase();

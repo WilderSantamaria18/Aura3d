@@ -1399,10 +1399,16 @@ const SpotifyHubContent: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void playSpotifyDJ()}
-                    className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11.5px] font-semibold text-white/90 hover:text-white cursor-pointer"
-                    title="Iniciar DJ Livi / Spotify AI DJ"
+                    className="h-9 px-3 rounded-full ios-glass-chrome ios-press flex items-center gap-1.5 text-[11.5px] font-medium text-white/90 hover:text-white cursor-pointer"
+                    title="Iniciar DJ Livi en Spotify"
                   >
-                    <Disc3 className="w-3.5 h-3.5 text-[#1ed760]" />
+                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-white/80" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M4 10v4" />
+                      <path d="M8 7v10" />
+                      <path d="M12 4v16" />
+                      <path d="M16 7v10" />
+                      <path d="M20 10v4" />
+                    </svg>
                     <span className="hidden sm:inline">DJ Livi</span>
                   </button>
                   <button

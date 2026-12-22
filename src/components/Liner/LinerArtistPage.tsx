@@ -109,6 +109,9 @@ interface LinerArtistPageProps {
  * tabla `Canciones más populares` (5 + `Mostrar todo`) con columna de álbum y badge `E`,
  * carrusel `Álbumes` (ordenados por año con `E · Año`), `Sencillos y EPs` y `Artistas similares`.
  */
+const artistPageMemoryCache = new Map<string, { data: ArtistApiResponse; ts: number }>();
+const ARTIST_CLIENT_CACHE_TTL_MS = 15 * 60 * 1000;
+
 export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
   ({ artistName, initialCover, onBack, onNavigateArtist, onAfterPlay }) => {
     const [loading, setLoading] = useState(true);
@@ -143,35 +146,59 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
       setSelectedAlbum(null);
       setShowAllTracks(false);
       setBioExpanded(false);
-      setLoading(true);
       setAvatar(initialCover || '');
       const ctrl = new AbortController();
       const base = resolveBackendBaseUrl();
+      const cacheKey = artistName.trim().toLowerCase();
 
-      void Promise.all([
-        fetch(`${base}/api/music/artist?name=${encodeURIComponent(artistName)}`, {
+      const applyArtistData = (data: ArtistApiResponse | null) => {
+        if (data) {
+          setBio(data.bio || '');
+          setAvatar(data.avatar || initialCover || '');
+          setTopTracks(Array.isArray(data.topTracks) ? data.topTracks : []);
+          setAlbums(Array.isArray(data.albums) ? data.albums : []);
+          setSingles(Array.isArray(data.singles) ? data.singles : []);
+          setArtistPlaylists(Array.isArray(data.playlists) ? data.playlists : []);
+        } else {
+          setTopTracks([]);
+          setAlbums([]);
+          setSingles([]);
+          setArtistPlaylists([]);
+        }
+      };
+
+      const cached = artistPageMemoryCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < ARTIST_CLIENT_CACHE_TTL_MS) {
+        applyArtistData(cached.data);
+        setLoading(false);
+      } else {
+        setLoading(true);
+        // Cargar perfil principal SIN bloquear esperando "Artistas similares"
+        void fetch(`${base}/api/music/artist?name=${encodeURIComponent(artistName)}`, {
           signal: ctrl.signal,
         })
           .then((r) => (r.ok ? (r.json() as Promise<ArtistApiResponse>) : null))
-          .catch(() => null),
-        fetchSimilarTracksForSeed({ title: artistName, artist: artistName }, ctrl.signal),
-      ])
-        .then(([data, simTracks]) => {
-          if (ctrl.signal.aborted) return;
-          if (data) {
-            setBio(data.bio || '');
-            setAvatar(data.avatar || initialCover || '');
-            setTopTracks(Array.isArray(data.topTracks) ? data.topTracks : []);
-            setAlbums(Array.isArray(data.albums) ? data.albums : []);
-            setSingles(Array.isArray(data.singles) ? data.singles : []);
-            setArtistPlaylists(Array.isArray(data.playlists) ? data.playlists : []);
-          } else {
-            setTopTracks([]);
-            setAlbums([]);
-            setSingles([]);
-            setArtistPlaylists([]);
-          }
+          .catch(() => null)
+          .then((data) => {
+            if (ctrl.signal.aborted) return;
+            if (data) {
+              artistPageMemoryCache.set(cacheKey, { data, ts: Date.now() });
+              if (artistPageMemoryCache.size > 30) {
+                const oldestKey = artistPageMemoryCache.keys().next().value;
+                if (oldestKey) artistPageMemoryCache.delete(oldestKey);
+              }
+            }
+            applyArtistData(data);
+          })
+          .finally(() => {
+            if (!ctrl.signal.aborted) setLoading(false);
+          });
+      }
 
+      // Cargar "Artistas similares" de forma independiente en segundo plano (0 ms de delay al perfil)
+      void fetchSimilarTracksForSeed({ title: artistName, artist: artistName }, ctrl.signal)
+        .then((simTracks) => {
+          if (ctrl.signal.aborted) return;
           const lowerSelf = artistName.toLowerCase();
           const seen = new Set<string>([lowerSelf]);
           const rel: Array<{ name: string; coverUrl?: string }> = [];
@@ -188,9 +215,7 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
           }
           setRelatedArtists(rel);
         })
-        .finally(() => {
-          if (!ctrl.signal.aborted) setLoading(false);
-        });
+        .catch(() => undefined);
 
       return () => ctrl.abort();
     }, [artistName, initialCover]);
