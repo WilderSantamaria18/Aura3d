@@ -2430,6 +2430,24 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     emitCatalogUpdate({ mixMonographEnabled: enabled });
   }, []);
 
+  const addToSpotifyQueue = useCallback(async (trackUri: string): Promise<boolean> => {
+    if (!trackUri || !trackUri.startsWith('spotify:track:')) return false;
+    try {
+      const res = await spotifyFetch('/queue/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri: trackUri }),
+      });
+      if (res.ok) {
+        setTimeout(() => void fetchSpotifyQueueShared(true, true), 350);
+        return true;
+      }
+    } catch {
+      /* ignorar */
+    }
+    return false;
+  }, []);
+
   return {
     isSpotifyConnected,
     isSpotifyPremium: catalog.isPremium,
@@ -2466,6 +2484,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     playSpotifyDJ,
     setSpotifyShuffle,
     setSpotifyRepeat,
+    addToSpotifyQueue,
     checkSpotifySaved,
     toggleSpotifySaved,
     searchSpotifyTracks,

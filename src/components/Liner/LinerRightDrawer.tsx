@@ -59,6 +59,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
     isShuffled,
     repeatMode,
     isSpotifyConnected,
+    activeMusicPlatform,
     toggleShuffle,
     setRepeatMode,
     clearQueue,
@@ -78,6 +79,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
       isShuffled: s.isShuffled,
       repeatMode: s.repeatMode,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       toggleShuffle: s.toggleShuffle,
       setRepeatMode: s.setRepeatMode,
       clearQueue: s.clearQueue,
@@ -91,7 +93,14 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
   );
 
   const { playTrack, loadYouTubeTrack } = useAudioPlayerActions();
-  const { playUri } = useSpotifyActions();
+  const {
+    playUri,
+    setSpotifyShuffle,
+    setSpotifyRepeat,
+    addToSpotifyQueue,
+    spotifyContextUri,
+  } = useSpotifyActions();
+  const isSpotifyQueueMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
   const q = filter.trim().toLowerCase();
 
@@ -153,7 +162,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
       const spUris = queue
         .map((item) => item.spotifyUri)
         .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-      void playUri(track.spotifyUri, undefined, spUris, { track, queueTracks: queue });
+      void playUri(track.spotifyUri, spotifyContextUri ?? undefined, spUris, { track });
       return;
     }
     if (track.youtubeId) {
@@ -168,21 +177,32 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
   };
 
   const renderSongRow = (track: Track, allowRemove: boolean) => {
-    const isActive = currentTrack?.id === track.id;
+    const isActive = Boolean(
+      currentTrack &&
+        (currentTrack.id === track.id ||
+          (track.spotifyUri && currentTrack.spotifyUri === track.spotifyUri) ||
+          (track.youtubeId && currentTrack.youtubeId === track.youtubeId))
+    );
     const isFav = favorites.some((f) => f.id === track.id);
     return (
       <LinerSongRow
-        key={track.id}
+        key={track.spotifyUri || track.id}
         track={track}
         compact
         isActive={isActive}
         isPlaying={isPlaying}
         isFavorite={isFav}
-        allowRemove={allowRemove}
+        allowRemove={allowRemove && !isSpotifyQueueMode}
         onPlay={() => handleSelectTrack(track)}
         onToggleFavorite={() => toggleFavorite(track)}
-        onStartMix={() => void handleStartTrackMix(track)}
-        onAddToQueue={() => addToQueue(track)}
+        onStartMix={isSpotifyQueueMode ? undefined : () => void handleStartTrackMix(track)}
+        onAddToQueue={() => {
+          if (isSpotifyQueueMode && track.spotifyUri) {
+            void addToSpotifyQueue(track.spotifyUri);
+          } else {
+            addToQueue(track);
+          }
+        }}
         onRemove={
           allowRemove
             ? () => {
@@ -216,7 +236,7 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
         </div>
 
         <div className="flex h-[36px] shrink-0 items-center gap-[2px]">
-          {currentTrack && (
+          {currentTrack && !isSpotifyQueueMode && (
             <button
               type="button"
               disabled={loadingSimilar}
@@ -234,7 +254,11 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
           )}
           <button
             type="button"
-            onClick={() => toggleShuffle()}
+            onClick={() => {
+              const nextShuffled = !isShuffled;
+              toggleShuffle();
+              if (isSpotifyQueueMode) void setSpotifyShuffle(nextShuffled);
+            }}
             aria-label="Aleatorio"
             aria-pressed={isShuffled}
             className={`inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 cursor-pointer transition-colors ${
@@ -247,9 +271,11 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
           </button>
           <button
             type="button"
-            onClick={() =>
-              setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')
-            }
+            onClick={() => {
+              const nextRep = repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+              setRepeatMode(nextRep);
+              if (isSpotifyQueueMode) void setSpotifyRepeat(nextRep);
+            }}
             aria-label="Repetir"
             aria-pressed={repeatMode !== 'off'}
             className={`inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 cursor-pointer transition-colors ${

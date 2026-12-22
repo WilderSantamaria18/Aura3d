@@ -4398,14 +4398,8 @@ app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
     }
   }
 
-  // 4. Último respaldo solo si tampoco hubo contexto activo
-  if (tracks.length < 2) {
-    const recentRes = await spotifyApiRequest(userId, '/me/player/recently-played?limit=16');
-    if (recentRes.status === 200 && Array.isArray(recentRes.data?.items)) {
-      if (tracks.length <= 1) source = 'recent';
-      recentRes.data.items.forEach((entry) => pushItem(entry?.track));
-    }
-  }
+  // 4. Nunca fabricar una cola falsa desde recently-played: devolver exactamente la cola real de Spotify
+  // para que "Cola" en Auralis Studio coincida 1:1 con "Fila de reproducción" en Spotify Web.
 
   const payload = {
     tracks,
