@@ -77,24 +77,24 @@ export class PositionClock {
     const predicted = this.now(nowMs);
     const drift = safePos - predicted;
 
-    // Salto real (seek, skip o desfase grande): anclar directo
-    if (Math.abs(drift) >= 480) {
+    // Salto real (seek, skip o desfase notable >= 250 ms): anclar directo sin arrastre lento
+    if (Math.abs(drift) >= 250) {
       this.sync(safePos, true, rate, nowMs, maxEx);
       return;
     }
 
     // Jitter pequeño de red/SDK (< 95 ms): mantener reloj monotónico sin retroceder la palabra activa
     if (Math.abs(drift) < 95) {
-      const nudged = drift > 0 ? predicted + drift * 0.2 : predicted;
+      const nudged = drift > 0 ? predicted + drift * 0.45 : predicted;
       this.sync(nudged, true, rate, nowMs, maxEx);
       return;
     }
 
-    // Deriva moderada (95..480 ms): corrección suave (si es negativa leve < 180 ms no retroceder bruscamente)
+    // Deriva moderada (95..250 ms): convergencia ágil (75 %) para eliminar sensación de lag en letras
     const blended =
-      drift < 0 && Math.abs(drift) < 180
+      drift < 0 && Math.abs(drift) < 140
         ? predicted
-        : predicted + drift * 0.35;
+        : predicted + drift * 0.75;
     this.sync(blended, true, rate, nowMs, maxEx);
   }
 

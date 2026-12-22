@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Disc3, PlayCircle, Sparkles, UserRound, Loader2 } from 'lucide-react';
+import { Disc3, PlayCircle, Sparkles, UserRound, Loader2, KeyRound, Copy, Check, ExternalLink } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
-import { youtubeAuthService } from '../../services/youtubeAuthService';
+import { youtubeAuthService, type YouTubeDeviceCodeSession } from '../../services/youtubeAuthService';
+import { getDesktopApi, isDesktopApp, resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { IOS_SPRING } from '../../motion/iosSprings';
 
 const ONBOARDING_STORAGE_KEY = 'aura3d_account_onboarding_v1';
+const SPOTIFY_CUSTOM_CLIENT_ID_KEY = 'aura3d_spotify_custom_client_id';
 export const OPEN_ACCOUNT_CONNECT_EVENT = 'aura:open-account-connect';
 
 export function hasCompletedAccountOnboarding(): boolean {
@@ -46,6 +48,24 @@ export const AccountOnboardingModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [busyProvider, setBusyProvider] = useState<'youtube' | 'spotify' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showCustomSpotifyId, setShowCustomSpotifyId] = useState(false);
+  const [customSpotifyClientId, setCustomSpotifyClientId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return localStorage.getItem(SPOTIFY_CUSTOM_CLIENT_ID_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
+  const [ytDeviceSession, setYtDeviceSession] = useState<YouTubeDeviceCodeSession | null>(null);
+  const [copiedYtCode, setCopiedYtCode] = useState(false);
+  const isDesktop = isDesktopApp();
+  const spotifyRedirectUri = (() => {
+    if (isDesktop) return 'http://127.0.0.1:4000/api/spotify/callback';
+    const base = resolveBackendBaseUrl().replace(/\/$/, '').replace(/^http:\/\/localhost(?=:|$)/i, 'http://127.0.0.1');
+    return `${base}/api/spotify/callback`;
+  })();
 
   // Mostrar automáticamente una vez al entrar al estudio si no ha elegido cuenta ni invitado
   useEffect(() => {
@@ -96,14 +116,59 @@ export const AccountOnboardingModal: React.FC = () => {
     };
   }, []);
 
+  // Polling automático del código de dispositivo de YouTube (estilo Liner tvDeviceFlow.ts)
+  useEffect(() => {
+    if (!ytDeviceSession || !isOpen) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    let delayMs = Math.max(3000, ytDeviceSession.intervalMs || 5000);
+
+    const tick = async () => {
+      if (cancelled) return;
+      const poll = await youtubeAuthService.pollDeviceSignIn(ytDeviceSession.sessionId);
+      if (cancelled) return;
+      if (poll.status === 'granted') {
+        markAccountOnboardingDone();
+        switchMusicPlatform('youtube');
+        setYtDeviceSession(null);
+        setBusyProvider(null);
+        setIsOpen(false);
+        return;
+      }
+      if (poll.status === 'expired' || poll.status === 'failed') {
+        setYtDeviceSession(null);
+        setBusyProvider(null);
+        setErrorMsg(poll.error || 'El código expiró. Intenta nuevamente.');
+        return;
+      }
+      if (poll.intervalMs) delayMs = Math.max(3000, poll.intervalMs);
+      timer = window.setTimeout(() => void tick(), delayMs);
+    };
+
+    timer = window.setTimeout(() => void tick(), delayMs);
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [ytDeviceSession, isOpen, switchMusicPlatform]);
+
   const handleConnectYouTube = async () => {
     if (busyProvider) return;
     setBusyProvider('youtube');
     setErrorMsg(null);
     try {
+      // Flujo principal estilo Liner (tryliner/desktop): YouTube TV Device Code (google.com/device)
+      // Funciona en Windows, Linux y Web sin requerir verificación OAuth de dominio.
+      const deviceRes = await youtubeAuthService.startDeviceSignIn();
+      if (deviceRes.ok) {
+        setYtDeviceSession(deviceRes.session);
+        setBusyProvider(null);
+        return;
+      }
+      // Respaldo automático: ventana nativa Square (Desktop) u OAuth clásico (Web)
       const res = await youtubeAuthService.connect();
       if (!res.ok) {
-        setErrorMsg(res.error || 'No se pudo iniciar sesión con Google / YouTube.');
+        setErrorMsg(res.error || deviceRes.error || 'No se pudo iniciar sesión con Google / YouTube.');
         setBusyProvider(null);
         return;
       }
@@ -117,18 +182,56 @@ export const AccountOnboardingModal: React.FC = () => {
     }
   };
 
+  const handleOpenYouTubeDevicePage = async () => {
+    if (!ytDeviceSession) return;
+    const desktop = getDesktopApi();
+    if (desktop?.auth?.openExternal) {
+      await desktop.auth.openExternal(ytDeviceSession.activationUrl);
+    } else {
+      window.open(ytDeviceSession.activationUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleCopyYouTubeCode = () => {
+    if (!ytDeviceSession) return;
+    try {
+      void navigator.clipboard?.writeText(ytDeviceSession.userCode);
+      setCopiedYtCode(true);
+      window.setTimeout(() => setCopiedYtCode(false), 1800);
+    } catch {
+      /* ignorar */
+    }
+  };
+
   const handleConnectSpotify = async () => {
     if (busyProvider) return;
     setBusyProvider('spotify');
     setErrorMsg(null);
     try {
+      const cleanedId = customSpotifyClientId.trim();
+      try {
+        if (cleanedId) localStorage.setItem(SPOTIFY_CUSTOM_CLIENT_ID_KEY, cleanedId);
+        else localStorage.removeItem(SPOTIFY_CUSTOM_CLIENT_ID_KEY);
+      } catch {
+        /* ignorar */
+      }
       markAccountOnboardingDone();
-      await connectSpotify();
+      await connectSpotify(cleanedId || undefined);
       setBusyProvider(null);
       setIsOpen(false);
     } catch {
       setErrorMsg('No se pudo conectar con Spotify.');
       setBusyProvider(null);
+    }
+  };
+
+  const handleCopyRedirectUri = () => {
+    try {
+      void navigator.clipboard?.writeText(spotifyRedirectUri);
+      setCopiedRedirect(true);
+      window.setTimeout(() => setCopiedRedirect(false), 1800);
+    } catch {
+      /* ignorar */
     }
   };
 
@@ -178,6 +281,51 @@ export const AccountOnboardingModal: React.FC = () => {
               </div>
             )}
 
+            {/* Tarjeta de código de dispositivo YouTube (estilo Liner: google.com/device) */}
+            {ytDeviceSession && (
+              <div className="rounded-2xl bg-white/[0.05] border border-white/[0.14] p-4 space-y-3 text-center">
+                <p className="text-[11.5px] text-white/75 leading-snug">
+                  Abre <span className="font-semibold text-white">google.com/device</span> en tu navegador
+                  e ingresa este código para conectar tu cuenta de YouTube:
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                  <code className="text-[20px] font-mono font-bold tracking-[0.16em] text-white bg-black/50 border border-white/[0.14] rounded-xl px-4 py-2 select-all">
+                    {ytDeviceSession.userCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyYouTubeCode}
+                    className="h-10 px-3 rounded-xl ios-glass-tile text-[11px] font-semibold text-white/85 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    title="Copiar código"
+                  >
+                    {copiedYtCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedYtCode ? 'Copiado' : 'Copiar'}</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenYouTubeDevicePage()}
+                    className="flex-1 h-9 rounded-full ios-pill-active text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir google.com/device</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setYtDeviceSession(null)}
+                    className="h-9 px-3 rounded-full ios-glass-tile text-[11.5px] text-white/70 hover:text-white cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-white/50">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>Esperando autorización de Google…</span>
+                </div>
+              </div>
+            )}
+
             {/* Opciones de conexión */}
             <div className="space-y-2.5">
               <button
@@ -198,7 +346,9 @@ export const AccountOnboardingModal: React.FC = () => {
                     Conectar con YouTube (Google)
                   </div>
                   <div className="text-[11.5px] text-white/55 mt-0.5">
-                    Tus playlists, artistas y Me gusta gratis
+                    {isDesktop
+                      ? 'Acceso directo a YouTube Music (sin verificación OAuth)'
+                      : 'Tus playlists, artistas y Me gusta con Google'}
                   </div>
                 </div>
               </button>
@@ -221,10 +371,57 @@ export const AccountOnboardingModal: React.FC = () => {
                     Conectar con Spotify
                   </div>
                   <div className="text-[11.5px] text-white/55 mt-0.5">
-                    Sincroniza tu biblioteca y reproduce directo en Auralis
+                    {customSpotifyClientId.trim()
+                      ? 'Usando tu Spotify Client ID propio (PKCE)'
+                      : 'Sincroniza tu biblioteca y reproduce directo en Auralis'}
                   </div>
                 </div>
               </button>
+
+              {/* Opción avanzada estilo Square (WebApiAccount.kt): Client ID propio con PKCE (sin secret) */}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomSpotifyId((v) => !v)}
+                  className="w-full flex items-center justify-center gap-1.5 text-[11px] text-white/55 hover:text-white/85 py-1 transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  <span>
+                    {showCustomSpotifyId
+                      ? 'Ocultar Client ID propio de Spotify'
+                      : '¿Spotify te bloquea? Usa tu propio Client ID (PKCE)'}
+                  </span>
+                </button>
+                {showCustomSpotifyId && (
+                  <div className="mt-2 rounded-2xl bg-white/[0.04] border border-white/[0.10] p-3 space-y-2 text-left">
+                    <p className="text-[10.5px] text-white/65 leading-snug">
+                      Sin contraseña ni Client Secret (PKCE): crea una app en Spotify Developer Dashboard,
+                      agrega esta Redirect URI y pega tu Client ID aquí:
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <code className="flex-1 text-[10px] font-mono bg-black/40 border border-white/[0.10] rounded-lg px-2 py-1 text-white/80 truncate">
+                        {spotifyRedirectUri}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyRedirectUri}
+                        className="h-7 px-2 rounded-lg ios-glass-tile text-[10px] text-white/85 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        title="Copiar Redirect URI"
+                      >
+                        {copiedRedirect ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedRedirect ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={customSpotifyClientId}
+                      onChange={(e) => setCustomSpotifyClientId(e.target.value)}
+                      placeholder="Pega tu Spotify Client ID (32 caracteres)"
+                      className="w-full h-8 px-2.5 rounded-lg bg-black/45 border border-white/[0.14] text-[11.5px] font-mono text-white placeholder:text-white/35 outline-none focus:border-white/35"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Invitado (Solo YouTube) */}

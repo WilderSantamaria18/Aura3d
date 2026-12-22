@@ -1,6 +1,11 @@
 import React from 'react';
 import { Volume2, Volume1, VolumeX } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
+import {
+  fromPerceptualGain,
+  stepPerceptualGain,
+  toPerceptualGain,
+} from '../../utils/volumeCurve';
 
 export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const volume = usePlayerStore((s) => s.volume);
@@ -11,20 +16,22 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseFloat(e.target.value);
-    setVolume(val);
+    const perceptualLevel = parseFloat(e.target.value);
+    setVolume(toPerceptualGain(perceptualLevel));
   };
 
-  const currentVol = isMuted ? 0 : volume;
-  const dbText = isMuted || currentVol <= 0.001 ? '-∞ dB' : `${(20 * Math.log10(currentVol)).toFixed(1)} dB`;
+  const currentGain = isMuted ? 0 : volume;
+  const sliderLevel = isMuted ? 0 : fromPerceptualGain(volume);
+  const dbText =
+    isMuted || currentGain <= 0.001 ? '-∞ dB' : `${(20 * Math.log10(currentGain)).toFixed(1)} dB`;
 
   const getIcon = () => {
-    if (isMuted || volume === 0) {
+    if (isMuted || currentGain <= 0.001) {
       return (
         <VolumeX className="w-4 h-4 text-rose-400/80 transition-colors" />
       );
     }
-    if (volume < 0.5) {
+    if (sliderLevel < 0.5) {
       return (
         <Volume1
           className="w-4 h-4 text-white/60 group-hover:text-white transition-colors"
@@ -43,15 +50,14 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.05 : -0.05;
-    const next = Math.min(1, Math.max(0, Number(((isMuted ? 0 : volume) + delta).toFixed(2))));
-    setVolume(next);
+    setVolume(stepPerceptualGain(isMuted ? 0 : volume, delta));
   };
 
   return (
     <div
       onWheel={handleWheel}
       className="flex items-center gap-2 group select-none"
-      title="Usa la rueda del ratón o desliza para ajustar el volumen"
+      title="Usa la rueda del ratón o desliza para ajustar el volumen (curva perceptual)"
     >
       <button
         type="button"
@@ -70,16 +76,16 @@ export const VolumeControl: React.FC<{ compact?: boolean }> = ({ compact = false
           min="0"
           max="1"
           step="0.01"
-          value={currentVol}
+          value={sliderLevel}
           onChange={handleVolumeChange}
           aria-label="Volumen"
-          className="w-full h-1 bg-white/18 rounded-full appearance-none cursor-pointer transition-all hover:bg-white/28 accent-white"
+          className="w-full h-1 bg-white/18 rounded-full appearance-none cursor-pointer transition-colors hover:bg-white/28 accent-white"
           style={
             isLucid
               ? { accentColor: lucidTheme.primary }
               : undefined
           }
-          title={`Volumen: ${Math.round(currentVol * 100)}% (${dbText})`}
+          title={`Volumen: ${Math.round(sliderLevel * 100)}% (${dbText})`}
         />
       </div>
 

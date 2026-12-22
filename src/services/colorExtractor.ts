@@ -18,7 +18,7 @@ export interface ColorPair {
 }
 
 const STORAGE_KEY = 'aura3d_color_cache_v1';
-const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHE_ENTRIES = 48;
 
 const cache = new Map<string, ColorPair>();
 const inFlight = new Map<string, Promise<ColorPair>>();

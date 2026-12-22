@@ -1,10 +1,11 @@
 import { usePlayerStore } from '../stores/playerStore';
 import { prefetchLyricsIntoCache } from '../hooks/useLyrics';
+import { extractChameleonPalette } from './chameleonPaletteService';
 import { upgradeCoverUrl } from '../utils/coverUrlUpgrade';
 import type { Track } from '../types/audio';
 
 const DWELL_MS = 350;
-const MAX_DECODED_COVERS = 40;
+const MAX_DECODED_COVERS = 24;
 const decodedCoverCache = new Set<string>();
 
 /**
@@ -56,6 +57,20 @@ export function prewarmCoverImage(rawUrl: string | undefined): void {
   }
 }
 
+/**
+ * Extrae y almacena en caché LRU la paleta dominante de la siguiente pista antes del cambio
+ * para que los colores del reproductor y fondos reactivos respondan en 0 ms al pulsar Siguiente.
+ */
+export function prewarmTrackPalette(track: Track | null | undefined): Promise<void> {
+  if (!track) return Promise.resolve();
+  const ytId =
+    track.youtubeId || (track.id?.startsWith('yt_') ? track.id.replace(/^yt_/, '') : undefined);
+  if (!track.coverUrl && !ytId) return Promise.resolve();
+  return extractChameleonPalette(track.coverUrl, undefined, undefined, ytId)
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
 let installed = false;
 let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 let activeAbort: AbortController | null = null;
@@ -63,8 +78,8 @@ let lastPrefetchedTrackId = '';
 
 /**
  * Instala el motor de precarga predictiva 0 ms (inspirado en Square `PagePrefetch.kt`):
- * tras 350 ms de estabilidad en la pista actual, precarga la portada HD y las letras
- * de la siguiente canción en la cola.
+ * tras 350 ms de estabilidad en la pista actual, precarga la portada HD, su paleta de color
+ * dominante y las letras sincronizadas de la siguiente canción en la cola.
  */
 export function installNextTrackPrefetch(): () => void {
   if (installed) return () => {};
@@ -91,6 +106,7 @@ export function installNextTrackPrefetch(): () => void {
       activeAbort = controller;
 
       prewarmCoverImage(upcoming.coverUrl);
+      void prewarmTrackPalette(upcoming);
       void prefetchLyricsIntoCache(upcoming, controller.signal);
     }, DWELL_MS);
   };

@@ -1205,6 +1205,107 @@ export class AudioEngine {
     this.audioElement.volume = 1.0;
   }
 
+  private outputDeviceId = 'default';
+  private playbackSpeed = 1.0;
+  private preservePitch = true;
+
+  /** Enruta el audio hacia un dispositivo físico concreto (DAC, Bluetooth, Altavoces, HDMI). */
+  public async setOutputDevice(sinkId: string): Promise<boolean> {
+    const target = sinkId || 'default';
+    let applied = false;
+    const sinkEl = this.audioElement as HTMLAudioElement & {
+      setSinkId?: (id: string) => Promise<void>;
+    };
+    if (typeof sinkEl.setSinkId === 'function') {
+      try {
+        await sinkEl.setSinkId(target);
+        applied = true;
+      } catch {
+        /* fallback a AudioContext */
+      }
+    }
+    const ctxWithSink = this.audioContext as (AudioContext & {
+      setSinkId?: (id: string) => Promise<void>;
+    }) | null;
+    if (ctxWithSink && typeof ctxWithSink.setSinkId === 'function') {
+      try {
+        await ctxWithSink.setSinkId(target);
+        applied = true;
+      } catch {
+        /* ignorar si no soportado */
+      }
+    }
+    if (applied || target === 'default') {
+      this.outputDeviceId = target;
+    }
+    return applied;
+  }
+
+  public getOutputDeviceId(): string {
+    return this.outputDeviceId;
+  }
+
+  /** Control de velocidad y tono (Slowed / Normal / Nightcore) para audio local y streams directos. */
+  public setPlaybackSpeed(rate: number, preservePitch = true): void {
+    const clamped = Math.max(0.5, Math.min(2.0, Number.isFinite(rate) ? rate : 1.0));
+    this.playbackSpeed = clamped;
+    this.preservePitch = preservePitch;
+    this.audioElement.playbackRate = clamped;
+    const pitchEl = this.audioElement as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    if ('preservesPitch' in pitchEl) pitchEl.preservesPitch = preservePitch;
+    if ('webkitPreservesPitch' in pitchEl) pitchEl.webkitPreservesPitch = preservePitch;
+    if (this.bufferSourceNode) {
+      try {
+        this.bufferSourceNode.playbackRate.value = clamped;
+      } catch {
+        /* ignorar */
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('aura:playback-speed', { detail: { rate: clamped } }));
+    }
+  }
+
+  public getPlaybackSpeed(): { rate: number; preservePitch: boolean } {
+    return { rate: this.playbackSpeed, preservePitch: this.preservePitch };
+  }
+
+  /** Instantánea ligera para el panel «Estadísticas para Nerds». */
+  public getDiagnosticsSnapshot(): {
+    sampleRate: number;
+    contextState: string;
+    outputLatencyMs: number;
+    outputDeviceId: string;
+    playbackRate: number;
+    preservePitch: boolean;
+    bufferedEndSec: number;
+    usingBuffer: boolean;
+  } {
+    let bufferedEndSec = 0;
+    try {
+      if (this.audioElement.buffered && this.audioElement.buffered.length > 0) {
+        bufferedEndSec = this.audioElement.buffered.end(this.audioElement.buffered.length - 1);
+      }
+    } catch {
+      /* ignorar */
+    }
+    const ctx = this.audioContext as (AudioContext & { outputLatency?: number; baseLatency?: number }) | null;
+    const latencySec = (ctx?.outputLatency || 0) + (ctx?.baseLatency || 0);
+    return {
+      sampleRate: ctx?.sampleRate || 48000,
+      contextState: ctx?.state || 'idle',
+      outputLatencyMs: Math.round(latencySec * 1000),
+      outputDeviceId: this.outputDeviceId,
+      playbackRate: this.playbackSpeed,
+      preservePitch: this.preservePitch,
+      bufferedEndSec,
+      usingBuffer: Boolean(this.loadedAudioBuffer),
+    };
+  }
+
   public setBandGain(bandId: number, gainDb: number): void {
     const clampedGain = Math.max(-12, Math.min(12, gainDb));
     this.bands = this.bands.map((b) => (b.id === bandId ? { ...b, gain: clampedGain } : b));
@@ -1616,6 +1717,7 @@ export class AudioEngine {
     if (preset === 'off') {
       this.dryGain.gain.setTargetAtTime(1.0, now, 0.04);
       this.wetGain.gain.setTargetAtTime(0.0, now, 0.04);
+      this.reverbBuffers.clear();
       return;
     }
 

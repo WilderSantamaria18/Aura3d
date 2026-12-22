@@ -32,6 +32,7 @@ import {
   glassAppearanceService,
   GLASS_MATERIAL_PRESETS,
   notifyGlassMotionActivity,
+  profileToPerformanceTier,
   type GlassMaterialPreset,
 } from '../../services/glassAppearanceService';
 import {
@@ -44,6 +45,11 @@ import {
   audioOutputProfiles,
   type AudioOutputProfileId,
 } from '../../services/audioOutputProfiles';
+import {
+  audioOutputDeviceService,
+  SYSTEM_DEFAULT_DEVICE_ID,
+} from '../../services/audioOutputDeviceService';
+import { AudioEngine } from '../../services/audioEngine';
 import { sleepTimerService } from '../../services/sleepTimerService';
 import { streamingPrefsService, type StreamingQualityMode } from '../../services/streamingPrefsService';
 import { ambientLightsService } from '../../services/ambientLightsService';
@@ -52,6 +58,7 @@ import { appUpdaterService, parseReleaseNotes } from '../../services/appUpdaterS
 import { sponsorBlockService } from '../../services/sponsorBlockService';
 import { adGuardService } from '../../services/adGuardService';
 import { openAccountConnectModal } from './AccountOnboardingModal';
+import { openStatsForNerdsModal } from './StatsForNerdsModal';
 import {
   clearAppCache,
   formatBytes,
@@ -75,6 +82,105 @@ interface IOSControlCenterProps {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
 }
+
+const STUDIO_LOOK_PRESETS = [
+  {
+    id: 'obsidian_studio',
+    label: 'Obsidiana Cáustica',
+    desc: 'Bisel óptico y fondo reactivo equilibrado',
+    swatch: 'radial-gradient(circle at 30% 30%, #38bdf8, #070910 72%)',
+    apply: (updateBlob: (p: Record<string, unknown>) => void) => {
+      glassAppearanceService.setProfile('balanced');
+      glassAppearanceService.update({
+        oledBlack: false,
+        rainbowEdge: true,
+        materialPreset: 'caustic',
+        causticBevel: true,
+      });
+      updateBlob({
+        backgroundAtmosphere: 'obsidian_caustic',
+        atmosphereBlur: 14,
+        atmosphereContrastMode: 'balanced',
+      });
+    },
+  },
+  {
+    id: 'frosted_apple',
+    label: 'Cristal Difuminado',
+    desc: 'Atmósfera suave tipo Apple Music',
+    swatch: 'radial-gradient(circle at 30% 30%, #e2e8f0, #1e293b 70%)',
+    apply: (updateBlob: (p: Record<string, unknown>) => void) => {
+      glassAppearanceService.setProfile('balanced');
+      glassAppearanceService.update({
+        oledBlack: false,
+        rainbowEdge: false,
+        causticBevel: false,
+      });
+      updateBlob({
+        backgroundAtmosphere: 'obsidian_caustic',
+        atmosphereBlur: 32,
+        atmosphereContrastMode: 'soft_atmosphere',
+      });
+    },
+  },
+  {
+    id: 'liquid_chrome',
+    label: 'Cromo Líquido',
+    desc: 'Máxima calidad con reflejos de cromo',
+    swatch: 'linear-gradient(135deg, #f8fafc 0%, #64748b 45%, #020617 100%)',
+    apply: (updateBlob: (p: Record<string, unknown>) => void) => {
+      glassAppearanceService.setProfile('quality');
+      glassAppearanceService.update({
+        oledBlack: false,
+        rainbowEdge: true,
+        materialPreset: 'mercury',
+        causticBevel: false,
+      });
+      updateBlob({
+        backgroundAtmosphere: 'liquid_mercury',
+        atmosphereBlur: 12,
+        atmosphereContrastMode: 'balanced',
+      });
+    },
+  },
+  {
+    id: 'high_contrast_lyrics',
+    label: 'Alto Contraste',
+    desc: 'Máxima legibilidad para letras sincronizadas',
+    swatch: 'radial-gradient(circle at 30% 30%, #94a3b8, #020307 65%)',
+    apply: (updateBlob: (p: Record<string, unknown>) => void) => {
+      glassAppearanceService.setProfile('balanced');
+      glassAppearanceService.update({
+        oledBlack: false,
+        rainbowEdge: true,
+        materialPreset: 'titanium',
+        causticBevel: false,
+      });
+      updateBlob({
+        backgroundAtmosphere: 'obsidian_caustic',
+        atmosphereBlur: 28,
+        atmosphereContrastMode: 'high_contrast',
+      });
+    },
+  },
+  {
+    id: 'oled_zen',
+    label: 'OLED Puro',
+    desc: 'Negro #000000 y mínimo consumo GPU',
+    swatch: '#000000',
+    apply: (updateBlob: (p: Record<string, unknown>) => void) => {
+      glassAppearanceService.setProfile('performance');
+      glassAppearanceService.update({
+        oledBlack: true,
+        rainbowEdge: false,
+        causticBevel: false,
+      });
+      updateBlob({
+        backgroundAtmosphere: 'none',
+      });
+    },
+  },
+] as const;
 
 type ControlCenterTab = 'glass' | 'output' | 'system';
 
@@ -107,12 +213,13 @@ const AppleSwitchRow: React.FC<{
     </div>
     <span
       aria-hidden="true"
-      className={`relative h-[24px] w-[42px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
+      data-checked={checked ? 'true' : 'false'}
+      className={`liner-switch-track relative h-[24px] w-[42px] shrink-0 rounded-full p-[2px] transition-colors duration-200 ${
         checked ? 'bg-[#34c759]' : 'bg-white/[0.16]'
       }`}
     >
       <span
-        className={`block h-[20px] w-[20px] rounded-full bg-white shadow transition-transform duration-200 ${
+        className={`liner-switch-knob block h-[20px] w-[20px] rounded-full bg-white shadow transition-transform duration-200 ${
           checked ? 'translate-x-[18px]' : 'translate-x-0'
         }`}
       />
@@ -149,6 +256,15 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
   const [activeOutput, setActiveOutput] = useState<AudioOutputProfileId>(
     () => audioOutputProfiles.getState().activeOutput
   );
+  const [hwOutputSnap, setHwOutputSnap] = useState(() => audioOutputDeviceService.getSnapshot());
+  const [speedState, setSpeedState] = useState(() => AudioEngine.getInstance().getPlaybackSpeed());
+  useEffect(() => {
+    const unsub = audioOutputDeviceService.subscribe(() => {
+      setHwOutputSnap(audioOutputDeviceService.getSnapshot());
+    });
+    void audioOutputDeviceService.refresh();
+    return unsub;
+  }, []);
   const [sleepSnap, setSleepSnap] = useState(() => sleepTimerService.getSnapshot());
   const [streamingPrefs, setStreamingPrefs] = useState(() => streamingPrefsService.get());
   const [standbyEnabled, setStandbyEnabled] = useState(() => standbyClockService.isEnabled());
@@ -225,10 +341,11 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       if (res.clearedEntries > 0) freedParts.push(`${res.clearedEntries} entradas`);
       if (res.freedOfflineBytes > 0) freedParts.push(formatBytes(res.freedOfflineBytes));
       if (res.clearedSwCaches > 0) freedParts.push(`${res.clearedSwCaches} cachés web`);
+      if (res.freedHeapMB > 0) freedParts.push(`-${res.freedHeapMB} MB RAM`);
       setCleanupNotice(
         freedParts.length > 0
-          ? `Caché liberada (${freedParts.join(' · ')})`
-          : 'Memoria y caché ya estaban limpias'
+          ? `Optimizado (${freedParts.join(' · ')})`
+          : 'Memoria y caché optimizadas al máximo'
       );
     } finally {
       setIsCleaningCache(false);
@@ -396,7 +513,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
       initial="initial"
       animate="animate"
       exit="exit"
-      className="absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),410px)] max-h-[min(76dvh,calc(100dvh-196px))] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
+      className="aura-control-center-dialog absolute right-0 top-full mt-2.5 w-[min(calc(100vw-24px),410px)] max-h-[min(76dvh,calc(100dvh-196px))] overflow-y-auto liquid-glass-scrollbar ios-glass-sheet rounded-[28px] p-4 z-50 text-white select-none font-sans flex flex-col gap-3.5"
     >
           {/* Cabecera */}
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
@@ -445,6 +562,123 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
 
             return (
               <div className="space-y-3">
+                {/* -1. Selector de Arquitectura Visual: Liquid Glass vs Minimalista Uniforme (estilo Liner) */}
+                <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-aesthetic text-[13.5px] text-white leading-tight">
+                      Estilo de Interfaz
+                    </span>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-white/50">
+                      {glassSettings.uiStyle === 'liner' ? 'MINIMALISTA' : 'LIQUID GLASS'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'liquid_glass' as const,
+                          label: 'Liquid Glass',
+                          desc: 'Cristal difuminado y dock flotante',
+                        },
+                        {
+                          id: 'liner' as const,
+                          label: 'Liner Minimal',
+                          desc: 'Riel lateral uniforme y barra plana',
+                        },
+                      ]
+                    ).map((opt) => {
+                      const active = glassSettings.uiStyle === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => glassAppearanceService.update({ uiStyle: opt.id })}
+                          aria-pressed={active}
+                          className={`group relative rounded-2xl p-2.5 text-left transition-all duration-200 cursor-pointer ios-press border ${
+                            active
+                              ? 'border-white/55 bg-white/[0.13] shadow-[0_8px_24px_-10px_rgba(255,255,255,0.28),inset_0_1px_0_rgba(255,255,255,0.25)]'
+                              : 'border-white/[0.10] bg-white/[0.035] hover:bg-white/[0.07] hover:border-white/25'
+                          }`}
+                        >
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-2 right-2 z-10 h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
+                            />
+                          )}
+                          {/* Miniatura visual inspirada en Liner ThemePicker.tsx */}
+                          <div
+                            aria-hidden="true"
+                            className="relative h-14 w-full rounded-xl overflow-hidden border border-white/[0.08] mb-2 flex p-1.5 gap-1"
+                            style={{
+                              background:
+                                opt.id === 'liner'
+                                  ? '#070709'
+                                  : 'radial-gradient(circle at 25% 25%, rgba(56,189,248,0.28), #07080f 75%)',
+                            }}
+                          >
+                            {opt.id === 'liner' ? (
+                              <>
+                                <span className="w-2.5 rounded-[4px] bg-[#141416] border border-white/[0.08] flex flex-col items-center py-1 gap-1">
+                                  <span className="w-1 h-1 rounded-full bg-white/80" />
+                                  <span className="w-1 h-1 rounded-full bg-white/30" />
+                                  <span className="w-1 h-1 rounded-full bg-white/30 mt-auto" />
+                                </span>
+                                <span className="flex-1 flex flex-col gap-1">
+                                  <span className="flex-1 rounded-[5px] bg-[#121214] border border-white/[0.08]" />
+                                  <span className="h-2.5 rounded-[4px] bg-[#161618] border border-white/[0.08]" />
+                                </span>
+                              </>
+                            ) : (
+                              <span className="flex-1 flex flex-col items-center justify-between py-0.5">
+                                <span className="w-12 h-1.5 rounded-full bg-white/25" />
+                                <span className="w-5 h-5 rounded-full bg-white/20 border border-white/35" />
+                                <span className="w-16 h-2.5 rounded-full bg-white/20 border border-white/30" />
+                              </span>
+                            )}
+                          </div>
+                          <span className="block text-[11.5px] font-semibold text-white leading-tight">
+                            {opt.label}
+                          </span>
+                          <span className="block text-[9.5px] text-white/55 leading-snug mt-0.5 line-clamp-1">
+                            {opt.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 0. Presets Integrales 1-Clic (combinan Cristal + Fondo + Contraste al instante) */}
+                <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-aesthetic text-[13.5px] text-white leading-tight">
+                      Estilos Rápidos de Estudio
+                    </span>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-white/48">
+                      1 clic
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+                    {STUDIO_LOOK_PRESETS.map((look) => (
+                      <button
+                        key={look.id}
+                        type="button"
+                        onClick={() => look.apply(updateBlobSettings as (p: Record<string, unknown>) => void)}
+                        title={look.desc}
+                        className="shrink-0 flex items-center gap-2 rounded-full pl-2 pr-3 py-1.5 ios-glass-tile ios-press border border-white/[0.10] hover:border-white/25 text-white/88 hover:text-white transition-[transform,background-color,border-color] duration-150 cursor-pointer"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-4 h-4 rounded-full border border-white/25 shrink-0"
+                          style={{ background: look.swatch }}
+                        />
+                        <span className="text-[11px] font-semibold whitespace-nowrap">{look.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* A. Perfil GPU de Cristal (estilo Square: Rendimiento | Equilibrado | Calidad) */}
                 <div className="liquify-card rounded-[20px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -459,7 +693,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        ['performance', 'Rendimiento', Zap],
+                        ['performance', 'Optimizado', Zap],
                         ['balanced', 'Equilibrado', SlidersHorizontal],
                         ['quality', 'Calidad', Sparkles],
                       ] as const
@@ -469,9 +703,14 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                         <button
                           key={id}
                           type="button"
-                          onClick={() => glassAppearanceService.setProfile(id)}
+                          onClick={() => {
+                            glassAppearanceService.setProfile(id);
+                            const ps = usePlayerStore.getState();
+                            ps.setAutoQuality(false);
+                            ps.setPerformanceTier(profileToPerformanceTier(id));
+                          }}
                           aria-pressed={active}
-                          className={`h-9 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ios-press ${
+                          className={`h-9 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press ${
                             active
                               ? 'ios-pill-active border-transparent'
                               : 'ios-glass-tile text-white/75 hover:text-white border-white/[0.09]'
@@ -522,7 +761,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                                   })
                                 }
                                 title={preset.desc}
-                                className={`flex items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press border ${
+                                className={`flex items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press border ${
                                   selected
                                     ? 'ios-pill-active border-transparent'
                                     : 'ios-glass-tile text-white/85 hover:text-white border-white/[0.08]'
@@ -593,7 +832,7 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                               if (preset.camera) setCameraPreset(preset.camera);
                             }}
                             title={preset.desc}
-                            className={`rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press border ${
+                            className={`rounded-2xl px-2.5 py-2 text-left transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press border ${
                               selected
                                 ? 'ios-pill-active border-transparent'
                                 : 'ios-glass-tile text-white/82 hover:text-white border-white/[0.08]'
@@ -998,6 +1237,86 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Salida física de audio (setSinkId: Auriculares Bluetooth / DAC USB / Altavoces / HDMI) */}
+                <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-white/62">
+                      Dispositivo de salida (Hardware)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void audioOutputDeviceService.refresh()}
+                      className="text-[10.5px] font-semibold text-white/60 hover:text-white cursor-pointer"
+                    >
+                      Actualizar
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Dispositivo de salida de audio"
+                    value={hwOutputSnap.selectedDeviceId}
+                    onChange={(e) => void audioOutputDeviceService.selectDevice(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl bg-white/[0.06] border border-white/[0.12] text-[12px] text-white outline-none focus:border-white/35 cursor-pointer"
+                  >
+                    <option value={SYSTEM_DEFAULT_DEVICE_ID} className="bg-[#0b0d14] text-white">
+                      {hwOutputSnap.defaultDeviceLabel
+                        ? `Predeterminado (${hwOutputSnap.defaultDeviceLabel})`
+                        : 'Predeterminado del sistema'}
+                    </option>
+                    {hwOutputSnap.devices.map((dev) => (
+                      <option key={dev.deviceId} value={dev.deviceId} className="bg-[#0b0d14] text-white">
+                        {dev.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Velocidad precisa + Conservar tono (inspirado en Liner SpeedPitchPicker) */}
+                <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-white/62">
+                      Velocidad de estudio ({speedState.rate.toFixed(2)}×)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPitch = !speedState.preservePitch;
+                        AudioEngine.getInstance().setPlaybackSpeed(speedState.rate, nextPitch);
+                        setSpeedState({ rate: speedState.rate, preservePitch: nextPitch });
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                        speedState.preservePitch
+                          ? 'bg-white/14 border-white/25 text-white'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                      }`}
+                      title="Activa para mantener la afinación original; desactiva para efecto vinilo/slowed"
+                    >
+                      {speedState.preservePitch ? 'Tono original' : 'Tono libre (Vinilo)'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0.75, 0.85, 1.0, 1.15, 1.25].map((rate) => {
+                      const active = Math.abs(speedState.rate - rate) < 0.01;
+                      return (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => {
+                            AudioEngine.getInstance().setPlaybackSpeed(rate, speedState.preservePitch);
+                            setSpeedState({ rate, preservePitch: speedState.preservePitch });
+                          }}
+                          className={`h-7 rounded-full text-[10.5px] font-mono font-semibold border cursor-pointer ios-press ${
+                            active
+                              ? 'ios-pill-active border-transparent'
+                              : 'ios-glass-tile text-white/75 border-white/[0.09] hover:text-white'
+                          }`}
+                        >
+                          {rate}×
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* 2. Temporizador de sueño (grilla ordenada 3 columnas) */}
@@ -1307,6 +1626,21 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-semibold text-white truncate">Conectar cuenta</div>
                       <div className="text-[10px] text-white/48 truncate">YouTube / Spotify</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      openStatsForNerdsModal();
+                    }}
+                    className="rounded-2xl ios-glass-tile ios-press p-2.5 flex items-center gap-2.5 text-left cursor-pointer"
+                  >
+                    <Gauge className="w-4 h-4 text-sky-300 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold text-white truncate">Stats para Nerds</div>
+                      <div className="text-[10px] text-white/48 truncate">Audio, DRM y latencia</div>
                     </div>
                   </button>
 

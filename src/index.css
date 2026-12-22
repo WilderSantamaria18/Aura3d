@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/liquidLyrics.css";
+@import "./styles/linerTheme.css";
 
 /* ── Tokens tipográficos de Tailwind (DESIGN.md §8) ──────────────────────────
    Sin este bloque, `font-mono` caía en la pila por defecto de Tailwind
@@ -802,7 +803,7 @@ body.in-player #root {
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
 }
 /* Hover sin resplandor: el brillo (box-shadow) repintaba la barra en cada
    entrada del puntero; se conserva el cambio de relleno, que es composición. */
@@ -854,7 +855,7 @@ body.in-player #root {
   border-radius: 12px;
   color: rgba(255, 255, 255, 0.8);
   box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18);
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
   will-change: transform;
 }
 
@@ -1082,7 +1083,7 @@ body.in-player #root {
   box-shadow: 
     inset 0 1px 1px rgba(255, 255, 255, 0.3),
     0 0 12px rgba(0, 240, 255, 0);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
 }
 
 .liquid-glass-scrollbar::-webkit-scrollbar-thumb:hover {
@@ -1409,7 +1410,7 @@ body.in-player #root {
   );
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 16px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
 }
 
 .track-item-glass:hover {
@@ -1496,7 +1497,7 @@ body.in-player #root {
   border-bottom: 1px solid var(--liquid-specular-rim);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.30);
   border-radius: var(--radius-card);
-  transition: all 0.2s ease;
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
 }
 .ios-glass-card:hover {
   border-color: rgba(255, 255, 255, 0.28);
@@ -1516,7 +1517,7 @@ body.in-player #root {
 
 .ios-btn {
   border-radius: var(--radius-control);
-  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1746,7 +1747,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
   border: 1px solid var(--lucid-border, rgba(255, 255, 255, 0.08)) !important;
   border-top-color: rgba(255, 255, 255, 0.15) !important;
   box-shadow: 0 24px 50px rgba(0, 0, 0, 0.8), 0 0 40px var(--lucid-glow, rgba(0, 229, 255, 0.15)) !important;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
 }
 
 .glass-panel {
@@ -1761,7 +1762,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
     inset 0 -1px 2px rgba(0, 0, 0, 0.5),
     0 16px 40px -8px rgba(0, 0, 0, 0.95),
     0 0 40px -10px var(--color-glow, rgba(0, 229, 255, 0.15));
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.22s ease, border-color 0.22s ease, opacity 0.22s ease;
 }
 .glass-panel:hover {
   border-color: rgba(255, 255, 255, 0.2);
@@ -2282,7 +2283,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
   font-size: 0.875rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  transition: all 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
   box-shadow: 
     0 8px 24px rgba(0, 0, 0, 0.4),
     0 0 0 1px rgba(255, 255, 255, 0.1);
@@ -2310,7 +2311,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
   font-size: 0.875rem;
   font-weight: 600;
   backdrop-filter: blur(24px) saturate(180%);
-  transition: all 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
   cursor: pointer;
 }
 
@@ -2476,7 +2477,7 @@ input[type="range"].viz-range:disabled::-webkit-slider-thumb {
   letter-spacing: -0.01em;
   cursor: pointer;
   padding: 16px 32px;
-  transition: all 600ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), background-color 220ms ease, border-color 220ms ease, opacity 220ms ease;
   font-family: inherit;
 }
 
@@ -3560,6 +3561,23 @@ input.studio-range::-moz-range-thumb {
 :root[data-cover-bright="1"] .aura-void-title,
 :root[data-cover-bright="1"] .aura-cover-title {
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.78), 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+/* ── Cero Delay GPU: evitar doble pasada de backdrop-filter en ítems hijos ya contenidos en cristal ── */
+.ios-glass-sheet .ios-glass-tile,
+.ios-glass-modal .ios-glass-tile,
+.ios-glass-chrome .ios-glass-tile,
+.liquify-card .ios-glass-tile,
+.ios-glass-sheet .track-item-glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ── Scroll instantáneo en listas de canciones y resultados de búsqueda ── */
+.aura-track-row {
+  contain: layout style paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
 }
 
 @media (prefers-reduced-motion: reduce) {

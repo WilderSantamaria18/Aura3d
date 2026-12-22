@@ -95,6 +95,16 @@ export interface AuraDesktopApi {
   };
   auth?: {
     openExternal: (url: string) => Promise<boolean>;
+    signInYouTube?: () => Promise<{
+      ok: boolean;
+      cookie?: string;
+      visitorData?: string;
+      dataSyncId?: string;
+      user?: { name: string; picture: string };
+      cancelled?: boolean;
+      error?: string;
+    }>;
+    clearYouTubeCookies?: () => Promise<boolean>;
   };
   vault?: {
     get: (key: string) => Promise<string | null>;
@@ -104,6 +114,9 @@ export interface AuraDesktopApi {
   miniIsland?: {
     setConfig: (config: MiniIslandConfig) => void;
     preview: (config: MiniIslandConfig) => void;
+  };
+  cover?: {
+    fetchDataUrl: (url: string) => Promise<string | null>;
   };
 }
 

@@ -26,7 +26,7 @@ export function SegmentedTabs<T extends string>({
     <div
       role="tablist"
       aria-label="Secciones de la biblioteca"
-      className={`relative grid grid-cols-4 sm:flex items-center gap-0.5 p-1 mx-3 sm:mx-4 mt-3 rounded-[18px] sm:rounded-full liquify-segment-track select-none ${className}`}
+      className={`liner-segmented relative grid grid-cols-4 sm:flex items-center gap-0.5 p-1 mx-3 sm:mx-4 mt-3 rounded-[18px] sm:rounded-full liquify-segment-track select-none ${className}`}
     >
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;

@@ -1,0 +1,714 @@
+/* ============================================================================
+ * linerTheme.css — Sistema de Diseño Completo 1:1 «Liner Minimal»
+ * Portado directamente de `tryliner/desktop` (`globals.css`, `AppFrame.tsx`,
+ * `Panel.tsx`, `Dialog.tsx`, `Button.tsx`, `SongCard.tsx`, `RightDrawer.tsx`,
+ * `ToggleSwitch.tsx`, `SegmentedControl.tsx`, `MiniPlayer.tsx`, `DropdownMenu.tsx`).
+ *
+ * 100 % acotado bajo `:root[data-ui-style="liner"]` para mantener el modo
+ * Apple Liquid Glass completamente intacto.
+ * ============================================================================ */
+
+:root[data-ui-style="liner"] {
+  /* ── 1. Tokens exactos de Liner Desktop (Dark) ── */
+  --liner-bg-canvas: #000000;
+  --liner-bg-surface: #0a0a0a;
+  --liner-bg-primary: #0a0a0a;
+  --liner-bg-elevated: #141414;
+  --liner-bg-panel: #1a1a1a;
+  --liner-bg-overlay: rgba(10, 10, 10, 0.96);
+  --liner-bg-toolbox: rgba(255, 255, 255, 0.04);
+  --liner-bg-toolbox-active: rgba(255, 255, 255, 0.09);
+  --liner-surface-glass: rgba(22, 22, 24, 0.90);
+
+  --liner-border-primary: #1a1a1a;
+  --liner-border-secondary: #1d1f23;
+  --liner-border-tertiary: #1e2024;
+  --liner-border-alpha-14: rgba(255, 255, 255, 0.08);
+  --liner-border-alpha-33: rgba(255, 255, 255, 0.20);
+
+  --liner-text-primary: #ffffff;
+  --liner-text-secondary: rgba(255, 255, 255, 0.70);
+  --liner-text-tertiary: rgba(255, 255, 255, 0.45);
+
+  --liner-accent-primary: #ff4d4d;
+  --liner-accent-secondary: #ff8a8a;
+  --liner-accent-warning: #ffde9e;
+  --liner-accent-brand: #dcf4ca;
+  --liner-accent-brand-text: #dcf4ca;
+  --liner-btn-primary-bg: #dcf4ca;
+  --liner-btn-primary-text: #10140d;
+
+  --liner-fill-subtle: rgba(255, 255, 255, 0.04);
+  --liner-fill: rgba(255, 255, 255, 0.07);
+  --liner-fill-hover: rgba(255, 255, 255, 0.10);
+  --liner-fill-strong: rgba(255, 255, 255, 0.14);
+
+  /* Radios exactos de Liner Desktop */
+  --liner-radius-xs: 4px;
+  --liner-radius-control: 8px;
+  --liner-radius-lg: 10px;
+  --liner-radius-item: 12px;
+  --liner-radius-shell: 14px;
+  --liner-radius-panel: 20px;
+
+  /* Escala tipográfica exacta */
+  --liner-text-caption: 12px;
+  --liner-text-body: 13px;
+  --liner-text-label: 14px;
+  --liner-text-title: 15px;
+  --liner-text-heading: 18px;
+
+  /* Geometría exacta de AppFrame.tsx */
+  --liner-gap: 6px;
+  --liner-rail-w: 56px;
+  --liner-drawer-w: 440px;
+  --liner-player-h: 66px;
+  --liner-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Tipografía de precisión geométrica (globals.css) */
+  text-rendering: geometricPrecision;
+  font-optical-sizing: auto;
+  font-kerning: normal;
+  font-synthesis: none;
+}
+
+/* ── 2. Lienzo base, scrollbars ocultas y selección (globals.css) ── */
+:root[data-ui-style="liner"],
+:root[data-ui-style="liner"] body,
+:root[data-ui-style="liner"] #root,
+:root[data-ui-style="liner"] #root > div {
+  background: var(--liner-bg-canvas) !important;
+  background-color: var(--liner-bg-canvas) !important;
+}
+
+:root[data-ui-style="liner"] * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+:root[data-ui-style="liner"] *::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-ui-style="liner"] ::selection {
+  background-color: var(--liner-accent-brand);
+  color: var(--liner-btn-primary-text);
+}
+
+:root[data-ui-style="liner"] input,
+:root[data-ui-style="liner"] textarea {
+  caret-color: var(--liner-accent-brand);
+}
+
+/* ── 3. Desactivar brillos cromáticos / arcoíris / biseles líquidos ── */
+:root[data-ui-style="liner"] .aura-dock-capsule::after,
+:root[data-ui-style="liner"] .aura-transport-cluster::after,
+:root[data-ui-style="liner"] .aura-chrome-pill::after,
+:root[data-ui-style="liner"] .aura-cover-chrome::after,
+:root[data-ui-style="liner"] .liquify-card::after,
+:root[data-ui-style="liner"] .ios-glass-sheet::after,
+:root[data-ui-style="liner"] .ios-glass-modal::after,
+:root[data-ui-style="liner"] .liquify-bevel-frame::after,
+:root[data-ui-style="liner"] .ios-specular-track::after {
+  opacity: 0 !important;
+  animation: none !important;
+  display: none !important;
+}
+
+/* ── 4. Superficies de Cards, Paneles y Tiles (Panel.tsx / ListPanel) ── */
+:root[data-ui-style="liner"] .liquify-card,
+:root[data-ui-style="liner"] .glass-card,
+:root[data-ui-style="liner"] .ios-glass-card,
+:root[data-ui-style="liner"] .glass-panel,
+:root[data-ui-style="liner"] .liner-card {
+  background: var(--liner-fill) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--liner-border-alpha-14) !important;
+  border-radius: var(--liner-radius-item) !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .liner-card-elevated {
+  background: var(--liner-bg-elevated) !important;
+  border: 1px solid var(--liner-border-primary) !important;
+  border-radius: var(--liner-radius-item) !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .liner-card-interactive:hover {
+  background: var(--liner-fill-hover) !important;
+  border-color: var(--liner-border-alpha-14) !important;
+}
+
+:root[data-ui-style="liner"] .ios-glass-tile {
+  background: var(--liner-bg-elevated) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--liner-border-alpha-14) !important;
+  border-radius: var(--liner-radius-control) !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .ios-glass-tile:hover {
+  background: var(--liner-fill-hover) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+:root[data-ui-style="liner"] .liner-list-panel {
+  background: var(--liner-fill-subtle) !important;
+  border: 1px solid var(--liner-border-primary) !important;
+  border-radius: var(--liner-radius-shell) !important;
+  padding: 4px !important;
+}
+
+/* ── 5. Modales, Dialogs, Popovers y Sheets (Dialog.tsx + PANEL_GLASS_CLASS) ── */
+:root[data-ui-style="liner"] .ios-glass-modal,
+:root[data-ui-style="liner"] .ios-glass-sheet,
+:root[data-ui-style="liner"] .liner-dialog {
+  background: var(--liner-surface-glass) !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  border: 1px solid var(--liner-border-primary) !important;
+  border-radius: var(--liner-radius-panel) !important;
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.82) !important;
+}
+
+:root[data-ui-style="liner"] .ios-glass-chrome {
+  background: var(--liner-bg-elevated) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--liner-border-alpha-14) !important;
+  border-radius: var(--liner-radius-lg) !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .liner-search-island {
+  background: var(--liner-bg-panel) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--liner-border-primary) !important;
+  border-radius: var(--liner-radius-lg) !important;
+  box-shadow: 0 20px 56px -12px rgba(0, 0, 0, 0.82) !important;
+}
+
+/* Cualquier diálogo/modal de Auralis (Catálogo, Colección, Cuenta, Atajos, Stats) hereda Liner Dialog */
+:root[data-ui-style="liner"] [role="dialog"] .rounded-\[24px\],
+:root[data-ui-style="liner"] [role="dialog"] .rounded-\[26px\],
+:root[data-ui-style="liner"] [role="dialog"] .rounded-\[28px\],
+:root[data-ui-style="liner"] [role="dialog"] .rounded-\[30px\] {
+  border-radius: var(--liner-radius-panel) !important;
+}
+
+:root[data-ui-style="liner"] [role="dialog"] .rounded-2xl {
+  border-radius: var(--liner-radius-item) !important;
+}
+
+:root[data-ui-style="liner"] [role="dialog"] button.rounded-full:not([aria-label*="Cerrar"]):not(.w-8):not(.w-9):not(.w-10):not(.w-11) {
+  border-radius: var(--liner-radius-control) !important;
+}
+
+/* ── 6. Botones, SegmentedControl, ToggleSwitch e Inputs (Button.tsx / ToggleSwitch.tsx) ── */
+:root[data-ui-style="liner"] .ios-pill-active {
+  background: var(--liner-btn-primary-bg) !important;
+  color: var(--liner-btn-primary-text) !important;
+  border-color: transparent !important;
+  border-radius: var(--liner-radius-control) !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+}
+
+:root[data-ui-style="liner"] .ios-pill-active svg,
+:root[data-ui-style="liner"] .ios-pill-active span {
+  color: var(--liner-btn-primary-text) !important;
+}
+
+:root[data-ui-style="liner"] .glass-input {
+  background: var(--liner-bg-elevated) !important;
+  border: 1px solid var(--liner-border-alpha-14) !important;
+  border-radius: var(--liner-radius-control) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-ui-style="liner"] .glass-input:focus-within {
+  border-color: var(--liner-border-alpha-33) !important;
+  background: var(--liner-bg-panel) !important;
+}
+
+:root[data-ui-style="liner"] .liquify-segment-track,
+:root[data-ui-style="liner"] .liner-segmented {
+  background: var(--liner-fill) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--liner-radius-item) !important;
+  padding: 3px !important;
+}
+
+:root[data-ui-style="liner"] .liner-segmented button {
+  border-radius: var(--liner-radius-control) !important;
+}
+
+/* ToggleSwitch exacto de Liner (38x22px, pistacho #dcf4ca con knob oscuro #10140d) */
+:root[data-ui-style="liner"] .liner-switch-track {
+  height: 22px !important;
+  width: 38px !important;
+  background: rgba(255, 255, 255, 0.10) !important;
+}
+
+:root[data-ui-style="liner"] .liner-switch-track[data-checked="true"] {
+  background: var(--liner-accent-brand) !important;
+}
+
+:root[data-ui-style="liner"] .liner-switch-knob {
+  height: 18px !important;
+  width: 18px !important;
+  background: rgba(255, 255, 255, 0.50) !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .liner-switch-track[data-checked="true"] .liner-switch-knob {
+  background: var(--liner-btn-primary-text) !important;
+  transform: translateX(16px) !important;
+}
+
+/* ── 7. Filas de Canciones (SongCard.tsx 1:1 de Liner) ── */
+:root[data-ui-style="liner"] .track-item-glass,
+:root[data-ui-style="liner"] .liner-song-card {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--liner-radius-control) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  padding: 8px !important;
+  min-height: 60px !important;
+  transition: background-color 150ms ease-out !important;
+}
+
+:root[data-ui-style="liner"] .track-item-glass:hover,
+:root[data-ui-style="liner"] .liner-song-card:hover {
+  background: var(--liner-border-alpha-14) !important;
+  border-color: transparent !important;
+}
+
+:root[data-ui-style="liner"] .track-item-glass[data-active="true"],
+:root[data-ui-style="liner"] .liner-song-card[data-active="true"] {
+  background: var(--liner-fill-hover) !important;
+  border-color: transparent !important;
+}
+
+:root[data-ui-style="liner"] .track-item-glass[data-active="true"] .liner-song-title {
+  color: var(--liner-accent-brand-text) !important;
+}
+
+/* ── 8. Barra de Reproducción Inferior y Controles (MiniPlayer.tsx de Liner) ── */
+:root[data-ui-style="liner"] .aura-dock-grabber {
+  display: none !important;
+}
+
+:root[data-ui-style="liner"] .aura-dock {
+  background: var(--liner-bg-surface) !important;
+  border: 1px solid var(--liner-border-primary) !important;
+  border-radius: var(--liner-radius-shell) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-ui-style="liner"] .aura-dock .dock-btn {
+  border-radius: var(--liner-radius-control) !important;
+}
+
+:root[data-ui-style="liner"] .aura-dock .dock-btn:hover {
+  background: var(--liner-border-alpha-14) !important;
+}
+
+:root[data-ui-style="liner"] .liner-play-btn {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-ui-style="liner"] .liner-play-btn:hover {
+  background: #f0f0f2 !important;
+}
+
+:root[data-ui-style="liner"] .liner-progress-track {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+:root[data-ui-style="liner"] .liner-progress-fill {
+  background: var(--liner-accent-brand) !important;
+  box-shadow: none !important;
+}
+
+/* Sliders nativos limpios */
+:root[data-ui-style="liner"] input[type="range"] {
+  accent-color: var(--liner-accent-brand);
+}
+
+/* ── 9. Letras con Niebla de Bordes (.lyrics-edge-fog de Liner globals.css) ── */
+:root[data-ui-style="liner"] .ll-scroller {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 18%,
+    black 78%,
+    transparent 100%
+  ) !important;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 18%,
+    black 78%,
+    transparent 100%
+  ) !important;
+}
+
+/* ── 10. Skeleton shimmer exacto de Liner ── */
+@keyframes liner-skeleton-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+:root[data-ui-style="liner"] .liner-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--liner-border-alpha-14);
+}
+
+:root[data-ui-style="liner"] .liner-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--liner-border-alpha-14) 35%,
+    var(--liner-border-alpha-33) 50%,
+    var(--liner-border-alpha-14) 65%,
+    transparent 100%
+  );
+  animation: liner-skeleton-sweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+/* ── 11. Grilla Uniforme de 4 Regiones en Escritorio (AppFrame.tsx 1:1) ── */
+@media (min-width: 768px) {
+  :root[data-ui-style="liner"] .aura-visualizer-stage {
+    left: calc(var(--liner-rail-w) + var(--liner-gap) * 2) !important;
+    right: var(--liner-gap) !important;
+    top: var(--liner-gap) !important;
+    bottom: calc(var(--liner-player-h) + var(--liner-gap) * 2) !important;
+    width: auto !important;
+    height: auto !important;
+    border-radius: var(--liner-radius-shell) !important;
+    border: none !important;
+    overflow: hidden;
+    background: var(--liner-bg-surface);
+    transition: right 280ms var(--liner-ease), opacity 220ms ease !important;
+  }
+
+  /* Al abrir el RightDrawer (PlaylistSidebar), el escenario y las vistas Inicio/Biblioteca se encogen suavemente */
+  :root[data-ui-style="liner"] .liner-main-view {
+    left: calc(var(--liner-rail-w) + var(--liner-gap) * 2) !important;
+    right: var(--liner-gap) !important;
+    top: var(--liner-gap) !important;
+    bottom: calc(var(--liner-player-h) + var(--liner-gap) * 2) !important;
+    transition: right 280ms var(--liner-ease), opacity 220ms var(--liner-ease), transform 220ms var(--liner-ease) !important;
+  }
+
+  :root[data-ui-style="liner"][data-liner-drawer-open="1"] .aura-visualizer-stage,
+  :root[data-ui-style="liner"][data-liner-drawer-open="1"] .liner-main-view {
+    right: calc(var(--liner-drawer-w) + var(--liner-gap) * 2) !important;
+  }
+
+  :root[data-ui-style="liner"] .aura-header-shell {
+    left: calc(var(--liner-rail-w) + var(--liner-gap) * 2) !important;
+    right: var(--liner-gap) !important;
+    top: var(--liner-gap) !important;
+    transition: right 280ms var(--liner-ease) !important;
+  }
+
+  :root[data-ui-style="liner"][data-liner-drawer-open="1"] .aura-header-shell {
+    right: calc(var(--liner-drawer-w) + var(--liner-gap) * 2) !important;
+  }
+
+  /* Encabezado minimalista: el riel izquierdo ya provee navegación y visualizadores */
+  :root[data-ui-style="liner"] .aura-header-left-nav,
+  :root[data-ui-style="liner"] .aura-header-center-vis {
+    display: none !important;
+  }
+
+  :root[data-ui-style="liner"] .aura-header-shell header {
+    padding: 8px 10px 0 10px !important;
+  }
+
+  :root[data-ui-style="liner"] .aura-header-shell header > div {
+    justify-content: flex-end !important;
+  }
+
+  /* RightDrawer de 440px integrado como columna nativa (sin tapar escenario ni barra inferior) */
+  :root[data-ui-style="liner"] .aura-playlist-scrim {
+    display: none !important;
+  }
+
+  :root[data-ui-style="liner"] .aura-playlist-sidebar {
+    left: auto !important;
+    right: var(--liner-gap) !important;
+    top: var(--liner-gap) !important;
+    bottom: calc(var(--liner-player-h) + var(--liner-gap) * 2) !important;
+    width: min(var(--liner-drawer-w), calc(100vw - var(--liner-rail-w) - var(--liner-gap) * 3)) !important;
+    border-radius: var(--liner-radius-shell) !important;
+    border: none !important;
+    background: var(--liner-bg-surface) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+
+  /* Contenedor fijo del Dock inferior alineado al escenario y RightDrawer */
+  :root[data-ui-style="liner"] .aura-dock-wrapper {
+    bottom: var(--liner-gap) !important;
+    left: calc(var(--liner-rail-w) + var(--liner-gap) * 2) !important;
+    right: var(--liner-gap) !important;
+    padding: 0 !important;
+  }
+
+  :root[data-ui-style="liner"] .aura-dock {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: var(--liner-player-h) !important;
+    padding: 8px 14px !important;
+    margin: 0 !important;
+    justify-content: center;
+  }
+
+  /* Fase 2: SearchIsland 1:1 de AppFrame.tsx (sale desde el riel izquierdo en top: 6px, left: 68px) */
+  :root[data-ui-style="liner"] .aura-search-popup {
+    top: var(--liner-gap) !important;
+    left: calc(var(--liner-rail-w) + var(--liner-gap) * 2) !important;
+    bottom: auto !important;
+    right: auto !important;
+    width: min(660px, calc(100vw - var(--liner-rail-w) - var(--liner-gap) * 3)) !important;
+    max-height: calc(100dvh - var(--liner-player-h) - var(--liner-gap) * 4) !important;
+    border-radius: var(--liner-radius-lg) !important;
+    background: var(--liner-bg-panel) !important;
+    border: 1px solid var(--liner-border-primary) !important;
+    box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.85) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Fase 3: SettingsModal centrado estilo Liner Desktop (max-w-720px, 20px radius, surface-glass) */
+  :root[data-ui-style="liner"] .aura-control-center-dialog {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    margin-top: 0 !important;
+    transform: translate(-50%, -50%) !important;
+    width: min(700px, calc(100vw - 48px)) !important;
+    max-height: min(620px, 84dvh) !important;
+    border-radius: var(--liner-radius-panel) !important;
+    background: rgba(22, 22, 24, 0.94) !important;
+    border: 1px solid var(--liner-border-primary) !important;
+    box-shadow: 0 32px 84px -16px rgba(0, 0, 0, 0.88) !important;
+    padding: 20px !important;
+  }
+}
+
+/* ── 12. Transiciones exactas de Liner (`cubic-bezier(0.22, 1, 0.36, 1)`) y modo Cromo sutil ── */
+@keyframes liner-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateZ(0);
+  }
+}
+
+@keyframes liner-drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateZ(0);
+  }
+}
+
+@keyframes liner-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+.liner-page-enter {
+  animation: liner-page-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.liner-drawer-enter {
+  animation: liner-drawer-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.liner-modal-enter {
+  animation: liner-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes liner-video-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+}
+
+.liner-video-enter {
+  animation: liner-video-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Ecualizador 3 barras de SongCard activo (estilo Liner Desktop) */
+@keyframes liner-eq-pulse {
+  0%, 100% { height: 4px; }
+  50% { height: 14px; }
+}
+
+.liner-eq-bar {
+  display: inline-block;
+  width: 2.5px;
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--liner-accent-brand, #dcf4ca);
+  animation: liner-eq-pulse 0.85s ease-in-out infinite;
+}
+
+.liner-eq-bar-1 { animation-delay: 0ms; }
+.liner-eq-bar-2 { animation-delay: 180ms; animation-duration: 0.68s; }
+.liner-eq-bar-3 { animation-delay: 340ms; animation-duration: 0.96s; }
+
+/* Acabado Cromo Líquido opcional en modo Liner (4 paletas: Platino, Obsidiana, Zafiro, Prisma) */
+:root[data-ui-style="liner"][data-liner-chrome="1"] .aura-visualizer-stage,
+:root[data-ui-style="liner"][data-liner-chrome="1"] .liner-chrome-surface {
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 0 0 1px rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="obsidian"] .aura-visualizer-stage,
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="obsidian"] .liner-chrome-surface {
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(203, 213, 225, 0.18), inset 0 -1px 0 rgba(15, 23, 42, 0.65) !important;
+}
+
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="sapphire"] .aura-visualizer-stage,
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="sapphire"] .liner-chrome-surface {
+  border: 1px solid rgba(125, 211, 252, 0.26) !important;
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.24), 0 0 24px -12px rgba(56, 189, 248, 0.22) !important;
+}
+
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="prism"] .aura-visualizer-stage,
+:root[data-ui-style="liner"][data-liner-chrome="1"][data-liner-chrome-variant="prism"] .liner-chrome-surface {
+  border: 1px solid rgba(226, 232, 240, 0.22) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(103, 232, 249, 0.24),
+    inset 0 -1px 0 rgba(196, 181, 253, 0.20),
+    0 0 28px -14px rgba(167, 139, 250, 0.24) !important;
+}
+
+/* Modo Pantalla Completa del Visualizador Liner (`FullscreenPlayer` 1:1) */
+:root[data-ui-style="liner"][data-liner-fullscreen="1"] .aura-visualizer-stage {
+  left: 0 !important;
+  right: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  z-index: 75 !important;
+}
+
+:root[data-ui-style="liner"][data-liner-fullscreen="1"] .aura-dock-wrapper,
+:root[data-ui-style="liner"][data-liner-fullscreen="1"] .aura-header-shell {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Modo Minimizado (Compact MiniPlayer estilo Liner) */
+:root[data-ui-style="liner"][data-liner-minimized="1"] .aura-visualizer-stage,
+:root[data-ui-style="liner"][data-liner-minimized="1"] .liner-main-view,
+:root[data-ui-style="liner"][data-liner-minimized="1"] .aura-header-shell,
+:root[data-ui-style="liner"][data-liner-minimized="1"] aside[aria-label="Barra lateral estilo Liner"],
+:root[data-ui-style="liner"][data-liner-minimized="1"] aside[aria-label="Cola de reproducción Liner"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: scale(0.97) !important;
+  transition: opacity 220ms var(--liner-ease), transform 220ms var(--liner-ease) !important;
+}
+
+:root[data-ui-style="liner"][data-liner-minimized="1"] .aura-dock-wrapper {
+  left: auto !important;
+  right: 16px !important;
+  bottom: 16px !important;
+  width: min(360px, calc(100vw - 32px)) !important;
+  z-index: 80 !important;
+}
+
+/* Bloquear y ocultar completamente botones/overlays nativos de YouTube (tanto en Liner como en Liquid Glass) */
+:root[data-ui-style="liner"] #aura-yt-singleton-portal {
+  overflow: hidden !important;
+  border-radius: 14px !important;
+}
+
+#aura-yt-singleton-portal iframe {
+  pointer-events: none !important;
+}
+
+#aura-yt-singleton-portal #aura-yt-click-shield {
+  display: block !important;
+  pointer-events: auto !important;
+  cursor: default !important;
+}
+
+#aura-yt-singleton-portal #aura-yt-fullscreen-btn {
+  display: none !important;
+}
+
+@keyframes liner-video-countdown {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.liner-video-countdown-bar {
+  animation: liner-video-countdown 3000ms linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-style="liner"] .aura-visualizer-stage,
+  :root[data-ui-style="liner"] .aura-header-shell,
+  :root[data-ui-style="liner"] .liner-skeleton::after,
+  .liner-page-enter,
+  .liner-drawer-enter,
+  .liner-modal-enter {
+    transition: none !important;
+    animation: none !important;
+  }
+}

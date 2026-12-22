@@ -7,6 +7,7 @@
  */
 
 import { getFallbackCoverUrl } from '../utils/coverUrlUpgrade';
+import { getDesktopApi } from './desktopBridge';
 
 export interface ChameleonPalette {
   primary: string;       // Dominant vibrant color (Hex)
@@ -31,7 +32,7 @@ export const DEFAULT_PALETTE: ChameleonPalette = {
 
 // In-memory cache for fast O(1) retrieval across playlist switches
 const paletteCache = new Map<string, ChameleonPalette>();
-const MAX_CACHE_SIZE = 120;
+const MAX_CACHE_SIZE = 48;
 
 export function rgbToHex(r: number, g: number, b: number): string {
   const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
@@ -302,8 +303,20 @@ export async function extractChameleonPalette(
       img.src = url;
     });
 
+  const desktopCoverProxy = getDesktopApi()?.cover?.fetchDataUrl;
+
   for (const candidateUrl of candidates) {
-    const extracted = await tryExtractSingle(candidateUrl);
+    let extracted = await tryExtractSingle(candidateUrl);
+    if (!extracted && desktopCoverProxy && /^https:\/\//i.test(candidateUrl)) {
+      try {
+        const proxiedDataUrl = await desktopCoverProxy(candidateUrl);
+        if (proxiedDataUrl) {
+          extracted = await tryExtractSingle(proxiedDataUrl);
+        }
+      } catch {
+        /* fallback al siguiente candidato */
+      }
+    }
     if (extracted) {
       if (paletteCache.size >= MAX_CACHE_SIZE) {
         const firstKey = paletteCache.keys().next().value;

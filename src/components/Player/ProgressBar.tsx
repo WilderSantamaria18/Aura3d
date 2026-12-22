@@ -4,14 +4,20 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { usePlaybackLoop, formatClock } from '../../hooks/usePlaybackLoop';
+import { positionClock } from '../../services/playbackClock';
 import { waveformService, type WaveformData } from '../../services/waveformService';
 import { offlineAudioCache, getOfflineCanonicalId } from '../../services/offlineAudioCache';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 const realWaveformCache = new Map<string, WaveformData>();
+if (typeof window !== 'undefined') {
+  window.addEventListener('aura:purge-memory-caches', () => {
+    realWaveformCache.clear();
+  });
+}
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -59,7 +65,7 @@ export const ProgressBar: React.FC = React.memo(() => {
   const duration = usePlayerStore((s) => s.duration);
 
   const { seek: engineSeek } = useAudioPlayerActions();
-  const { seek: spotifySeek } = useSpotifyPlayer();
+  const { seek: spotifySeek } = useSpotifyActions();
   const palette = useChameleonPalette();
 
   const barRef = useRef<HTMLDivElement>(null);
@@ -286,8 +292,13 @@ export const ProgressBar: React.FC = React.memo(() => {
   };
 
   const commitSeek = (time: number) => {
-    if (isSpotifyActiveSource({ isSpotifyConnected, currentTrack })) spotifySeek(Math.round(time * 1000));
-    else engineSeek(time);
+    const dur = durationRef.current;
+    const clamped = dur > 0 ? Math.max(0, Math.min(dur, time)) : Math.max(0, time);
+    positionClock.syncSeconds(clamped, usePlayerStore.getState().isPlaying);
+    usePlayerStore.getState().setCurrentTime(clamped);
+    paintProgress(clamped, dur);
+    if (isSpotifyActiveSource({ isSpotifyConnected, currentTrack })) spotifySeek(Math.round(clamped * 1000));
+    else engineSeek(clamped);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {

@@ -1,0 +1,955 @@
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Clock,
+  Film,
+  ListMusic,
+  Loader2,
+  Music,
+  Play,
+  Plus,
+  Radio,
+  Search,
+  Sparkles,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
+import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
+import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
+import {
+  youtubeAuthService,
+  type YouTubeArtistSummary,
+} from '../../services/youtubeAuthService';
+import { LinerCoverBackdrop } from './LinerCoverBackdrop';
+import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
+import { openLinerArtistPage } from './LinerArtistPage';
+import type { Track } from '../../types/audio';
+
+type SearchTab = 'all' | 'songs' | 'videos' | 'playlists' | 'artists';
+
+interface LinerYtItem {
+  id?: string;
+  videoId?: string;
+  title: string;
+  artist?: string;
+  author?: string;
+  channel?: string;
+  thumbnail?: string;
+  duration?: number;
+}
+
+interface LinerPlaylistHit {
+  id: string;
+  title: string;
+  author?: string;
+  coverUrl?: string;
+}
+
+interface LinerSpItem {
+  id: string;
+  title: string;
+  artist: string;
+  coverUrl?: string;
+  uri?: string;
+  duration?: number;
+}
+
+function fmtDur(sec?: number): string {
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/**
+ * LinerSearchIsland — Buscador grande y detallado 1:1 estilo Liner (`SearchPage`)
+ * con filtros de Todo, Canciones, Vídeos, Playlists y Artistas, respetando Sidebar y Cola.
+ */
+export const LinerSearchIsland: React.FC = React.memo(() => {
+  const {
+    isMiniPlayerOpen,
+    setMiniPlayerOpen,
+    isSpotifyConnected,
+    activeMusicPlatform,
+    addToQueue,
+    setQueue,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      isMiniPlayerOpen: s.isMiniPlayerOpen,
+      setMiniPlayerOpen: s.setMiniPlayerOpen,
+      isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
+      addToQueue: s.addToQueue,
+      setQueue: s.setQueue,
+    }))
+  );
+
+  const { loadYouTubeTrack } = useAudioPlayerActions();
+  const { searchSpotifyTracks, playUri } = useSpotifyActions();
+
+  const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<SearchTab>('all');
+  const [loading, setLoading] = useState(false);
+  const [ytSongs, setYtSongs] = useState<LinerYtItem[]>([]);
+  const [ytVideos, setYtVideos] = useState<LinerYtItem[]>([]);
+  const [ytPlaylists, setYtPlaylists] = useState<LinerPlaylistHit[]>([]);
+  const [ytArtists, setYtArtists] = useState<YouTubeArtistSummary[]>([]);
+  const [spResults, setSpResults] = useState<LinerSpItem[]>([]);
+  const [selectedPlaylist, setSelectedPlaylist] = useState<LinerEntityDetail | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const recentQueries = useSyncExternalStore(
+    (cb) => searchHistoryService.subscribe(cb),
+    () => searchHistoryService.getHistory(),
+    () => searchHistoryService.getHistory()
+  );
+
+  const useSpotify = activeMusicPlatform === 'spotify' && isSpotifyConnected;
+
+  useEffect(() => {
+    if (!isMiniPlayerOpen) return;
+    const t = window.setTimeout(() => inputRef.current?.focus(), 40);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selectedPlaylist) setSelectedPlaylist(null);
+        else setMiniPlayerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isMiniPlayerOpen, selectedPlaylist, setMiniPlayerOpen]);
+
+  useEffect(() => {
+    if (!isMiniPlayerOpen) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setYtSongs([]);
+      setYtVideos([]);
+      setYtPlaylists([]);
+      setYtArtists([]);
+      setSpResults([]);
+      setLoading(false);
+      return;
+    }
+
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        if (useSpotify) {
+          const hits = await searchSpotifyTracks(q);
+          if (!ctrl.signal.aborted) {
+            setSpResults(
+              (hits || []).slice(0, 18).map((h) => ({
+                id: h.id,
+                title: h.title,
+                artist: h.artist,
+                coverUrl: h.coverUrl,
+                uri: h.spotifyUri,
+                duration: h.duration,
+              }))
+            );
+          }
+        } else {
+          const base = resolveBackendBaseUrl();
+          const [songsRes, videosRes, playlistsRes, artistsList] = await Promise.all([
+            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+              .then((r) => (r.ok ? r.json() : { results: [] }))
+              .catch(() => ({ results: [] })),
+            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(`${q} official video`)}`, {
+              signal: ctrl.signal,
+            })
+              .then((r) => (r.ok ? r.json() : { results: [] }))
+              .catch(() => ({ results: [] })),
+            fetch(`${base}/api/youtube/playlists/search?q=${encodeURIComponent(q)}`, {
+              signal: ctrl.signal,
+            })
+              .then((r) => (r.ok ? r.json() : { items: [] }))
+              .catch(() => ({ items: [] })),
+            youtubeAuthService.searchArtists(q, ctrl.signal).catch(() => []),
+          ]);
+
+          if (!ctrl.signal.aborted) {
+            const rawSongs = (songsRes?.results || songsRes?.items || []) as LinerYtItem[];
+            const rawVideos = (videosRes?.results || videosRes?.items || []) as LinerYtItem[];
+            const rawPlaylists = (playlistsRes?.items || []) as LinerPlaylistHit[];
+            setYtSongs(rawSongs.slice(0, 16));
+            setYtVideos(rawVideos.slice(0, 12));
+            setYtPlaylists(rawPlaylists.slice(0, 12));
+            setYtArtists(Array.isArray(artistsList) ? artistsList.slice(0, 10) : []);
+          }
+        }
+      } catch {
+        /* cancelado */
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    }, 260);
+
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [query, isMiniPlayerOpen, useSpotify, searchSpotifyTracks]);
+
+  if (!isMiniPlayerOpen) return null;
+
+  const handlePlayYt = (item: LinerYtItem, options?: { openVideo?: boolean; startMix?: boolean }) => {
+    const vid = item.videoId || item.id || '';
+    if (!vid) return;
+    const artist = (item.artist || item.author || item.channel || 'YouTube')
+      .replace(/\s*-\s*Topic$/i, '')
+      .trim();
+    if (query.trim().length >= 2) searchHistoryService.record(query);
+    setMiniPlayerOpen(false);
+    void loadYouTubeTrack(vid, {
+      title: item.title,
+      artist,
+      thumbnail: item.thumbnail,
+    });
+    if (options?.openVideo && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('aura:liner-open-video'));
+      }, 120);
+    }
+    if (options?.startMix !== false) {
+      void fetchSimilarTracksForSeed({ youtubeId: vid, title: item.title, artist }).then((sim) => {
+        if (sim.length === 0) return;
+        const seedTrack: Track = {
+          id: `yt_${vid}`,
+          youtubeId: vid,
+          sourceType: 'youtube',
+          title: item.title,
+          artist,
+          duration: Number(item.duration) || 0,
+          coverUrl: item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          addedAt: Date.now(),
+        };
+        setQueue([seedTrack, ...sim]);
+      });
+    }
+  };
+
+  const handleQueueYt = (item: LinerYtItem) => {
+    const vid = item.videoId || item.id || '';
+    if (!vid) return;
+    addToQueue({
+      id: `yt_${vid}`,
+      youtubeId: vid,
+      sourceType: 'youtube',
+      title: item.title,
+      artist: (item.artist || item.author || item.channel || 'YouTube')
+        .replace(/\s*-\s*Topic$/i, '')
+        .trim(),
+      duration: Number(item.duration) || 0,
+      coverUrl: item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      addedAt: Date.now(),
+    });
+  };
+
+  const handleOpenPlaylist = (pl: LinerPlaylistHit) => {
+    setSelectedPlaylist({
+      kind: 'playlist',
+      title: pl.title,
+      subtitle: pl.author || 'Playlist de YouTube Music',
+      coverUrl: pl.coverUrl || undefined,
+      tracks: [],
+      loading: true,
+    });
+    void youtubeAuthService.getPlaylistTracks(pl.id).then((tracks) => {
+      setSelectedPlaylist((prev) =>
+        prev && prev.title === pl.title
+          ? {
+              ...prev,
+              coverUrl: prev.coverUrl || tracks[0]?.coverUrl,
+              tracks,
+              loading: false,
+            }
+          : prev
+      );
+    });
+  };
+
+  const handlePlaySp = (item: LinerSpItem) => {
+    if (query.trim().length >= 2) searchHistoryService.record(query);
+    setMiniPlayerOpen(false);
+    if (!item.uri) return;
+    const track: Track = {
+      id: item.uri,
+      title: item.title,
+      artist: item.artist,
+      duration: item.duration || 0,
+      sourceType: 'spotify',
+      spotifyUri: item.uri,
+      coverUrl: item.coverUrl,
+      addedAt: Date.now(),
+    };
+    void playUri(item.uri, null, undefined, { track });
+  };
+
+  const trimmed = query.trim();
+  const hasQuery = trimmed.length >= 2;
+  const topHit = ytSongs[0];
+
+  const tabs: Array<{ id: SearchTab; label: string }> = useSpotify
+    ? [{ id: 'all', label: 'Canciones' }]
+    : [
+        { id: 'all', label: 'Todo' },
+        { id: 'songs', label: 'Canciones' },
+        { id: 'videos', label: 'Vídeos' },
+        { id: 'playlists', label: 'Playlists' },
+        { id: 'artists', label: 'Artistas' },
+      ];
+
+  return (
+    <section
+      aria-label="Buscador detallado Liner"
+      className="liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[62] rounded-[14px] bg-[#0a0a0a] overflow-y-auto overflow-x-hidden text-white select-none pointer-events-auto"
+    >
+      <LinerCoverBackdrop variant="surface" />
+
+      <div className="relative z-10 max-w-[1180px] mx-auto px-6 py-6 space-y-6">
+        {selectedPlaylist ? (
+          <LinerEntityDetailView
+            entity={selectedPlaylist}
+            onBack={() => setSelectedPlaylist(null)}
+            onAfterPlay={() => {
+              setSelectedPlaylist(null);
+              setMiniPlayerOpen(false);
+            }}
+          />
+        ) : (
+          <>
+            {/* Cabecera amplia de búsqueda + pestañas de filtro */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-[46px] rounded-[12px] bg-white/[0.07] border border-white/[0.08] focus-within:border-white/25 px-4 flex items-center gap-3 transition-colors">
+                  <Search className="w-[18px] h-[18px] text-white/50 shrink-0" />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={
+                      useSpotify
+                        ? 'Buscar canciones o artistas en Spotify...'
+                        : 'Buscar canciones, vídeos musicales, playlists o artistas...'
+                    }
+                    className="flex-1 bg-transparent border-0 outline-none text-[15px] text-white placeholder:text-white/40"
+                  />
+                  {loading && <Loader2 className="w-4 h-4 animate-spin text-white/50 shrink-0" />}
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className="w-7 h-7 rounded-[7px] hover:bg-white/[0.10] flex items-center justify-center text-white/55 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMiniPlayerOpen(false)}
+                  aria-label="Cerrar buscador"
+                  className="w-[42px] h-[42px] rounded-[10px] bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Filtros estilo Liner */}
+              <div className="flex flex-wrap items-center gap-2">
+                {tabs.map((t) => {
+                  const active = activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`h-[34px] px-4 rounded-full text-[13px] font-[500] cursor-pointer transition-colors ${
+                        active
+                          ? 'font-[600]'
+                          : 'bg-white/[0.07] text-white/70 hover:bg-white/[0.12] hover:text-white'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                              color: 'var(--liner-btn-primary-text, #10140d)',
+                            }
+                          : undefined
+                      }
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Estado vacío: Búsquedas recientes */}
+            {!hasQuery ? (
+              <div className="space-y-5 pt-2">
+                {recentQueries.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="m-0 text-[16px] font-[600] text-white/90">Búsquedas recientes</h2>
+                      <button
+                        type="button"
+                        onClick={() => searchHistoryService.clear()}
+                        className="text-[12px] text-white/45 hover:text-white bg-transparent border-0 cursor-pointer"
+                      >
+                        Borrar historial
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {recentQueries.map((item) => (
+                        <div
+                          key={item}
+                          className="inline-flex items-center gap-1.5 h-[36px] pl-3.5 pr-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setQuery(item)}
+                            className="inline-flex items-center gap-2 bg-transparent border-0 p-0 text-[13px] text-white/85 cursor-pointer"
+                          >
+                            <Clock className="w-3.5 h-3.5 text-white/45" />
+                            <span>{item}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => searchHistoryService.remove(item)}
+                            aria-label={`Quitar ${item}`}
+                            className="w-6 h-6 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/45 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-[14px] bg-white/[0.04] py-16 text-center space-y-2">
+                    <Sparkles
+                      className="w-7 h-7 mx-auto opacity-75"
+                      style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}
+                    />
+                    <div className="text-[15px] font-[600] text-white/85">
+                      Explora canciones, vídeos, playlists y artistas
+                    </div>
+                    <div className="text-[13px] text-white/45">
+                      Escribe al menos 2 letras para buscar en tiempo real.
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : loading && ytSongs.length === 0 && spResults.length === 0 ? (
+              <div className="space-y-3 py-4">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="h-[58px] rounded-[10px] liner-skeleton" />
+                ))}
+              </div>
+            ) : useSpotify ? (
+              <div className="rounded-[14px] bg-white/[0.04] p-2 space-y-1">
+                {spResults.length === 0 ? (
+                  <div className="py-14 text-center text-[13.5px] text-white/45">
+                    Sin resultados en Spotify para «{trimmed}».
+                  </div>
+                ) : (
+                  spResults.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => handlePlaySp(item)}
+                      className="group flex items-center gap-3 p-2.5 rounded-[10px] hover:bg-white/[0.08] cursor-pointer transition-colors"
+                    >
+                      <div className="w-[46px] h-[46px] rounded-[8px] overflow-hidden bg-[#141414] shrink-0 flex items-center justify-center">
+                        {item.coverUrl ? (
+                          <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
+                        ) : (
+                          <Music className="w-4 h-4 text-white/30" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
+                        <div className="text-[12.5px] text-white/50 truncate">{item.artist}</div>
+                      </div>
+                      {item.duration ? (
+                        <span className="text-[12px] font-mono text-white/45 shrink-0">
+                          {fmtDur(item.duration)}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="space-y-7 pb-6">
+                {/* TAB: TODO (Vista compuesta 1:1 estilo Liner: Mejor resultado + Canciones + Artistas + Playlists + Vídeos) */}
+                {activeTab === 'all' && (
+                  <>
+                    {topHit && (
+                      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] gap-5">
+                        {/* Mejor resultado */}
+                        <div className="space-y-2.5">
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                            Mejor resultado
+                          </h2>
+                          <div
+                            onClick={() => handlePlayYt(topHit)}
+                            className="group relative rounded-[14px] bg-white/[0.05] hover:bg-white/[0.09] p-5 cursor-pointer transition-colors flex flex-col gap-4"
+                          >
+                            <div className="w-[104px] h-[104px] rounded-[10px] overflow-hidden bg-[#141414] shadow-xl">
+                              {topHit.thumbnail ? (
+                                <img
+                                  src={topHit.thumbnail}
+                                  alt={topHit.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  <Music className="w-8 h-8 text-white/30" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[20px] font-[700] text-white leading-tight line-clamp-2">
+                                {topHit.title}
+                              </div>
+                              <div className="text-[13.5px] text-white/55 mt-1 truncate">
+                                Canción · {(topHit.artist || topHit.author || topHit.channel || 'YouTube').replace(/\s*-\s*Topic$/i, '')}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => handlePlayYt(topHit)}
+                                className="h-[36px] px-4 rounded-full text-[13px] font-[600] inline-flex items-center gap-1.5 cursor-pointer border-0"
+                                style={{
+                                  backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                                  color: 'var(--liner-btn-primary-text, #10140d)',
+                                }}
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span>Reproducir</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePlayYt(topHit, { openVideo: true })}
+                                className="h-[36px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-white text-[13px] font-[500] inline-flex items-center gap-1.5 cursor-pointer border-0"
+                              >
+                                <Film className="w-3.5 h-3.5" />
+                                <span>Ver vídeo</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Top Canciones */}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">
+                              Canciones
+                            </h2>
+                            {ytSongs.length > 4 && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('songs')}
+                                className="text-[12.5px] text-white/55 hover:text-white bg-transparent border-0 cursor-pointer"
+                              >
+                                Ver todas
+                              </button>
+                            )}
+                          </div>
+                          <div className="rounded-[14px] bg-white/[0.04] p-1.5 space-y-0.5">
+                            {ytSongs.slice(0, 5).map((item, idx) => {
+                              const vid = item.videoId || item.id || String(idx);
+                              const artist = (item.artist || item.author || item.channel || 'YouTube').replace(/\s*-\s*Topic$/i, '');
+                              return (
+                                <div
+                                  key={vid}
+                                  onClick={() => handlePlayYt(item)}
+                                  className="group flex items-center gap-3 p-2 rounded-[9px] hover:bg-white/[0.08] cursor-pointer transition-colors"
+                                >
+                                  <div className="w-[44px] h-[44px] rounded-[7px] overflow-hidden bg-[#141414] shrink-0">
+                                    {item.thumbnail ? (
+                                      <img src={item.thumbnail} alt={item.title} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <div className="w-full h-full flex items-center justify-center">
+                                        <Music className="w-4 h-4 text-white/30" />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
+                                    <div className="text-[12px] text-white/50 truncate">{artist}</div>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                    {item.duration ? (
+                                      <span className="text-[12px] font-mono text-white/40 mr-1.5">
+                                        {fmtDur(item.duration)}
+                                      </span>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQueueYt(item)}
+                                      title="Añadir a la cola"
+                                      className="w-8 h-8 rounded-[7px] hover:bg-white/[0.12] flex items-center justify-center text-white/60 hover:text-white opacity-0 group-hover:opacity-100 cursor-pointer"
+                                    >
+                                      <Plus className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Artistas */}
+                    {ytArtists.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Artistas</h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('artists')}
+                            className="text-[12.5px] text-white/55 hover:text-white bg-transparent border-0 cursor-pointer"
+                          >
+                            Ver todos
+                          </button>
+                        </div>
+                        <div className="flex items-start gap-4 overflow-x-auto pb-1">
+                          {ytArtists.slice(0, 8).map((art) => (
+                            <button
+                              key={art.id}
+                              type="button"
+                              onClick={() => {
+                                setMiniPlayerOpen(false);
+                                openLinerArtistPage(art.name, art.imageUrl);
+                              }}
+                              className="group shrink-0 w-[132px] flex flex-col items-center text-center bg-transparent border-0 p-0 cursor-pointer"
+                            >
+                              <div className="w-[128px] h-[128px] rounded-full overflow-hidden bg-[#141414] flex items-center justify-center">
+                                {art.imageUrl ? (
+                                  <img
+                                    src={art.imageUrl}
+                                    alt={art.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                  />
+                                ) : (
+                                  <UserRound className="w-8 h-8 text-white/30" />
+                                )}
+                              </div>
+                              <span className="mt-2 w-full truncate text-[13.5px] font-[500] text-white group-hover:underline">
+                                {art.name}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Playlists */}
+                    {ytPlaylists.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Playlists</h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('playlists')}
+                            className="text-[12.5px] text-white/55 hover:text-white bg-transparent border-0 cursor-pointer"
+                          >
+                            Ver todas
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                          {ytPlaylists.slice(0, 5).map((pl) => (
+                            <div
+                              key={pl.id}
+                              onClick={() => handleOpenPlaylist(pl)}
+                              className="group p-2.5 rounded-[12px] hover:bg-white/[0.07] cursor-pointer transition-colors flex flex-col gap-2"
+                            >
+                              <div className="relative w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414] flex items-center justify-center">
+                                {pl.coverUrl ? (
+                                  <img
+                                    src={pl.coverUrl}
+                                    alt={pl.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ListMusic className="w-8 h-8 text-white/25" />
+                                )}
+                                <span
+                                  className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all shadow-lg"
+                                  style={{
+                                    backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                                    color: 'var(--liner-btn-primary-text, #10140d)',
+                                  }}
+                                >
+                                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                                </span>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-[500] text-white truncate">{pl.title}</div>
+                                <div className="text-[12px] text-white/45 truncate">{pl.author || 'YouTube Music'}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Vídeos */}
+                    {ytVideos.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Vídeos</h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('videos')}
+                            className="text-[12.5px] text-white/55 hover:text-white bg-transparent border-0 cursor-pointer"
+                          >
+                            Ver todos
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                          {ytVideos.slice(0, 4).map((v, idx) => {
+                            const vid = v.videoId || v.id || String(idx);
+                            const artist = (v.artist || v.author || v.channel || 'YouTube').replace(/\s*-\s*Topic$/i, '');
+                            return (
+                              <div
+                                key={`vid-${vid}`}
+                                onClick={() => handlePlayYt(v, { openVideo: true })}
+                                className="group rounded-[12px] p-2 hover:bg-white/[0.07] cursor-pointer transition-colors space-y-2"
+                              >
+                                <div className="relative w-full aspect-video rounded-[8px] overflow-hidden bg-[#141414]">
+                                  <img
+                                    src={v.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`}
+                                    alt={v.title}
+                                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                                  />
+                                  {v.duration ? (
+                                    <span className="absolute right-1.5 bottom-1.5 px-1.5 py-0.5 rounded-[4px] bg-black/75 text-[10.5px] font-mono text-white">
+                                      {fmtDur(v.duration)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[13.5px] font-[500] text-white line-clamp-2 leading-snug">
+                                    {v.title}
+                                  </div>
+                                  <div className="text-[12px] text-white/45 truncate mt-0.5">{artist}</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* TAB: CANCIONES */}
+                {activeTab === 'songs' && (
+                  <div className="rounded-[14px] bg-white/[0.04] p-2 space-y-0.5">
+                    {ytSongs.map((item, idx) => {
+                      const vid = item.videoId || item.id || String(idx);
+                      const artist = (item.artist || item.author || item.channel || 'YouTube').replace(/\s*-\s*Topic$/i, '');
+                      return (
+                        <div
+                          key={`song-${vid}`}
+                          onClick={() => handlePlayYt(item)}
+                          className="group flex items-center gap-3 p-2.5 rounded-[10px] hover:bg-white/[0.08] cursor-pointer transition-colors"
+                        >
+                          <div className="w-[46px] h-[46px] rounded-[8px] overflow-hidden bg-[#141414] shrink-0">
+                            <img
+                              src={item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`}
+                              alt={item.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
+                            <div className="text-[12.5px] text-white/50 truncate">{artist}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            {item.duration ? (
+                              <span className="text-[12px] font-mono text-white/40 mr-1">
+                                {fmtDur(item.duration)}
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => handlePlayYt(item, { openVideo: true })}
+                              title="Reproducir en vídeo"
+                              className="w-8 h-8 rounded-[7px] hover:bg-white/[0.12] flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
+                            >
+                              <Film className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePlayYt(item, { startMix: true })}
+                              title="Iniciar Radio similar"
+                              className="w-8 h-8 rounded-[7px] hover:bg-white/[0.12] flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
+                            >
+                              <Radio className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQueueYt(item)}
+                              title="Añadir a la cola"
+                              className="w-8 h-8 rounded-[7px] hover:bg-white/[0.12] flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TAB: VÍDEOS */}
+                {activeTab === 'videos' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    {ytVideos.map((v, idx) => {
+                      const vid = v.videoId || v.id || String(idx);
+                      const artist = (v.artist || v.author || v.channel || 'YouTube').replace(/\s*-\s*Topic$/i, '');
+                      return (
+                        <div
+                          key={`vtab-${vid}`}
+                          onClick={() => handlePlayYt(v, { openVideo: true })}
+                          className="group rounded-[12px] p-2 hover:bg-white/[0.07] cursor-pointer transition-colors space-y-2"
+                        >
+                          <div className="relative w-full aspect-video rounded-[9px] overflow-hidden bg-[#141414]">
+                            <img
+                              src={v.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`}
+                              alt={v.title}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                            />
+                            {v.duration ? (
+                              <span className="absolute right-2 bottom-2 px-1.5 py-0.5 rounded-[4px] bg-black/75 text-[11px] font-mono text-white">
+                                {fmtDur(v.duration)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-[500] text-white line-clamp-2 leading-snug">
+                              {v.title}
+                            </div>
+                            <div className="text-[12.5px] text-white/45 truncate mt-0.5">{artist}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* TAB: PLAYLISTS */}
+                {activeTab === 'playlists' &&
+                  (ytPlaylists.length === 0 ? (
+                    <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
+                      No se encontraron playlists para «{trimmed}».
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                      {ytPlaylists.map((pl) => (
+                        <div
+                          key={`pl-${pl.id}`}
+                          onClick={() => handleOpenPlaylist(pl)}
+                          className="group p-2.5 rounded-[12px] hover:bg-white/[0.07] cursor-pointer transition-colors flex flex-col gap-2"
+                        >
+                          <div className="relative w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414] flex items-center justify-center">
+                            {pl.coverUrl ? (
+                              <img
+                                src={pl.coverUrl}
+                                alt={pl.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <ListMusic className="w-8 h-8 text-white/25" />
+                            )}
+                            <span
+                              className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all shadow-lg"
+                              style={{
+                                backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                                color: 'var(--liner-btn-primary-text, #10140d)',
+                              }}
+                            >
+                              <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                            </span>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-[500] text-white truncate">{pl.title}</div>
+                            <div className="text-[12px] text-white/45 truncate">{pl.author || 'YouTube Music'}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+
+                {/* TAB: ARTISTAS */}
+                {activeTab === 'artists' &&
+                  (ytArtists.length === 0 ? (
+                    <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
+                      No se encontraron artistas para «{trimmed}».
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-5">
+                      {ytArtists.map((art) => (
+                        <button
+                          key={`art-${art.id}`}
+                          type="button"
+                          onClick={() => {
+                            setMiniPlayerOpen(false);
+                            openLinerArtistPage(art.name, art.imageUrl);
+                          }}
+                          className="group flex flex-col items-center text-center p-3 rounded-[14px] hover:bg-white/[0.06] bg-transparent border-0 cursor-pointer transition-colors"
+                        >
+                          <div className="w-[132px] h-[132px] rounded-full overflow-hidden bg-[#141414] flex items-center justify-center">
+                            {art.imageUrl ? (
+                              <img
+                                src={art.imageUrl}
+                                alt={art.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                            ) : (
+                              <UserRound className="w-9 h-9 text-white/30" />
+                            )}
+                          </div>
+                          <div className="mt-3 text-[14.5px] font-[600] text-white truncate w-full">
+                            {art.name}
+                          </div>
+                          <div className="text-[12px] text-white/45 truncate w-full">
+                            {art.subtitle || 'Artista'}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+});
+
+LinerSearchIsland.displayName = 'LinerSearchIsland';
+export default LinerSearchIsland;

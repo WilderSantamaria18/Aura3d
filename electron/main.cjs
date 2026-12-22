@@ -29,6 +29,7 @@ const {
   dialog,
   globalShortcut,
   nativeImage,
+  powerSaveBlocker,
   safeStorage,
   screen,
   session,
@@ -37,6 +38,9 @@ const {
 
 const { scanMusicFolders } = require('./localFolderScanner.cjs');
 const { createDiscordRpcManager } = require('./discordRpc.cjs');
+const { fetchCoverDataUrl, clearCoverCache } = require('./coverFetch.cjs');
+const { createThumbarController } = require('./thumbar.cjs');
+const { isTrustedIpcEvent, confineWindowNavigation } = require('./ipcGuard.cjs');
 
 let autoUpdater = null;
 try {
@@ -100,11 +104,11 @@ if (process.platform === 'win32') {
 
 app.setAsDefaultProtocolClient(PROTOCOL);
 
-// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (512 MB V8) + Windows SMTC
+// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (384 MB V8) + Windows SMTC
 // Nota: no usamos `enable-zero-copy` porque rompe el decodificador de video HTML5 en varias GPUs Windows.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 
@@ -344,26 +348,24 @@ function stopEmbeddedBackend() {
   backendReady = false;
 }
 
-function makeThumbarIcon(svgBody) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="#ffffff">${svgBody}</svg>`;
-  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
-}
+const thumbarController = createThumbarController({
+  getWindow: () => mainWindow,
+  sendCommand: (cmd) => sendToRenderer('aura:media-command', cmd),
+  nativeImage,
+});
 
-const thumbarIcons = {
-  prev: null,
-  play: null,
-  pause: null,
-  next: null,
-};
-
-function updateWindowsTaskbarIntegration() {
+function updateWindowsTaskbarIntegration(forceThumbar = false) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
   // 1. Título dinámico de ventana (visible en barra de tareas, Alt-Tab y capturas del sistema)
-  const hasTrack = Boolean(playbackState.title && playbackState.title !== 'Aura3D Studio');
+  const hasTrack = Boolean(
+    playbackState.title &&
+      playbackState.title !== 'Aura3D Studio' &&
+      playbackState.title !== 'Auralis Studio'
+  );
   const nextTitle = hasTrack
-    ? `${playbackState.title}${playbackState.artist ? ` — ${playbackState.artist}` : ''} · Aura3D Studio`
-    : 'Aura3D Studio';
+    ? `${playbackState.title}${playbackState.artist ? ` — ${playbackState.artist}` : ''} · Auralis Studio`
+    : 'Auralis Studio';
   if (mainWindow.getTitle() !== nextTitle) {
     mainWindow.setTitle(nextTitle);
   }
@@ -376,35 +378,12 @@ function updateWindowsTaskbarIntegration() {
     mainWindow.setProgressBar(-1);
   }
 
-  // 3. Botones multimedia nativos en la vista previa de la barra de tareas de Windows
-  if (process.platform === 'win32') {
-    try {
-      if (!thumbarIcons.prev) {
-        thumbarIcons.prev = makeThumbarIcon('<path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>');
-        thumbarIcons.play = makeThumbarIcon('<path d="M8 5v14l11-7z"/>');
-        thumbarIcons.pause = makeThumbarIcon('<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>');
-        thumbarIcons.next = makeThumbarIcon('<path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/>');
-      }
-      mainWindow.setThumbarButtons([
-        {
-          tooltip: 'Canción anterior',
-          icon: thumbarIcons.prev,
-          click: () => sendToRenderer('aura:media-command', 'previous'),
-        },
-        {
-          tooltip: playbackState.isPlaying ? 'Pausar' : 'Reproducir',
-          icon: playbackState.isPlaying ? thumbarIcons.pause : thumbarIcons.play,
-          click: () => sendToRenderer('aura:media-command', 'play-pause'),
-        },
-        {
-          tooltip: 'Siguiente canción',
-          icon: thumbarIcons.next,
-          click: () => sendToRenderer('aura:media-command', 'next'),
-        },
-      ]);
-    } catch {
-      /* ignorar si la ventana aún no está lista */
-    }
+  // 3. Botones multimedia nativos en la vista previa de la barra de tareas de Windows (supersampling 4x, memoizado)
+  if (forceThumbar) {
+    thumbarController.update(hasTrack, playbackState.isPlaying);
+    thumbarController.refresh();
+  } else {
+    thumbarController.update(hasTrack, playbackState.isPlaying);
   }
 }
 
@@ -522,8 +501,26 @@ function destroyMiniIsland() {
   miniIslandWindow = null;
 }
 
+let powerSaveBlockerId = null;
+
+function updatePowerSaveBlocker(playing) {
+  try {
+    if (playing && powerSaveBlockerId === null) {
+      powerSaveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    } else if (!playing && powerSaveBlockerId !== null) {
+      if (powerSaveBlocker.isStarted(powerSaveBlockerId)) {
+        powerSaveBlocker.stop(powerSaveBlockerId);
+      }
+      powerSaveBlockerId = null;
+    }
+  } catch {
+    powerSaveBlockerId = null;
+  }
+}
+
 function cleanupAndQuitResources() {
   isQuitting = true;
+  updatePowerSaveBlocker(false);
   destroyMiniIsland();
   try {
     globalShortcut.unregisterAll();
@@ -873,7 +870,7 @@ function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
-    updateWindowsTaskbarIntegration();
+    updateWindowsTaskbarIntegration(true);
   });
 
   // Reenviar último estado del actualizador y restaurar zoom guardado al cargar
@@ -909,17 +906,44 @@ function createMainWindow() {
     }
   });
 
-  // Al minimizar: suspender GPU del lienzo principal y mostrar la minibarra flotante superior Liquid Glass
+  let idleMemoryTrimTimer = null;
+  const cancelIdleMemoryTrim = () => {
+    if (idleMemoryTrimTimer) {
+      clearTimeout(idleMemoryTrimTimer);
+      idleMemoryTrimTimer = null;
+    }
+  };
+  const scheduleIdleMemoryTrim = () => {
+    cancelIdleMemoryTrim();
+    idleMemoryTrimTimer = setTimeout(() => {
+      idleMemoryTrimTimer = null;
+      try {
+        clearCoverCache();
+        void session.defaultSession?.clearCache?.().catch(() => {});
+      } catch {
+        /* ignorar */
+      }
+    }, 60000);
+    idleMemoryTrimTimer.unref?.();
+  };
+
+  // Al minimizar: suspender GPU del lienzo principal, programar purga de cachés RAM y mostrar la minibarra
   mainWindow.on('minimize', () => {
     sendToRenderer('aura:window-visibility', false);
+    scheduleIdleMemoryTrim();
     showMiniIsland();
   });
-  mainWindow.on('hide', () => sendToRenderer('aura:window-visibility', false));
+  mainWindow.on('hide', () => {
+    sendToRenderer('aura:window-visibility', false);
+    scheduleIdleMemoryTrim();
+  });
   mainWindow.on('restore', () => {
+    cancelIdleMemoryTrim();
     hideMiniIsland();
     sendToRenderer('aura:window-visibility', true);
   });
   mainWindow.on('show', () => {
+    cancelIdleMemoryTrim();
     hideMiniIsland();
     sendToRenderer('aura:window-visibility', true);
   });
@@ -938,13 +962,23 @@ function createMainWindow() {
     }
   });
 
-  // Enlaces externos abren en el navegador del sistema
+  // Enlaces externos abren en el navegador del sistema y se confina la navegación de la ventana principal
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
   });
+  confineWindowNavigation(
+    mainWindow.webContents,
+    {
+      backendPort,
+      isDev: IS_DEV,
+      devUrl: process.env.AURA_DEV_URL || 'http://localhost:5173',
+      appRootDir: app.getAppPath(),
+    },
+    (url) => shell.openExternal(url)
+  );
 
   if (IS_DEV) {
     const devUrl = process.env.AURA_DEV_URL || 'http://localhost:5173';
@@ -1075,6 +1109,7 @@ function registerIpcHandlers() {
       refreshTrayMenu();
       discordRpc.updatePresence(nextState);
     }
+    updatePowerSaveBlocker(playbackState.isPlaying);
     updateWindowsTaskbarIntegration();
     pushMiniIslandState();
   });
@@ -1158,11 +1193,140 @@ function registerIpcHandlers() {
     discordRpc.setEnabled(Boolean(enabled));
   });
 
+  // Proxy seguro de portadas sin bloqueos CORS para extracción de paletas en <canvas>
+  ipcMain.handle('aura:cover-fetch', async (_ev, rawUrl) => {
+    return fetchCoverDataUrl(rawUrl);
+  });
+
   // Abrir OAuth (Google / Spotify) en el navegador del sistema (Chrome/Edge) — requerido por Google
   ipcMain.handle('aura:auth-open-external', async (_ev, rawUrl) => {
     if (typeof rawUrl !== 'string' || !/^https:\/\//i.test(rawUrl)) return false;
     await shell.openExternal(rawUrl);
     return true;
+  });
+
+  // Inicio de sesión nativo de YouTube Music estilo Square (YouTubeLoginScreen.kt):
+  // abre la página oficial de Google en una ventana aislada y captura cookie + VISITOR_DATA + DATASYNC_ID
+  // sin requerir verificación OAuth de Google Cloud ni ver jamás la contraseña del usuario.
+  ipcMain.handle('aura:auth-youtube-signin', async () => {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (payload) => {
+        if (settled) return;
+        settled = true;
+        resolve(payload);
+      };
+
+      const loginWin = new BrowserWindow({
+        width: 500,
+        height: 680,
+        parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+        modal: false,
+        title: 'Iniciar sesión en YouTube Music — Auralis',
+        backgroundColor: '#05060b',
+        autoHideMenuBar: true,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      });
+
+      // User-Agent Chrome estándar para que Google nunca bloquee el formulario de acceso por firma "Electron"
+      const chromeUa = loginWin.webContents
+        .getUserAgent()
+        .replace(/Electron\/[^\s]+\s?/gi, '')
+        .replace(/aura3d-studio\/[^\s]+\s?/gi, '');
+      loginWin.webContents.setUserAgent(chromeUa);
+
+      const tryCaptureSession = async () => {
+        if (settled || loginWin.isDestroyed()) return;
+        const currentUrl = loginWin.webContents.getURL() || '';
+        if (!/^https:\/\/(music|www)\.youtube\.com/i.test(currentUrl)) return;
+
+        try {
+          const cookies = await loginWin.webContents.session.cookies.get({ domain: 'youtube.com' });
+          const hasAuthCookie = cookies.some(
+            (c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID' || c.name === '__Secure-1PAPISID'
+          );
+          if (!hasAuthCookie) return;
+
+          const cookieHeader = cookies
+            .filter((c) => c.name && c.value)
+            .map((c) => `${c.name}=${c.value}`)
+            .join('; ');
+
+          const meta = await loginWin.webContents
+            .executeJavaScript(
+              `(() => {
+                try {
+                  const cfg = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg : null;
+                  const visitorData = (cfg && cfg.get('VISITOR_DATA')) || (window.yt && window.yt.config_ && window.yt.config_.VISITOR_DATA) || '';
+                  const dataSyncId = (cfg && cfg.get('DATASYNC_ID')) || (window.yt && window.yt.config_ && window.yt.config_.DATASYNC_ID) || '';
+                  const imgEl = document.querySelector('ytmusic-settings-button img, #avatar-btn img, img.yt-img-shadow');
+                  const picture = (imgEl && imgEl.src) || '';
+                  return { visitorData: String(visitorData || ''), dataSyncId: String(dataSyncId || ''), picture: String(picture || '') };
+                } catch {
+                  return { visitorData: '', dataSyncId: '', picture: '' };
+                }
+              })()`,
+              true
+            )
+            .catch(() => ({ visitorData: '', dataSyncId: '', picture: '' }));
+
+          if (!loginWin.isDestroyed()) loginWin.close();
+          finish({
+            ok: true,
+            cookie: cookieHeader,
+            visitorData: meta?.visitorData || '',
+            dataSyncId: meta?.dataSyncId || '',
+            user: {
+              name: 'Cuenta YouTube Music',
+              picture: meta?.picture || '',
+            },
+          });
+        } catch (err) {
+          logDesktopError('youtube-signin-capture', err);
+        }
+      };
+
+      loginWin.webContents.on('did-finish-load', () => {
+        void tryCaptureSession();
+      });
+      loginWin.webContents.on('did-navigate', () => {
+        void tryCaptureSession();
+      });
+      loginWin.on('closed', () => {
+        finish({ ok: false, cancelled: true });
+      });
+
+      const signInUrl =
+        'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=' +
+        encodeURIComponent('https://music.youtube.com/');
+      void loginWin.loadURL(signInUrl).catch((err) => {
+        logDesktopError('youtube-signin-load', err);
+        if (!loginWin.isDestroyed()) loginWin.close();
+        finish({ ok: false, error: 'No se pudo abrir la pantalla de acceso de Google.' });
+      });
+    });
+  });
+
+  ipcMain.handle('aura:auth-youtube-clear', async () => {
+    try {
+      const ses = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.session : null;
+      if (!ses) return false;
+      const cookies = await ses.cookies.get({ domain: 'youtube.com' });
+      for (const c of cookies) {
+        const protocol = c.secure ? 'https' : 'http';
+        const domain = (c.domain || '').replace(/^\./, '');
+        if (domain) {
+          await ses.cookies.remove(`${protocol}://${domain}${c.path || '/'}`, c.name).catch(() => {});
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
   });
 
   // Bóveda cifrada nativa del SO (Windows DPAPI / macOS Keychain) para tokens OAuth
@@ -1174,7 +1338,20 @@ function registerIpcHandlers() {
     return path.join(dir, `${safeKey}.bin`);
   };
 
-  ipcMain.handle('aura:vault-set', async (_ev, key, value) => {
+  const assertTrustedSender = (ev, channel) => {
+    const ok = isTrustedIpcEvent(ev, {
+      backendPort,
+      isDev: IS_DEV,
+      devUrl: process.env.AURA_DEV_URL || 'http://localhost:5173',
+      appRootDir: app.getAppPath(),
+    });
+    if (!ok) {
+      throw new Error(`Remitente IPC no autorizado para ${channel}`);
+    }
+  };
+
+  ipcMain.handle('aura:vault-set', async (ev, key, value) => {
+    assertTrustedSender(ev, 'aura:vault-set');
     const file = getVaultFile(key);
     if (!file || typeof value !== 'string') return false;
     try {
@@ -1188,7 +1365,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('aura:vault-get', async (_ev, key) => {
+  ipcMain.handle('aura:vault-get', async (ev, key) => {
+    assertTrustedSender(ev, 'aura:vault-get');
     const file = getVaultFile(key);
     if (!file || !fs.existsSync(file)) return null;
     try {
@@ -1201,7 +1379,8 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('aura:vault-delete', async (_ev, key) => {
+  ipcMain.handle('aura:vault-delete', async (ev, key) => {
+    assertTrustedSender(ev, 'aura:vault-delete');
     const file = getVaultFile(key);
     if (!file) return false;
     try {

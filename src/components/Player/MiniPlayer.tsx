@@ -449,7 +449,7 @@ export const MiniPlayer: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={IOS_SPRING.sheet}
-            className="fixed bottom-[114px] sm:bottom-[104px] inset-x-2.5 sm:inset-x-auto sm:left-5 z-50 sm:w-[376px] max-h-[calc(100dvh-11.5rem)] flex flex-col rounded-[28px] overflow-hidden ios-glass-sheet pointer-events-auto select-none font-sans text-white"
+            className="aura-search-popup fixed bottom-[114px] sm:bottom-[104px] inset-x-2.5 sm:inset-x-auto sm:left-5 z-50 sm:w-[376px] max-h-[calc(100dvh-11.5rem)] flex flex-col rounded-[28px] overflow-hidden ios-glass-sheet pointer-events-auto select-none font-sans text-white"
             style={{
               borderColor: isLucid ? lucidTheme.borderColor : palette.border,
             }}
@@ -507,7 +507,7 @@ export const MiniPlayer: React.FC = () => {
 
             {/* Selector de fuente coherente con el servicio activo (YouTube o Spotify + Por letra) */}
             <div className="px-4 pt-3 pb-2.5 flex flex-col gap-2.5 shrink-0">
-              <div className="grid grid-cols-2 gap-1 p-1 liquify-segment-track rounded-full">
+              <div className="grid grid-cols-2 gap-1 p-1 liquify-segment-track liner-segmented rounded-full">
                 {primarySearchPlatform === 'youtube' ? (
                   <button
                     type="button"

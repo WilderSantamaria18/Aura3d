@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy, useSyncExternalStore } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 const LandingMinimal = lazy(() =>
   import('./components/Landing/LandingMinimal').then((m) => ({ default: m.LandingMinimal }))
 );
@@ -10,11 +11,12 @@ import { useAudioPlayerActions } from './hooks/useAudioPlayer';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useIdleTimer } from './hooks/useIdleTimer';
 import { MotionConfig, motion } from 'framer-motion';
-import { notifyGlassMotionActivity } from './services/glassAppearanceService';
+import { glassAppearanceService, notifyGlassMotionActivity } from './services/glassAppearanceService';
+import './services/linerAccentService';
 import { installNextTrackPrefetch } from './services/nextTrackPrefetchService';
-import { iosSceneVariants } from './motion/iosSprings';
+import { installLinerAutoplaySimilar } from './services/linerRadioService';
 import { useAutoPalette } from './hooks/useAutoPalette';
-import { useSpotifyPlayer } from './hooks/useSpotifyPlayer';
+import { useSpotifyActions } from './hooks/useSpotifyPlayer';
 import './services/playbackHistoryService';
 import { usePlayerStore } from './stores/playerStore';
 import { getStudioMood, useAestheticStore } from './stores/aestheticStore';
@@ -96,6 +98,7 @@ const UserProfileModal = safeLazy(() => import('./components/UI/UserProfileModal
 const SystemRequirementsModal = safeLazy(() => import('./components/UI/SystemRequirementsModal'), 'SystemRequirementsModal');
 const UniversalCommandPalette = safeLazy(() => import('./components/UI/UniversalCommandPalette'), 'UniversalCommandPalette');
 const SessionStatsModal = safeLazy(() => import('./components/UI/SessionStatsModal'), 'SessionStatsModal');
+const StatsForNerdsModal = safeLazy(() => import('./components/UI/StatsForNerdsModal'), 'StatsForNerdsModal');
 const RgbGlitchOverlay = safeLazy(() => import('./components/Visualizers/RgbGlitchOverlay'), 'RgbGlitchOverlay');
 const RetroCrtOverlay = safeLazy(() => import('./components/UI/RetroCrtOverlay'), 'RetroCrtOverlay');
 const AmbientGlow = safeLazy(() => import('./components/UI/AmbientGlow'), 'AmbientGlow');
@@ -105,11 +108,17 @@ const StudioCoverFlowModal = safeLazy(() => import('./components/Player/StudioCo
 const FloatingLyricsStrip = safeLazy(() => import('./components/Lyrics/FloatingLyricsStrip'), 'FloatingLyricsStrip');
 const NextSongGlassCard = safeLazy(() => import('./components/Player/NextSongGlassCard'), 'NextSongGlassCard');
 const StandbyClockOverlay = safeLazy(() => import('./components/Player/StandbyClockOverlay'), 'StandbyClockOverlay');
+const LinerSidebarRail = safeLazy(() => import('./components/UI/LinerSidebarRail'), 'LinerSidebarRail');
+const LinerStageView = safeLazy(() => import('./components/Liner/LinerStageView'), 'LinerStageView');
+const LinerTopHeader = safeLazy(() => import('./components/Liner/LinerTopHeader'), 'LinerTopHeader');
+const LinerRightDrawer = safeLazy(() => import('./components/Liner/LinerRightDrawer'), 'LinerRightDrawer');
+const LinerSearchIsland = safeLazy(() => import('./components/Liner/LinerSearchIsland'), 'LinerSearchIsland');
+const LinerCollectionView = safeLazy(() => import('./components/Liner/LinerCollectionView'), 'LinerCollectionView');
+const LinerExploreView = safeLazy(() => import('./components/Liner/LinerExploreView'), 'LinerExploreView');
 
 export const App: React.FC = () => {
   const { loadAudioFiles, loadYouTubeTrack, loadYouTubePlaylist } = useAudioPlayerActions();
-  const error = usePlayerStore((s) => s.audioError);
-  const { playUri: spotifyPlayUri, isSpotifyConnected: isSpotifyLinked } = useSpotifyPlayer();
+  const { playUri: spotifyPlayUri, isSpotifyConnected: isSpotifyLinked } = useSpotifyActions();
   useAnalytics();
   useAutoPalette();
   const chameleonPalette = useChameleonPalette();
@@ -140,36 +149,109 @@ export const App: React.FC = () => {
     else window.setTimeout(preload, 1500);
   }, []);
 
+  const {
+    audioError: error,
+    hasStarted,
+    visualizerMode,
+    autoMode,
+    autoPalette,
+    isLyricsOpen,
+    isSidebarOpen,
+    isKaraokeFullscreen,
+    isVideoTheaterOpen,
+    isAdminModalOpen,
+    isSysReqModalOpen,
+    setSysReqModalOpen,
+    blobSettings,
+    updateBlobSettings,
+    sleepTimerMinutes,
+    decrementSleepTimer,
+    setCommandPaletteOpen,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      audioError: s.audioError,
+      hasStarted: s.hasStarted,
+      visualizerMode: s.visualizerMode,
+      autoMode: s.autoMode,
+      autoPalette: s.autoPalette,
+      isLyricsOpen: s.isLyricsOpen,
+      isSidebarOpen: s.isSidebarOpen,
+      isKaraokeFullscreen: s.isKaraokeFullscreen,
+      isVideoTheaterOpen: s.isVideoTheaterOpen,
+      isAdminModalOpen: s.isAdminModalOpen,
+      isSysReqModalOpen: s.isSysReqModalOpen,
+      setSysReqModalOpen: s.setSysReqModalOpen,
+      blobSettings: s.blobSettings,
+      updateBlobSettings: s.updateBlobSettings,
+      sleepTimerMinutes: s.sleepTimerMinutes,
+      decrementSleepTimer: s.decrementSleepTimer,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+    }))
+  );
+
+  const {
+    studioMood,
+    isCoverFlowOpen,
+    isSpotifyHubOpen,
+    isCollectionOpen,
+    livingAlbumBackdrop,
+    edgeLightMode,
+    isYouTubeVideoVisible,
+  } = useAestheticStore(
+    useShallow((s) => ({
+      studioMood: s.studioMood,
+      isCoverFlowOpen: s.isCoverFlowOpen,
+      isSpotifyHubOpen: s.isSpotifyHubOpen,
+      isCollectionOpen: s.isCollectionOpen,
+      livingAlbumBackdrop: s.livingAlbumBackdrop,
+      edgeLightMode: s.edgeLightMode,
+      isYouTubeVideoVisible: s.isYouTubeVideoVisible,
+    }))
+  );
+
   useEffect(() => {
     if (!error) return;
     const t = window.setTimeout(() => usePlayerStore.getState().setAudioError(null), 8000);
     return () => window.clearTimeout(t);
   }, [error]);
 
-  const hasStarted = usePlayerStore((s) => s.hasStarted);
-  const visualizerMode = usePlayerStore((s) => s.visualizerMode);
-  const autoMode = usePlayerStore((s) => s.autoMode);
-  const autoPalette = usePlayerStore((s) => s.autoPalette);
-  const isLyricsOpen = usePlayerStore((s) => s.isLyricsOpen);
-  const isSidebarOpen = usePlayerStore((s) => s.isSidebarOpen);
-  const isKaraokeFullscreen = usePlayerStore((s) => s.isKaraokeFullscreen);
-  const isVideoTheaterOpen = usePlayerStore((s) => s.isVideoTheaterOpen);
-  const isAdminModalOpen = usePlayerStore((s) => s.isAdminModalOpen);
-  const isSysReqModalOpen = usePlayerStore((s) => s.isSysReqModalOpen);
-  const setSysReqModalOpen = usePlayerStore((s) => s.setSysReqModalOpen);
-  const blobSettings = usePlayerStore((s) => s.blobSettings);
-  const updateBlobSettings = usePlayerStore((s) => s.updateBlobSettings);
-  const sleepTimerMinutes = usePlayerStore((s) => s.sleepTimerMinutes);
-  const decrementSleepTimer = usePlayerStore((s) => s.decrementSleepTimer);
-  const setCommandPaletteOpen = usePlayerStore((s) => s.setCommandPaletteOpen);
-
-  const studioMood = useAestheticStore((s) => s.studioMood);
-  const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
-  const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
-  const livingAlbumBackdrop = useAestheticStore((s) => s.livingAlbumBackdrop);
-  const edgeLightMode = useAestheticStore((s) => s.edgeLightMode);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isSidebarOpen) {
+      document.documentElement.setAttribute('data-liner-drawer-open', '1');
+    } else {
+      document.documentElement.removeAttribute('data-liner-drawer-open');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-liner-drawer-open');
+    };
+  }, [isSidebarOpen]);
   const [isPowerSuspended, setIsPowerSuspended] = useState(() => backgroundPowerService.isSuspended());
   useEffect(() => backgroundPowerService.subscribe(setIsPowerSuspended), []);
+  const uiStyle = useSyncExternalStore(
+    (cb) => glassAppearanceService.subscribe(cb),
+    () => glassAppearanceService.get().uiStyle,
+    () => glassAppearanceService.get().uiStyle
+  );
+  const isLinerUi = uiStyle === 'liner';
+
+  // Keep-Alive de visualizadores visitados (inspirado en Liner `KeepAlivePage.tsx`):
+  // mantiene montados `lyrics_stage` y `liquid_glass` con sus bucles rAF pausados al ocultarse,
+  // logrando cambios Void ↔ Cover ↔ Letras en 0 ms sin perder el scroll ni reconstruir el árbol DOM.
+  const [visitedVisualizers, setVisitedVisualizers] = useState<{
+    lyrics_stage: boolean;
+    liquid_glass: boolean;
+  }>(() => ({
+    lyrics_stage: visualizerMode === 'lyrics_stage',
+    liquid_glass: visualizerMode === 'liquid_glass',
+  }));
+  useEffect(() => {
+    if (visualizerMode === 'lyrics_stage') {
+      setVisitedVisualizers((prev) => (prev.lyrics_stage ? prev : { ...prev, lyrics_stage: true }));
+    } else if (visualizerMode === 'liquid_glass') {
+      setVisitedVisualizers((prev) => (prev.liquid_glass ? prev : { ...prev, liquid_glass: true }));
+    }
+  }, [visualizerMode]);
 
   const isFullscreenOverlayOpen = isVideoTheaterOpen || isCoverFlowOpen || isSpotifyHubOpen;
   const shouldPauseGpuScene = isFullscreenOverlayOpen || isPowerSuspended;
@@ -231,7 +313,6 @@ export const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [sleepTimerMinutes, decrementSleepTimer]);
 
-  const isYouTubeVideoVisible = useAestheticStore((s) => s.isYouTubeVideoVisible);
   const isVideoActive = isYouTubeVideoVisible || isVideoTheaterOpen;
 
   // Fase 5 Zero-Latency: marcar `:root[data-video-active="1"]` cuando el vídeo está activo
@@ -268,10 +349,18 @@ export const App: React.FC = () => {
     return () => cancel(id);
   }, [hasStarted]);
 
-  // Bloque 1B: Prefetch 0 ms de portada HD y letras de la siguiente canción en la cola
+  // Bloque 1B: Prefetch 0 ms de portada HD y letras de la siguiente canción en la cola + Auto-relleno de similares estilo Liner
   useEffect(() => {
     if (!hasStarted) return;
-    return installNextTrackPrefetch();
+    const stopPrefetch = installNextTrackPrefetch();
+    const stopAutoplay = installLinerAutoplaySimilar(
+      (listener) => usePlayerStore.subscribe(listener),
+      () => usePlayerStore.getState()
+    );
+    return () => {
+      stopPrefetch();
+      stopAutoplay();
+    };
   }, [hasStarted]);
 
   // Bloque 1A: Glass Freeze temporal al abrir/cerrar Sidebar o cambiar visualizador (técnica Square 55af88a)
@@ -334,7 +423,9 @@ export const App: React.FC = () => {
     isPlaying &&
     !isLyricsOpen &&
     !isSidebarOpen &&
-    !isKaraokeFullscreen;
+    !isKaraokeFullscreen &&
+    !isSpotifyHubOpen &&
+    !isCollectionOpen;
   useIdleTimer({ timeout: CINEMA_IDLE_MS, enabled: cinemaEnabled, onIdleChange: setIsUiIdle });
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -393,19 +484,19 @@ export const App: React.FC = () => {
         background: activeBg,
       } as React.CSSProperties}
     >
-      {/* 0. Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas */}
-      <LiquifyGlassFilterHost />
-      {!shouldPauseGpuScene && <LivingAlbumBackdrop />}
-      {hasStarted && !shouldPauseGpuScene && (
+      {/* 0. Kawarp Vivo de Portada, Lente Óptica SVG y Atmósferas (desmontados en modo Liner para ahorrar 80-160 MB VRAM/RAM) */}
+      {!isLinerUi && <LiquifyGlassFilterHost />}
+      {!isLinerUi && !shouldPauseGpuScene && <LivingAlbumBackdrop />}
+      {!isLinerUi && hasStarted && !shouldPauseGpuScene && (
         <Suspense fallback={null}>
           <AtmosphereBackground />
           <CanvasBackdropLayer />
         </Suspense>
       )}
 
-      {/* 0.05 Capas sutiles de iluminación ambiente (solo cuando hay un efecto de fondo activo) */}
-      {hasActiveBackdropEffect && <AmbientGlowLayer />}
-      {hasActiveBackdropEffect && <CausticsOverlay />}
+      {/* 0.05 Capas sutiles de iluminación ambiente (solo en Liquid Glass cuando hay efecto activo) */}
+      {!isLinerUi && hasActiveBackdropEffect && <AmbientGlowLayer />}
+      {!isLinerUi && hasActiveBackdropEffect && <CausticsOverlay />}
 
       {/* 0.1 Restaurar interfaz cuando está oculta en Modo Galería */}
       {isUiHidden && hasStarted && (
@@ -436,44 +527,64 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Visualizador Activo (Pantalla Completa o Split-View 58% con Letras Liquify) */}
+      {/* 2. Visualizador Activo (Liner usa exclusivamente LinerStageView; Liquid Glass mantiene Void/Cover/Letras Keep-Alive) */}
       <div
-        className={`fixed inset-y-0 left-0 h-full min-h-[55dvh] z-10 pointer-events-none transition-[opacity,width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
-          isSplitLyricsActive ? 'w-full lg:w-[58%]' : 'w-full'
+        className={`aura-visualizer-stage fixed inset-y-0 left-0 h-full min-h-[55dvh] z-10 pointer-events-none transition-[opacity,width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+          !isLinerUi && isSplitLyricsActive ? 'w-full lg:w-[58%]' : 'w-full'
         } ${
           hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
         {hasStarted && !shouldPauseGpuScene && (
           <Suspense fallback={<div className="w-full h-full" />}>
-            <motion.div
-              key={visualizerMode}
-              className="w-full h-full pointer-events-auto"
-              variants={iosSceneVariants}
-              initial="initial"
-              animate="animate"
-            >
-              {visualizerMode === 'lyrics_stage' ? (
-                <LiquidLyricsStageVisualizer />
-              ) : visualizerMode === 'liquid_glass' ? (
-                <LiquidGlassVisualizer />
-              ) : (
-                <RainbowBlobVisualizer />
-              )}
-            </motion.div>
+            {isLinerUi ? (
+              <div className="w-full h-full pointer-events-auto">
+                <LinerStageView />
+              </div>
+            ) : (
+              <>
+                {visitedVisualizers.lyrics_stage && (
+                  <div
+                    className={
+                      visualizerMode === 'lyrics_stage'
+                        ? 'w-full h-full pointer-events-auto'
+                        : 'hidden'
+                    }
+                  >
+                    <LiquidLyricsStageVisualizer isActive={visualizerMode === 'lyrics_stage'} />
+                  </div>
+                )}
+                {visitedVisualizers.liquid_glass && (
+                  <div
+                    className={
+                      visualizerMode === 'liquid_glass'
+                        ? 'w-full h-full pointer-events-auto'
+                        : 'hidden'
+                    }
+                  >
+                    <LiquidGlassVisualizer isActive={visualizerMode === 'liquid_glass'} />
+                  </div>
+                )}
+                {visualizerMode !== 'lyrics_stage' && visualizerMode !== 'liquid_glass' && (
+                  <div className="w-full h-full pointer-events-auto">
+                    <RainbowBlobVisualizer />
+                  </div>
+                )}
+              </>
+            )}
           </Suspense>
         )}
       </div>
 
-      {/* Panel de Personalización del Visualizador Activo (Letras / Cristal Líquido) */}
-      {hasStarted && visualizerMode !== 'blob' && (
+      {/* Panel de Personalización del Visualizador Activo (solo Liquid Glass) */}
+      {!isLinerUi && hasStarted && visualizerMode !== 'blob' && (
         <Suspense fallback={null}>
           <VisualizerPanel />
         </Suspense>
       )}
 
-      {/* Post-procesado óptico (suspendido durante reproducción de vídeo para 0 competencia GPU) */}
-      {hasStarted && !shouldPauseGpuScene && !isVideoActive && (
+      {/* Post-procesado óptico (solo Liquid Glass; desactivado en Liner y durante vídeo) */}
+      {!isLinerUi && hasStarted && !shouldPauseGpuScene && !isVideoActive && (
         <Suspense fallback={null}>
           <RgbGlitchOverlay />
           <RetroCrtOverlay />
@@ -481,24 +592,31 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Capa única global de Ambilight 360 Liquid Glass (Void, Liquid Cover, Letras y Cover Flow) */}
-      {hasStarted && !isPowerSuspended && (
+      {/* Capa única global de Ambilight 360 Liquid Glass (solo en Liquid Glass para cero coste VRAM en Liner) */}
+      {!isLinerUi && hasStarted && !isPowerSuspended && (
         <Suspense fallback={null}>
           <Ambilight360Layer />
         </Suspense>
       )}
 
-      {/* 3. Barra de Navegación Superior iOS Liquid Glass (Auto-ocultación Cinemática Zero-Chrome) */}
-      {hasStarted && !isFullscreenOverlayOpen && (
+      {/* 2.9 Riel lateral minimalista (siempre visible en modo Liner, incluso en Inicio/Biblioteca; solo se oculta si el usuario oculta la UI manualmente) */}
+      {hasStarted && (isLinerUi ? !isVideoTheaterOpen && !isCoverFlowOpen && !isUiHidden : !isFullscreenOverlayOpen && !shouldHideUI) && (
+        <Suspense fallback={null}>
+          <LinerSidebarRail />
+        </Suspense>
+      )}
+
+      {/* 3. Barra de Navegación Superior (LinerTopHeader exclusivo en Liner; HeaderBar en Liquid Glass) */}
+      {hasStarted && (isLinerUi ? !isVideoTheaterOpen && !isCoverFlowOpen : !isFullscreenOverlayOpen) && (
         <motion.div
-          className="fixed top-0 left-0 right-0 z-[62] pointer-events-none"
+          className="aura-header-shell fixed top-0 left-0 right-0 z-[62] pointer-events-none"
           initial={false}
           animate={shouldHideUI ? { opacity: 0, y: '-100%' } : { opacity: 1, y: 0 }}
           transition={{ duration: 0.48, ease: [0.2, 0.8, 0.2, 1] }}
           style={{ pointerEvents: 'none' }}
         >
           <Suspense fallback={null}>
-            <HeaderBar />
+            {isLinerUi ? <LinerTopHeader /> : <HeaderBar />}
           </Suspense>
         </motion.div>
       )}
@@ -512,7 +630,7 @@ export const App: React.FC = () => {
             isDockHovered={isDockHovered}
             setIsDockHovered={setIsDockHovered}
           />
-          <NextSongGlassCard shouldHideUI={shouldHideUI} />
+          {!isLinerUi && <NextSongGlassCard shouldHideUI={shouldHideUI} />}
         </Suspense>
       )}
 
@@ -546,7 +664,7 @@ export const App: React.FC = () => {
       )}
       {isSidebarOpen && (
         <Suspense fallback={null}>
-          <PlaylistSidebar />
+          {isLinerUi ? <LinerRightDrawer /> : <PlaylistSidebar />}
         </Suspense>
       )}
       {isAdminModalOpen && (
@@ -559,20 +677,24 @@ export const App: React.FC = () => {
       {hasStarted && (
         <>
           <Suspense fallback={null}>
-            <MiniPlayer />
+            {isLinerUi ? <LinerSearchIsland /> : <MiniPlayer />}
+          </Suspense>
+          {!isLinerUi && (
+            <Suspense fallback={null}>
+              <StudioCoverFlowModal />
+            </Suspense>
+          )}
+          <Suspense fallback={null}>
+            {isLinerUi ? <LinerExploreView /> : <SpotifyHubModal />}
           </Suspense>
           <Suspense fallback={null}>
-            <StudioCoverFlowModal />
+            {isLinerUi ? <LinerCollectionView /> : <CollectionModal />}
           </Suspense>
-          <Suspense fallback={null}>
-            <SpotifyHubModal />
-          </Suspense>
-          <Suspense fallback={null}>
-            <CollectionModal />
-          </Suspense>
-          <Suspense fallback={null}>
-            <FloatingLyricsStrip />
-          </Suspense>
+          {!isLinerUi && (
+            <Suspense fallback={null}>
+              <FloatingLyricsStrip />
+            </Suspense>
+          )}
           <Suspense fallback={null}>
             <StandbyClockOverlay
               isZenActive={shouldHideUI}
@@ -593,6 +715,7 @@ export const App: React.FC = () => {
         />
         <UniversalCommandPalette />
         <SessionStatsModal />
+        <StatsForNerdsModal />
       </Suspense>
 
       <WebGLContextHandler />

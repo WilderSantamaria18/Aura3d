@@ -30,6 +30,7 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
+  const [galleryFilter, setGalleryFilter] = useState<'all' | 'obsidian' | 'fluid' | 'optical'>('all');
   const [savedList, setSavedList] = useState<CustomAtmospherePreset[]>(() =>
     customAtmosphereService.list()
   );
@@ -370,8 +371,42 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
                 </div>
               )}
 
+              {/* Filtros rápidos de familia para explorar los fondos al instante */}
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['all', 'Todos'],
+                    ['obsidian', 'Obsidiana'],
+                    ['fluid', 'Fluidos'],
+                    ['optical', 'Ópticos'],
+                  ] as const
+                ).map(([fid, flabel]) => {
+                  const active = galleryFilter === fid;
+                  return (
+                    <button
+                      key={fid}
+                      type="button"
+                      onClick={() => setGalleryFilter(fid)}
+                      className={`h-7 rounded-xl text-[10px] font-semibold transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press border ${
+                        active
+                          ? 'ios-pill-active border-transparent'
+                          : 'ios-glass-tile text-white/70 hover:text-white border-white/[0.08]'
+                      }`}
+                    >
+                      {flabel}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-0.5 custom-scrollbar">
-                {ATMOSPHERE_CATALOG.map((item) => {
+                {ATMOSPHERE_CATALOG.filter((item) => {
+                  if (galleryFilter === 'all' || item.id === 'none') return true;
+                  const hay = `${item.id} ${item.label} ${item.desc}`.toLowerCase();
+                  if (galleryFilter === 'obsidian') return /obsid|abyss|noct|void|velvet|eclipse|shadow|dark/.test(hay);
+                  if (galleryFilter === 'fluid') return /liquid|mercury|silk|wave|tide|flow|nebula|mist|cloud|aura|bloom|drift/.test(hay);
+                  return /prism|caustic|glass|crystal|lens|halo|corona|iris|chrome|frost|pearl|opal|quartz/.test(hay);
+                }).map((item) => {
                   const selected = currentAtm === item.id;
                   const liveSwatch = getDynamicAtmosphereSwatch(item.id, coverPrimary, coverSecondary);
                   return (
@@ -380,7 +415,7 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
                       type="button"
                       onClick={() => updateBlobSettings({ backgroundAtmosphere: item.id })}
                       title={item.desc}
-                      className={`flex items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-all cursor-pointer ios-press border ${
+                      className={`flex items-center gap-2 rounded-2xl px-2.5 py-2 text-left transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press border ${
                         selected
                           ? 'ios-pill-active border-transparent'
                           : 'ios-glass-tile text-white/85 hover:text-white border-white/[0.08]'
@@ -430,7 +465,7 @@ export const ReactiveBackgroundsSection: React.FC<ReactiveBackgroundsSectionProp
                           key={px}
                           type="button"
                           onClick={() => updateBlobSettings({ atmosphereBlur: px })}
-                          className={`h-7 rounded-xl text-[10.5px] font-semibold transition-all cursor-pointer ios-press border ${
+                          className={`h-7 rounded-xl text-[10.5px] font-semibold transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press border ${
                             active
                               ? 'ios-pill-active border-transparent'
                               : 'ios-glass-tile text-white/75 hover:text-white border-white/[0.08]'

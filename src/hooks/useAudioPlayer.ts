@@ -267,6 +267,7 @@ export const useAudioPlayerActions = () => {
       if (!isIframeTrack) {
         audioEngine.seek(clamped);
       }
+      positionClock.syncSeconds(clamped, state.isPlaying);
       feedPlaybackClock(clamped, state.isPlaying, true);
       setCurrentTime(clamped);
       if (isIframeTrack && typeof window !== 'undefined') {

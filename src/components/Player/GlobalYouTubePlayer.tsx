@@ -25,6 +25,7 @@ import {
 export { setPendingYouTubeStartSeek };
 import { useAudioPlayerActions } from "../../hooks/useAudioPlayer";
 import { fetchRelatedTracks } from "../../services/youtubeDiscovery";
+import { fetchSimilarTracksForSeed } from "../../services/linerRadioService";
 import {
   invalidateCachedYouTubeCandidate,
   markYouTubeVideoUnplayable,
@@ -671,6 +672,19 @@ function applyTopHolder() {
 ────────────────────────────────────────────────────────────── */
 let ytPlayer: any = null;
 let ytPlayerReady = false;
+
+// Sincronizar velocidad de reproducción de AudioEngine con el iframe activo de YouTube
+if (typeof window !== "undefined") {
+  window.addEventListener("aura:playback-speed", (ev: Event) => {
+    const rate = Number((ev as CustomEvent<{ rate?: number }>).detail?.rate);
+    if (!Number.isFinite(rate) || !ytPlayer || !ytPlayerReady) return;
+    try {
+      ytPlayer.setPlaybackRate?.(Math.max(0.5, Math.min(2, rate)));
+    } catch {
+      /* ignorar si el iframe aún no acepta playbackRate */
+    }
+  });
+}
 let ytCurrentVideoId = "";
 let ytPlayerCreatedAt = 0;
 let ytHost: "https://www.youtube.com" | "https://www.youtube-nocookie.com" =
@@ -1250,11 +1264,19 @@ export const GlobalYouTubeController: React.FC = () => {
           ? store.currentTrack.id.replace(/^yt_/, "")
           : "");
       try {
-        let related = await infiniteRadioService.fetchNextTracks(
-          store.currentTrack,
-          store.queue,
-          12
-        );
+        // Priorizar siempre YouTube Music Radio oficial RDAMVM (estilo 1:1 de Liner, mismo género y vibra)
+        let related = await fetchSimilarTracksForSeed({
+          youtubeId: vid,
+          title: store.currentTrack.title,
+          artist: store.currentTrack.artist,
+        });
+        if (!related || related.length === 0) {
+          related = await infiniteRadioService.fetchNextTracks(
+            store.currentTrack,
+            store.queue,
+            15
+          );
+        }
         if (!related || related.length === 0) {
           related = await fetchRelatedTracks(
             vid,

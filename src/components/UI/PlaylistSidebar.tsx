@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { IOS_SPRING } from '../../motion/iosSprings';
 import {
@@ -23,8 +23,14 @@ import {
   Trash2,
   BookmarkPlus,
   Clock,
+  Pin,
   PlayCircle,
+  Repeat,
+  Repeat1,
+  Shuffle,
 } from 'lucide-react';
+import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { offlineAudioCache, type OfflineTrackMeta } from '../../services/offlineAudioCache';
 import { streamingPrefsService } from '../../services/streamingPrefsService';
 import { playbackHistoryService, type PlaybackHistoryEntry } from '../../services/playbackHistoryService';
@@ -88,6 +94,10 @@ export const PlaylistSidebar: React.FC = () => {
     removeFromQueue,
     reorderQueue,
     toggleFavorite,
+    isShuffled,
+    repeatMode,
+    toggleShuffle,
+    setRepeatMode,
     createPlaylist,
     deletePlaylist,
     addToPlaylist,
@@ -116,6 +126,10 @@ export const PlaylistSidebar: React.FC = () => {
       removeFromQueue: s.removeFromQueue,
       reorderQueue: s.reorderQueue,
       toggleFavorite: s.toggleFavorite,
+      isShuffled: s.isShuffled,
+      repeatMode: s.repeatMode,
+      toggleShuffle: s.toggleShuffle,
+      setRepeatMode: s.setRepeatMode,
       createPlaylist: s.createPlaylist,
       deletePlaylist: s.deletePlaylist,
       addToPlaylist: s.addToPlaylist,
@@ -221,7 +235,22 @@ export const PlaylistSidebar: React.FC = () => {
 
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
+  const uiStyle = useSyncExternalStore(
+    (cb) => glassAppearanceService.subscribe(cb),
+    () => glassAppearanceService.get().uiStyle,
+    () => glassAppearanceService.get().uiStyle
+  );
+  const isLinerStyle = uiStyle === 'liner';
+
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [pinnedPlaylistIds, setPinnedPlaylistIds] = useState<string[]>(() =>
+    pinnedPlaylistService.getPinnedIds()
+  );
+  useEffect(() => {
+    return pinnedPlaylistService.subscribe(() => {
+      setPinnedPlaylistIds(pinnedPlaylistService.getPinnedIds());
+    });
+  }, []);
   const [offlineTracks, setOfflineTracks] = useState<OfflineTrackMeta[]>([]);
   const [queueSavedFlash, setQueueSavedFlash] = useState(false);
   const [offlineOnly, setOfflineOnly] = useState<boolean>(() => streamingPrefsService.get().offlineOnly);
@@ -593,7 +622,7 @@ export const PlaylistSidebar: React.FC = () => {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-x-0 bottom-0 top-[72px] bg-black/45 z-[59]"
+            className="aura-playlist-scrim fixed inset-x-0 bottom-0 top-[72px] bg-black/45 z-[59]"
             aria-hidden="true"
           />
 
@@ -618,7 +647,7 @@ export const PlaylistSidebar: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Biblioteca de Audio de Estudio"
-            className="fixed left-4 top-[76px] bottom-4 w-[clamp(308px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-2.5 max-sm:bottom-3 max-sm:top-[68px] max-sm:w-auto"
+            className="aura-playlist-sidebar fixed left-4 top-[76px] bottom-4 w-[clamp(308px,92vw,440px)] ios-glass-sheet rounded-[28px] z-[60] flex flex-col overflow-hidden select-none pointer-events-auto max-sm:inset-x-2.5 max-sm:bottom-3 max-sm:top-[68px] max-sm:w-auto"
           >
             {/* Drag & Drop Visual Overlay Feedback (solo en modo YouTube / Local) */}
             {!showSpotifyQueue && isDragging && (
@@ -631,37 +660,107 @@ export const PlaylistSidebar: React.FC = () => {
               </div>
             )}
 
-            {/* Header: iOS Editorial Sheet Title */}
-            <div className="px-5 pt-5 pb-4 flex items-center justify-between border-b border-white/[0.08] bg-white/[0.02]">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="ios-glass-tile rounded-2xl w-10 h-10 flex items-center justify-center text-white shrink-0">
-                  <ListMusic className="w-5 h-5" aria-hidden="true" />
+            {/* Header: RightDrawerHeader 1:1 de Liner o iOS Editorial Sheet */}
+            {isLinerStyle ? (
+              <div className="relative shrink-0 z-20 flex items-center gap-[10px] px-[14px] pt-[12px] pb-[8px] select-none">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <h2 className="m-0 truncate text-[16px] font-[600] leading-tight tracking-tight text-white">
+                    {showSpotifyQueue ? 'Cola de Spotify' : 'Cola'}
+                  </h2>
+                  <span className="truncate text-[12px] leading-tight text-white/45">
+                    {activeQueueCount} {activeQueueCount === 1 ? 'pista' : 'pistas'}
+                  </span>
                 </div>
-                <div className="min-w-0">
-                  <h3 className="font-aesthetic text-white text-[18px] leading-tight flex items-center gap-2">
-                    {showSpotifyQueue ? 'Cola de Spotify' : 'Cola de Reproducción'}
-                    <span className="text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.14] text-white/80">
-                      {activeQueueCount}
-                    </span>
-                  </h3>
-                  <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">
-                    {showSpotifyQueue
-                      ? 'Selección autónoma en Auralis · Sin sobrescritura remota'
-                      : 'Arrastra para reordenar tus canciones'}
-                  </p>
+                <div className="flex h-[36px] shrink-0 items-center gap-[2px]">
+                  <button
+                    type="button"
+                    onClick={() => toggleShuffle()}
+                    aria-label="Aleatorio"
+                    aria-pressed={isShuffled}
+                    title="Aleatorio"
+                    className={`inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.94] ${
+                      isShuffled
+                        ? 'bg-white/[0.10] text-[#dcf4ca]'
+                        : 'bg-transparent text-white/65 hover:bg-white/[0.07] hover:text-white'
+                    }`}
+                  >
+                    <Shuffle className="w-[16px] h-[16px]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRepeatMode(repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off')
+                    }
+                    aria-label="Repetir"
+                    aria-pressed={repeatMode !== 'off'}
+                    title="Repetir"
+                    className={`inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.94] ${
+                      repeatMode !== 'off'
+                        ? 'bg-white/[0.10] text-[#dcf4ca]'
+                        : 'bg-transparent text-white/65 hover:bg-white/[0.07] hover:text-white'
+                    }`}
+                  >
+                    {repeatMode === 'one' ? (
+                      <Repeat1 className="w-[16px] h-[16px]" />
+                    ) : (
+                      <Repeat className="w-[16px] h-[16px]" />
+                    )}
+                  </button>
+                  {!showSpotifyQueue && (
+                    <button
+                      type="button"
+                      disabled={activeQueueCount === 0}
+                      onClick={handleClearQueueClick}
+                      aria-label="Limpiar cola"
+                      title="Limpiar cola"
+                      className="inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 bg-transparent text-white/65 hover:bg-white/[0.07] hover:text-white disabled:opacity-35 cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.94]"
+                    >
+                      <Trash2 className="w-[16px] h-[16px]" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    aria-label="Cerrar cola de reproducción"
+                    title="Cerrar (Esc)"
+                    className="inline-flex h-[32px] w-[32px] items-center justify-center rounded-[7px] border-0 bg-transparent text-white/55 hover:bg-white/[0.07] hover:text-white cursor-pointer transition-colors"
+                  >
+                    <X className="w-[16px] h-[16px]" />
+                  </button>
                 </div>
               </div>
+            ) : (
+              <div className="px-5 pt-5 pb-4 flex items-center justify-between border-b border-white/[0.08] bg-white/[0.02]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="ios-glass-tile rounded-2xl w-10 h-10 flex items-center justify-center text-white shrink-0">
+                    <ListMusic className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-aesthetic text-white text-[18px] leading-tight flex items-center gap-2">
+                      {showSpotifyQueue ? 'Cola de Spotify' : 'Cola de Reproducción'}
+                      <span className="text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.14] text-white/80">
+                        {activeQueueCount}
+                      </span>
+                    </h3>
+                    <p className="font-editorial-serif italic text-[14px] text-white/62 mt-0.5 truncate">
+                      {showSpotifyQueue
+                        ? 'Selección autónoma en Auralis · Sin sobrescritura remota'
+                        : 'Arrastra para reordenar tus canciones'}
+                    </p>
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="w-9 h-9 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
-                aria-label="Cerrar cola de reproducción"
-                title="Cerrar (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(false)}
+                  className="w-9 h-9 rounded-full ios-glass-tile ios-press text-white/75 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Cerrar cola de reproducción"
+                  title="Cerrar (Esc)"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* Instant Search Bar */}
             <SearchBar
@@ -1404,13 +1503,22 @@ export const PlaylistSidebar: React.FC = () => {
                         description="Crea tu primera lista o guarda la cola actual con el icono de marcador."
                       />
                     ) : (
-                      playlists
+                      [...playlists]
                         .filter(
                           (pl) =>
                             !filterQuery || pl.name.toLowerCase().includes(filterQuery)
                         )
+                        .sort((a, b) => {
+                          const aPin = pinnedPlaylistIds.indexOf(a.id);
+                          const bPin = pinnedPlaylistIds.indexOf(b.id);
+                          if (aPin !== -1 && bPin !== -1) return aPin - bPin;
+                          if (aPin !== -1) return -1;
+                          if (bPin !== -1) return 1;
+                          return 0;
+                        })
                         .map((pl) => {
                           const cover = pl.tracks.find((t) => t.coverUrl)?.coverUrl;
+                          const isPinned = pinnedPlaylistIds.includes(pl.id);
                           return (
                             <div
                               key={pl.id}
@@ -1438,8 +1546,11 @@ export const PlaylistSidebar: React.FC = () => {
                               </div>
 
                               <div className="flex-1 min-w-0">
-                                <div className="font-aesthetic text-[13.5px] font-semibold text-white truncate">
-                                  {pl.name}
+                                <div className="font-aesthetic text-[13.5px] font-semibold text-white truncate flex items-center gap-1.5">
+                                  <span className="truncate">{pl.name}</span>
+                                  {isPinned && (
+                                    <Pin className="w-3 h-3 text-sky-300 shrink-0" aria-label="Fijada" />
+                                  )}
                                 </div>
                                 <div className="text-[11px] font-mono text-white/50">
                                   {pl.tracks.length} pistas · {formatTotalDuration(pl.tracks)}
@@ -1450,6 +1561,19 @@ export const PlaylistSidebar: React.FC = () => {
                                 className="flex items-center gap-1 shrink-0"
                                 onClick={(e) => e.stopPropagation()}
                               >
+                                <button
+                                  type="button"
+                                  onClick={() => pinnedPlaylistService.togglePin(pl.id)}
+                                  title={isPinned ? 'Desfijar lista' : 'Fijar lista arriba'}
+                                  aria-label={isPinned ? 'Desfijar lista' : 'Fijar lista arriba'}
+                                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                                    isPinned
+                                      ? 'bg-sky-400/20 text-sky-300 border border-sky-400/35'
+                                      : 'text-white/45 hover:text-white hover:bg-white/10'
+                                  }`}
+                                >
+                                  <Pin className="w-3.5 h-3.5" />
+                                </button>
                                 {pl.tracks.length > 0 && (
                                   <>
                                     <button

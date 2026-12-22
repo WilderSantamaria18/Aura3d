@@ -1,0 +1,696 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Check,
+  Clock,
+  Eye,
+  Film,
+  Loader2,
+  Minimize2,
+  Minus,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  RefreshCw,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
+import { useLyrics } from '../../hooks/useLyrics';
+import { useLyricSync } from '../../hooks/useLyricSync';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
+import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
+import { CrossfadeCover } from '../Player/CrossfadeCover';
+import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
+import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
+import { openLinerArtistPage } from './LinerArtistPage';
+import { LinerCoverBackdrop } from './LinerCoverBackdrop';
+import { linerAccentService } from '../../services/linerAccentService';
+import { useVideoButtonReveal } from '../../services/videoButtonReveal';
+import { positionClock } from '../../services/playbackClock';
+import type { EnhancedLyricLine } from '../../types/lyrics';
+
+const EMPTY_LINES: EnhancedLyricLine[] = [];
+
+function fmtStageTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export function toggleLinerFullscreen(): void {
+  if (typeof window === 'undefined') return;
+  useAestheticStore.getState().setSpotifyHubOpen(false);
+  useAestheticStore.getState().setCollectionOpen(false);
+  window.dispatchEvent(new CustomEvent('aura:liner-toggle-fullscreen'));
+}
+
+/**
+ * LinerStageView — Visualizador y escenario exclusivo del modo Liner Minimal
+ * (portado 1:1 de `tryliner/desktop`: `FullscreenPlayer` + `FullscreenTransportControls` + `DynamicBlurBackground`).
+ */
+export const LinerStageView: React.FC = React.memo(() => {
+  const {
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
+    isShuffled,
+    repeatMode,
+    isSpotifyConnected,
+    lyricsOffset,
+    lyricsAutoScroll,
+    favorites,
+    setLyricsOffset,
+    toggleFavorite,
+    toggleShuffle,
+    setRepeatMode,
+    setQueue,
+    setSidebarOpen,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      currentTrack: s.currentTrack,
+      isPlaying: s.isPlaying,
+      currentTime: s.currentTime,
+      duration: s.duration,
+      isShuffled: s.isShuffled,
+      repeatMode: s.repeatMode,
+      isSpotifyConnected: s.isSpotifyConnected,
+      lyricsOffset: s.lyricsOffset,
+      lyricsAutoScroll: s.lyricsAutoScroll,
+      favorites: s.favorites,
+      setLyricsOffset: s.setLyricsOffset,
+      toggleFavorite: s.toggleFavorite,
+      toggleShuffle: s.toggleShuffle,
+      setRepeatMode: s.setRepeatMode,
+      setQueue: s.setQueue,
+      setSidebarOpen: s.setSidebarOpen,
+    }))
+  );
+
+  const isFav = Boolean(currentTrack && favorites.some((f) => f.id === currentTrack.id));
+  const { lyricsData, isLoading, lyricsSource, cycleLyricsProvider, retry } = useLyrics();
+  const {
+    seek: engineSeek,
+    togglePlayPause: engineTogglePlay,
+    playNext: engineNext,
+    playPrevious: enginePrev,
+  } = useAudioPlayerActions();
+  const {
+    seek: spotifySeek,
+    togglePlayPause: spotifyTogglePlay,
+    playNext: spotifyNext,
+    playPrevious: spotifyPrev,
+    setSpotifyShuffle,
+    setSpotifyRepeat,
+  } = useSpotifyActions();
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+  const [showInlineVideo, setShowInlineVideo] = useState(false);
+  const [loadingMix, setLoadingMix] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [manualControlsHidden, setManualControlsHidden] = useState(false);
+  const [idleControlsHidden, setIdleControlsHidden] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const idleTimerRef = useRef<number | null>(null);
+  const manualVideoOverrideRef = useRef<boolean>(false);
+  const syncRoots = useMemo(() => [scrollerRef], []);
+
+  const autoVideoTransition3s = useSyncExternalStore(
+    (cb) => linerAccentService.subscribe(cb),
+    () => linerAccentService.get().autoVideoTransition3s,
+    () => linerAccentService.get().autoVideoTransition3s
+  );
+
+  const controlsHidden = manualControlsHidden || (isFullscreen && idleControlsHidden);
+
+  // Sincronizar atributo `data-liner-fullscreen="1"` en `:root`
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isFullscreen) {
+      document.documentElement.setAttribute('data-liner-fullscreen', '1');
+      document.documentElement.removeAttribute('data-liner-minimized');
+    } else {
+      document.documentElement.removeAttribute('data-liner-fullscreen');
+      setIdleControlsHidden(false);
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-liner-fullscreen');
+    };
+  }, [isFullscreen]);
+
+  // Escuchar eventos globales de Pantalla Completa / Teclas F, H, Escape
+  useEffect(() => {
+    const onToggleFs = () => setIsFullscreen((v) => !v);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'Escape') {
+        if (manualControlsHidden) setManualControlsHidden(false);
+        else if (isFullscreen) setIsFullscreen(false);
+      } else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setManualControlsHidden((v) => !v);
+      }
+    };
+    window.addEventListener('aura:liner-toggle-fullscreen', onToggleFs);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('aura:liner-toggle-fullscreen', onToggleFs);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isFullscreen, manualControlsHidden]);
+
+  // Auto-ocultado suave tras 3.5 s de inactividad en Pantalla Completa mientras suena música
+  useEffect(() => {
+    if (!isFullscreen || !isPlaying || manualControlsHidden) {
+      setIdleControlsHidden(false);
+      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+      return;
+    }
+    const arm = () => {
+      setIdleControlsHidden(false);
+      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = window.setTimeout(() => setIdleControlsHidden(true), 3500);
+    };
+    arm();
+    window.addEventListener('mousemove', arm, { passive: true });
+    window.addEventListener('pointerdown', arm, { passive: true });
+    return () => {
+      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+      window.removeEventListener('mousemove', arm);
+      window.removeEventListener('pointerdown', arm);
+    };
+  }, [isFullscreen, isPlaying, manualControlsHidden]);
+
+  const lines = lyricsData.lines;
+  const isSynced = Boolean(lyricsData.synced && lines.length > 0);
+  const enhancedLines = (isSynced ? lines : EMPTY_LINES) as unknown as EnhancedLyricLine[];
+  const { activeLineIndex } = useLyricSync(enhancedLines, syncRoots);
+  const activeIdx = isSynced && activeLineIndex >= 0 ? activeLineIndex : 0;
+
+  const isYouTubeTrack = Boolean(
+    currentTrack &&
+      (currentTrack.sourceType === 'youtube' ||
+        Boolean(currentTrack.youtubeId) ||
+        currentTrack.id?.startsWith('yt_'))
+  );
+  const videoBtnReady = useVideoButtonReveal(currentTrack?.id, isYouTubeTrack);
+  const inlineVideoActive = showInlineVideo && isYouTubeTrack;
+
+  const coverUrl =
+    upgradeCoverUrl(currentTrack?.coverUrl, 640) ||
+    currentTrack?.coverUrl ||
+    (currentTrack?.youtubeId
+      ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/hqdefault.jpg`
+      : '');
+
+  // Auto-scroll suave al verso activo estilo Liner
+  useEffect(() => {
+    if (!isSynced || !lyricsAutoScroll) return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const target = scroller.querySelector<HTMLElement>(`[data-liner-line="${activeIdx}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeIdx, isSynced, lyricsAutoScroll]);
+
+  // Reiniciar scroll al cambiar de canción
+  useEffect(() => {
+    if (scrollerRef.current) {
+      scrollerRef.current.scrollTop = 0;
+    }
+    manualVideoOverrideRef.current = false;
+  }, [currentTrack?.id]);
+
+  // Escuchar apertura directa de vídeo desde el Buscador detallado (`Ver vídeo`)
+  useEffect(() => {
+    const onOpenVideo = () => {
+      manualVideoOverrideRef.current = true;
+      setShowInlineVideo(true);
+    };
+    window.addEventListener('aura:liner-open-video', onOpenVideo);
+    return () => window.removeEventListener('aura:liner-open-video', onOpenVideo);
+  }, []);
+
+  // Resincronizar portal de vídeo YouTube cuando se alterna vídeo inline
+  useEffect(() => {
+    if (!inlineVideoActive) return;
+    const sync = () => window.dispatchEvent(new Event('aura:sync-yt-slot'));
+    const t1 = window.setTimeout(sync, 60);
+    const t2 = window.setTimeout(sync, 380);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [inlineVideoActive, currentTrack?.id]);
+
+  const handleStartMix = useCallback(async () => {
+    if (!currentTrack || loadingMix) return;
+    setLoadingMix(true);
+    try {
+      const sim = await fetchSimilarTracksForSeed({
+        youtubeId: currentTrack.youtubeId,
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+      });
+      if (sim.length > 0) {
+        setQueue([currentTrack, ...sim]);
+        setSidebarOpen(true);
+      }
+    } finally {
+      setLoadingMix(false);
+    }
+  }, [currentTrack, loadingMix, setQueue, setSidebarOpen]);
+
+  const handleSeekLine = useCallback(
+    (timeSec: number, lineIdx?: number) => {
+      const target = Math.max(0, timeSec - (lyricsOffset || 0));
+      positionClock.syncSeconds(target, usePlayerStore.getState().isPlaying);
+      usePlayerStore.getState().setCurrentTime(target);
+      if (typeof lineIdx === 'number') {
+        const scroller = scrollerRef.current;
+        const targetEl = scroller?.querySelector<HTMLElement>(`[data-liner-line="${lineIdx}"]`);
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+      if (spotifyActive) spotifySeek(Math.round(target * 1000));
+      else engineSeek(target);
+    },
+    [lyricsOffset, spotifyActive, spotifySeek, engineSeek]
+  );
+
+  return (
+    <div className="liner-page-enter relative w-full h-full overflow-hidden bg-[#0a0a0a] text-white select-none flex flex-col">
+      {/* 1. Fondo difuminado de la portada actual + Halo ambiental reactivo */}
+      <LinerCoverBackdrop variant="stage" />
+
+      {/* 1B. Isla superior centrada (`LyricsNotchControls`) */}
+      {currentTrack && (
+        <div
+          className={`relative z-20 flex items-center justify-center pt-2.5 px-4 pointer-events-none transition-opacity duration-300 ${
+            controlsHidden ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div className="pointer-events-auto inline-flex items-center gap-1 h-[30px] px-2 rounded-full bg-black/55 backdrop-blur-md border border-white/[0.08] text-[11.5px] text-white/75">
+            <button
+              type="button"
+              onClick={cycleLyricsProvider}
+              title="Cambiar proveedor de letras (Auto / BetterLyrics / KuGou / NetEase / LRCLIB)"
+              className="h-[22px] px-2 rounded-full hover:bg-white/[0.10] text-white/85 hover:text-white font-medium transition-colors cursor-pointer bg-transparent border-0"
+            >
+              {lyricsSource || 'Letras Auto'}
+            </button>
+            <span className="h-3 w-px bg-white/15" />
+            <button
+              type="button"
+              onClick={retry}
+              title="Recargar letras"
+              aria-label="Recargar letras"
+              className="w-[22px] h-[22px] rounded-full hover:bg-white/[0.10] inline-flex items-center justify-center text-white/65 hover:text-white cursor-pointer bg-transparent border-0"
+            >
+              <RefreshCw className="w-3 h-3" />
+            </button>
+            <span className="h-3 w-px bg-white/15" />
+            <button
+              type="button"
+              onClick={() => setLyricsOffset(Math.round(((lyricsOffset || 0) - 0.1) * 10) / 10)}
+              title="Adelantar letra -0.1s"
+              aria-label="Restar 0.1 segundos de desfase"
+              className="w-[22px] h-[22px] rounded-full hover:bg-white/[0.10] inline-flex items-center justify-center text-white/70 hover:text-white cursor-pointer bg-transparent border-0"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffset(0)}
+              title="Clic para restablecer desfase a 0.0s"
+              className="h-[22px] px-1.5 rounded-full hover:bg-white/[0.10] inline-flex items-center gap-1 font-mono text-[11px] text-white/85 cursor-pointer bg-transparent border-0"
+            >
+              <Clock className="w-3 h-3 text-white/45" />
+              <span>{`${(lyricsOffset || 0).toFixed(1)}s`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffset(Math.round(((lyricsOffset || 0) + 0.1) * 10) / 10)}
+              title="Retrasar letra +0.1s"
+              aria-label="Sumar 0.1 segundos de desfase"
+              className="w-[22px] h-[22px] rounded-full hover:bg-white/[0.10] inline-flex items-center justify-center text-white/70 hover:text-white cursor-pointer bg-transparent border-0"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Botón discreto para restaurar controles cuando se ocultaron manualmente */}
+      {manualControlsHidden && (
+        <button
+          type="button"
+          onClick={() => setManualControlsHidden(false)}
+          title="Mostrar controles (Tecla H o Esc)"
+          className="fixed top-3 right-3 z-[82] h-[30px] px-3 rounded-full bg-black/45 hover:bg-black/75 border border-white/[0.10] text-white/65 hover:text-white text-[11.5px] inline-flex items-center gap-1.5 opacity-35 hover:opacity-100 transition-opacity cursor-pointer"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>Controles</span>
+        </button>
+      )}
+
+      {/* 2. Escenario principal estilo Liner (proporción 16:9 adaptativa al activar Vídeo, 1:1 en Portada) */}
+      <div
+        className={`relative z-10 flex-1 min-h-0 w-full mx-auto px-6 md:px-10 py-6 grid items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          inlineVideoActive
+            ? 'max-w-[1440px] grid-cols-1 lg:grid-cols-[minmax(420px,52vw)_minmax(0,1fr)] gap-8 lg:gap-12'
+            : 'max-w-[1280px] grid-cols-1 lg:grid-cols-[minmax(280px,420px)_minmax(0,1fr)] gap-8 lg:gap-14'
+        }`}
+      >
+        {/* Columna izquierda: Carátula 1:1 o Vídeo 16:9 proporcional a la pantalla */}
+        <div
+          className={`flex flex-col items-center lg:items-start gap-4 w-full mx-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            inlineVideoActive ? 'max-w-[min(740px,52vw)]' : 'max-w-[400px]'
+          }`}
+        >
+          <div
+            className={`relative w-full overflow-hidden bg-[#141414] ring-1 ring-white/[0.08] shadow-[0_28px_70px_-16px_rgba(0,0,0,0.88)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              inlineVideoActive ? 'aspect-video rounded-[16px]' : 'aspect-square rounded-[14px]'
+            }`}
+          >
+            {/* Capa base: Portada con crossfade suave */}
+            <div
+              className={`absolute inset-0 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                inlineVideoActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
+            >
+              <CrossfadeCover
+                src={coverUrl}
+                alt={currentTrack?.title || 'Sin pista'}
+                youtubeId={currentTrack?.youtubeId}
+                className="w-full h-full object-cover"
+                fallbackIcon={
+                  <div className="w-full h-full flex items-center justify-center">
+                    <Music className="w-14 h-14 text-white/25" />
+                  </div>
+                }
+              />
+            </div>
+
+            {/* Capa vídeo: proporción 16:9 natural + zIndex elevado en pantalla completa para que siempre cargue visible */}
+            {inlineVideoActive && (
+              <div className="liner-video-enter absolute inset-0 overflow-hidden bg-black">
+                <GlobalYouTubePlayer
+                  className="w-full h-full"
+                  zIndex={isFullscreen ? 78 : 51}
+                />
+                {/* Escudo transparente que bloquea cualquier hover o botón nativo de YouTube */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 z-20 pointer-events-auto cursor-default"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="w-full flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 text-center lg:text-left">
+              <h1 className="m-0 text-[22px] font-[700] leading-tight tracking-tight text-white truncate">
+                {currentTrack?.title || 'Auralis Studio'}
+              </h1>
+              <button
+                type="button"
+                disabled={!currentTrack?.artist}
+                onClick={() =>
+                  currentTrack?.artist && openLinerArtistPage(currentTrack.artist, coverUrl)
+                }
+                className="m-0 mt-1 text-[15px] font-[400] text-white/60 hover:text-white hover:underline truncate bg-transparent border-0 p-0 cursor-pointer disabled:cursor-default max-w-full block mx-auto lg:mx-0"
+              >
+                {currentTrack?.artist || 'Elige una canción desde el buscador o tu biblioteca'}
+              </button>
+            </div>
+
+            {currentTrack && !controlsHidden && (
+              <div className="shrink-0 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggleFavorite(currentTrack)}
+                  aria-pressed={isFav}
+                  title={isFav ? 'En tus favoritos' : 'Añadir a favoritos'}
+                  className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[8px] transition-colors cursor-pointer ${
+                    isFav
+                      ? 'bg-white/[0.14]'
+                      : 'bg-white/[0.07] text-white/80 hover:bg-white/[0.14] hover:text-white'
+                  }`}
+                  style={isFav ? { color: 'var(--liner-accent-brand, #dcf4ca)' } : undefined}
+                >
+                  {isFav ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingMix}
+                  onClick={() => void handleStartMix()}
+                  title="Crear Mix de canciones similares en la cola"
+                  className="inline-flex h-[34px] px-2.5 items-center gap-1.5 rounded-[8px] bg-white/[0.07] text-white/80 hover:bg-white/[0.14] hover:text-white text-[12.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {loadingMix ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Radio
+                      className="w-3.5 h-3.5"
+                      style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}
+                    />
+                  )}
+                  <span>Mix</span>
+                </button>
+                {isYouTubeTrack && (
+                  <button
+                    type="button"
+                    disabled={!videoBtnReady}
+                    onClick={() => {
+                      if (!videoBtnReady) return;
+                      manualVideoOverrideRef.current = true;
+                      setShowInlineVideo((v) => !v);
+                    }}
+                    aria-pressed={inlineVideoActive}
+                    title={inlineVideoActive ? 'Volver a portada' : 'Ver vídeo HD de YouTube'}
+                    className={`inline-flex h-[34px] px-3 items-center gap-1.5 rounded-[8px] text-[12.5px] font-medium transition-all duration-500 ${
+                      !videoBtnReady
+                        ? 'opacity-0 pointer-events-none scale-95'
+                        : inlineVideoActive
+                          ? 'opacity-100 scale-100 bg-[var(--liner-btn-primary-bg,#dcf4ca)] text-[var(--liner-btn-primary-text,#10140d)] cursor-pointer'
+                          : 'opacity-100 scale-100 bg-white/[0.07] text-white/80 hover:bg-white/[0.12] hover:text-white cursor-pointer'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>{inlineVideoActive ? 'Portada' : 'Vídeo'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Controles de transporte 1:1 de `FullscreenTransportControls.tsx` + `FullscreenTimeline.tsx` en Pantalla Completa */}
+          {isFullscreen && currentTrack && (
+            <div
+              className={`w-full space-y-3 pt-1 transition-all duration-300 ${
+                controlsHidden ? 'opacity-0 pointer-events-none translate-y-2' : 'opacity-100 translate-y-0'
+              }`}
+            >
+              <div className="w-full space-y-1">
+                <div
+                  role="slider"
+                  aria-label="Progreso en pantalla completa"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration || 0)}
+                  aria-valuenow={Math.round(currentTime || 0)}
+                  tabIndex={0}
+                  onClick={(e) => {
+                    if (!duration) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                    const sec = r * duration;
+                    if (spotifyActive) spotifySeek(Math.round(sec * 1000));
+                    else engineSeek(sec);
+                  }}
+                  className="group relative h-[14px] flex items-center cursor-pointer"
+                >
+                  <div className="w-full h-[3.5px] group-hover:h-[5px] rounded-full bg-white/[0.18] overflow-hidden transition-[height] duration-150">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100).toFixed(2) : 0}%`,
+                        backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white/45">
+                  <span>{fmtStageTime(currentTime)}</span>
+                  <span>{fmtStageTime(duration)}</span>
+                </div>
+              </div>
+
+              <div className="flex w-full items-center justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextShuffled = !isShuffled;
+                    toggleShuffle();
+                    if (spotifyActive) void setSpotifyShuffle(nextShuffled);
+                  }}
+                  aria-label="Aleatorio"
+                  aria-pressed={isShuffled}
+                  className={`w-[36px] h-[36px] rounded-full inline-flex items-center justify-center bg-transparent border-0 cursor-pointer transition-all active:scale-95 ${
+                    isShuffled ? 'opacity-100' : 'opacity-55 hover:opacity-95 text-white'
+                  }`}
+                  style={isShuffled ? { color: 'var(--liner-accent-brand, #dcf4ca)' } : undefined}
+                >
+                  <Shuffle className="w-[18px] h-[18px]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (spotifyActive) void spotifyPrev();
+                    else void enginePrev();
+                  }}
+                  aria-label="Anterior"
+                  className="w-[38px] h-[38px] rounded-full inline-flex items-center justify-center text-white/85 hover:text-white bg-transparent border-0 cursor-pointer transition-all active:scale-95"
+                >
+                  <SkipBack className="w-[21px] h-[21px] fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (spotifyActive) void spotifyTogglePlay();
+                    else void engineTogglePlay();
+                  }}
+                  aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+                  className="w-[46px] h-[46px] rounded-full inline-flex items-center justify-center cursor-pointer border-0 transition-transform active:scale-95 hover:opacity-95"
+                  style={{
+                    backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                    color: 'var(--liner-btn-primary-text, #10140d)',
+                  }}
+                >
+                  {isPlaying ? (
+                    <Pause className="w-[20px] h-[20px] fill-current" />
+                  ) : (
+                    <Play className="w-[20px] h-[20px] fill-current translate-x-[1px]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (spotifyActive) void spotifyNext();
+                    else void engineNext();
+                  }}
+                  aria-label="Siguiente"
+                  className="w-[38px] h-[38px] rounded-full inline-flex items-center justify-center text-white/85 hover:text-white bg-transparent border-0 cursor-pointer transition-all active:scale-95"
+                >
+                  <SkipForward className="w-[21px] h-[21px] fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next =
+                      repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+                    setRepeatMode(next);
+                    if (spotifyActive) void setSpotifyRepeat(next);
+                  }}
+                  aria-label="Repetir"
+                  aria-pressed={repeatMode !== 'off'}
+                  className={`w-[36px] h-[36px] rounded-full inline-flex items-center justify-center bg-transparent border-0 cursor-pointer transition-all active:scale-95 ${
+                    repeatMode !== 'off' ? 'opacity-100' : 'opacity-55 hover:opacity-95 text-white'
+                  }`}
+                  style={
+                    repeatMode !== 'off' ? { color: 'var(--liner-accent-brand, #dcf4ca)' } : undefined
+                  }
+                >
+                  {repeatMode === 'one' ? (
+                    <Repeat1 className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Repeat className="w-[18px] h-[18px]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(false)}
+                  title="Salir de pantalla completa (Esc)"
+                  aria-label="Salir de pantalla completa"
+                  className="w-[36px] h-[36px] rounded-full inline-flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.16] text-white/80 hover:text-white border-0 cursor-pointer transition-all active:scale-95"
+                >
+                  <Minimize2 className="w-[16px] h-[16px]" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Columna derecha: Letras sincronizadas estilo Liner con niebla de bordes */}
+        <div className="relative h-full max-h-[68vh] min-h-[240px] flex flex-col justify-center overflow-hidden">
+          {isLoading ? (
+            <div className="space-y-4 px-2">
+              <div className="h-7 w-3/4 rounded-[8px] liner-skeleton" />
+              <div className="h-7 w-2/3 rounded-[8px] liner-skeleton" />
+              <div className="h-7 w-4/5 rounded-[8px] liner-skeleton" />
+              <div className="h-7 w-1/2 rounded-[8px] liner-skeleton" />
+            </div>
+          ) : lines.length === 0 ? (
+            <div className="flex flex-col items-center lg:items-start justify-center gap-2 text-white/45 px-2">
+              <div className="inline-flex items-center gap-2 text-[13px] font-medium text-white/60">
+                <Sparkles className="w-4 h-4 text-[var(--liner-accent-brand,#dcf4ca)]" />
+                <span>{currentTrack ? 'Sin letras disponibles para esta pista' : 'Listo para reproducir'}</span>
+              </div>
+              <p className="text-[13px] text-white/38 max-w-md text-center lg:text-left">
+                {currentTrack
+                  ? 'Disfruta el escenario minimalista de Liner con consumo mínimo de RAM y GPU.'
+                  : 'Usa el icono de búsqueda en la barra lateral izquierda para encontrar canciones en YouTube o Spotify.'}
+              </p>
+            </div>
+          ) : (
+            <div
+              ref={scrollerRef}
+              className="ll-scroller h-full overflow-y-auto px-2 py-[22vh] space-y-5"
+            >
+              {lines.map((line, idx) => {
+                const isActive = isSynced && idx === activeIdx;
+                const isPast = isSynced && idx < activeIdx;
+                return (
+                  <button
+                    key={`${idx}-${line.time}`}
+                    type="button"
+                    data-liner-line={idx}
+                    onClick={() => isSynced && handleSeekLine(line.time, idx)}
+                    style={{
+                      transformOrigin: 'left center',
+                      transform: isActive ? 'scale(1.03)' : 'scale(0.97)',
+                      opacity: isActive ? 1 : isPast ? 0.34 : 0.48,
+                      transition:
+                        'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className={`block w-full text-left border-0 bg-transparent p-0 font-[700] tracking-tight leading-[1.28] text-[clamp(20px,2.4vw,30px)] hover:!opacity-90 ${
+                      isSynced ? 'cursor-pointer' : 'cursor-default'
+                    } ${isActive ? 'text-white' : 'text-white/90'}`}
+                  >
+                    {line.text || (isPlaying && isActive ? '•••' : '')}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+LinerStageView.displayName = 'LinerStageView';
+export default LinerStageView;

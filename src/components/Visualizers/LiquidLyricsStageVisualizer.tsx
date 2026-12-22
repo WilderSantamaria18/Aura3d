@@ -6,6 +6,7 @@ import {
   Columns2,
   Copy,
   Disc3,
+  LayoutPanelLeft,
   Mic,
   MicOff,
   PenLine,
@@ -24,7 +25,8 @@ import { useLyrics } from '../../hooks/useLyrics';
 import { useLyricSync } from '../../hooks/useLyricSync';
 import { useLiquidLyricsEngine, type LiquidWordToken } from '../../hooks/useLiquidLyricsEngine';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
+import { positionClock } from '../../services/playbackClock';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
@@ -34,6 +36,8 @@ import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { HolographicAlbumSleeve } from '../Player/HolographicAlbumSleeve';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
+import { useVideoButtonReveal } from '../../services/videoButtonReveal';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
 import { LyricsSyncEditorModal } from '../Lyrics/LyricsSyncEditorModal';
@@ -107,7 +111,7 @@ function centeredScrollTop(container: HTMLElement, target: HTMLElement): number 
  *  - Si el video está activo y la pista no tiene letras disponibles, el video se agranda
  *    automáticamente al centro en formato cinematográfico 16:9.
  */
-export const LiquidLyricsStageVisualizer: React.FC = () => {
+export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ isActive = true }) => {
   const {
     currentTrack,
     isPlaying,
@@ -161,7 +165,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   } = useLyrics();
 
   const { seek: engineSeek } = useAudioPlayerActions();
-  const { seek: spotifySeek } = useSpotifyPlayer();
+  const { seek: spotifySeek } = useSpotifyActions();
   const isCoverFlowOpen = useAestheticStore((s) => s.isCoverFlowOpen);
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const palette = useChameleonPalette();
@@ -169,7 +173,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isSeekingRef = useRef(false);
+  const isLayoutSettlingRef = useRef(false);
+  const layoutSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [layoutSettleTick, setLayoutSettleTick] = useState(0);
 
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
   const [isUserScrolling, setIsUserScrolling] = useState(false);
@@ -230,7 +237,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const liquidModel = useLiquidLyricsEngine(
     syncedEnhancedLines,
     activeLineIndex,
-    isPlaying && isSyncedLyrics && !isCoverFlowOpen,
+    isActive && isPlaying && isSyncedLyrics && !isCoverFlowOpen,
     syncRoots,
     'fullscreen'
   );
@@ -247,7 +254,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         Boolean(currentTrack.youtubeId) ||
         currentTrack.id?.startsWith('yt_'))
   );
-  const isInlineVideoActive = showInlineVideo && isVideoTrack;
+  const videoBtnReady = useVideoButtonReveal(currentTrack?.id, isVideoTrack);
+  const isInlineVideoActive = isActive && showInlineVideo && isVideoTrack;
   const youtubeVideoId =
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith('yt_') ? currentTrack.id.replace(/^yt_/, '') : undefined);
@@ -272,8 +280,6 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   const isCinemaVideo = isInlineVideoActive && effectiveVideoLayout === 'cinema';
   const isStackedVideo = isInlineVideoActive && effectiveVideoLayout === 'stacked';
   const isCentered = stageAlign === 'center' || !showSleeve || isStackedVideo;
-  const videoObscuredByPanel =
-    isSidebarOpen || isVisualizerSettingsOpen || isMiniPlayerOpen || isSyncEditorOpen;
 
   // Cerrar submenú activo al hacer clic fuera de cualquier barra de controles o al presionar Escape
   const collapseControls = useCallback(() => {
@@ -418,16 +424,72 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
     };
   }, [activeIndex, romanizationMode, lyrics]);
 
+  // Estabilización de layout asentado (inspirado en Liner `useSettledLyricsLayout.ts`):
+  // evita recalcular scrollTop en cada fotograma mientras el contenedor cambia de tamaño
+  // (abrir sidebar, redimensionar ventana o alternar entre Liquid Glass y Liner Minimal).
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || typeof ResizeObserver === 'undefined') return;
+    let lastW = scroller.clientWidth;
+    let lastH = scroller.clientHeight;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      isLayoutSettlingRef.current = true;
+      cancelSmoothScroll(scroller);
+      if (layoutSettleTimerRef.current) clearTimeout(layoutSettleTimerRef.current);
+      layoutSettleTimerRef.current = setTimeout(() => {
+        layoutSettleTimerRef.current = null;
+        isLayoutSettlingRef.current = false;
+        setLayoutSettleTick((t) => t + 1);
+      }, 180);
+    });
+    ro.observe(scroller);
+    return () => {
+      ro.disconnect();
+      if (layoutSettleTimerRef.current) {
+        clearTimeout(layoutSettleTimerRef.current);
+        layoutSettleTimerRef.current = null;
+      }
+      isLayoutSettlingRef.current = false;
+    };
+  }, []);
+
   // Auto-scroll suave exponencial hacia el verso activo (solo cuando las letras están sincronizadas)
   useEffect(() => {
-    if (!isSyncedLyrics || !lyricsAutoScroll || isSeekingRef.current || isUserScrolling || isCinemaVideo) return;
+    if (
+      !isActive ||
+      !isSyncedLyrics ||
+      !lyricsAutoScroll ||
+      isSeekingRef.current ||
+      isUserScrolling ||
+      isCinemaVideo ||
+      isLayoutSettlingRef.current
+    ) {
+      return;
+    }
     const scroller = scrollerRef.current;
     if (!scroller || lyrics.length === 0) return;
     const targetEl = scroller.querySelector<HTMLElement>(`[data-stage-line="${activeIndex}"]`);
     if (targetEl) {
-      smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 760);
+      smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 360);
     }
-  }, [isSyncedLyrics, activeIndex, lyricsAutoScroll, isUserScrolling, lyrics.length, isCinemaVideo, isStackedVideo]);
+  }, [
+    isActive,
+    isSyncedLyrics,
+    activeIndex,
+    lyricsAutoScroll,
+    isUserScrolling,
+    lyrics.length,
+    isCinemaVideo,
+    isStackedVideo,
+    layoutSettleTick,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -455,13 +517,24 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
   }, [activeIndex, lyrics.length]);
 
   const handleSeek = useCallback(
-    (time: number) => {
+    (time: number, lineIdx?: number) => {
       const targetSec = Math.max(0, time - (lyricsOffset || 0));
+      if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
       setIsUserScrolling(false);
+      // Actualización optimista instantánea (0 ms) del reloj y store para respuesta inmediata de letras y barra
+      positionClock.syncSeconds(targetSec, usePlayerStore.getState().isPlaying);
+      usePlayerStore.getState().setCurrentTime(targetSec);
+      if (typeof lineIdx === 'number') {
+        const scroller = scrollerRef.current;
+        const targetEl = scroller?.querySelector<HTMLElement>(`[data-stage-line="${lineIdx}"]`);
+        if (scroller && targetEl) {
+          smoothScrollTo(scroller, centeredScrollTop(scroller, targetEl), 280);
+        }
+      }
       isSeekingRef.current = true;
       window.setTimeout(() => {
         isSeekingRef.current = false;
-      }, 1200);
+      }, 320);
       if (spotifyActive) {
         spotifySeek(Math.round(targetSec * 1000));
       } else {
@@ -553,8 +626,8 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         }`}
       >
         <div
-          className={`w-fit max-w-full px-1.5 py-1 rounded-full ios-glass-chrome border border-white/[0.12] flex items-center justify-center gap-1 sm:gap-1.5 transition-opacity duration-150 ${
-            activeControlMenu ? 'opacity-100' : 'opacity-75 hover:opacity-100'
+          className={`w-fit max-w-full px-2 py-1.5 rounded-full ios-glass-chrome border border-white/[0.16] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.18)] flex items-center justify-center gap-1.5 transition-all duration-200 ${
+            activeControlMenu ? 'opacity-100' : 'opacity-85 hover:opacity-100'
           }`}
         >
           {/* 1. Estilo de letra (Fuente, Tamaño, Romanización y Layout de video) */}
@@ -564,10 +637,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             aria-expanded={activeControlMenu === 'style'}
             title="Estilo de letra"
             aria-label="Estilo de letra"
-            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-all duration-200 border ${
               activeControlMenu === 'style' || romanizationMode !== 'off'
-                ? 'ios-pill-active'
-                : 'ios-glass-tile text-white/82 hover:text-white'
+                ? 'ios-pill-active border-white/30 shadow-[0_0_14px_rgba(255,255,255,0.22)]'
+                : 'ios-glass-tile border-white/[0.10] text-white/85 hover:text-white hover:border-white/25'
             }`}
           >
             <Type className="w-3.5 h-3.5" />
@@ -580,10 +653,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             aria-expanded={activeControlMenu === 'sync'}
             title="Sincronizar y editar letra"
             aria-label="Sincronizar y editar letra"
-            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-all duration-200 border ${
               activeControlMenu === 'sync' || lyricsOffset !== 0 || hasCustomLyrics
-                ? 'ios-pill-active'
-                : 'ios-glass-tile text-white/82 hover:text-white'
+                ? 'ios-pill-active border-white/30 shadow-[0_0_14px_rgba(255,255,255,0.22)]'
+                : 'ios-glass-tile border-white/[0.10] text-white/85 hover:text-white hover:border-white/25'
             }`}
           >
             <PenLine className="w-3.5 h-3.5" />
@@ -605,10 +678,10 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             }
             aria-label="Modo Karaoke"
             aria-pressed={vocalMode !== 'off'}
-            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-all duration-200 border ${
               vocalMode !== 'off'
-                ? 'ios-pill-active'
-                : 'ios-glass-tile text-white/82 hover:text-white'
+                ? 'ios-pill-active border-white/30 shadow-[0_0_14px_rgba(255,255,255,0.22)]'
+                : 'ios-glass-tile border-white/[0.10] text-white/85 hover:text-white hover:border-white/25'
             }`}
           >
             {vocalMode === 'karaoke' ? (
@@ -620,27 +693,56 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
             )}
           </button>
 
-          {/* 4. Video ↔ Portada (en pistas YouTube) */}
+          {/* 4. Video ↔ Portada (en pistas YouTube, aparece tras 4 s al iniciar cada canción) */}
           {isVideoTrack && (
             <button
               type="button"
-              onClick={() => handleToggleInlineVideo()}
+              disabled={!videoBtnReady}
+              onClick={() => {
+                if (!videoBtnReady) return;
+                handleToggleInlineVideo();
+              }}
               aria-pressed={isInlineVideoActive}
               title={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
               aria-label={isInlineVideoActive ? 'Volver a portada' : 'Ver video'}
-              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-                isInlineVideoActive
-                  ? 'ios-pill-active'
-                  : 'ios-glass-tile text-white/82 hover:text-white'
+              className={`h-8 px-2.5 rounded-full flex items-center justify-center gap-1.5 text-[11px] font-semibold ios-press transition-all duration-500 border ${
+                !videoBtnReady
+                  ? 'opacity-0 pointer-events-none scale-95 border-transparent'
+                  : isInlineVideoActive
+                    ? 'opacity-100 scale-100 ios-pill-active border-white/30 shadow-[0_0_14px_rgba(255,255,255,0.22)] cursor-pointer'
+                    : 'opacity-100 scale-100 ios-glass-tile border-white/[0.12] text-white/88 hover:text-white hover:border-white/25 cursor-pointer'
               }`}
             >
               {isInlineVideoActive ? (
-                <Disc3 className="w-3.5 h-3.5" />
+                <>
+                  <Disc3 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Portada</span>
+                </>
               ) : (
-                <Video className="w-3.5 h-3.5" />
+                <>
+                  <Video className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Vídeo</span>
+                </>
               )}
             </button>
           )}
+
+          <span aria-hidden="true" className="w-px h-4 bg-white/[0.14] mx-0.5" />
+
+          {/* 5. Cambio rápido a interfaz Liner Minimal */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveControlMenu(null);
+              glassAppearanceService.update({ uiStyle: 'liner' });
+            }}
+            title="Cambiar a interfaz Liner Minimal"
+            aria-label="Cambiar a interfaz Liner Minimal"
+            className="h-8 px-2.5 rounded-full flex items-center justify-center gap-1.5 text-[11px] font-semibold ios-glass-tile border border-white/[0.12] text-white/85 hover:text-white hover:bg-white/[0.14] hover:border-white/25 ios-press transition-all duration-200 cursor-pointer"
+          >
+            <LayoutPanelLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Liner</span>
+          </button>
         </div>
 
         {/* Mini-popover Liquid Glass para Estilo o Sincronía (responsive, sin bloquear el video) */}
@@ -933,7 +1035,6 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
 
   /** Marco estable para el video: se recorta automáticamente a 1:1 HD si detecta bandas oscuras laterales */
   const renderVideoBezel = (maxWidthCss: string) => {
-    const videoBlocked = videoObscuredByPanel || Boolean(activeControlMenu);
     return (
       <div
         key="inline-video-slot"
@@ -956,7 +1057,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
         >
           <GlobalYouTubePlayer
             showVideoInPlayer={!isCoverFlowOpen}
-            interactive={!videoBlocked && !isCoverFlowOpen}
+            interactive={false}
             className="w-full h-full"
             borderRadius="18px"
             zIndex={22}
@@ -1123,8 +1224,14 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                 {isVideoTrack && !isInlineVideoActive && (
                   <button
                     type="button"
-                    onClick={() => handleToggleInlineVideo(true)}
-                    className="px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                    disabled={!videoBtnReady}
+                    onClick={() => {
+                      if (!videoBtnReady) return;
+                      handleToggleInlineVideo(true);
+                    }}
+                    className={`px-4 py-2 rounded-full ios-glass-tile ios-press text-white text-xs font-semibold flex items-center gap-2 transition-all duration-500 ${
+                      !videoBtnReady ? 'opacity-0 pointer-events-none scale-95' : 'opacity-100 scale-100 cursor-pointer'
+                    }`}
                   >
                     <Video className="w-3.5 h-3.5" />
                     <span>Ver video</span>
@@ -1171,14 +1278,14 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                     tabIndex={0}
                     aria-current={isActive ? 'true' : undefined}
                     onClick={() => {
-                      if (isSyncedLyrics) handleSeek(line.time);
+                      if (isSyncedLyrics) handleSeek(line.time, index);
                     }}
                     onMouseEnter={() => setHoveredLineIndex(index)}
                     onMouseLeave={() => setHoveredLineIndex(null)}
                     onKeyDown={(e) => {
                       if (isSyncedLyrics && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
-                        handleSeek(line.time);
+                        handleSeek(line.time, index);
                       }
                     }}
                     className={`ll-line group relative ${isSyncedLyrics ? 'cursor-pointer' : ''} py-2.5 sm:py-3 px-4 sm:px-6 rounded-3xl ${
@@ -1511,6 +1618,7 @@ export const LiquidLyricsStageVisualizer: React.FC = () => {
                       accentColor={activeColor}
                       palette={palette}
                       isVideoTrack={isVideoTrack}
+                      videoReady={videoBtnReady}
                       onShowVideo={() => handleToggleInlineVideo(true)}
                       size="stage"
                     />

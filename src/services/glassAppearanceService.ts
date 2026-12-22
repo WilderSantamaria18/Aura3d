@@ -1,5 +1,6 @@
 export type GlassGpuProfile = 'performance' | 'balanced' | 'quality';
 export type GlassMaterialPreset = 'caustic' | 'mercury' | 'sapphire' | 'gold' | 'amethyst' | 'titanium';
+export type AppUiStyle = 'liquid_glass' | 'liner';
 
 export const GLASS_MATERIAL_PRESETS: ReadonlyArray<{
   id: GlassMaterialPreset;
@@ -62,16 +63,47 @@ export interface GlassAppearanceSettings {
   rainbowEdge: boolean;    // Liquid chrome rim on cards and playback dock
   causticBevel: boolean;   // Localized Fresnel chromatic dispersion glint on curved edges
   materialPreset: GlassMaterialPreset; // Global obsidian-glass finish preset
+  uiStyle: AppUiStyle;     // 'liquid_glass' (Apple Liquid Glass) | 'liner' (Minimalista Uniforme estilo Liner)
 }
 
 export const GLASS_PROFILE_PRESETS: Record<
   GlassGpuProfile,
-  Pick<GlassAppearanceSettings, 'blurPx' | 'tintOpacity' | 'frostLevel' | 'liteMode' | 'rainbowEdge'>
+  Pick<
+    GlassAppearanceSettings,
+    'blurPx' | 'tintOpacity' | 'frostLevel' | 'liteMode' | 'rainbowEdge' | 'causticBevel'
+  >
 > = {
-  performance: { blurPx: 10, tintOpacity: 0.24, frostLevel: 1.05, liteMode: true, rainbowEdge: false },
-  balanced: { blurPx: 32, tintOpacity: 0.16, frostLevel: 1.55, liteMode: false, rainbowEdge: true },
-  quality: { blurPx: 40, tintOpacity: 0.18, frostLevel: 1.85, liteMode: false, rainbowEdge: true },
+  performance: {
+    blurPx: 8,
+    tintOpacity: 0.26,
+    frostLevel: 1.0,
+    liteMode: true,
+    rainbowEdge: false,
+    causticBevel: false,
+  },
+  balanced: {
+    blurPx: 24,
+    tintOpacity: 0.16,
+    frostLevel: 1.45,
+    liteMode: false,
+    rainbowEdge: true,
+    causticBevel: false,
+  },
+  quality: {
+    blurPx: 40,
+    tintOpacity: 0.18,
+    frostLevel: 1.85,
+    liteMode: false,
+    rainbowEdge: true,
+    causticBevel: true,
+  },
 };
+
+export function profileToPerformanceTier(profile: GlassGpuProfile): 'eco' | 'medium' | 'high' {
+  if (profile === 'performance') return 'eco';
+  if (profile === 'quality') return 'high';
+  return 'medium';
+}
 
 const STORAGE_KEY = 'aura3d_glass_appearance_v1';
 
@@ -86,6 +118,7 @@ export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
   rainbowEdge: true,
   causticBevel: true,
   materialPreset: 'caustic',
+  uiStyle: 'liquid_glass',
 };
 
 function loadSettings(): GlassAppearanceSettings {
@@ -133,6 +166,7 @@ function loadSettings(): GlassAppearanceSettings {
           : parsed.causticBevel === false
             ? 'mercury'
             : 'caustic',
+      uiStyle: parsed.uiStyle === 'liner' ? 'liner' : 'liquid_glass',
     };
   } catch {
     return { ...DEFAULT_GLASS_APPEARANCE };
@@ -173,6 +207,8 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
   } else {
     root.removeAttribute('data-oled-black');
   }
+
+  root.setAttribute('data-ui-style', settings.uiStyle === 'liner' ? 'liner' : 'liquid_glass');
   if (settings.rainbowEdge && !settings.liteMode) {
     root.setAttribute('data-glass-rainbow', '1');
   } else {
@@ -185,6 +221,14 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
   }
   root.setAttribute('data-glass-material', settings.materialPreset || 'caustic');
   root.setAttribute('data-glass-profile', settings.profile);
+  root.setAttribute(
+    'data-glass-tier',
+    settings.profile === 'performance'
+      ? 'low'
+      : settings.profile === 'quality'
+        ? 'high'
+        : 'balanced'
+  );
 }
 
 let scrollFreezeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -222,7 +266,7 @@ if (typeof document !== 'undefined') {
 
 export const glassAppearanceService = {
   get(): GlassAppearanceSettings {
-    return { ...current };
+    return current;
   },
   update(patch: Partial<GlassAppearanceSettings>): GlassAppearanceSettings {
     current = { ...current, ...patch };
@@ -246,6 +290,7 @@ export const glassAppearanceService = {
       frostLevel: preset.frostLevel,
       liteMode: preset.liteMode,
       rainbowEdge: preset.rainbowEdge,
+      causticBevel: preset.causticBevel,
     });
   },
   reset(): GlassAppearanceSettings {

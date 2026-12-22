@@ -220,7 +220,7 @@ export const HeaderBar: React.FC = React.memo(() => {
                 : expandAt === 'xl'
                   ? 'w-9 h-9 xl:w-auto xl:px-3.5'
                   : 'w-9 h-9 2xl:w-auto 2xl:px-3.5';
-    return `${sizeByBreakpoint} rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-all cursor-pointer ios-press whitespace-nowrap shrink-0 ${
+    return `${sizeByBreakpoint} rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.012em] transition-[transform,opacity,background-color,border-color,color] duration-150 cursor-pointer ios-press whitespace-nowrap shrink-0 ${
       active
         ? 'ios-pill-active'
         : 'text-white/82 hover:text-white hover:bg-white/[0.11]'
@@ -234,7 +234,7 @@ export const HeaderBar: React.FC = React.memo(() => {
     >
       <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
         {/* ── 1. IZQUIERDA: Marca + Música ── */}
-        <div className="relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
+        <div className="aura-header-left-nav relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 gap-0.5 sm:gap-1 pointer-events-auto shrink-0">
           <div className="flex items-center gap-2 pl-1 pr-1 sm:pl-1.5 sm:pr-1.5">
             <div className="w-8 h-8 rounded-full ios-glass-tile flex items-center justify-center shrink-0">
               <Disc3 className="w-4 h-4" style={{ color: activeMood.primary }} />
@@ -324,7 +324,7 @@ export const HeaderBar: React.FC = React.memo(() => {
         </div>
 
         {/* ── 2. CENTRO: Selector Segmentado iOS de Visualizadores ── */}
-        <div className="relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
+        <div className="aura-header-center-vis relative aura-chrome-pill ios-glass-chrome rounded-full flex items-center p-0.5 sm:p-1 pointer-events-auto min-w-0">
           {/* Desktop amplio (xl+): 4 modos con píldora editorial blanca deslizante */}
           <div
             className="hidden xl:flex items-center p-0.5 rounded-full liquify-segment-track"
@@ -495,7 +495,7 @@ export const HeaderBar: React.FC = React.memo(() => {
                   : 'Conectar cuenta de Spotify'
                 : 'Cambiar a YouTube'
             }
-            className="h-8 px-2.5 sm:px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer shrink-0 transition-all"
+            className="h-8 px-2.5 sm:px-3 rounded-full ios-glass-tile ios-press flex items-center gap-1.5 text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer shrink-0 transition-[transform,opacity,background-color,border-color,color] duration-150"
           >
             {activeMusicPlatform === 'youtube' ? (
               <>
@@ -627,14 +627,14 @@ export const HeaderBar: React.FC = React.memo(() => {
                             void playSpotifyDJ();
                             setActiveMenu(null);
                           }}
-                          className="flex-1 h-8 rounded-full bg-white text-[#05080f] text-[11.5px] font-bold cursor-pointer hover:bg-white/90 active:scale-95 transition-all"
+                          className="flex-1 h-8 rounded-full bg-white text-[#05080f] text-[11.5px] font-bold cursor-pointer hover:bg-white/90 active:scale-95 transition-[transform,opacity,background-color,border-color,color] duration-150"
                         >
                           {spotifyContextUri === 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq' ? 'Reiniciar DJ' : 'Iniciar DJ'}
                         </button>
                         <button
                           type="button"
                           onClick={() => void nextSpotify()}
-                          className="h-8 px-3 rounded-full ios-glass-tile text-white text-[11.5px] font-semibold cursor-pointer active:scale-95 transition-all"
+                          className="h-8 px-3 rounded-full ios-glass-tile text-white text-[11.5px] font-semibold cursor-pointer active:scale-95 transition-[transform,opacity,background-color,border-color,color] duration-150"
                         >
                           Siguiente
                         </button>

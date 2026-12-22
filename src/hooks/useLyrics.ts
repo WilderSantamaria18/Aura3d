@@ -103,11 +103,17 @@ export async function prefetchLyricsIntoCache(
             ? 'AMLL'
             : llData.source === 'betterlyrics-ttml'
               ? 'BetterLyrics'
-              : llData.source === 'kugou-krc'
-                ? 'KuGou'
-                : llData.source === 'netease-lrc'
-                  ? 'NetEase'
-                  : 'Lossless';
+              : llData.source === 'lyricsplus'
+                ? 'LyricsPlus'
+                : llData.source === 'lyrica'
+                  ? 'Lyrica'
+                  : llData.source === 'kugou-krc'
+                    ? 'KuGou'
+                    : llData.source === 'netease-lrc'
+                      ? 'NetEase'
+                      : llData.source === 'lrclib'
+                        ? 'LRCLIB'
+                        : 'Lossless';
         writeResolvedLyricsCache(cacheKey, parsed, srcLabel);
         return true;
       }
@@ -388,7 +394,11 @@ export const useLyrics = (): UseLyricsResult => {
               { signal: controller.signal }
             );
             if (llRes.ok && !isStale()) {
-              const llData = (await llRes.json()) as { syncedLyrics?: string | null; source?: string };
+              const llData = (await llRes.json()) as {
+                syncedLyrics?: string | null;
+                plainLyrics?: string | null;
+                source?: string;
+              };
               if (llData?.syncedLyrics) {
                 const parsed = parseEnhancedLRC(llData.syncedLyrics);
                 const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
@@ -407,13 +417,35 @@ export const useLyrics = (): UseLyricsResult => {
                       ? 'AMLL'
                       : llData.source === 'betterlyrics-ttml'
                         ? 'BetterLyrics'
-                        : llData.source === 'kugou-krc'
-                          ? 'KuGou'
-                          : llData.source === 'netease-lrc'
-                            ? 'NetEase'
-                            : 'Lossless';
+                        : llData.source === 'lyricsplus'
+                          ? 'LyricsPlus'
+                          : llData.source === 'lyrica'
+                            ? 'Lyrica'
+                            : llData.source === 'kugou-krc'
+                              ? 'KuGou'
+                              : llData.source === 'netease-lrc'
+                                ? 'NetEase'
+                                : llData.source === 'lrclib'
+                                  ? 'LRCLIB'
+                                  : 'Lossless';
                   writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
                   setLyricsData(parsed);
+                  setStatus('loaded');
+                  setStatusMessage(null);
+                  setLyricsSource(srcLabel);
+                  return;
+                }
+              } else if (llData?.plainLyrics && result.status !== 'loaded') {
+                const plainParsed = plainTextToLines(llData.plainLyrics);
+                if (plainParsed.lines.length > 0) {
+                  const srcLabel =
+                    llData.source === 'lyrics-ovh'
+                      ? 'Lyrics.ovh'
+                      : llData.source === 'lrclib'
+                        ? 'LRCLIB'
+                        : 'Lossless';
+                  writeResolvedLyricsCache(resolvedCacheKey, plainParsed, srcLabel);
+                  setLyricsData(plainParsed);
                   setStatus('loaded');
                   setStatusMessage(null);
                   setLyricsSource(srcLabel);

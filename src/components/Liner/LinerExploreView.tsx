@@ -1,0 +1,1018 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Disc3,
+  Music,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlayerStore } from '../../stores/playerStore';
+import { useAestheticStore } from '../../stores/aestheticStore';
+import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { playbackHistoryService } from '../../services/playbackHistoryService';
+import { resolveBackendBaseUrl } from '../../services/desktopBridge';
+import {
+  fetchSimilarTracksForSeed,
+  resolveYouTubeIdForTrack,
+} from '../../services/linerRadioService';
+import {
+  youtubeAuthService,
+  type YouTubeArtistSummary,
+  type YouTubePlaylistSummary,
+} from '../../services/youtubeAuthService';
+import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
+import { LinerArtistPage, OPEN_LINER_ARTIST_EVENT } from './LinerArtistPage';
+import { LinerSongRow } from './LinerSongRow';
+import { LinerWaveGlyph } from './LinerWaveGlyph';
+import { LinerCoverBackdrop } from './LinerCoverBackdrop';
+import type { Track } from '../../types/audio';
+
+type ChartRegionId = 'us' | 'es' | 'mx' | 'co' | 'ar';
+
+const CHART_REGIONS: Array<{ id: ChartRegionId; label: string }> = [
+  { id: 'us', label: 'Global' },
+  { id: 'es', label: 'España' },
+  { id: 'mx', label: 'México' },
+  { id: 'co', label: 'Colombia' },
+  { id: 'ar', label: 'Argentina' },
+];
+
+interface ShelfItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  coverUrl?: string;
+  explicit?: boolean;
+  circular?: boolean;
+  onPlay: () => void;
+}
+
+interface HomeCatalogAlbum {
+  id: string;
+  collectionId: string;
+  title: string;
+  artist: string;
+  year?: string;
+  explicit?: boolean;
+  coverUrl?: string;
+}
+
+interface HomeCatalogSong {
+  id: string;
+  youtubeId?: string;
+  title: string;
+  artist: string;
+  duration?: number;
+  explicit?: boolean;
+  coverUrl?: string;
+}
+
+interface HomeCatalogArtist {
+  name: string;
+  coverUrl?: string;
+}
+
+interface HomeCatalogResponse {
+  featuredAlbums?: HomeCatalogAlbum[];
+  topSongs?: HomeCatalogSong[];
+  featuredArtists?: HomeCatalogArtist[];
+}
+
+/** SectionHeading 1:1 de `tryliner/desktop/src/features/home/ui/SectionHeading.tsx` */
+const LinerSectionHeading: React.FC<{ title: string; marginTop?: string }> = ({
+  title,
+  marginTop = 'mt-[28px]',
+}) => {
+  const spaceIdx = title.indexOf(' ');
+  const lead = spaceIdx > 0 ? title.slice(0, spaceIdx) : title;
+  const accent = spaceIdx > 0 ? title.slice(spaceIdx + 1) : '';
+  return (
+    <div className={`${marginTop} px-[24px] flex items-center justify-between`}>
+      <h2 className="m-0 text-[26px] sm:text-[30px] font-[700] leading-none tracking-[-0.02em] text-white">
+        <span>{lead}</span>
+        {accent ? (
+          <>
+            {' '}
+            <span style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}>{accent}</span>
+          </>
+        ) : null}
+      </h2>
+    </div>
+  );
+};
+
+/** Carrusel horizontal 1:1 (cuadradas 175×175 o circulares 152×152 para Artistas) */
+const LinerHorizontalShelf: React.FC<{
+  title: string;
+  items: ShelfItem[];
+  marginTop?: string;
+}> = ({ title, items, marginTop }) => {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  if (items.length === 0) return null;
+
+  const scrollByAmount = (dir: -1 | 1) => {
+    rowRef.current?.scrollBy({ left: dir * 560, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="w-full">
+      <div className="flex items-end justify-between pr-[24px]">
+        <LinerSectionHeading title={title} marginTop={marginTop} />
+        <div className="hidden sm:flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => scrollByAmount(-1)}
+            aria-label={`Desplazar ${title} izquierda`}
+            className="w-7 h-7 rounded-[7px] bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white/65 hover:text-white cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByAmount(1)}
+            aria-label={`Desplazar ${title} derecha`}
+            className="w-7 h-7 rounded-[7px] bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white/65 hover:text-white cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={rowRef}
+        className="mt-[16px] flex items-start gap-[14px] overflow-x-auto px-[24px] pb-[4px] scroll-smooth"
+      >
+        {items.map((item) => {
+          const isCircle = Boolean(item.circular);
+          const cardSize = isCircle ? 'w-[152px]' : 'w-[175px]';
+          const boxSize = isCircle
+            ? 'w-[152px] h-[152px] rounded-full'
+            : 'w-[175px] h-[175px] rounded-[12px]';
+          return (
+            <div
+              key={item.id}
+              role="button"
+              tabIndex={0}
+              onClick={item.onPlay}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  item.onPlay();
+                }
+              }}
+              className={`group shrink-0 ${cardSize} cursor-pointer select-none`}
+            >
+              <div className={`relative ${boxSize} overflow-hidden bg-[#141414]`}>
+                {item.coverUrl ? (
+                  <img
+                    src={item.coverUrl}
+                    alt={item.title}
+                    loading="lazy"
+                    draggable={false}
+                    className="w-full h-full object-cover transition-all duration-300 group-hover:brightness-[1.15] group-hover:scale-[1.03]"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1f1f1f] to-[#101010]">
+                    {isCircle ? (
+                      <UserRound className="w-9 h-9 text-white/25" />
+                    ) : (
+                      <Music className="w-9 h-9 text-white/25" />
+                    )}
+                  </div>
+                )}
+
+                <span
+                  className={`absolute ${
+                    isCircle ? 'right-2 bottom-2' : 'right-2.5 bottom-2.5'
+                  } w-9 h-9 rounded-full flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 shadow-lg`}
+                  style={{
+                    backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                    color: 'var(--liner-btn-primary-text, #10140d)',
+                  }}
+                >
+                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                </span>
+              </div>
+
+              <div className={`flex flex-col mt-[8px] ${isCircle ? 'items-center text-center' : ''}`}>
+                <span className="truncate w-full text-[14px] font-[500] leading-snug text-white">
+                  {item.title}
+                </span>
+                <span className="truncate w-full text-[12.5px] font-normal leading-snug text-white/45 mt-[1px] inline-flex items-center gap-1">
+                  {item.explicit && !isCircle && (
+                    <span className="inline-flex items-center justify-center w-[14px] h-[14px] rounded-[3px] bg-white/20 text-[9px] font-bold text-white/90 shrink-0">
+                      E
+                    </span>
+                  )}
+                  <span className="truncate">{item.subtitle}</span>
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+/** Cuadrícula 3×3 1:1 ("Escuchando ahora mismo") con canciones reconocidas del Top Charts */
+const LinerListeningNowGrid: React.FC<{
+  title: string;
+  tracks: Track[];
+  currentTrackId?: string;
+  isPlaying: boolean;
+  favorites: Track[];
+  onPlayTrack: (t: Track) => void;
+  onToggleFavorite: (t: Track) => void;
+  onAddToQueue: (t: Track) => void;
+  onStartMix: (t: Track) => void;
+}> = ({
+  title,
+  tracks,
+  currentTrackId,
+  isPlaying,
+  favorites,
+  onPlayTrack,
+  onToggleFavorite,
+  onAddToQueue,
+  onStartMix,
+}) => {
+  if (tracks.length === 0) return null;
+  const visible = tracks.slice(0, 9);
+  return (
+    <div className="w-full">
+      <LinerSectionHeading title={title} marginTop="mt-[28px]" />
+      <div className="mx-[16px] mt-[14px] grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 grid-rows-3 grid-flow-row xl:grid-flow-col gap-x-[10px] gap-y-[2px]">
+        {visible.map((track) => (
+          <LinerSongRow
+            key={track.id}
+            track={track}
+            isActive={currentTrackId === track.id}
+            isPlaying={isPlaying}
+            isFavorite={favorites.some((f) => f.id === track.id)}
+            onPlay={() => onPlayTrack(track)}
+            onToggleFavorite={() => onToggleFavorite(track)}
+            onAddToQueue={() => onAddToQueue(track)}
+            onStartMix={() => onStartMix(track)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * LinerExploreView — Inicio 1:1 de Liner Desktop alimentado SOLO por catálogo musical real
+ * (`/api/music/home-catalog`: Álbumes de estudio, Top Songs, Artistas reales y Playlists guardadas).
+ * Cero mixes basura de YouTube.
+ */
+export const LinerExploreView: React.FC = React.memo(() => {
+  const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
+  const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
+
+  const {
+    activeMusicPlatform,
+    isSpotifyConnected,
+    isPlaying,
+    currentTrack,
+    favorites,
+    playlists,
+    setQueue,
+    addToQueue,
+    toggleFavorite,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      activeMusicPlatform: s.activeMusicPlatform,
+      isSpotifyConnected: s.isSpotifyConnected,
+      isPlaying: s.isPlaying,
+      currentTrack: s.currentTrack,
+      favorites: s.favorites,
+      playlists: s.playlists,
+      setQueue: s.setQueue,
+      addToQueue: s.addToQueue,
+      toggleFavorite: s.toggleFavorite,
+    }))
+  );
+
+  const { loadYouTubeTrack, playTrack, togglePlayPause } = useAudioPlayerActions();
+  const {
+    spotifyPlaylists,
+    spotifyAlbums,
+    spotifyPlaylistTracks,
+    isLoadingSpotifyPlaylistTracks,
+    selectSpotifyPlaylist,
+    playUri,
+    playSpotifyAlbum,
+    connectSpotify,
+    togglePlayPause: spotifyToggle,
+  } = useSpotifyPlayer();
+
+  const [region, setRegion] = useState<ChartRegionId>('us');
+  const [waveConfigOpen, setWaveConfigOpen] = useState(false);
+  const [waveHintHidden, setWaveHintHidden] = useState(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('liner_wave_hint_hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const [catalogAlbums, setCatalogAlbums] = useState<HomeCatalogAlbum[]>([]);
+  const [catalogSongs, setCatalogSongs] = useState<HomeCatalogSong[]>([]);
+  const [catalogArtists, setCatalogArtists] = useState<HomeCatalogArtist[]>([]);
+  const [ytUserPlaylists, setYtUserPlaylists] = useState<YouTubePlaylistSummary[]>([]);
+  const [ytUserArtists, setYtUserArtists] = useState<YouTubeArtistSummary[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState(false);
+
+  const [activeEntity, setActiveEntity] = useState<LinerEntityDetail | null>(null);
+  const [activeSpotifyPlaylistId, setActiveSpotifyPlaylistId] = useState<string | null>(null);
+  const [activeArtist, setActiveArtist] = useState<{ name: string; coverUrl?: string } | null>(null);
+
+  useEffect(() => {
+    if (!activeSpotifyPlaylistId) return;
+    setActiveEntity((prev) =>
+      prev
+        ? {
+            ...prev,
+            tracks: spotifyPlaylistTracks,
+            loading: isLoadingSpotifyPlaylistTracks,
+          }
+        : null
+    );
+  }, [activeSpotifyPlaylistId, spotifyPlaylistTracks, isLoadingSpotifyPlaylistTracks]);
+
+  const isSpotifyEnv = activeMusicPlatform === 'spotify';
+
+  useEffect(() => {
+    const onOpenArtist = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ name?: string; coverUrl?: string }>).detail;
+      if (detail?.name) {
+        setActiveEntity(null);
+        setActiveArtist({ name: detail.name, coverUrl: detail.coverUrl });
+      }
+    };
+    window.addEventListener(OPEN_LINER_ARTIST_EVENT, onOpenArtist);
+    return () => window.removeEventListener(OPEN_LINER_ARTIST_EVENT, onOpenArtist);
+  }, []);
+
+  useEffect(() => {
+    if (!isSpotifyHubOpen || isSpotifyEnv) return;
+    const ctrl = new AbortController();
+    const base = resolveBackendBaseUrl();
+    setLoadingFeed(true);
+
+    void Promise.all([
+      fetch(`${base}/api/music/home-catalog?country=${region}`, { signal: ctrl.signal })
+        .then((r) => (r.ok ? (r.json() as Promise<HomeCatalogResponse>) : null))
+        .catch(() => null),
+      youtubeAuthService.getPlaylists().catch(() => []),
+      youtubeAuthService.getArtists().catch(() => []),
+    ])
+      .then(([cat, userPls, userArts]) => {
+        if (ctrl.signal.aborted) return;
+        setCatalogAlbums(Array.isArray(cat?.featuredAlbums) ? cat.featuredAlbums : []);
+        setCatalogSongs(Array.isArray(cat?.topSongs) ? cat.topSongs : []);
+        setCatalogArtists(Array.isArray(cat?.featuredArtists) ? cat.featuredArtists : []);
+        setYtUserPlaylists(Array.isArray(userPls) ? userPls.slice(0, 12) : []);
+        setYtUserArtists(Array.isArray(userArts) ? userArts.slice(0, 14) : []);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoadingFeed(false);
+      });
+
+    return () => ctrl.abort();
+  }, [isSpotifyHubOpen, isSpotifyEnv, region]);
+
+  // Reproducir cualquier Track reconocido (resolviendo youtubeId si viene de iTunes/Charts)
+  const playResolvedTrack = useCallback(
+    async (t: Track) => {
+      setSpotifyHubOpen(false);
+      if (t.spotifyUri && isSpotifyConnected) {
+        void playUri(t.spotifyUri, undefined, undefined, { track: t });
+        return;
+      }
+      if (t.youtubeId) {
+        void loadYouTubeTrack(t.youtubeId, {
+          title: t.title,
+          artist: t.artist,
+          thumbnail: t.coverUrl,
+        });
+        return;
+      }
+      const ytId = await resolveYouTubeIdForTrack(t.artist, t.title);
+      if (ytId) {
+        void loadYouTubeTrack(ytId, {
+          title: t.title,
+          artist: t.artist,
+          thumbnail: t.coverUrl,
+        });
+        void fetchSimilarTracksForSeed({ youtubeId: ytId, title: t.title, artist: t.artist }).then(
+          (sim) => {
+            if (sim.length > 0) setQueue([{ ...t, id: `yt_${ytId}`, youtubeId: ytId }, ...sim]);
+          }
+        );
+      } else {
+        playTrack(t);
+      }
+    },
+    [isSpotifyConnected, loadYouTubeTrack, playTrack, playUri, setQueue, setSpotifyHubOpen]
+  );
+
+  // Abrir álbum oficial con su tracklist 1..N desde `/api/music/album`
+  const openOfficialAlbum = useCallback((alb: HomeCatalogAlbum) => {
+    setActiveArtist(null);
+    setActiveEntity({
+      kind: 'album',
+      title: alb.title,
+      subtitle: [alb.artist, alb.year].filter(Boolean).join(' · '),
+      coverUrl: alb.coverUrl,
+      tracks: [],
+      loading: true,
+    });
+    const params = new URLSearchParams({
+      collectionId: alb.collectionId || '',
+      artist: alb.artist,
+      title: alb.title,
+    });
+    void fetch(`${resolveBackendBaseUrl()}/api/music/album?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            tracks?: Array<{
+              id: string;
+              title: string;
+              artist: string;
+              duration?: number;
+              coverUrl?: string;
+            }>;
+          } | null
+        ) => {
+          const rows = Array.isArray(data?.tracks) ? data.tracks : [];
+          const mapped: Track[] = rows.map((row) => ({
+            id: row.id,
+            sourceType: 'youtube',
+            title: row.title,
+            artist: row.artist || alb.artist,
+            duration: Number(row.duration) || 0,
+            coverUrl: row.coverUrl || alb.coverUrl,
+            addedAt: Date.now(),
+          }));
+          setActiveEntity((prev) =>
+            prev && prev.title === alb.title ? { ...prev, tracks: mapped, loading: false } : prev
+          );
+        }
+      )
+      .catch(() => {
+        setActiveEntity((prev) => (prev ? { ...prev, loading: false } : prev));
+      });
+  }, []);
+
+  const openArtistDetail = useCallback((artistName: string, coverUrl?: string) => {
+    if (!artistName) return;
+    setActiveEntity(null);
+    setActiveArtist({ name: artistName, coverUrl });
+  }, []);
+
+  // 1. Álbumes destacados reales
+  const popularAlbumsShelf = useMemo<ShelfItem[]>(() => {
+    if (isSpotifyEnv) {
+      return spotifyAlbums.slice(0, 14).map((alb) => ({
+        id: `sp-alb-${alb.id}`,
+        title: alb.name,
+        subtitle: alb.artist,
+        coverUrl: alb.coverUrl,
+        onPlay: () => {
+          void playSpotifyAlbum(alb.id);
+          setSpotifyHubOpen(false);
+        },
+      }));
+    }
+    return catalogAlbums.map((alb) => ({
+      id: alb.id,
+      title: alb.title,
+      subtitle: alb.artist,
+      coverUrl: alb.coverUrl,
+      explicit: alb.explicit,
+      onPlay: () => openOfficialAlbum(alb),
+    }));
+  }, [isSpotifyEnv, spotifyAlbums, catalogAlbums, playSpotifyAlbum, setSpotifyHubOpen, openOfficialAlbum]);
+
+  // 2. Escuchando ahora mismo (cuadrícula 3×3 con las 9 canciones top reconocidas)
+  const listeningNowTracks = useMemo<Track[]>(() => {
+    if (isSpotifyEnv) {
+      return playbackHistoryService
+        .getAll()
+        .slice(0, 9)
+        .map((e) => e.track);
+    }
+    return catalogSongs.slice(0, 9).map((s) => ({
+      id: s.id,
+      youtubeId: s.youtubeId || undefined,
+      sourceType: 'youtube',
+      title: s.title,
+      artist: s.artist,
+      duration: Number(s.duration) || 0,
+      coverUrl: s.coverUrl,
+      addedAt: Date.now(),
+    }));
+  }, [isSpotifyEnv, catalogSongs]);
+
+  // 3. Vuelve a escuchar (historial real deduplicado)
+  const recentShelf = useMemo<ShelfItem[]>(() => {
+    if (!isSpotifyHubOpen) return [];
+    const seen = new Set<string>();
+    const out: ShelfItem[] = [];
+    for (const entry of playbackHistoryService.getAll()) {
+      if (seen.has(entry.track.id)) continue;
+      seen.add(entry.track.id);
+      out.push({
+        id: `rec-${entry.track.id}`,
+        title: entry.track.title,
+        subtitle: entry.track.artist,
+        coverUrl:
+          entry.track.coverUrl ||
+          (entry.track.youtubeId
+            ? `https://i.ytimg.com/vi/${entry.track.youtubeId}/hqdefault.jpg`
+            : undefined),
+        onPlay: () => void playResolvedTrack(entry.track),
+      });
+      if (out.length >= 12) break;
+    }
+    return out;
+  }, [isSpotifyHubOpen, playResolvedTrack]);
+
+  // 4. Más escuchado en el momento (pistas #10..#22 del Top Charts — 0 duplicados con Escuchando ahora mismo)
+  const moreTopShelf = useMemo<ShelfItem[]>(() => {
+    if (isSpotifyEnv) return [];
+    return catalogSongs.slice(9, 22).map((s) => ({
+      id: `top-more-${s.id}`,
+      title: s.title,
+      subtitle: s.artist,
+      coverUrl: s.coverUrl,
+      explicit: s.explicit,
+      onPlay: () =>
+        void playResolvedTrack({
+          id: s.id,
+          youtubeId: s.youtubeId || undefined,
+          sourceType: 'youtube',
+          title: s.title,
+          artist: s.artist,
+          duration: Number(s.duration) || 0,
+          coverUrl: s.coverUrl,
+          addedAt: Date.now(),
+        }),
+    }));
+  }, [isSpotifyEnv, catalogSongs, playResolvedTrack]);
+
+  // 5. Artistas destacados (tus artistas escuchados + YouTube Music + Top Charts)
+  const artistsShelf = useMemo<ShelfItem[]>(() => {
+    const seen = new Set<string>();
+    const out: ShelfItem[] = [];
+    if (!isSpotifyEnv) {
+      // Primero artistas del historial del usuario (personalización real)
+      for (const entry of playbackHistoryService.getAll()) {
+        const name = (entry.track.artist || '').split(/,|&|\bfeat\.?\b/i)[0]?.trim();
+        const key = name.toLowerCase();
+        if (!name || name === 'YouTube' || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `hist-art-${key}`,
+          title: name,
+          subtitle: 'De tu historial',
+          coverUrl: entry.track.coverUrl,
+          circular: true,
+          onPlay: () => openArtistDetail(name, entry.track.coverUrl),
+        });
+        if (out.length >= 6) break;
+      }
+      for (const a of ytUserArtists) {
+        const key = a.name.toLowerCase().trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `yt-art-${a.id}`,
+          title: a.name,
+          subtitle: a.subtitle || 'Artista',
+          coverUrl: a.imageUrl,
+          circular: true,
+          onPlay: () => openArtistDetail(a.name, a.imageUrl),
+        });
+      }
+      for (const a of catalogArtists) {
+        const key = a.name.toLowerCase().trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `cat-art-${key}`,
+          title: a.name,
+          subtitle: 'Artista destacado',
+          coverUrl: a.coverUrl,
+          circular: true,
+          onPlay: () => openArtistDetail(a.name, a.coverUrl),
+        });
+        if (out.length >= 14) break;
+      }
+      return out;
+    }
+
+    for (const alb of spotifyAlbums) {
+      const name = alb.artist?.trim();
+      const key = name?.toLowerCase();
+      if (!name || !key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `sp-art-${key}`,
+        title: name,
+        subtitle: 'Artista',
+        coverUrl: alb.coverUrl,
+        circular: true,
+        onPlay: () => openArtistDetail(name, alb.coverUrl),
+      });
+      if (out.length >= 12) break;
+    }
+    return out;
+  }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, openArtistDetail]);
+
+  // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
+  const playlistsShelf = useMemo<ShelfItem[]>(() => {
+    if (isSpotifyEnv) {
+      return spotifyPlaylists.slice(0, 14).map((pl) => ({
+        id: `sp-pl-${pl.id}`,
+        title: pl.name,
+        subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist de Spotify',
+        coverUrl: pl.coverUrl,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveSpotifyPlaylistId(pl.id);
+          setActiveEntity({
+            kind: 'playlist',
+            title: pl.name,
+            subtitle: pl.description || 'Playlist de Spotify',
+            coverUrl: pl.coverUrl || undefined,
+            tracks: [],
+            loading: true,
+          });
+          void selectSpotifyPlaylist(pl.id);
+        },
+      }));
+    }
+    const items: ShelfItem[] = [];
+    for (const pl of ytUserPlaylists) {
+      items.push({
+        id: `yt-pl-${pl.id}`,
+        title: pl.title,
+        subtitle: pl.total ? `${pl.total} canciones` : pl.owner || 'YouTube Music',
+        coverUrl: pl.coverUrl,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveSpotifyPlaylistId(null);
+          setActiveEntity({
+            kind: 'playlist',
+            title: pl.title,
+            subtitle: pl.owner || 'YouTube Music',
+            coverUrl: pl.coverUrl,
+            tracks: [],
+            loading: true,
+          });
+          void youtubeAuthService.getPlaylistTracks(pl.id).then((tracks) => {
+            setActiveEntity((prev) =>
+              prev && prev.title === pl.title ? { ...prev, tracks, loading: false } : prev
+            );
+          });
+        },
+      });
+    }
+    for (const pl of playlists) {
+      const cover = pl.tracks.find((t) => t.coverUrl)?.coverUrl;
+      items.push({
+        id: `local-pl-${pl.id}`,
+        title: pl.name,
+        subtitle: `${pl.tracks.length} pistas`,
+        coverUrl: cover,
+        onPlay: () => {
+          setActiveArtist(null);
+          setActiveEntity({
+            kind: 'playlist',
+            title: pl.name,
+            subtitle: 'Playlist guardada',
+            coverUrl: cover,
+            tracks: pl.tracks,
+            loading: false,
+          });
+        },
+      });
+    }
+    return items.slice(0, 14);
+  }, [isSpotifyEnv, spotifyPlaylists, ytUserPlaylists, playlists, playUri, setSpotifyHubOpen]);
+
+  if (!isSpotifyHubOpen) return null;
+
+  const handleWavePlay = () => {
+    if (isPlaying) {
+      if (isSpotifyEnv && isSpotifyConnected) void spotifyToggle();
+      else void togglePlayPause();
+      return;
+    }
+    if (!isSpotifyEnv && listeningNowTracks[0]) {
+      void playResolvedTrack(listeningNowTracks[0]);
+      return;
+    }
+    const first = playlistsShelf[0] || popularAlbumsShelf[0] || recentShelf[0];
+    if (first) first.onPlay();
+  };
+
+  return (
+    <section
+      aria-label="Inicio y Catálogo Liner"
+      className="liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[58] rounded-[14px] bg-[#0a0a0a] overflow-y-auto overflow-x-hidden text-white select-none pointer-events-auto"
+    >
+      <LinerCoverBackdrop variant="surface" />
+      {/* MyWaveBackdrop 1:1 de Liner */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[500px] overflow-hidden"
+        style={{
+          maskImage:
+            'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.68) 38%, rgba(0,0,0,0.2) 70%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.68) 38%, rgba(0,0,0,0.2) 70%, transparent 100%)',
+        }}
+      >
+        <div className="h-full w-full scale-[1.06] blur-[22px] opacity-50">
+          <div
+            className="h-full w-full transition-colors duration-300"
+            style={{
+              backgroundColor: 'var(--liner-accent-brand, #dcf4ca)',
+              maskImage: 'url(/liner-wave-backdrop.png)',
+              WebkitMaskImage: 'url(/liner-wave-backdrop.png)',
+              maskSize: 'cover',
+              WebkitMaskSize: 'cover',
+              maskPosition: 'top center',
+              WebkitMaskPosition: 'top center',
+              maskRepeat: 'no-repeat',
+              WebkitMaskRepeat: 'no-repeat',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Botón volver al escenario */}
+      <button
+        type="button"
+        onClick={() => setSpotifyHubOpen(false)}
+        aria-label="Volver al reproductor"
+        title="Volver a Portada y Letras"
+        className="sticky top-3 float-right mr-4 z-20 h-8 px-2.5 rounded-[8px] bg-black/55 hover:bg-white/[0.14] inline-flex items-center gap-1.5 text-[12px] font-medium text-white/75 hover:text-white cursor-pointer"
+      >
+        <Disc3 className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Reproductor</span>
+        <X className="w-3.5 h-3.5" />
+      </button>
+
+      <div className="relative z-10 w-full pb-[40px]">
+        {activeArtist ? (
+          <LinerArtistPage
+            artistName={activeArtist.name}
+            initialCover={activeArtist.coverUrl}
+            onBack={() => setActiveArtist(null)}
+            onNavigateArtist={(nextName, nextCover) =>
+              setActiveArtist({ name: nextName, coverUrl: nextCover })
+            }
+            onAfterPlay={() => {
+              setActiveArtist(null);
+              setSpotifyHubOpen(false);
+            }}
+          />
+        ) : activeEntity ? (
+          <LinerEntityDetailView
+            entity={activeEntity}
+            onBack={() => {
+              setActiveSpotifyPlaylistId(null);
+              setActiveEntity(null);
+            }}
+            onAfterPlay={() => {
+              setActiveSpotifyPlaylistId(null);
+              setActiveEntity(null);
+              setSpotifyHubOpen(false);
+            }}
+          />
+        ) : (
+          <>
+            {/* MyWaveHero 1:1 + WaveGlyph + selector de región de Charts */}
+            <div className="px-[24px] pt-[24px] pb-[10px] flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex flex-col items-start">
+                <h1 className="m-0 flex flex-col items-start font-[800] tracking-[-0.025em] leading-[0.92]">
+                  <span className="text-[42px] sm:text-[48px] text-white">My</span>
+                  <span
+                    className="text-[64px] sm:text-[78px]"
+                    style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}
+                  >
+                    Wave
+                  </span>
+                </h1>
+
+                <div className="mt-[20px] flex flex-wrap items-center gap-[8px]">
+                  <button
+                    type="button"
+                    onClick={handleWavePlay}
+                    className="h-[40px] min-w-[124px] px-[22px] rounded-[10px] text-[14px] font-[600] inline-flex items-center justify-center gap-[7px] hover:opacity-90 active:scale-[0.97] transition-all cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                      color: 'var(--liner-btn-primary-text, #10140d)',
+                    }}
+                  >
+                    {isPlaying ? (
+                      <>
+                        <Pause className="w-4 h-4 fill-current" />
+                        <span>Pause</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Play</span>
+                      </>
+                    )}
+                  </button>
+
+                  {!isSpotifyEnv && (
+                    <button
+                      type="button"
+                      onClick={() => setWaveConfigOpen((v) => !v)}
+                      aria-pressed={waveConfigOpen}
+                      title="Elegir región de Charts y Álbumes"
+                      className={`h-[40px] w-[42px] rounded-[10px] inline-flex items-center justify-center transition-colors cursor-pointer ${
+                        waveConfigOpen
+                          ? 'bg-white/[0.18] text-white'
+                          : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.14] hover:text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {!isSpotifyEnv && waveConfigOpen && (
+                  <div className="liner-page-enter mt-3 flex flex-wrap items-center gap-1.5">
+                    {CHART_REGIONS.map((reg) => {
+                      const active = region === reg.id;
+                      return (
+                        <button
+                          key={reg.id}
+                          type="button"
+                          onClick={() => setRegion(reg.id)}
+                          className={`h-[32px] px-3 rounded-[9px] text-[12.5px] font-[500] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white/[0.16] text-white'
+                              : 'bg-white/[0.06] text-white/65 hover:bg-white/[0.11] hover:text-white'
+                          }`}
+                        >
+                          {active && (
+                            <Sparkles
+                              className="w-3 h-3"
+                              style={{ color: 'var(--liner-accent-brand, #dcf4ca)' }}
+                            />
+                          )}
+                          <span>{reg.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="hidden md:flex flex-col items-center shrink-0 pr-4">
+                <button
+                  type="button"
+                  onClick={() => setWaveConfigOpen((v) => !v)}
+                  aria-label="Configurar región de Charts"
+                  className="w-[300px] h-[178px] bg-transparent border-0 p-0 cursor-pointer"
+                >
+                  <LinerWaveGlyph playing={isPlaying} />
+                </button>
+                {!waveHintHidden && !isSpotifyEnv && (
+                  <div className="mt-1 inline-flex items-center gap-2 px-3 py-1 rounded-[8px] bg-black/75 border border-white/[0.08] text-[11.5px] text-white/80">
+                    <button
+                      type="button"
+                      onClick={() => setWaveConfigOpen(true)}
+                      className="hover:text-white cursor-pointer bg-transparent border-0 p-0 text-inherit"
+                    >
+                      ¡Nuevo! Clic para configurar
+                    </button>
+                    <span className="text-white/25">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWaveHintHidden(true);
+                        try {
+                          localStorage.setItem('liner_wave_hint_hidden', '1');
+                        } catch {
+                          /* noop */
+                        }
+                      }}
+                      className="text-white/50 hover:text-white cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      Ocultar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {isSpotifyEnv && !isSpotifyConnected ? (
+              <div className="mx-[24px] mt-6 rounded-[14px] bg-white/[0.04] p-7 flex flex-col items-start gap-3">
+                <h2 className="m-0 text-[20px] font-[700] text-white">Conecta Spotify</h2>
+                <p className="m-0 text-[13px] text-white/55 max-w-md">
+                  Inicia sesión con Spotify para ver tus álbumes, artistas y playlists guardadas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void connectSpotify()}
+                  className="h-[36px] px-4 rounded-[8px] text-[13px] font-[600] cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                    color: 'var(--liner-btn-primary-text, #10140d)',
+                  }}
+                >
+                  Conectar cuenta
+                </button>
+              </div>
+            ) : loadingFeed ? (
+              <div className="px-[24px] mt-6 space-y-7">
+                <div className="h-7 w-48 rounded-[8px] liner-skeleton" />
+                <div className="flex gap-[14px] overflow-hidden">
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <div key={n} className="w-[175px] shrink-0 space-y-2">
+                      <div className="w-[175px] h-[175px] rounded-[12px] liner-skeleton" />
+                      <div className="h-4 w-3/4 rounded-[6px] liner-skeleton" />
+                      <div className="h-3 w-1/2 rounded-[6px] liner-skeleton" />
+                    </div>
+                  ))}
+                </div>
+                <div className="h-7 w-56 rounded-[8px] liner-skeleton" />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <div key={n} className="h-[60px] rounded-[10px] liner-skeleton" />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* 1. Álbumes destacados reales */}
+                <LinerHorizontalShelf
+                  title="Álbumes destacados"
+                  items={popularAlbumsShelf}
+                  marginTop="mt-[10px]"
+                />
+
+                {/* 2. Escuchando ahora mismo (Top Charts individuales 3×3) */}
+                <LinerListeningNowGrid
+                  title="Escuchando ahora mismo"
+                  tracks={listeningNowTracks}
+                  currentTrackId={currentTrack?.id}
+                  isPlaying={isPlaying}
+                  favorites={favorites}
+                  onPlayTrack={(t) => void playResolvedTrack(t)}
+                  onToggleFavorite={(t) => toggleFavorite(t)}
+                  onAddToQueue={(t) => addToQueue(t)}
+                  onStartMix={(t) => {
+                    void fetchSimilarTracksForSeed({
+                      youtubeId: t.youtubeId,
+                      title: t.title,
+                      artist: t.artist,
+                    }).then((sim) => {
+                      if (sim.length > 0) setQueue([t, ...sim]);
+                    });
+                  }}
+                />
+
+                {/* 3. Vuelve a escuchar (Historial real deduplicado) */}
+                <LinerHorizontalShelf title="Vuelve a escuchar" items={recentShelf} />
+
+                {/* 4. Artistas sugeridos y destacados (Avatares circulares 152×152) */}
+                <LinerHorizontalShelf title="Artistas destacados" items={artistsShelf} />
+
+                {/* 5. Más escuchado en el momento (pistas #10..#22 del Top Charts) */}
+                <LinerHorizontalShelf title="Más escuchado en el momento" items={moreTopShelf} />
+
+                {/* 6. Tus Playlists guardadas */}
+                <LinerHorizontalShelf title="Tus Playlists" items={playlistsShelf} />
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+});
+
+LinerExploreView.displayName = 'LinerExploreView';
+export default LinerExploreView;

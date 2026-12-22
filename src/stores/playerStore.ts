@@ -1322,15 +1322,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     const { shuffleHistory } = get();
     let nextIndex = effectiveIndex + 1;
+    // La cola restante (`queue.slice(curIdx + 1)`) ya fue barajada determinísticamente por `setShuffleMode`
+    // (patrón 1:1 de Liner): avanzar secuencialmente garantiza que «A continuación» coincida 100 % con lo que suena.
     if (isShuffled && queue.length > 1) {
-      // Evitar repetir la pista actual y priorizar canciones no tocadas recientemente
-      const pool = queue
-        .map((_, i) => i)
-        .filter((i) => i !== effectiveIndex && !shuffleHistory.slice(-Math.min(5, queue.length - 1)).includes(i));
-      const validPool = pool.length > 0 ? pool : queue.map((_, i) => i).filter((i) => i !== effectiveIndex);
-      nextIndex = validPool[Math.floor(Math.random() * validPool.length)];
       set({ shuffleHistory: [...shuffleHistory, effectiveIndex] });
-    } else if (nextIndex >= queue.length) {
+    }
+    if (nextIndex >= queue.length) {
       if (repeatMode === 'all') {
         nextIndex = 0;
       } else {
@@ -1609,8 +1606,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (shuffleMode === state.shuffleMode) return state;
       const wasOff = state.shuffleMode === 'off';
       const goingOff = shuffleMode === 'off';
-      const curIdx = Math.max(0, state.queueIndex);
-      if (wasOff && !goingOff && state.queue.length > curIdx + 2) {
+      const resolvedCurIdx = state.currentTrack
+        ? state.queue.findIndex(
+            (t) =>
+              t.id === state.currentTrack?.id ||
+              (state.currentTrack?.youtubeId && t.youtubeId === state.currentTrack.youtubeId)
+          )
+        : -1;
+      const curIdx = resolvedCurIdx >= 0 ? resolvedCurIdx : Math.max(0, state.queueIndex);
+      if (wasOff && !goingOff && state.queue.length > curIdx + 1) {
         preShuffleQueueBackup = [...state.queue];
         const head = state.queue.slice(0, curIdx + 1);
         const tail = [...state.queue.slice(curIdx + 1)];
@@ -1622,6 +1626,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           shuffleMode,
           isShuffled: true,
           queue: [...head, ...tail],
+          queueIndex: curIdx,
         };
       }
       if (goingOff && preShuffleQueueBackup && preShuffleQueueBackup.length > 0) {

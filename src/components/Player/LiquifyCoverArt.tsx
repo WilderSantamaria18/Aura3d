@@ -4,6 +4,7 @@ import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAestheticStore, type LiquifyCoverAnim } from '../../stores/aestheticStore';
 import { getFallbackCoverUrl } from '../../utils/coverUrlUpgrade';
+import { CrossfadeCover } from './CrossfadeCover';
 
 export interface LiquifyCoverArtProps {
   trackKey: string;
@@ -168,43 +169,61 @@ export const LiquifyCoverArt: React.FC<LiquifyCoverArtProps> = React.memo(({
         } ${isVinyl ? 'liquify-vinyl-disc' : `${roundedClass} liquify-bevel-frame aura-cover-chrome`}`}
         style={{ transformStyle: 'preserve-3d' }}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={trackKey}
-            initial={variants.initial}
-            animate={variants.animate}
-            exit={variants.exit}
-            style={{ backfaceVisibility: 'hidden', transformStyle: 'preserve-3d' }}
+        {anim !== 'flip' && anim !== 'swipe' ? (
+          <div
             className={`w-full h-full overflow-hidden flex items-center justify-center bg-white/[0.06] ${
               isVinyl ? 'rounded-full' : roundedClass
             }`}
           >
-            {effectiveCover ? (
-              <img
-                src={effectiveCover}
-                alt={alt}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                decoding="async"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  const fallback = getFallbackCoverUrl(img.src, resolvedYoutubeId);
-                  if (fallback && img.dataset.fallbackApplied !== fallback) {
-                    img.dataset.fallbackApplied = fallback;
-                    img.src = fallback;
-                  } else {
-                    setFailedKey(`${trackKey}:${coverUrl || ''}`);
-                  }
-                }}
-                className={`w-full h-full object-cover ${
-                  isVinyl ? `liquify-vinyl-art ${isPlaying ? 'is-playing' : ''}` : ''
-                }`}
-              />
-            ) : (
-              <Music className={`${iconSizeClass} text-white/45`} />
-            )}
-          </motion.div>
-        </AnimatePresence>
+            <CrossfadeCover
+              src={effectiveCover}
+              alt={alt}
+              youtubeId={resolvedYoutubeId}
+              className={`w-full h-full object-cover ${
+                isVinyl ? `liquify-vinyl-art ${isPlaying ? 'is-playing' : ''}` : ''
+              }`}
+              fallbackIcon={<Music className={`${iconSizeClass} text-white/45`} />}
+            />
+          </div>
+        ) : (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={trackKey}
+              initial={variants.initial}
+              animate={variants.animate}
+              exit={variants.exit}
+              style={{ backfaceVisibility: 'hidden', transformStyle: 'preserve-3d' }}
+              className={`w-full h-full overflow-hidden flex items-center justify-center bg-white/[0.06] ${
+                isVinyl ? 'rounded-full' : roundedClass
+              }`}
+            >
+              {effectiveCover ? (
+                <img
+                  src={effectiveCover}
+                  alt={alt}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  decoding="async"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    const fallback = getFallbackCoverUrl(img.src, resolvedYoutubeId);
+                    if (fallback && img.dataset.fallbackApplied !== fallback) {
+                      img.dataset.fallbackApplied = fallback;
+                      img.src = fallback;
+                    } else {
+                      setFailedKey(`${trackKey}:${coverUrl || ''}`);
+                    }
+                  }}
+                  className={`w-full h-full object-cover ${
+                    isVinyl ? `liquify-vinyl-art ${isPlaying ? 'is-playing' : ''}` : ''
+                  }`}
+                />
+              ) : (
+                <Music className={`${iconSizeClass} text-white/45`} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
 
       {isVinyl && showTonearm && globalTonearm && <TonearmSvg isPlaying={isPlaying} />}

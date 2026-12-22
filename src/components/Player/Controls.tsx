@@ -543,7 +543,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handleToggleMiniPlayer}
-            className={`dock-btn w-8 h-8 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] active:scale-92 transition-all ${
+            className={`dock-btn w-8 h-8 rounded-full border border-white/[0.12] bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] active:scale-92 transition-[transform,opacity,background-color,border-color,color] duration-150 ${
               isMiniPlayerOpen ? 'is-active' : 'text-white/70 hover:text-white'
             }`}
             title={isMiniPlayerOpen ? 'Cerrar buscador' : 'Buscar en YouTube y Spotify'}
@@ -561,7 +561,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handleToggleShuffle}
-            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all relative ${
+            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150 relative ${
               isShuffled
                 ? 'is-active bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : 'text-white/60 hover:text-white hover:bg-white/[0.08]'
@@ -595,7 +595,7 @@ export const Controls: React.FC = React.memo(() => {
             <button
               type="button"
               onClick={() => handleJumpSeconds(-15)}
-              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all relative"
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150 relative"
               title="Retroceder 15 segundos"
               aria-label="Retroceder 15 segundos"
             >
@@ -606,7 +606,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handlePrevious}
-            className="dock-btn w-9 h-9 rounded-full text-white/88 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
+            className="dock-btn w-9 h-9 rounded-full text-white/88 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150"
             title="Canción Anterior (Shift+←)"
             aria-label="Canción anterior"
           >
@@ -622,7 +622,7 @@ export const Controls: React.FC = React.memo(() => {
             onClick={handlePlayPause}
             onPointerMove={playSpecular.onPointerMove}
             onPointerLeave={playSpecular.onPointerLeave}
-            className="dock-play ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-white text-[#05070c] shadow-[0_8px_24px_-4px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,1)]"
+            className="dock-play liner-play-btn ios-specular-track relative overflow-hidden w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 cursor-pointer bg-white text-[#05070c] shadow-[0_8px_24px_-4px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,1)]"
             style={{ ['--dock-play-glow' as string]: `${playGlow}72` }}
             title={isPlaying ? 'Pausar (Espacio)' : 'Reproducir (Espacio)'}
             aria-label={isPlaying ? 'Pausar reproducción' : 'Iniciar reproducción'}
@@ -662,7 +662,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handleNext}
-            className="dock-btn w-9 h-9 rounded-full text-white/88 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
+            className="dock-btn w-9 h-9 rounded-full text-white/88 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150"
             title="Siguiente Canción (Shift+→)"
             aria-label="Siguiente canción"
           >
@@ -673,7 +673,7 @@ export const Controls: React.FC = React.memo(() => {
             <button
               type="button"
               onClick={() => handleJumpSeconds(15)}
-              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all relative"
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150 relative"
               title="Adelantar 15 segundos"
               aria-label="Adelantar 15 segundos"
             >
@@ -684,7 +684,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={cycleRepeat}
-            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all ${
+            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150 ${
               repeatMode !== 'off'
                 ? 'is-active bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : 'text-white/60 hover:text-white hover:bg-white/[0.08]'
@@ -708,7 +708,7 @@ export const Controls: React.FC = React.memo(() => {
               whileTap={{ scale: 0.88 }}
               onClick={() => void handleStartTrackRadio()}
               disabled={isStartingRadio}
-              className={`dock-btn w-8 h-8 rounded-full transition-all ${
+              className={`dock-btn w-8 h-8 rounded-full transition-[transform,opacity,background-color,border-color,color] duration-150 ${
                 hasActiveRadio
                   ? 'is-active bg-emerald-400/20 text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
                   : 'text-white/70 hover:text-white hover:bg-white/[0.1]'
@@ -729,7 +729,7 @@ export const Controls: React.FC = React.memo(() => {
               type="button"
               onClick={() => void handleOpenSpotifyVideo()}
               disabled={isOpeningVideo}
-              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-all"
+              className="dock-btn w-8 h-8 rounded-full text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150"
               title="Ver video musical de esta canción (Spotify Premium)"
               aria-label="Ver video musical"
             >
@@ -743,7 +743,7 @@ export const Controls: React.FC = React.memo(() => {
           <button
             type="button"
             onClick={handleToggleMiniPlayer}
-            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-all ${
+            className={`dock-btn w-8 h-8 rounded-full active:scale-90 transition-[transform,opacity,background-color,border-color,color] duration-150 ${
               isMiniPlayerOpen
                 ? 'is-active bg-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : 'text-white/75 hover:text-white hover:bg-white/[0.1]'

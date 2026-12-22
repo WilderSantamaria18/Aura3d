@@ -4,7 +4,7 @@ import { useAestheticStore } from '../stores/aestheticStore';
 import { useRecorderStore } from '../store/recorderStore';
 import { useAudioPlayerActions } from './useAudioPlayer';
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
-import { useSpotifyPlayer } from './useSpotifyPlayer';
+import { useSpotifyActions } from './useSpotifyPlayer';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { positionClock } from '../services/playbackClock';
 import { appUpdaterService } from '../services/appUpdaterService';
@@ -25,7 +25,7 @@ export const useKeyboardShortcuts = () => {
     setSpotifyShuffle,
     setSpotifyRepeat,
     toggleSpotifySaved,
-  } = useSpotifyPlayer();
+  } = useSpotifyActions();
 
   const lastNonLyricsModeRef = useRef<'blob' | 'liquid_glass'>('blob');
 

@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   },
   auth: {
     openExternal: (url) => ipcRenderer.invoke('aura:auth-open-external', url),
+    signInYouTube: () => ipcRenderer.invoke('aura:auth-youtube-signin'),
+    clearYouTubeCookies: () => ipcRenderer.invoke('aura:auth-youtube-clear'),
   },
   vault: {
     get: (key) => ipcRenderer.invoke('aura:vault-get', key),
@@ -68,5 +70,8 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   miniIsland: {
     setConfig: (config) => ipcRenderer.send('aura:mini-island-config', config),
     preview: (config) => ipcRenderer.send('aura:mini-island-preview', config),
+  },
+  cover: {
+    fetchDataUrl: (url) => ipcRenderer.invoke('aura:cover-fetch', url),
   },
 });

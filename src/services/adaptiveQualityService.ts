@@ -4,6 +4,7 @@
  */
 import { usePlayerStore } from '../stores/playerStore';
 import { FrameRateMeter, initialAdaptiveState, stepAdaptiveQuality } from '../utils/adaptiveQuality';
+import { glassAppearanceService, profileToPerformanceTier } from './glassAppearanceService';
 
 /** Cada cuánto se evalúa la medición (no hace falta decidir en cada fotograma) */
 const EVALUATE_EVERY_MS = 500;
@@ -24,7 +25,16 @@ export function installAdaptiveQuality(): () => void {
   if (typeof window === 'undefined' || typeof requestAnimationFrame === 'undefined') return () => {};
 
   const initialStore = usePlayerStore.getState();
-  syncGlassTierAttribute(initialStore.autoQuality ? initialStore.autoTierCap : initialStore.performanceTier);
+  const savedProfile = glassAppearanceService.get().profile;
+  const targetTier = profileToPerformanceTier(savedProfile);
+  if (initialStore.performanceTier !== targetTier) {
+    initialStore.setPerformanceTier(targetTier);
+  }
+  syncGlassTierAttribute(
+    usePlayerStore.getState().autoQuality
+      ? usePlayerStore.getState().autoTierCap
+      : usePlayerStore.getState().performanceTier
+  );
 
   const meter = new FrameRateMeter();
   let state = initialAdaptiveState(performance.now());

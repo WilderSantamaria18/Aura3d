@@ -56,7 +56,8 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
 
   return (
     <div
-      className={`track-item-glass cv-track-row aura-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
+      data-active={isActive ? 'true' : undefined}
+      className={`track-item-glass liner-song-card cv-track-row aura-track-row p-3 flex items-center gap-3.5 min-h-[68px] group relative cursor-pointer active:scale-[0.99] select-none ${
         isActive ? 'is-active' : ''
       }`}
       onClick={() => {
@@ -79,9 +80,9 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
     >
       {/* Cover / Mini Visualizer */}
       <div
-        className={`relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-white/[0.06] border transition-all duration-300 flex items-center justify-center ${
+        className={`relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-white/[0.06] border transition-[border-color,transform] duration-150 flex items-center justify-center ${
           isActive
-            ? 'border-white/50 shadow-[var(--liquify-shadow-soft)]'
+            ? 'border-white/55 shadow-[var(--liquify-shadow-soft)]'
             : 'border-white/15 group-hover:border-white/30 shadow-[0_6px_14px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.28)]'
         }`}
       >
@@ -121,19 +122,16 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
             <div className="flex items-end gap-[3px] h-4 w-4 justify-center" aria-label={isPlaying ? 'Reproduciendo' : 'En pausa'}>
               <div
-                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
-                  isPlaying ? 'eq-bar-1' : 'h-[30%]'
-                }`}
+                className={`w-[3px] rounded-full ${isPlaying ? 'eq-bar-1' : 'h-[30%]'}`}
+                style={{ backgroundColor: 'var(--chameleon-primary, #ffffff)' }}
               />
               <div
-                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
-                  isPlaying ? 'eq-bar-2' : 'h-[65%]'
-                }`}
+                className={`w-[3px] rounded-full ${isPlaying ? 'eq-bar-2' : 'h-[65%]'}`}
+                style={{ backgroundColor: 'var(--chameleon-primary, #ffffff)' }}
               />
               <div
-                className={`w-[3px] rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ${
-                  isPlaying ? 'eq-bar-3' : 'h-[25%]'
-                }`}
+                className={`w-[3px] rounded-full ${isPlaying ? 'eq-bar-3' : 'h-[25%]'}`}
+                style={{ backgroundColor: 'var(--chameleon-primary, #ffffff)' }}
               />
             </div>
           </div>
@@ -144,7 +142,7 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <span
-            className={`text-[14px] font-aesthetic font-semibold truncate tracking-tight transition-colors ${
+            className={`liner-song-title text-[14px] font-aesthetic font-semibold truncate tracking-tight transition-colors ${
               isActive ? 'text-white' : 'text-white/95 group-hover:text-white'
             }`}
           >

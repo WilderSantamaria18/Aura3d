@@ -5,6 +5,7 @@ import {
   interpolatePalette,
   type ChameleonPalette,
 } from '../services/chameleonPaletteService';
+import { syncLinerDynamicCoverAccent } from '../services/linerAccentService';
 
 const DEFAULT_PALETTE: ChameleonPalette = {
   primary: '#00e5ff',
@@ -119,6 +120,7 @@ function syncDocumentCssVariables(pal: ChameleonPalette, progress: number) {
   } else {
     root.removeAttribute('data-cover-bright');
   }
+  syncLinerDynamicCoverAccent(pal.primary);
 }
 
 /**

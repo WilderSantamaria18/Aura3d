@@ -1,11 +1,13 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Controls } from './Controls';
 import { ProgressBar } from './ProgressBar';
 import { ZenTrackCapsule } from './ZenTrackCapsule';
 import { DockSpectrumCrest } from './DockSpectrumCrest';
+import { LinerBottomBar } from './LinerBottomBar';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 interface LiquidPlaybackDockProps {
   shouldHideUI: boolean;
@@ -30,6 +32,11 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
   const lucidTheme = usePlayerStore((s) => s.lucidTheme);
   const setIsUiIdle = usePlayerStore((s) => s.setIsUiIdle);
   const palette = useChameleonPalette();
+  const uiStyle = useSyncExternalStore(
+    (cb) => glassAppearanceService.subscribe(cb),
+    () => glassAppearanceService.get().uiStyle,
+    () => glassAppearanceService.get().uiStyle
+  );
 
   const isZenActive = shouldHideUI || isZenGhostMode;
 
@@ -43,9 +50,21 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
     setIsUiIdle(true);
   }, [setIsDockHovered, setIsUiIdle]);
 
+  // En modo Liner Minimal SIEMPRE se muestra LinerBottomBar (nunca la cápsula ZenTrackCapsule de Liquid Glass)
+  if (uiStyle === 'liner') {
+    return (
+      <div
+        className="aura-dock-wrapper fixed bottom-[6px] left-[68px] right-[6px] z-[60] pointer-events-none"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
+        <LinerBottomBar />
+      </div>
+    );
+  }
+
   return (
     <div
-      className="fixed bottom-3 sm:bottom-6 left-0 right-0 z-[60] px-2 pointer-events-none flex flex-col items-center"
+      className="aura-dock-wrapper fixed bottom-3 sm:bottom-6 left-0 right-0 z-[60] px-2 pointer-events-none flex flex-col items-center"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <AnimatePresence initial={false}>
@@ -86,7 +105,7 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
               onClick={handleCollapse}
               aria-label="Colapsar a cápsula Zen"
               title="Desliza hacia abajo o pulsa para colapsar a cápsula Zen"
-              className="mx-auto -mt-0.5 mb-0.5 py-1 px-4 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-45 hover:opacity-90 transition-opacity"
+              className="aura-dock-grabber mx-auto -mt-0.5 mb-0.5 py-1 px-4 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-45 hover:opacity-90 transition-opacity"
             >
               <span className="ios-grabber" />
             </button>

@@ -781,7 +781,7 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
   if (!force && typeof document !== 'undefined' && document.hidden) return;
   const now = Date.now();
   if (now < backendDownUntil) return;
-  const minIntervalMs = 800;
+  const minIntervalMs = 450;
   if (!force && now - lastPollTimestamp < minIntervalMs) return;
   lastPollTimestamp = now;
   isPollingInFlight = true;
@@ -875,10 +875,12 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         (!!stBeforeUpdate.currentTrack &&
           stBeforeUpdate.currentTrack.sourceType !== 'spotify' &&
           (stBeforeUpdate.isPlaying || stBeforeUpdate.isMicActive));
+      const sdkClockFresh = Date.now() - spotifyWebPlaybackService.getLastClockUpdateAt() < 1200;
       const sdkOwnsClock =
         !isOtherDeviceActive &&
         stBeforeUpdate.spotifyConnectMode === 'sdk' &&
         spotifyWebPlaybackService.isReady() &&
+        sdkClockFresh &&
         stBeforeUpdate.activePlaybackBackend === 'spotify-sdk' &&
         !stBeforeUpdate.isSpotifyYouTubeFallback;
       if (!otherSourceActive && !sdkOwnsClock) {
@@ -953,7 +955,7 @@ function ensureSpotifyRuntimeInstalled(): void {
       void fetchSpotifyAlbumsShared(false);
       void fetchSpotifyRecentShared(false);
       void pollCurrentTrackShared(true);
-      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1000);
+      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 650);
     }
     // Registrar el dispositivo SDK de Aura Studio sin secuestrar reproducción activa en otros
     // dispositivos (teléfono/Spotify Desktop). La transferencia ocurre al reproducir desde la app.
@@ -1053,7 +1055,8 @@ const refreshSpotifyRecentStable = () => fetchSpotifyRecentShared(true);
  * useSpotifyPlayer
  * Hook principal para Spotify Connect + Cola en vivo + Playlists reales.
  */
-export const useSpotifyPlayer = () => {
+export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
+  const subscribeCatalog = options?.subscribeCatalog !== false;
   const isSpotifyConnected = usePlayerStore((s) => s.isSpotifyConnected);
   const setSpotifyConnected = usePlayerStore((s) => s.setSpotifyConnected);
 
@@ -1066,25 +1069,34 @@ export const useSpotifyPlayer = () => {
   const [catalog, setCatalog] = useState<SpotifyCatalogSnapshot>(catalogSnapshot);
 
   useEffect(() => {
+    if (!subscribeCatalog) return;
     const listener = () => setCatalog(catalogSnapshot);
     catalogListeners.add(listener);
     return () => {
       catalogListeners.delete(listener);
     };
-  }, []);
+  }, [subscribeCatalog]);
 
-  const connectSpotify = useCallback(async () => {
+  const connectSpotify = useCallback(async (explicitCustomClientId?: string) => {
     setIsLoading(true);
     setError(null);
     markBackendHealthy();
     try {
       const desktop = getDesktopApi();
+      const storedCustomId =
+        typeof window !== 'undefined'
+          ? (localStorage.getItem('aura3d_spotify_custom_client_id') || '').trim()
+          : '';
+      const customClientId = (explicitCustomClientId ?? storedCustomId).trim();
       const res = await spotifyFetch(
         '/auth',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ desktop: Boolean(desktop) }),
+          body: JSON.stringify({
+            desktop: Boolean(desktop),
+            ...(customClientId ? { customClientId } : {}),
+          }),
         },
         { bypassBackoff: true }
       );
@@ -2170,3 +2182,9 @@ export const useSpotifyPlayer = () => {
     seek,
   };
 };
+
+/**
+ * Variante sin suscripción a `catalogSnapshot`: ideal para `App`, `ProgressBar` y atajos de teclado
+ * para que los refrescos de playlists/cola/recientes de Spotify no disparen re-renders innecesarios.
+ */
+export const useSpotifyActions = () => useSpotifyPlayer({ subscribeCatalog: false });

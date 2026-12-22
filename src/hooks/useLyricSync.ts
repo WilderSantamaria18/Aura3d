@@ -42,7 +42,7 @@ export const LYRIC_LEAD_S = 0;
  * Tras compensar la mitad del RTT en servidor y cliente, solo resta un pequeño margen de buffer
  * de salida de audio (~0.2s). Un valor grande (como 1.4s) atrasaba visiblemente las letras.
  */
-export const SPOTIFY_SYNC_COMPENSATION_S = 0.2;
+export const SPOTIFY_SYNC_COMPENSATION_S = 0.1;
 
 /** Tiempo efectivo de letra: reloj interpolado + offset del usuario − latencia de salida de la fuente */
 export function getLyricTime(): number {

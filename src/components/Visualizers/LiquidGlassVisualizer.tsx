@@ -53,7 +53,7 @@ function rgba(rgb: RGB, alpha: number): string {
  *  - `horizon`: Cintas armónicas translúcidas de vidrio líquido cruzando el escenario.
  *  - `vinyl_glass`: Disco de vinilo de cristal esmerilado girando suavemente tras la carátula.
  */
-export const LiquidGlassVisualizer: React.FC = () => {
+export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActive = true }) => {
   const {
     currentTrack,
     isPlaying,
@@ -250,6 +250,14 @@ export const LiquidGlassVisualizer: React.FC = () => {
   // Motor Canvas 2D de alta precisión (60/120Hz) con híbrido FFT real + pulso armónico Spotify/YouTube
   useEffect(() => {
     const canvas = canvasRef.current;
+    if (!isActive) {
+      // Liberar el búfer GPU (~32 MB a 2x DPR) mientras el visualizador está oculto en Keep-Alive
+      if (canvas) {
+        canvas.width = 1;
+        canvas.height = 1;
+      }
+      return;
+    }
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
@@ -811,7 +819,7 @@ export const LiquidGlassVisualizer: React.FC = () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, []);
+  }, [isActive]);
 
   const coverCardSize = `clamp(144px, min(calc(${Math.round(188 * coverScale)}px), 44vw, 29vh), 248px)`;
   const shiftClass = isLyricsOpen

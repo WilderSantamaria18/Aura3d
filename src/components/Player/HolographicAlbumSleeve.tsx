@@ -15,6 +15,7 @@ interface HolographicAlbumSleeveProps {
   accentColor: string;
   palette: ChameleonPalette;
   isVideoTrack?: boolean;
+  videoReady?: boolean;
   onShowVideo?: () => void;
   size?: 'normal' | 'large' | 'stage';
 }
@@ -67,6 +68,7 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
   accentColor,
   palette,
   isVideoTrack,
+  videoReady = true,
   onShowVideo,
   size = 'normal',
 }) => {
@@ -307,15 +309,21 @@ export const HolographicAlbumSleeve: React.FC<HolographicAlbumSleeveProps> = ({
         {isVideoTrack && onShowVideo && (
           <button
             type="button"
+            disabled={!videoReady}
             onClick={(e) => {
               e.stopPropagation();
+              if (!videoReady) return;
               onShowVideo();
             }}
-            className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 text-white/92 hover:bg-white hover:text-[#05080f] border border-white/25 transition-colors active:scale-95 shadow-lg z-20 cursor-pointer"
+            className={`absolute bottom-2.5 right-2.5 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md text-white/95 hover:bg-white hover:text-[#05080f] border border-white/25 transition-all duration-500 active:scale-95 shadow-lg z-20 ${
+              !videoReady
+                ? 'opacity-0 pointer-events-none scale-95'
+                : 'opacity-100 scale-100 cursor-pointer'
+            }`}
             title="Cambiar a video en este espacio"
           >
             <Eye className="w-3.5 h-3.5" />
-            <span className="text-[10px] font-bold">Video</span>
+            <span className="text-[10.5px] font-semibold tracking-tight">Vídeo</span>
           </button>
         )}
       </div>

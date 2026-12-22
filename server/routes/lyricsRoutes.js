@@ -18,8 +18,13 @@ const losslessLyricsCache = new Map();
 const translateLyricsCache = new Map();
 
 const AMLL_BASE = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/spotify-lyrics';
-const LYRICSPLUS_URL = 'https://lyricsplus.prjktla.workers.dev/v2/lyrics/get';
+const LYRICSPLUS_URLS = [
+  'https://lyricsplus.prjktla.my.id/v2/lyrics/get',
+  'https://lyricsplus.prjktla.workers.dev/v2/lyrics/get',
+];
 const LYRICA_URL = 'https://lyrica.vercel.app/api/lyrics';
+const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
+const LYRICS_OVH_URL = 'https://api.lyrics.ovh/v1';
 const NETEASE_SEARCH_URL = 'https://music.163.com/api/search/pc';
 const NETEASE_LYRIC_URL = 'https://music.163.com/api/song/lyric';
 const NETEASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -79,11 +84,97 @@ export function convertTtmlToEnhancedLrc(ttml) {
 export function cleanTrackTitleForLyrics(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
-  s = s.replace(/\s*\((?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|explicit|clean)[^)]*\)/gi, '');
-  s = s.replace(/\s*\[(?:official|lyric|audio|video|visualizer|hd|4k|mv|m\/v|remaster[^\]]*|explicit|clean)[^\]]*\]/gi, '');
-  s = s.replace(/\s*\((?:feat\.?|ft\.?|featuring|with)\s+[^)]+\)/gi, '');
-  s = s.replace(/\s*[-–—]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live(?:\s+at\s+.*)?|radio\s+edit|deluxe(?:\s+edition)?|single\s+version|album\s+version|explicit|clean).*$/i, '');
+  // Eliminar sufijos de álbum/canal separados por barra vertical (`| nadie sabe...`, `| Official Video`)
+  s = s.replace(/\s*\|\s*.*$/, '');
+  // Eliminar etiquetas de vídeo/audio en inglés y español (paréntesis y corchetes)
+  s = s.replace(
+    /\s*\((?:official|oficial|lyric|lyrics|letra|audio|video|v[ií]deo|videoclip|visualizer|visualizador|hd|4k|mv|m\/v|explicit|clean|en\s+vivo|live|music\s+video|video\s+oficial|audio\s+oficial|letra\s+oficial)[^)]*\)/gi,
+    ''
+  );
+  s = s.replace(
+    /\s*\[(?:official|oficial|lyric|lyrics|letra|audio|video|v[ií]deo|videoclip|visualizer|visualizador|hd|4k|mv|m\/v|remaster[^\]]*|explicit|clean|en\s+vivo|live|music\s+video|video\s+oficial|audio\s+oficial|letra\s+oficial)[^\]]*\]/gi,
+    ''
+  );
+  s = s.replace(/\s*\((?:feat\.?|ft\.?|featuring|with|con)\s+[^)]+\)/gi, '');
+  s = s.replace(
+    /\s*[-–—]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|live(?:\s+at\s+.*)?|en\s+vivo|radio\s+edit|deluxe(?:\s+edition)?|single\s+version|album\s+version|official\s+(?:music\s+)?video|video\s+oficial|audio\s+oficial|lyric\s+video|explicit|clean).*$/i,
+    ''
+  );
   return s.replace(/\s+/g, ' ').trim();
+}
+
+function normalizeLyricsTokens(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractCleanTitleAndArtist(rawTitle, rawArtist) {
+  let cleanArtist = String(rawArtist || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\bVEVO$/i, '')
+    .replace(/\s+Official$/i, '')
+    .trim();
+  let cleanTitle = cleanTrackTitleForLyrics(rawTitle) || String(rawTitle || '').trim();
+
+  // Si el título de YouTube viene en formato «Artista - Canción», separar para no confundir a los proveedores
+  const dashMatch = cleanTitle.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dashMatch) {
+    const left = dashMatch[1].trim();
+    const right = dashMatch[2].trim();
+    const leftNorm = normalizeLyricsTokens(left);
+    const artistNorm = normalizeLyricsTokens(cleanArtist);
+    const isGenericArtist = !artistNorm || artistNorm === 'youtube' || artistNorm === 'youtube music';
+    if (
+      right.length >= 2 &&
+      (isGenericArtist ||
+        (artistNorm && (leftNorm.includes(artistNorm) || artistNorm.includes(leftNorm))))
+    ) {
+      cleanTitle = cleanTrackTitleForLyrics(right) || right;
+      if (isGenericArtist || left.length <= 40) {
+        cleanArtist = left;
+      }
+    }
+  }
+
+  const primaryArtist =
+    cleanArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×|\by\b)\s*/i)[0]?.trim() || cleanArtist;
+
+  return { title: cleanTitle, artist: primaryArtist };
+}
+
+function isLrclibCandidateMatch(row, targetTitle, targetArtist, targetDurationSec) {
+  const candTitle = normalizeLyricsTokens(cleanTrackTitleForLyrics(row?.trackName || row?.name || ''));
+  const wantTitle = normalizeLyricsTokens(targetTitle);
+  if (!candTitle || !wantTitle) return false;
+
+  const wantWords = wantTitle.split(' ').filter((w) => w.length >= 2);
+  const titleOverlap =
+    candTitle.includes(wantTitle) ||
+    wantTitle.includes(candTitle) ||
+    (wantWords.length > 0 &&
+      wantWords.filter((w) => candTitle.includes(w)).length / wantWords.length >= 0.6);
+  if (!titleOverlap) return false;
+
+  const wantArtist = normalizeLyricsTokens(targetArtist);
+  const candArtist = normalizeLyricsTokens(row?.artistName || '');
+  if (wantArtist && candArtist) {
+    const artistWords = wantArtist.split(' ').filter((w) => w.length >= 2);
+    const artistMatch =
+      candArtist.includes(wantArtist) ||
+      wantArtist.includes(candArtist) ||
+      (artistWords.length > 0 && artistWords.some((w) => candArtist.includes(w)));
+    if (!artistMatch) return false;
+  }
+
+  if (targetDurationSec > 10 && Number(row?.duration) > 10) {
+    if (Math.abs(Number(row.duration) - targetDurationSec) > 18) return false;
+  }
+  return true;
 }
 
 function cleanNetEaseLrc(rawLrc) {
@@ -336,36 +427,46 @@ export function convertLyricsPlusToLrc(data) {
 }
 
 /**
- * LyricsPlus (KPoe federated endpoint) con timeout propio de 3500 ms.
+ * LyricsPlus (KPoe v2 federado estilo Square: Apple / Musixmatch / Spotify word-synced).
+ * Prueba primero `prjktla.my.id` (primario en Square) y cae a `workers.dev`.
  */
 async function fetchLyricsPlusLyrics(title, artist, album, durationSec, outerSignal) {
-  const localCtrl = new AbortController();
-  const onOuterAbort = () => localCtrl.abort();
-  if (outerSignal?.aborted) return null;
-  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
-  const timer = setTimeout(() => localCtrl.abort(), 3500);
-  try {
-    const params = new URLSearchParams({
-      title,
-      artist,
-      source: 'apple,lyricsplus,musixmatch,spotify,musixmatch-word',
-    });
-    if (album) params.set('album', album);
-    if (durationSec > 0) params.set('duration', String(durationSec));
-    const res = await fetch(`${LYRICSPLUS_URL}?${params.toString()}`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
-      signal: localCtrl.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const lrc = convertLyricsPlusToLrc(data);
-    return lrc ? { syncedLyrics: lrc, plainLyrics: null, source: 'lyricsplus' } : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    outerSignal?.removeEventListener('abort', onOuterAbort);
+  const params = new URLSearchParams({
+    title,
+    artist,
+    source: 'apple,lyricsplus,musixmatch-word,musixmatch,spotify',
+  });
+  if (album) params.set('album', album);
+  if (durationSec > 0) params.set('duration', String(durationSec));
+  const qs = params.toString();
+
+  for (const baseUrl of LYRICSPLUS_URLS) {
+    if (outerSignal?.aborted) return null;
+    const localCtrl = new AbortController();
+    const onOuterAbort = () => localCtrl.abort();
+    outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+    const timer = setTimeout(() => localCtrl.abort(), 3800);
+    try {
+      const res = await fetch(`${baseUrl}?${qs}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Lyricify-Android/2.0 (Android; Cloud-Music-Sync)',
+          'X-Client-Package': 'Lyricify-Android',
+        },
+        signal: localCtrl.signal,
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const lrc = convertLyricsPlusToLrc(data);
+      if (lrc) return { syncedLyrics: lrc, plainLyrics: null, source: 'lyricsplus' };
+    } catch {
+      /* probar siguiente mirror */
+    } finally {
+      clearTimeout(timer);
+      outerSignal?.removeEventListener('abort', onOuterAbort);
+    }
   }
+  return null;
 }
 
 /**
@@ -432,6 +533,142 @@ async function fetchLyricaLyrics(title, artist, durationSec, outerSignal) {
   }
 }
 
+async function fetchBetterLyrics(title, artist, rawAlbum, durationSec, outerSignal) {
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3800);
+  try {
+    const blParams = new URLSearchParams({ s: title, a: artist });
+    if (durationSec > 0) blParams.set('d', String(durationSec));
+    if (rawAlbum) blParams.set('al', rawAlbum);
+    const blRes = await fetch(`https://lyrics-api.boidu.dev/getLyrics?${blParams.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+      signal: localCtrl.signal,
+    });
+    if (!blRes.ok) return null;
+    const blData = await blRes.json();
+    if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
+      const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
+      if (enhancedLrc) {
+        return { syncedLyrics: enhancedLrc, plainLyrics: null, source: 'betterlyrics-ttml' };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function fetchLosslessWtf(title, artist, outerSignal) {
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3500);
+  try {
+    const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
+    const r = await fetch(url, {
+      headers: { 'User-Agent': 'Aura3D/2.0' },
+      signal: localCtrl.signal,
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const synced =
+      typeof data?.syncedLyrics === 'string'
+        ? data.syncedLyrics
+        : typeof data?.lrc === 'string'
+          ? data.lrc
+          : null;
+    const plain =
+      typeof data?.plainLyrics === 'string'
+        ? data.plainLyrics
+        : typeof data?.lyrics === 'string'
+          ? data.lyrics
+          : null;
+    if (synced || plain) {
+      return { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function fetchLrclibBackend(title, artist, durationSec, outerSignal) {
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3800);
+  try {
+    const q = artist ? `${artist} ${title}` : title;
+    const res = await fetch(`${LRCLIB_SEARCH_URL}?q=${encodeURIComponent(q)}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+      signal: localCtrl.signal,
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const usable = rows.filter(
+      (r) => r && (r.syncedLyrics || r.plainLyrics) && isLrclibCandidateMatch(r, title, artist, durationSec)
+    );
+    if (usable.length === 0) return null;
+    usable.sort((a, b) => {
+      const aScore = (a.syncedLyrics ? 40 : 0) - (durationSec > 0 && a.duration ? Math.abs(a.duration - durationSec) : 0);
+      const bScore = (b.syncedLyrics ? 40 : 0) - (durationSec > 0 && b.duration ? Math.abs(b.duration - durationSec) : 0);
+      return bScore - aScore;
+    });
+    const best = usable[0];
+    return {
+      syncedLyrics: typeof best.syncedLyrics === 'string' ? best.syncedLyrics : null,
+      plainLyrics: typeof best.plainLyrics === 'string' ? best.plainLyrics : null,
+      source: 'lrclib',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function fetchLyricsOvhBackend(title, artist, outerSignal) {
+  if (!artist || !title) return null;
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3200);
+  try {
+    const res = await fetch(
+      `${LYRICS_OVH_URL}/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      {
+        headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
+        signal: localCtrl.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (typeof data?.lyrics === 'string' && data.lyrics.trim()) {
+      return { syncedLyrics: null, plainLyrics: data.lyrics.trim(), source: 'lyrics-ovh' };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const rawArtist = (req.query.artist || '').toString().trim();
   const rawTitle = (req.query.title || '').toString().trim();
@@ -441,111 +678,62 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const durationNum = Number(req.query.duration);
   const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
 
-  const title = cleanTrackTitleForLyrics(rawTitle) || rawTitle;
-  const artist = rawArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || rawArtist;
+  const { title, artist } = extractCleanTitleAndArtist(rawTitle, rawArtist);
   if (!title && !rawSpotifyId) return res.status(400).json({ error: 'title requerido' });
 
   const key = `${rawProvider}::${rawSpotifyId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
   const cached = losslessLyricsCache.get(key);
-  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+  const cacheTtlMs = cached?.payload?.source === 'none' ? 2 * 60 * 1000 : 30 * 60 * 1000;
+  if (cached && Date.now() - cached.ts < cacheTtlMs) {
     return res.json(cached.payload);
   }
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
       let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
       const allow = (name) => rawProvider === 'auto' || rawProvider === name;
 
-      // 1. AMLL TTML DB (exacto por ID de Spotify → evita falsos positivos en remasters/live)
-      if (allow('amll') && rawSpotifyId) {
-        const amll = await fetchAmllTtml(rawSpotifyId, ctrl.signal);
-        if (amll) payload = amll;
+      // Oleada 1 EN PARALELO (proveedores palabra-por-palabra / sílaba estilo Square + Liner)
+      const wave1Tasks = [
+        allow('amll') && rawSpotifyId
+          ? fetchAmllTtml(rawSpotifyId, ctrl.signal)
+          : Promise.resolve(null),
+        allow('betterlyrics') && title
+          ? fetchBetterLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
+          : Promise.resolve(null),
+        allow('lyricsplus') && title
+          ? fetchLyricsPlusLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
+          : Promise.resolve(null),
+        allow('lyrica') && title
+          ? fetchLyricaLyrics(title, artist, durationSec, ctrl.signal)
+          : Promise.resolve(null),
+      ];
+
+      const wave1Results = await Promise.all(wave1Tasks);
+      const wave1Best = wave1Results.find((r) => r && r.syncedLyrics);
+      if (wave1Best) {
+        payload = wave1Best;
       }
 
-      // 2. BetterLyrics TTML palabra-por-palabra
-      if (!payload.syncedLyrics && allow('betterlyrics') && title) {
-        try {
-          const blParams = new URLSearchParams({ s: title, a: artist });
-          if (durationSec > 0) blParams.set('d', String(durationSec));
-          if (rawAlbum) blParams.set('al', rawAlbum);
-          const blUrl = `https://lyrics-api.boidu.dev/getLyrics?${blParams.toString()}`;
-          const blRes = await fetch(blUrl, {
-            headers: { Accept: 'application/json', 'User-Agent': 'Aura3D/2.0' },
-            signal: ctrl.signal,
-          });
-          if (blRes.ok) {
-            const blData = await blRes.json();
-            if (typeof blData?.ttml === 'string' && blData.ttml.startsWith('<')) {
-              const enhancedLrc = convertTtmlToEnhancedLrc(blData.ttml);
-              if (enhancedLrc) {
-                payload = {
-                  syncedLyrics: enhancedLrc,
-                  plainLyrics: null,
-                  source: 'betterlyrics-ttml',
-                };
-              }
-            }
-          }
-        } catch {
-          /* fallback a lossless.wtf */
+      // Oleada 2 EN PARALELO (respaldo masivo: lossless.wtf, NetEase, KuGou, LRCLIB y Lyrics.ovh)
+      if (!payload.syncedLyrics && title) {
+        const wave2Tasks = [
+          allow('lossless') ? fetchLosslessWtf(title, artist, ctrl.signal) : Promise.resolve(null),
+          allow('netease') ? fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
+          allow('kugou') ? fetchKuGouLyrics(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
+          allow('lrclib') ? fetchLrclibBackend(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
+          rawProvider === 'auto' ? fetchLyricsOvhBackend(title, artist, ctrl.signal) : Promise.resolve(null),
+        ];
+        const wave2Results = await Promise.all(wave2Tasks);
+        const syncedFallback = wave2Results.find((r) => r && r.syncedLyrics);
+        const plainFallback = wave2Results.find((r) => r && r.plainLyrics);
+        if (syncedFallback) {
+          payload = syncedFallback;
+        } else if (plainFallback) {
+          payload = plainFallback;
         }
-      }
-
-      // 3. lossless.wtf
-      if (!payload.syncedLyrics && allow('lossless') && title) {
-        try {
-          const url = `https://lyrics.lossless.wtf/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`;
-          const r = await fetch(url, {
-            headers: { 'User-Agent': 'Aura3D/2.0' },
-            signal: ctrl.signal,
-          });
-          if (r.ok) {
-            const data = await r.json();
-            const synced =
-              typeof data?.syncedLyrics === 'string'
-                ? data.syncedLyrics
-                : typeof data?.lrc === 'string'
-                  ? data.lrc
-                  : null;
-            const plain =
-              typeof data?.plainLyrics === 'string'
-                ? data.plainLyrics
-                : typeof data?.lyrics === 'string'
-                  ? data.lyrics
-                  : null;
-            if (synced || plain) {
-              payload = { syncedLyrics: synced, plainLyrics: plain, source: 'lossless.wtf' };
-            }
-          }
-        } catch {
-          /* fallback a NetEase */
-        }
-      }
-
-      // 4. NetEase Cloud Music (gran cobertura de J-Pop, K-Pop, C-Pop e indie global)
-      if (!payload.syncedLyrics && allow('netease') && title) {
-        const netease = await fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal);
-        if (netease) payload = netease;
-      }
-
-      // 5. KuGou KRC palabra-por-palabra (fuerte en música asiática y electrónica)
-      if (!payload.syncedLyrics && allow('kugou') && title) {
-        const kugou = await fetchKuGouLyrics(title, artist, durationSec, ctrl.signal);
-        if (kugou) payload = kugou;
-      }
-
-      // 6. LyricsPlus (KPoe federado: Apple / Musixmatch / Spotify word-synced, timeout 3.5s)
-      if (!payload.syncedLyrics && allow('lyricsplus') && title) {
-        const lp = await fetchLyricsPlusLyrics(title, artist, rawAlbum, durationSec, ctrl.signal);
-        if (lp) payload = lp;
-      }
-
-      // 7. Lyrica (sílabas/palabras multi-fuente estilo Square, timeout 3.5s)
-      if (!payload.syncedLyrics && allow('lyrica') && title) {
-        const lyr = await fetchLyricaLyrics(title, artist, durationSec, ctrl.signal);
-        if (lyr) payload = lyr;
       }
 
       if (losslessLyricsCache.size >= 250) {

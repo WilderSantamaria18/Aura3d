@@ -23,6 +23,7 @@ export interface AppCleanupResult {
   clearedEntries: number;
   freedOfflineBytes: number;
   clearedSwCaches: number;
+  freedHeapMB: number;
 }
 
 const CACHE_LOCALSTORAGE_PREFIXES = [
@@ -87,10 +88,22 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
   let freedOfflineBytes = 0;
   let clearedSwCaches = 0;
 
-  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo)
+  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo + Waveforms/Módulos)
   catalogCacheService.clear();
   lyricsPipeline.clear();
   youtubeAuthService.clearMemoryCache();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('aura:purge-memory-caches'));
+  }
+  if (typeof performance !== 'undefined') {
+    try {
+      performance.clearResourceTimings?.();
+      performance.clearMarks?.();
+      performance.clearMeasures?.();
+    } catch {
+      /* ignorar */
+    }
+  }
 
   // 2. Claves temporales de caché en localStorage (preservando sesión, ajustes y playlists)
   if (typeof localStorage !== 'undefined') {
@@ -129,9 +142,26 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
     freedOfflineBytes = before.offlineBytes;
   }
 
+  // 5. Recolección de basura opcional si está expuesta en el runtime (Electron/DevTools)
+  try {
+    const maybeGc = (globalThis as unknown as { gc?: () => void }).gc;
+    if (typeof maybeGc === 'function') maybeGc();
+  } catch {
+    /* ignorar */
+  }
+
+  // Esperar un breve tick para medir la memoria liberada real
+  await new Promise((r) => setTimeout(r, 60));
+  const after = await getAppCacheStats();
+  const freedHeapMB =
+    before.jsHeapMB !== null && after.jsHeapMB !== null
+      ? Math.max(0, Math.round((before.jsHeapMB - after.jsHeapMB) * 10) / 10)
+      : 0;
+
   return {
     clearedEntries,
     freedOfflineBytes,
     clearedSwCaches,
+    freedHeapMB,
   };
 }

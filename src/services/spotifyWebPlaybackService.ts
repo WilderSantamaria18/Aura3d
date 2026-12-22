@@ -78,6 +78,7 @@ let statePollTimer: ReturnType<typeof setInterval> | null = null;
 let lastSdkTrackId: string | null = null;
 let lastSdkPaused = true;
 let lastStoreTimeSyncAt = 0;
+let lastSdkClockUpdateAt = 0;
 let lastFailureReason: string | null = null;
 let hasSilencedCompetingForSdk = false;
 let rapidTrackChanges: number[] = [];
@@ -275,6 +276,9 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
       maxExtrapolationMs: SPOTIFY_SDK_EXTRAPOLATION_MS,
     });
   }
+  if (isPlayingNow) {
+    lastSdkClockUpdateAt = Date.now();
+  }
   playbackController.attachBackend('spotify-sdk', false);
   store.setSpotifyConnectStatus({
     mode: 'sdk',
@@ -389,6 +393,10 @@ export const spotifyWebPlaybackService = {
 
   isReady(): boolean {
     return Boolean(deviceId);
+  },
+
+  getLastClockUpdateAt(): number {
+    return lastSdkClockUpdateAt;
   },
 
   subscribe(fn: () => void): () => void {

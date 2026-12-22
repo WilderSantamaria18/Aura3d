@@ -439,7 +439,7 @@ export const UniversalCommandPalette: React.FC = () => {
         initial={{ opacity: 0, scale: 0.96, y: -12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={IOS_SPRING.snappy}
-        className="ios-glass-sheet rounded-[24px] w-full max-w-xl overflow-hidden flex flex-col font-sans text-sm z-10"
+        className="ios-glass-sheet liner-search-island rounded-[24px] w-full max-w-xl overflow-hidden flex flex-col font-sans text-sm z-10"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
