@@ -141,7 +141,13 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
     };
 
     const handlePlayAll = (shuffle = false) => {
-      if (entity.tracks.length === 0) return;
+      if (entity.tracks.length === 0) {
+        if (entity.contextUri && isSpotifyConnected) {
+          void playUri(entity.contextUri, entity.contextUri);
+          onAfterPlay?.();
+        }
+        return;
+      }
       const list = shuffle
         ? [...entity.tracks].sort(() => Math.random() - 0.5)
         : entity.tracks;

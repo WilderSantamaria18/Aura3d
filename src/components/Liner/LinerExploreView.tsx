@@ -317,6 +317,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
     isLoadingSpotifyAlbumTracks,
     spotifyRecentTracks,
     spotifyContextUri,
+    spotifyContextName,
     selectSpotifyPlaylist,
     selectSpotifyAlbum,
     refreshSpotifyPlaylists,
@@ -611,11 +612,47 @@ export const LinerExploreView: React.FC = React.memo(() => {
     }));
   }, [isSpotifyEnv, catalogSongs, spotifyRecentTracks]);
 
-  // 3. Vuelve a escuchar (historial real deduplicado)
+  // 3. Vuelve a escuchar (historial real + pista actual en vivo deduplicada)
   const recentShelf = useMemo<ShelfItem[]>(() => {
     if (!isSpotifyHubOpen) return [];
     const seen = new Set<string>();
     const out: ShelfItem[] = [];
+    // Si hay una canción activa en la plataforma actual, mostrarla primero en tiempo real
+    if (
+      currentTrack &&
+      ((isSpotifyEnv && currentTrack.sourceType === 'spotify') ||
+        (!isSpotifyEnv && currentTrack.sourceType !== 'spotify'))
+    ) {
+      const liveKey = currentTrack.spotifyUri || currentTrack.id;
+      seen.add(liveKey);
+      out.push({
+        id: `rec-live-${liveKey}`,
+        title: currentTrack.title,
+        subtitle: `Escuchando ahora · ${currentTrack.artist}`,
+        coverUrl:
+          currentTrack.coverUrl ||
+          (currentTrack.youtubeId
+            ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/hqdefault.jpg`
+            : undefined),
+        onPlay: () => void playResolvedTrack(currentTrack),
+      });
+    }
+    if (isSpotifyEnv) {
+      for (const tr of spotifyRecentTracks) {
+        const key = tr.spotifyUri || tr.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `rec-sp-${key}`,
+          title: tr.title,
+          subtitle: tr.artist,
+          coverUrl: tr.coverUrl || undefined,
+          onPlay: () => void playResolvedTrack(tr),
+        });
+        if (out.length >= 12) break;
+      }
+      return out;
+    }
     for (const entry of playbackHistoryService.getAll()) {
       if (seen.has(entry.track.id)) continue;
       seen.add(entry.track.id);
@@ -633,7 +670,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
       if (out.length >= 12) break;
     }
     return out;
-  }, [isSpotifyHubOpen, playResolvedTrack]);
+  }, [isSpotifyHubOpen, isSpotifyEnv, currentTrack, spotifyRecentTracks, playResolvedTrack]);
 
   // 4. Más escuchado en el momento (pistas #10..#22 del Top Charts — 0 duplicados con Escuchando ahora mismo)
   const moreTopShelf = useMemo<ShelfItem[]>(() => {
@@ -743,12 +780,21 @@ export const LinerExploreView: React.FC = React.memo(() => {
   }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
-  // Cargar feed completo estilo Square en tiempo real (se actualiza automáticamente al cambiar de playlist en Spotify)
+  // Cargar feed completo estilo Square en tiempo real (se actualiza automáticamente al cambiar de pista o playlist en Spotify)
   useEffect(() => {
     if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected) return;
     let cancelled = false;
     setLoadingSpotifyHomeFeed(true);
-    void spotifyFetch('/home-feed')
+    const params = new URLSearchParams();
+    if (spotifyContextUri) {
+      params.set('force', '1');
+      params.set('contextUri', spotifyContextUri);
+    }
+    if (spotifyContextName) {
+      params.set('contextName', spotifyContextName);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    void spotifyFetch(`/home-feed${qs}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!cancelled && json) {
@@ -762,7 +808,14 @@ export const LinerExploreView: React.FC = React.memo(() => {
     return () => {
       cancelled = true;
     };
-  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected, spotifyContextUri]);
+  }, [
+    isSpotifyHubOpen,
+    isSpotifyEnv,
+    isSpotifyConnected,
+    spotifyContextUri,
+    spotifyContextName,
+    currentTrack?.spotifyUri,
+  ]);
 
   // Cargar datos de la pestaña Wrapped en tiempo real (re-sincroniza cuando cambia la playlist activa en Spotify)
   useEffect(() => {
@@ -967,7 +1020,35 @@ export const LinerExploreView: React.FC = React.memo(() => {
     if (isSpotifyEnv) {
       const seenIds = new Set<string>();
       const merged: ShelfItem[] = [];
-      // 1) Primero las playlists que estás escuchando ahora / recientemente en Spotify (tiempo real)
+      // 0) Playlist activa en tiempo real desde SDK/Connect (0 ms de espera incluso antes de que responda /home-feed)
+      const livePlMatch = spotifyContextUri?.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
+      if (livePlMatch) {
+        const liveId = livePlMatch[1];
+        const fromFeed = (spotifyHomeFeed?.recentContextPlaylists || []).find((p) => p.id === liveId);
+        const fromLibrary = spotifyPlaylists.find((p) => p.id === liveId);
+        const resolvedName =
+          fromFeed?.name || fromLibrary?.name || spotifyContextName || 'Escuchando en Spotify';
+        const resolvedCover =
+          fromFeed?.coverUrl ||
+          fromLibrary?.coverUrl ||
+          (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
+          undefined;
+        seenIds.add(liveId);
+        merged.push({
+          id: `sp-live-now-${liveId}`,
+          title: resolvedName,
+          subtitle: 'Escuchando ahora · Spotify',
+          coverUrl: resolvedCover,
+          onPlay: () =>
+            openSpotifyPlaylistById({
+              id: liveId,
+              name: resolvedName,
+              description: fromFeed?.description || 'Escuchando ahora en Spotify',
+              coverUrl: resolvedCover,
+            }),
+        });
+      }
+      // 1) Playlists recientes resueltas desde reproducción en Spotify
       for (const pl of spotifyHomeFeed?.recentContextPlaylists || []) {
         if (!pl?.id || seenIds.has(pl.id)) continue;
         seenIds.add(pl.id);
@@ -1048,7 +1129,19 @@ export const LinerExploreView: React.FC = React.memo(() => {
       });
     }
     return items.slice(0, 14);
-  }, [isSpotifyEnv, spotifyPlaylists, ytUserPlaylists, playlists, playUri, setSpotifyHubOpen]);
+  }, [
+    isSpotifyEnv,
+    spotifyPlaylists,
+    spotifyHomeFeed,
+    spotifyContextUri,
+    spotifyContextName,
+    currentTrack,
+    openSpotifyPlaylistById,
+    ytUserPlaylists,
+    playlists,
+    playUri,
+    setSpotifyHubOpen,
+  ]);
 
   if (!isSpotifyHubOpen) return null;
 

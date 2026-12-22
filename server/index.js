@@ -4867,7 +4867,91 @@ const spotifyHomeFeedCache = new Map();
 const spotifyPlaylistMetaCache = new Map();
 const SPOTIFY_HOME_FEED_TTL_MS = 60 * 1000;
 
-async function resolveContextPlaylistsFromPlayback(userId, activeContextUri, recentItems) {
+async function fetchSpotifyPlaylistOEmbed(playlistId) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const resp = await fetch(
+      `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/playlist/${playlistId}`)}`,
+      {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      }
+    );
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (!data?.title) return null;
+    return {
+      name: String(data.title),
+      coverUrl: String(data.thumbnail_url || ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSpotifyEmbedPlaylist(playlistId) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const resp = await fetch(`https://open.spotify.com/embed/playlist/${playlistId}`, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      },
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const html = await resp.text();
+    const markerIdx = html.indexOf('__NEXT_DATA__');
+    if (markerIdx === -1) return null;
+    const startIdx = html.indexOf('>', markerIdx);
+    const endIdx = html.indexOf('</script>', startIdx + 1);
+    if (startIdx === -1 || endIdx === -1) return null;
+    const parsed = JSON.parse(html.slice(startIdx + 1, endIdx));
+    const entity = parsed?.props?.pageProps?.state?.data?.entity;
+    if (!entity) return null;
+    const coverUrl =
+      entity.coverArt?.sources?.[0]?.url ||
+      entity.visualIdentity?.image?.[0]?.url ||
+      '';
+    const rawList = Array.isArray(entity.trackList) ? entity.trackList : [];
+    const tracks = [];
+    for (const item of rawList) {
+      const uri = typeof item?.uri === 'string' ? item.uri : '';
+      if (!uri.startsWith('spotify:track:')) continue;
+      const trackId = uri.slice('spotify:track:'.length);
+      tracks.push({
+        id: uri,
+        spotifyId: trackId,
+        spotifyUri: uri,
+        title: String(item.title || 'Sin título'),
+        artist: String(item.subtitle || 'Artista desconocido').replace(/\u00a0/g, ' '),
+        album: String(entity.name || ''),
+        duration: Math.max(0, Math.round(Number(item.duration || 0) / 1000)),
+        coverUrl,
+        sourceType: 'spotify',
+      });
+    }
+    return {
+      name: String(entity.name || ''),
+      description: String(entity.subtitle || ''),
+      coverUrl,
+      tracks,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveContextPlaylistsFromPlayback(
+  userId,
+  activeContextUri,
+  recentItems,
+  fallbackContextMeta = null
+) {
   const orderedIds = [];
   const seen = new Set();
   const pushFromUri = (uri) => {
@@ -4886,6 +4970,11 @@ async function resolveContextPlaylistsFromPlayback(userId, activeContextUri, rec
   }
 
   if (orderedIds.length === 0) return [];
+
+  const activePlId =
+    typeof activeContextUri === 'string'
+      ? (activeContextUri.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/) || [])[1] || ''
+      : '';
 
   const now = Date.now();
   const results = await Promise.all(
@@ -4911,6 +5000,35 @@ async function resolveContextPlaylistsFromPlayback(userId, activeContextUri, rec
         spotifyPlaylistMetaCache.set(plId, { meta, ts: Date.now() });
         return meta;
       }
+
+      // Fallback público oEmbed para playlists algorítmicas/editoriales de Spotify (37i9dQZF1...)
+      const oembed = await fetchSpotifyPlaylistOEmbed(plId);
+      if (oembed && oembed.name) {
+        const meta = {
+          id: plId,
+          name: oembed.name,
+          description: 'Playlist de Spotify',
+          coverUrl: oembed.coverUrl || (plId === activePlId ? fallbackContextMeta?.coverUrl || '' : ''),
+          total: 0,
+          owner: 'Spotify',
+          spotifyUri: `spotify:playlist:${plId}`,
+        };
+        spotifyPlaylistMetaCache.set(plId, { meta, ts: Date.now() });
+        return meta;
+      }
+
+      // Último recurso para playlist activa privada/personalizada: usar nombre del SDK y portada actual
+      if (plId === activePlId && (fallbackContextMeta?.name || fallbackContextMeta?.coverUrl)) {
+        return {
+          id: plId,
+          name: fallbackContextMeta?.name || 'Playlist activa de Spotify',
+          description: 'Escuchando ahora en Spotify',
+          coverUrl: fallbackContextMeta?.coverUrl || '',
+          total: 0,
+          owner: 'Spotify',
+          spotifyUri: `spotify:playlist:${plId}`,
+        };
+      }
       return null;
     })
   );
@@ -4921,11 +5039,17 @@ async function resolveContextPlaylistsFromPlayback(userId, activeContextUri, rec
 app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const force = req.query.force === '1' || req.query.force === 'true';
+  const queryContextUri = typeof req.query.contextUri === 'string' ? req.query.contextUri.trim() : '';
+  const queryContextName = typeof req.query.contextName === 'string' ? req.query.contextName.trim() : '';
   const currentRes = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => ({
     status: 500,
     data: null,
   }));
-  const liveContextUri = currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null;
+  const liveContextUri =
+    (currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null) ||
+    (queryContextUri || null);
+  const liveTrackCover =
+    currentRes?.status === 200 ? currentRes.data?.item?.album?.images?.[0]?.url || '' : '';
   const cached = spotifyHomeFeedCache.get(userId);
   if (
     !force &&
@@ -5131,7 +5255,8 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
     const recentContextPlaylists = await resolveContextPlaylistsFromPlayback(
       userId,
       liveContextUri,
-      recentItems
+      recentItems,
+      { name: queryContextName, coverUrl: liveTrackCover }
     );
 
     const payload = {
@@ -5545,25 +5670,23 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.json(cached.data);
   }
 
-  // Spotify Web API 2026: probar /items, luego /tracks, y finalmente el objeto completo de la playlist
-  let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=50`);
+  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id)
+  let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=50`).catch(() => ({
+    status: 500,
+    data: null,
+  }));
   if (result.status === 401) {
     return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
-  }
-
-  // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
-  if (result.status === 403) {
-    if (cached && cached.data) {
-      return res.json(cached.data);
-    }
-    return res.status(204).end();
   }
 
   let rawEntries =
     result.status === 200 && Array.isArray(result.data?.items) ? result.data.items : [];
 
   if (rawEntries.length === 0) {
-    const legacyRes = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`);
+    const legacyRes = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=50`).catch(() => ({
+      status: 500,
+      data: null,
+    }));
     if (legacyRes.status === 401) {
       return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
     }
@@ -5574,7 +5697,10 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
   }
 
   if (rawEntries.length === 0) {
-    const fullRes = await spotifyApiRequest(userId, `/playlists/${playlistId}`);
+    const fullRes = await spotifyApiRequest(userId, `/playlists/${playlistId}`).catch(() => ({
+      status: 500,
+      data: null,
+    }));
     if (fullRes.status === 200 && fullRes.data) {
       const fromItems = Array.isArray(fullRes.data.items?.items) ? fullRes.data.items.items : [];
       const fromTracks = Array.isArray(fullRes.data.tracks?.items) ? fullRes.data.tracks.items : [];
@@ -5585,16 +5711,95 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 
   const seen = new Set();
   const tracks = [];
-  for (const entry of rawEntries) {
-    const candidate = entry?.item || entry?.track || entry;
-    const t = normalizeSpotifyTrack(candidate);
-    if (t && !seen.has(t.spotifyUri)) {
+  const pushTrack = (t) => {
+    if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
       seen.add(t.spotifyUri);
       tracks.push(t);
     }
+  };
+
+  for (const entry of rawEntries) {
+    const candidate = entry?.item || entry?.track || entry;
+    pushTrack(normalizeSpotifyTrack(candidate));
   }
 
-  const payload = { playlistId, tracks, requiresReauth: result.status === 403 };
+  // Capa 2: Spotify Embed JSON (funciona para playlists editoriales/algorítmicas 37i9dQZF1... bloqueadas en Web API 2026)
+  let embedMeta = null;
+  if (tracks.length === 0) {
+    embedMeta = await fetchSpotifyEmbedPlaylist(playlistId);
+    if (embedMeta && embedMeta.tracks.length > 0) {
+      // Enriquecer portadas reales en lote vía /tracks?ids=... (máx 50)
+      const ids = embedMeta.tracks
+        .map((t) => t.spotifyId)
+        .filter(Boolean)
+        .slice(0, 50);
+      const enrichedMap = new Map();
+      if (ids.length > 0) {
+        const batchRes = await spotifyApiRequest(userId, `/tracks?ids=${ids.join(',')}`).catch(() => null);
+        if (batchRes?.status === 200 && Array.isArray(batchRes.data?.tracks)) {
+          for (const rawT of batchRes.data.tracks) {
+            const nt = normalizeSpotifyTrack(rawT);
+            if (nt?.spotifyUri) enrichedMap.set(nt.spotifyUri, nt);
+          }
+        }
+      }
+      for (const et of embedMeta.tracks) {
+        pushTrack(enrichedMap.get(et.spotifyUri) || et);
+      }
+    }
+  }
+
+  // Capa 3: Si es una playlist personalizada activa/reciente (ej. "Tu top de canciones de 2026"),
+  // extraer sus canciones reales desde la reproducción actual, la cola y el historial de ese contexto
+  const targetContextUri = `spotify:playlist:${playlistId}`;
+  if (tracks.length === 0) {
+    const [playerRes, queueRes, recentRes] = await Promise.all([
+      spotifyApiRequest(userId, '/me/player').catch(() => null),
+      spotifyApiRequest(userId, '/me/player/queue').catch(() => null),
+      spotifyApiRequest(userId, '/me/player/recently-played?limit=50').catch(() => null),
+    ]);
+    const isActiveContext = playerRes?.status === 200 && playerRes.data?.context?.uri === targetContextUri;
+    if (isActiveContext) {
+      if (playerRes.data?.item) pushTrack(normalizeSpotifyTrack(playerRes.data.item));
+      if (queueRes?.status === 200) {
+        if (queueRes.data?.currently_playing) {
+          pushTrack(normalizeSpotifyTrack(queueRes.data.currently_playing));
+        }
+        for (const qItem of Array.isArray(queueRes.data?.queue) ? queueRes.data.queue : []) {
+          pushTrack(normalizeSpotifyTrack(qItem));
+        }
+      }
+    }
+    if (recentRes?.status === 200 && Array.isArray(recentRes.data?.items)) {
+      for (const entry of recentRes.data.items) {
+        if (entry?.context?.uri === targetContextUri) {
+          pushTrack(normalizeSpotifyTrack(entry?.track));
+        }
+      }
+    }
+  }
+
+  // Capa 4: Para playlists personalizadas de Wrapped ("Your Top Songs 2026" / 37i9dQZF1F... / "On Repeat")
+  // completar con los top tracks reales de la cuenta del usuario si Spotify bloqueó la lectura directa
+  if (tracks.length < 5) {
+    const hintName = String(embedMeta?.name || req.query.name || '').trim();
+    const oembedMeta = !hintName ? await fetchSpotifyPlaylistOEmbed(playlistId) : null;
+    const resolvedTitle = hintName || oembedMeta?.name || '';
+    const isPersonalTopPlaylist =
+      /^37i9dQZF1F/i.test(playlistId) ||
+      /top songs|top de canciones|más escuchadas|mas escuchadas|wrapped|on repeat|en repetición/i.test(resolvedTitle);
+    if (isPersonalTopPlaylist) {
+      const range = /on repeat|repetición/i.test(resolvedTitle) ? 'short_term' : 'long_term';
+      const topRes = await spotifyApiRequest(userId, `/me/top/tracks?time_range=${range}&limit=50`).catch(() => null);
+      if (topRes?.status === 200 && Array.isArray(topRes.data?.items)) {
+        for (const item of topRes.data.items) {
+          pushTrack(normalizeSpotifyTrack(item));
+        }
+      }
+    }
+  }
+
+  const payload = { playlistId, tracks, requiresReauth: tracks.length === 0 && result.status === 403 };
   if (tracks.length > 0) {
     spotifyPlaylistTracksCache.set(cacheKey, { data: payload, timestamp: now });
   }

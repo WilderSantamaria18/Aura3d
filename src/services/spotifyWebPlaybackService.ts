@@ -35,6 +35,12 @@ export interface SpotifySdkState {
   loading?: boolean;
   position: number;
   duration: number;
+  context?: {
+    uri?: string | null;
+    metadata?: {
+      context_description?: string | null;
+    } | null;
+  } | null;
   disallows?: {
     skipping_next?: boolean;
     skipping_prev?: boolean;
@@ -84,6 +90,8 @@ let connectPromise: Promise<string | null> | null = null;
 let sdkScriptLoaded = false;
 let statePollTimer: ReturnType<typeof setInterval> | null = null;
 let lastSdkTrackId: string | null = null;
+let lastSdkContextUri: string | null = null;
+let lastSdkContextName: string | null = null;
 let lastSdkPaused = true;
 let lastStoreTimeSyncAt = 0;
 let lastSdkClockUpdateAt = 0;
@@ -272,6 +280,27 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     });
   } else if (sdkTrackUri) {
     lastSdkTrackId = sdkTrackUri;
+  }
+
+  const incomingCtxUri = typeof s.context?.uri === 'string' && s.context.uri ? s.context.uri : null;
+  const incomingCtxName =
+    typeof s.context?.metadata?.context_description === 'string' && s.context.metadata.context_description
+      ? s.context.metadata.context_description
+      : null;
+  if (
+    (incomingCtxUri && incomingCtxUri !== lastSdkContextUri) ||
+    (incomingCtxName && incomingCtxName !== lastSdkContextName)
+  ) {
+    if (incomingCtxUri) lastSdkContextUri = incomingCtxUri;
+    if (incomingCtxName) lastSdkContextName = incomingCtxName;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('aura:spotify-context-changed', {
+          detail: { uri: lastSdkContextUri, name: lastSdkContextName },
+        })
+      );
+    }
+    notify();
   }
 
   const isLoading = Boolean(s.loading);
@@ -726,6 +755,10 @@ export const spotifyWebPlaybackService = {
     }
   },
 
+  getActiveContext(): { uri: string | null; name: string | null } {
+    return { uri: lastSdkContextUri, name: lastSdkContextName };
+  },
+
   resetLoopBreaker(): void {
     rapidTrackChanges = [];
     rapidLoopBreakerUntil = 0;
@@ -735,6 +768,8 @@ export const spotifyWebPlaybackService = {
     disconnectExistingSdkPlayers();
     deviceId = null;
     lastSdkTrackId = null;
+    lastSdkContextUri = null;
+    lastSdkContextName = null;
     sdkDisabledForSession = false;
     notify();
   },

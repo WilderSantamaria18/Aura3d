@@ -78,6 +78,7 @@ interface SpotifyCatalogSnapshot {
   queueTracks: Track[];
   queueSource: SpotifyQueueSource;
   contextUri: string | null;
+  contextName: string | null;
   needsReauth: boolean;
   isSyncingQueue: boolean;
   playlists: SpotifyPlaylistSummary[];
@@ -121,6 +122,7 @@ let catalogSnapshot: SpotifyCatalogSnapshot = {
   queueTracks: [],
   queueSource: null,
   contextUri: null,
+  contextName: null,
   needsReauth: false,
   isSyncingQueue: false,
   playlists: [],
@@ -1084,6 +1086,16 @@ function ensureSpotifyRuntimeInstalled(): void {
     void fetchSpotifyPlaylistsShared(true);
     void fetchSpotifyQueueShared(true);
     void pollCurrentTrackShared(true);
+  });
+
+  window.addEventListener('aura:spotify-context-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ uri?: string | null; name?: string | null }>).detail;
+    const nextUri = typeof detail?.uri === 'string' && detail.uri ? detail.uri : catalogSnapshot.contextUri;
+    const nextName = typeof detail?.name === 'string' && detail.name ? detail.name : catalogSnapshot.contextName;
+    if (nextUri !== catalogSnapshot.contextUri || nextName !== catalogSnapshot.contextName) {
+      if (nextUri) lastPolledContextUri = nextUri;
+      emitCatalogUpdate({ contextUri: nextUri, contextName: nextName });
+    }
   });
 
   // Un solo suscriptor al store para conectar/desconectar ciclo de vida y cambios de plataforma
@@ -2469,6 +2481,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     spotifyQueue: catalog.queueTracks,
     spotifyQueueSource: catalog.queueSource,
     spotifyContextUri: catalog.contextUri,
+    spotifyContextName: catalog.contextName,
     spotifyNeedsReauth: catalog.needsReauth,
     isSyncingSpotifyQueue: catalog.isSyncingQueue,
     spotifyPlaylists: catalog.playlists,
