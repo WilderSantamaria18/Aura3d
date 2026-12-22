@@ -1102,9 +1102,15 @@ function ensureSpotifyRuntimeInstalled(): void {
     const detail = (ev as CustomEvent<{ uri?: string | null; name?: string | null }>).detail;
     const nextUri = typeof detail?.uri === 'string' && detail.uri ? detail.uri : catalogSnapshot.contextUri;
     const nextName = typeof detail?.name === 'string' && detail.name ? detail.name : catalogSnapshot.contextName;
-    if (nextUri !== catalogSnapshot.contextUri || nextName !== catalogSnapshot.contextName) {
+    const uriChanged = Boolean(nextUri && nextUri !== catalogSnapshot.contextUri);
+    if (uriChanged || nextName !== catalogSnapshot.contextName) {
       if (nextUri) lastPolledContextUri = nextUri;
       emitCatalogUpdate({ contextUri: nextUri, contextName: nextName });
+      if (uriChanged) {
+        // Al cambiar de playlist/álbum desde Spotify móvil/web/SDK, re-sincronizar la cola real en vivo sin recargar
+        spotifyQueueDetached = false;
+        void fetchSpotifyQueueShared(true, true);
+      }
     }
   });
 
