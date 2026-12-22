@@ -545,6 +545,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
             kind: 'album',
             title: alb.name,
             subtitle: `${alb.artist} · Álbum de Spotify`,
+            contextUri: `spotify:album:${alb.id}`,
             coverUrl: alb.coverUrl || undefined,
             tracks: [],
             loading: true,
@@ -733,6 +734,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
             kind: 'playlist',
             title: pl.name,
             subtitle: pl.description || 'Playlist de Spotify',
+            contextUri: `spotify:playlist:${pl.id}`,
             coverUrl: pl.coverUrl || undefined,
             tracks: [],
             loading: true,
@@ -863,10 +865,6 @@ export const LinerExploreView: React.FC = React.memo(() => {
             onNavigateArtist={(nextName, nextCover) =>
               setActiveArtist({ name: nextName, coverUrl: nextCover })
             }
-            onAfterPlay={() => {
-              setActiveArtist(null);
-              setSpotifyHubOpen(false);
-            }}
           />
         ) : activeEntity ? (
           <LinerEntityDetailView
@@ -875,12 +873,6 @@ export const LinerExploreView: React.FC = React.memo(() => {
               setActiveSpotifyPlaylistId(null);
               setActiveSpotifyAlbumId(null);
               setActiveEntity(null);
-            }}
-            onAfterPlay={() => {
-              setActiveSpotifyPlaylistId(null);
-              setActiveSpotifyAlbumId(null);
-              setActiveEntity(null);
-              setSpotifyHubOpen(false);
             }}
           />
         ) : (

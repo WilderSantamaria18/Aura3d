@@ -974,12 +974,13 @@ function ensureSpotifyRuntimeInstalled(): void {
   const startConnectedLifecycle = () => {
     if (!sharedPollTimer) {
       void fetchSpotifyProfileShared();
+      void pollCurrentTrackShared(true);
       void fetchSpotifyQueueShared(true);
       void fetchSpotifyPlaylistsShared(true);
-      void fetchSpotifyAlbumsShared(false);
-      void fetchSpotifyRecentShared(false);
-      void pollCurrentTrackShared(true);
-      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1200);
+      // Escalonar catálogos secundarios para evitar pico de lag al conectar Spotify
+      setTimeout(() => void fetchSpotifyAlbumsShared(false), 450);
+      setTimeout(() => void fetchSpotifyRecentShared(false), 900);
+      sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1600);
     }
     if (typeof document !== 'undefined' && !visibilityListenerBound) {
       visibilityListenerBound = true;
@@ -1411,6 +1412,14 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         setTimeout(() => void pollCurrentTrack(true), 300);
         return;
       }
+      const errPayload = await res.json().catch(() => ({}));
+      const errMsg = String(errPayload?.error || errPayload?.message || '');
+      const currentUri = usePlayerStore.getState().currentTrack?.spotifyUri;
+      if (currentUri && (res.status === 403 || res.status === 404 || /no list was loaded/i.test(errMsg))) {
+        // Si el dispositivo aún no tiene lista cargada, reproducir directamente la pista actual
+        const played = await playUri(currentUri, null);
+        if (played) return;
+      }
       const fallbackReason =
         spotifyWebPlaybackService.getFailureReason() ||
         (res.status === 404
@@ -1469,45 +1478,11 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           await fetchSpotifyProfileShared();
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         }
-        // 1. Construir cola ordenada desde la pista elegida para jamás borrar la lista de reproducción
-        const buildOrderedUris = (): string[] => {
-          const seen = new Set<string>();
-          const result: string[] = [];
-          const pushUri = (u?: string) => {
-            if (u && u.startsWith('spotify:track:') && !seen.has(u)) {
-              seen.add(u);
-              result.push(u);
-            }
-          };
-          pushUri(trackUri);
-
-          if (fallbackUris && fallbackUris.length > 0) {
-            const startIdx = fallbackUris.indexOf(trackUri);
-            if (startIdx >= 0) {
-              fallbackUris.slice(startIdx).forEach(pushUri);
-            } else {
-              fallbackUris.forEach(pushUri);
-            }
-          } else if (contextUri !== null) {
-            const sourceList =
-              catalogSnapshot.activePlaylistId && catalogSnapshot.playlistTracks.length > 0
-                ? catalogSnapshot.playlistTracks
-                : catalogSnapshot.queueTracks;
-            const uris = sourceList
-              .map((t) => t.spotifyUri || t.id)
-              .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-            const startIdx = uris.indexOf(trackUri);
-            if (startIdx >= 0) {
-              uris.slice(startIdx).forEach(pushUri);
-            } else {
-              uris.forEach(pushUri);
-            }
-          }
-          return result.slice(0, 50);
-        };
-
-        const orderedUris = buildOrderedUris();
-        // Si el llamador pasó `contextUri === null` (ej. búsqueda directa en MiniPlayer),
+        // 1. Respetar la cola nativa de Spotify:
+        // - En playlists/álbumes enviar solo `{ context_uri, offset: { uri: trackUri } }`.
+        // - En canciones sueltas enviar solo `{ uris: [trackUri] }` para que Spotify gestione su propia cola/radio.
+        const singleTrackUris = [trackUri];
+        // Si el llamador pasó `contextUri === null` (ej. búsqueda directa o canción suelta),
         // NUNCA heredar la playlist anterior para evitar desajustes o bucles de contexto.
         const candidateContext =
           contextUri === null
@@ -1559,14 +1534,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             ? {
                 context_uri: usableContext,
                 offset: { uri: trackUri },
-                fallback_uris: orderedUris,
               }
-            : { uris: orderedUris }
+            : { uris: singleTrackUris }
         );
 
-        // Fallback cliente adicional preservando TODA la lista desde la canción elegida
+        // Si el contexto de playlist/álbum no aceptó offset, reproducir la pista directa y dejar que Spotify cree su cola
         if (!res.ok && usableContext) {
-          res = await sendPlay({ uris: orderedUris });
+          res = await sendPlay({ uris: singleTrackUris });
         }
         // Si el SDK devolvió 404 (dispositivo aún despertando), re-transferir UNA vez al SDK de Aura Studio
         // antes de caer a un dispositivo externo de Spotify Connect.
@@ -1577,8 +1551,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
           res = await sendPlay(
             usableContext
-              ? { context_uri: usableContext, offset: { uri: trackUri }, fallback_uris: orderedUris }
-              : { uris: orderedUris }
+              ? { context_uri: usableContext, offset: { uri: trackUri } }
+              : { uris: singleTrackUris }
           );
         }
         // Último respaldo sin device_id solo si el SDK no pudo activarse
@@ -1588,8 +1562,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(
               usableContext
-                ? { context_uri: usableContext, offset: { uri: trackUri }, fallback_uris: orderedUris }
-                : { uris: orderedUris }
+                ? { context_uri: usableContext, offset: { uri: trackUri } }
+                : { uris: singleTrackUris }
             ),
           });
         }
@@ -1623,18 +1597,6 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 coverUrl: resolveSpotifyCover(targetMeta),
                 sourceType: 'spotify',
               };
-              const baseList = dedupeSpotifyTracks(
-                localMeta?.queueTracks && localMeta.queueTracks.length > 0
-                  ? localMeta.queueTracks
-                  : usePlayerStore.getState().queue.filter((t) => t.sourceType === 'spotify')
-              );
-              const idx = baseList.findIndex(
-                (t) => t.id === normalizedTarget.id || t.spotifyUri === normalizedTarget.spotifyUri
-              );
-              if (baseList.length > 0 && idx >= 0) {
-                usePlayerStore.getState().setPlatformSessionQueue('spotify', baseList, idx);
-                emitCatalogUpdate({ queueTracks: baseList });
-              }
               usePlayerStore.setState({
                 currentTrack: normalizedTarget,
                 activeSource: 'spotify',
@@ -1646,14 +1608,50 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 playbackMessage: `Spotify (${usedSdk ? 'Aura Studio' : okData?.deviceName || 'Connect'}): ${normalizedTarget.title}`,
               });
             }
-            // Re-habilitar sincronización real con la cola de Spotify (incluyendo orden Aleatorio)
+            // Sincronizar directamente con la cola nativa de Spotify (sin crear colas sintéticas)
             spotifyQueueDetached = false;
             setTimeout(() => {
               void pollCurrentTrack(true);
-            }, 380);
+            }, 350);
             setTimeout(() => {
               void fetchSpotifyQueueShared(true, true);
-            }, 800);
+            }, 720);
+            // Si fue una pista suelta (sin playlist/álbum), encolar 2 pistas relacionadas reales en Spotify
+            // si su cola nativa está vacía, para que pulsar "Siguiente" funcione al primer clic sin 403.
+            if (!usableContext && targetMeta?.artist) {
+              const seedArtist = targetMeta.artist;
+              const seedTitle = targetMeta.title;
+              setTimeout(() => {
+                if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return;
+                void (async () => {
+                  try {
+                    const cRes = await spotifyFetch(
+                      `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&artist=${encodeURIComponent(seedArtist)}&title=${encodeURIComponent(seedTitle)}`
+                    );
+                    if (!cRes.ok) return;
+                    const cData = (await cRes.json().catch(() => ({}))) as { tracks?: Track[] };
+                    const candidates = Array.isArray(cData.tracks) ? cData.tracks : [];
+                    if (candidates.length === 0) return;
+                    // Solo encolar si la cola visible de Spotify tiene <= 1 pista
+                    const curSpotifyQueue = catalogSnapshot.queueTracks.filter(
+                      (q) => q.spotifyUri && q.spotifyUri !== trackUri
+                    );
+                    if (curSpotifyQueue.length > 0) return;
+                    for (const cand of candidates.slice(0, 2)) {
+                      if (!cand.spotifyUri) continue;
+                      await spotifyFetch('/queue/add', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ uri: cand.spotifyUri }),
+                      }).catch(() => undefined);
+                    }
+                    void fetchSpotifyQueueShared(true, true);
+                  } catch {
+                    /* ignorar fallo no crítico de pre-encolado */
+                  }
+                })();
+              }, 1100);
+            }
             return true;
           }
 
@@ -1714,30 +1712,171 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
 
   const next = useCallback(async () => {
     try {
-      const res = await spotifyFetch('/next', { method: 'POST' }, { bypassBackoff: true });
-      if (res.ok) {
-        remotePlaying = true;
-        pauseLocalAndYouTubeForSpotify();
-        setTimeout(() => {
-          void pollCurrentTrack(true);
-          if (!spotifyQueueDetached) void fetchSpotifyQueueShared(true);
-        }, 450);
+      const st = usePlayerStore.getState();
+      const curUri = st.currentTrack?.spotifyUri || '';
+      const activeDevId =
+        spotifyWebPlaybackService.getDeviceId() || st.spotifyActiveDeviceId || undefined;
+      spotifyQueueDetached = false;
+      lastPolledUri = '';
+
+      // 1) Si el SDK nativo está activo, intentar salto directo en el SDK
+      let handled = false;
+      if (spotifyWebPlaybackService.isReady() && st.spotifyConnectMode === 'sdk') {
+        handled = await spotifyWebPlaybackService.nextTrack();
       }
+
+      // 2) Si no se manejó vía SDK, enviar POST /api/spotify/next CON device_id y verificar `data.success` real
+      if (!handled) {
+        const res = await spotifyFetch(
+          '/next',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(activeDevId ? { device_id: activeDevId } : {}),
+          },
+          { bypassBackoff: true }
+        );
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            success?: boolean;
+            restricted?: boolean;
+            reason?: string;
+          };
+          handled = data.success !== false && !data.restricted;
+        }
+      }
+
+      // 3) Recuperación estilo Square: si Spotify restringió `skipping_next` (ej. pista suelta sin lista cargada),
+      // avanzar automáticamente usando la siguiente pista real de la cola de Spotify o `/api/spotify/next-candidates`.
+      if (!handled) {
+        const nextFromQueue = catalogSnapshot.queueTracks.find(
+          (q) => q.spotifyUri && q.spotifyUri !== curUri
+        );
+        if (nextFromQueue?.spotifyUri) {
+          await playUri(nextFromQueue.spotifyUri, null, undefined, { track: nextFromQueue });
+          return;
+        }
+        const candRes = await spotifyFetch(
+          `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&artist=${encodeURIComponent(st.currentTrack?.artist || '')}&title=${encodeURIComponent(st.currentTrack?.title || '')}`,
+          undefined,
+          { bypassBackoff: true }
+        ).catch(() => null);
+        if (candRes?.ok) {
+          const candData = (await candRes.json().catch(() => ({}))) as { tracks?: Track[] };
+          const firstCand = Array.isArray(candData.tracks) ? candData.tracks[0] : null;
+          if (firstCand?.spotifyUri) {
+            await playUri(firstCand.spotifyUri, null, undefined, { track: firstCand });
+            return;
+          }
+        }
+        return;
+      }
+
+      remotePlaying = true;
+      pauseLocalAndYouTubeForSpotify();
+      // Actualización optimista de portada/pista si conocemos la siguiente pista en la cola de Spotify
+      const upcoming = catalogSnapshot.queueTracks.find(
+        (q) => q.spotifyUri && q.spotifyUri !== curUri
+      );
+      if (upcoming?.spotifyUri) {
+        resetLyricsForTrack(upcoming.spotifyUri);
+        positionClock.syncSeconds(0, true);
+        usePlayerStore.setState({
+          currentTrack: {
+            ...upcoming,
+            coverUrl: resolveSpotifyCover(upcoming),
+            sourceType: 'spotify',
+          },
+          isPlaying: true,
+        });
+      }
+      // Doble sincronización (320 ms y 1100 ms) para confirmar pista exacta, portada, cola y letras
+      setTimeout(() => {
+        void pollCurrentTrack(true);
+        void fetchSpotifyQueueShared(true, true);
+      }, 320);
+      setTimeout(() => {
+        void pollCurrentTrack(true);
+        void fetchSpotifyQueueShared(true, true);
+      }, 1100);
     } catch (err) {
       reportTransportError('Next', err);
     }
-  }, [pollCurrentTrack, reportTransportError]);
+  }, [pollCurrentTrack, reportTransportError, playUri]);
 
   const previous = useCallback(async () => {
     try {
-      const res = await spotifyFetch('/previous', { method: 'POST' }, { bypassBackoff: true });
-      if (res.ok) {
+      const st = usePlayerStore.getState();
+      // Comportamiento nativo Spotify/Square: si pasaron > 3 s, reiniciar la pista actual en 0:00
+      if (positionClock.nowSeconds() > 3) {
+        const sdkSought = await spotifyWebPlaybackService.seek(0);
+        if (!sdkSought) {
+          await spotifyFetch(
+            '/seek',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ position_ms: 0 }),
+            },
+            { bypassBackoff: true }
+          );
+        }
+        positionClock.syncSeconds(0, st.isPlaying);
+        return;
+      }
+
+      const activeDevId =
+        spotifyWebPlaybackService.getDeviceId() || st.spotifyActiveDeviceId || undefined;
+      spotifyQueueDetached = false;
+      lastPolledUri = '';
+      let handled = false;
+      if (spotifyWebPlaybackService.isReady() && st.spotifyConnectMode === 'sdk') {
+        handled = await spotifyWebPlaybackService.previousTrack();
+      }
+      if (!handled) {
+        const res = await spotifyFetch(
+          '/previous',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(activeDevId ? { device_id: activeDevId } : {}),
+          },
+          { bypassBackoff: true }
+        );
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            success?: boolean;
+            restricted?: boolean;
+          };
+          handled = data.success !== false && !data.restricted;
+        }
+      }
+      if (handled) {
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
         setTimeout(() => {
           void pollCurrentTrack(true);
-          if (!spotifyQueueDetached) void fetchSpotifyQueueShared(true);
-        }, 450);
+          void fetchSpotifyQueueShared(true, true);
+        }, 320);
+        setTimeout(() => {
+          void pollCurrentTrack(true);
+          void fetchSpotifyQueueShared(true, true);
+        }, 1100);
+      } else {
+        // Si Spotify restringió `skipping_prev` (primera canción), reiniciar en 0:00 sin error
+        const sdkSought = await spotifyWebPlaybackService.seek(0);
+        if (!sdkSought) {
+          await spotifyFetch(
+            '/seek',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ position_ms: 0 }),
+            },
+            { bypassBackoff: true }
+          ).catch(() => undefined);
+        }
+        positionClock.syncSeconds(0, st.isPlaying);
       }
     } catch (err) {
       reportTransportError('Previous', err);

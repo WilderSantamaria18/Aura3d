@@ -6,10 +6,12 @@
 
 import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
 import { usePlayerStore } from '../stores/playerStore';
+import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { youtubeAuthService } from './youtubeAuthService';
 import { miniIslandService } from './miniIslandService';
 import { getActiveLyric, subscribeActiveLyric } from './lyrics/lyricsSyncBus';
 import { getLatestChameleonColors, subscribeChameleonColors } from '../hooks/useChameleonPalette';
+import { upgradeCoverUrl } from '../utils/coverUrlUpgrade';
 
 let installed = false;
 
@@ -31,8 +33,20 @@ export function installDesktopRuntimeSync(): void {
   // 2. Reportar cambios de pista, play/pause, paleta cromática de portada, verso activo y progreso
   // hacia Tray, Taskbar, Isla Dinámica Electron y Discord RPC
   let lastProgressPushAt = 0;
+  const resolveMiniCoverUrl = (track: ReturnType<typeof usePlayerStore.getState>['currentTrack']): string | undefined => {
+    if (!track) return undefined;
+    const upgraded = upgradeCoverUrl(track.coverUrl, 480);
+    if (upgraded) return upgraded;
+    const ytId =
+      track.youtubeId ||
+      (track.id && track.id.startsWith('yt_') ? track.id.slice(3) : undefined);
+    if (ytId) return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    return track.coverUrl || undefined;
+  };
+
   const pushState = () => {
     const st = usePlayerStore.getState();
+    const clock = usePlaybackClockStore.getState();
     const colors = getLatestChameleonColors();
     lastProgressPushAt = Date.now();
     api.media.updatePlaybackState({
@@ -40,9 +54,9 @@ export function installDesktopRuntimeSync(): void {
       title: st.currentTrack?.title,
       artist: st.currentTrack?.artist,
       album: st.currentTrack?.album,
-      coverUrl: st.currentTrack?.coverUrl,
-      currentTime: st.currentTime,
-      duration: st.duration,
+      coverUrl: resolveMiniCoverUrl(st.currentTrack),
+      currentTime: clock.currentTime || st.currentTime,
+      duration: clock.duration || st.duration || st.currentTrack?.duration || 0,
       primaryColor: colors.primary,
       secondaryColor: colors.secondary,
       accentColor: colors.accent,
@@ -58,6 +72,15 @@ export function installDesktopRuntimeSync(): void {
 
   subscribeActiveLyric(() => {
     pushState();
+  });
+
+  usePlaybackClockStore.subscribe((clock, prevClock) => {
+    if (
+      Math.floor(clock.currentTime) !== Math.floor(prevClock.currentTime) &&
+      Date.now() - lastProgressPushAt >= 1000
+    ) {
+      pushState();
+    }
   });
 
   usePlayerStore.subscribe((state, prev) => {

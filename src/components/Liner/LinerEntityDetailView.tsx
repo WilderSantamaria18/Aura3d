@@ -27,6 +27,7 @@ export interface LinerEntityDetail {
   kind: 'playlist' | 'album' | 'artist';
   title: string;
   subtitle: string;
+  contextUri?: string;
   artistName?: string;
   year?: string;
   explicit?: boolean;
@@ -110,11 +111,7 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
         list.findIndex((item) => item.id === t.id || (t.spotifyUri && item.spotifyUri === t.spotifyUri))
       );
       if (t.spotifyUri && isSpotifyConnected) {
-        const spUris = list
-          .map((item) => item.spotifyUri)
-          .filter((u): u is string => Boolean(u && u.startsWith('spotify:track:')));
-        setQueue(list, startIdx);
-        void playUri(t.spotifyUri, undefined, spUris, { track: t, queueTracks: list });
+        void playUri(t.spotifyUri, entity.contextUri ?? undefined, undefined, { track: t });
         onAfterPlay?.();
         return;
       }
@@ -389,11 +386,28 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
                             </div>
                           </div>
 
-                          {/* Favorito + Duración exacta */}
+                          {/* Favorito + Estado Reproduciendo + Duración exacta */}
                           <div
                             className="flex items-center gap-3 shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            {isActive && isPlaying && (
+                              <span
+                                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-[600] tracking-tight"
+                                style={{
+                                  backgroundColor:
+                                    'color-mix(in srgb, var(--liner-accent-brand, #dcf4ca) 15%, transparent)',
+                                  color: 'var(--liner-accent-brand, #dcf4ca)',
+                                }}
+                              >
+                                <span className="inline-flex items-end gap-[2px] h-[11px]">
+                                  <span className="liner-eq-bar liner-eq-bar-1" />
+                                  <span className="liner-eq-bar liner-eq-bar-2" />
+                                  <span className="liner-eq-bar liner-eq-bar-3" />
+                                </span>
+                                <span>Reproduciendo</span>
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => toggleFavorite(t)}
@@ -551,27 +565,37 @@ export const LinerEntityDetailView: React.FC<LinerEntityDetailViewProps> = React
           </div>
         ) : (
           <div className="rounded-[14px] bg-white/[0.04] p-[4px] space-y-0.5">
-            {filteredTracks.map((t, idx) => (
-              <LinerSongRow
-                key={`${t.id}-${idx}`}
-                track={t}
-                isActive={currentTrack?.id === t.id}
-                isPlaying={isPlaying}
-                isFavorite={favorites.some((f) => f.id === t.id)}
-                onPlay={() => void playSingleTrack(t, filteredTracks)}
-                onToggleFavorite={() => toggleFavorite(t)}
-                onAddToQueue={() => addToQueue(t)}
-                onStartMix={() => {
-                  void fetchSimilarTracksForSeed({
-                    youtubeId: t.youtubeId,
-                    title: t.title,
-                    artist: t.artist,
-                  }).then((sim) => {
-                    if (sim.length > 0) void playSingleTrack(sim[0], sim);
-                  });
-                }}
-              />
-            ))}
+            {filteredTracks.map((t, idx) => {
+              const isRowActive = Boolean(
+                currentTrack &&
+                  (currentTrack.id === t.id ||
+                    (t.spotifyUri && currentTrack.spotifyUri === t.spotifyUri) ||
+                    (t.youtubeId && currentTrack.youtubeId === t.youtubeId) ||
+                    (currentTrack.title.toLowerCase() === t.title.toLowerCase() &&
+                      currentTrack.artist.toLowerCase().includes((t.artist || '').toLowerCase().slice(0, 6))))
+              );
+              return (
+                <LinerSongRow
+                  key={`${t.id}-${idx}`}
+                  track={t}
+                  isActive={isRowActive}
+                  isPlaying={isPlaying}
+                  isFavorite={favorites.some((f) => f.id === t.id)}
+                  onPlay={() => void playSingleTrack(t, filteredTracks)}
+                  onToggleFavorite={() => toggleFavorite(t)}
+                  onAddToQueue={() => addToQueue(t)}
+                  onStartMix={() => {
+                    void fetchSimilarTracksForSeed({
+                      youtubeId: t.youtubeId,
+                      title: t.title,
+                      artist: t.artist,
+                    }).then((sim) => {
+                      if (sim.length > 0) void playSingleTrack(sim[0], sim);
+                    });
+                  }}
+                />
+              );
+            })}
           </div>
         )}
       </div>

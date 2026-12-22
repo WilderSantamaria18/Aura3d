@@ -159,9 +159,25 @@ export const LinerSongRow: React.FC<LinerSongRowProps> = React.memo(
           </div>
 
           <div
-            className="flex items-center gap-1 shrink-0"
+            className="flex items-center gap-1.5 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
+            {isActive && isPlaying && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-[600] tracking-tight"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--liner-accent-brand, #dcf4ca) 15%, transparent)',
+                  color: 'var(--liner-accent-brand, #dcf4ca)',
+                }}
+              >
+                <span className="inline-flex items-end gap-[2px] h-[11px]">
+                  <span className="liner-eq-bar liner-eq-bar-1" />
+                  <span className="liner-eq-bar liner-eq-bar-2" />
+                  <span className="liner-eq-bar liner-eq-bar-3" />
+                </span>
+                <span>Reproduciendo</span>
+              </span>
+            )}
             {onToggleFavorite && (
               <button
                 type="button"

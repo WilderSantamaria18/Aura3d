@@ -416,11 +416,6 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
               setSpEntityMode(null);
               setSelectedPlaylist(null);
             }}
-            onAfterPlay={() => {
-              setSpEntityMode(null);
-              setSelectedPlaylist(null);
-              setMiniPlayerOpen(false);
-            }}
           />
         ) : (
           <>
@@ -616,6 +611,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                   kind: 'album',
                                   title: alb.name,
                                   subtitle: `${alb.artist} · Álbum de Spotify`,
+                                  contextUri: `spotify:album:${alb.id}`,
                                   coverUrl: alb.coverUrl || undefined,
                                   tracks: [],
                                   loading: true,
@@ -670,6 +666,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                   kind: 'playlist',
                                   title: pl.name,
                                   subtitle: pl.description || 'Playlist de Spotify',
+                                  contextUri: `spotify:playlist:${pl.id}`,
                                   coverUrl: pl.coverUrl || undefined,
                                   tracks: [],
                                   loading: true,

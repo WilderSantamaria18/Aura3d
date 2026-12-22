@@ -18,6 +18,7 @@ import {
 } from './playbackClock';
 import { resetLyricsForTrack } from './lyrics/lyricsSyncBus';
 import { usePlayerStore } from '../stores/playerStore';
+import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { playbackController } from './playback/playbackController';
 
 export interface SpotifySdkTrack {
@@ -63,12 +64,14 @@ interface SpotifySdkPlayer {
   seek?: (positionMs: number) => Promise<void>;
   pause?: () => Promise<void>;
   resume?: () => Promise<void>;
+  nextTrack?: () => Promise<void>;
+  previousTrack?: () => Promise<void>;
   activateElement?: () => Promise<void>;
 }
 
 export const SPOTIFY_SDK_DEVICE_NAME = 'Aura Studio';
 const SDK_SRC = 'https://sdk.scdn.co/spotify-player.js';
-const SDK_POLL_INTERVAL_MS = 250;
+const SDK_POLL_INTERVAL_MS = 500;
 
 let playerInstance: SpotifySdkPlayer | null = null;
 let deviceId: string | null = null;
@@ -84,6 +87,7 @@ let hasSilencedCompetingForSdk = false;
 let rapidTrackChanges: number[] = [];
 let rapidLoopBreakerUntil = 0;
 let recentPlaybackErrors: number[] = [];
+let sdkDisabledForSession = false;
 const listeners = new Set<() => void>();
 
 type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlayer | null };
@@ -207,21 +211,24 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   }
 
   if (trackChanged && sdkTrackUri) {
-    // Cortacircuitos estilo Square WebSdkPlayer: si el SDK salta > 3 pistas en < 2.5 s sin reproducir
-    // (posición < 1.5 s), pausar inmediatamente y bloquear eventos residuales por 4 s para cortar cualquier bucle.
+    // Cortacircuitos reforzado: si el SDK salta >= 3 pistas en < 3 s sin decodificar audio
+    // (posición < 1.5 s), pausar Y desconectar el SDK roto de esta sesión para cortar cualquier bucle infinito.
     if ((s.position || 0) < 1500 && !s.paused) {
-      rapidTrackChanges = [...rapidTrackChanges.filter((t) => nowTs - t < 2500), nowTs];
-      if (rapidTrackChanges.length >= 4) {
+      rapidTrackChanges = [...rapidTrackChanges.filter((t) => nowTs - t < 3000), nowTs];
+      if (rapidTrackChanges.length >= 3) {
         rapidTrackChanges = [];
-        rapidLoopBreakerUntil = nowTs + 4000;
+        rapidLoopBreakerUntil = nowTs + 15000;
+        sdkDisabledForSession = true;
         const breakerMsg =
-          'Spotify SDK detectó saltos rápidos sin decodificar audio (posible falta de Widevine). Usa Spotify Connect en tu celular o reconecta.';
-        console.warn('[Spotify SDK] Bucle rápido de canciones detectado — pausando SDK para detener skips.');
+          'Spotify SDK no pudo decodificar audio en este entorno (saltos rápidos detenidos). Usa Spotify Connect o reconecta tu sesión.';
+        console.warn('[Spotify SDK] Bucle rápido de canciones detectado — desconectando SDK para evitar bucle infinito.');
         void playerInstance?.pause?.().catch?.(() => undefined);
-        stopStatePoll();
+        deviceId = null;
+        disconnectExistingSdkPlayers();
         positionClock.sync(0, false);
         store.setSpotifyConnectStatus({
           mode: 'remote',
+          deviceId: null,
           fallbackReason: breakerMsg,
         });
         usePlayerStore.setState({
@@ -229,6 +236,7 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
           playbackStatus: 'error',
           playbackMessage: breakerMsg,
         });
+        notify();
         return;
       }
     } else {
@@ -290,18 +298,33 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   const now = performance.now();
   const stateFlipped = lastSdkPaused !== s.paused;
   lastSdkPaused = s.paused;
+  const posSec = (s.position || 0) / 1000;
+  const durationSec = s.duration > 0 ? s.duration / 1000 : store.duration;
 
-  if (fromEvent || stateFlipped || now - lastStoreTimeSyncAt >= 240) {
+  // Actualizar reloj ligero de alta frecuencia sin provocar re-renders en toda la app
+  usePlaybackClockStore.getState().syncClock(posSec, durationSec);
+
+  // Sincronizar playerStore solo cuando cambia estado/pista o cada ~1.2 s (evita lag de React/Zustand)
+  if (fromEvent || stateFlipped || trackChanged || now - lastStoreTimeSyncAt >= 1200) {
     lastStoreTimeSyncAt = now;
-    const durationSec = s.duration > 0 ? s.duration / 1000 : store.duration;
-    usePlayerStore.setState({
-      currentTime: (s.position || 0) / 1000,
-      duration: durationSec,
-      isPlaying: !s.paused,
-      activePlaybackBackend: 'spotify-sdk',
-      isSpotifyYouTubeFallback: false,
-      playbackStatus: isLoading ? 'loading' : !s.paused ? 'playing' : 'idle',
-    });
+    const nextStatus = isLoading ? 'loading' : !s.paused ? 'playing' : 'idle';
+    if (
+      store.isPlaying !== !s.paused ||
+      store.activePlaybackBackend !== 'spotify-sdk' ||
+      store.isSpotifyYouTubeFallback ||
+      store.playbackStatus !== nextStatus ||
+      Math.abs(store.duration - durationSec) > 0.5 ||
+      Math.abs(store.currentTime - posSec) > 1.0
+    ) {
+      usePlayerStore.setState({
+        currentTime: posSec,
+        duration: durationSec,
+        isPlaying: !s.paused,
+        activePlaybackBackend: 'spotify-sdk',
+        isSpotifyYouTubeFallback: false,
+        playbackStatus: nextStatus,
+      });
+    }
   }
 }
 
@@ -408,6 +431,7 @@ export const spotifyWebPlaybackService = {
     fetchToken: () => Promise<string | null>,
     options?: EnsureConnectedOptions
   ): Promise<string | null> {
+    if (sdkDisabledForSession) return null;
     if (deviceId) return deviceId;
     if (connectPromise) return connectPromise;
 
@@ -535,9 +559,9 @@ export const spotifyWebPlaybackService = {
             const nowErr = Date.now();
             recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 6000), nowErr];
             if (recentPlaybackErrors.length >= 2) {
-              // Error DRM/codec repetido: desconectar este dispositivo SDK roto para que Spotify Connect
-              // pueda usar el teléfono/app de escritorio sin quedarse atrapado en este dispositivo.
+              // Error DRM/codec repetido: desconectar este dispositivo SDK roto para esta sesión
               recentPlaybackErrors = [];
+              sdkDisabledForSession = true;
               deviceId = null;
               disconnectExistingSdkPlayers();
               recordFailureReason(msg);
@@ -619,6 +643,38 @@ export const spotifyWebPlaybackService = {
     }
   },
 
+  async nextTrack(): Promise<boolean> {
+    if (!playerInstance?.nextTrack || usePlayerStore.getState().spotifyConnectMode === 'remote') {
+      return false;
+    }
+    try {
+      if (typeof playerInstance.getCurrentState === 'function') {
+        const currentState = await playerInstance.getCurrentState();
+        if (!currentState) return false;
+      }
+      await playerInstance.nextTrack();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async previousTrack(): Promise<boolean> {
+    if (!playerInstance?.previousTrack || usePlayerStore.getState().spotifyConnectMode === 'remote') {
+      return false;
+    }
+    try {
+      if (typeof playerInstance.getCurrentState === 'function') {
+        const currentState = await playerInstance.getCurrentState();
+        if (!currentState) return false;
+      }
+      await playerInstance.previousTrack();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async seek(positionMs: number): Promise<boolean> {
     if (!playerInstance?.seek || usePlayerStore.getState().spotifyConnectMode === 'remote') {
       return false;
@@ -664,6 +720,7 @@ export const spotifyWebPlaybackService = {
     disconnectExistingSdkPlayers();
     deviceId = null;
     lastSdkTrackId = null;
+    sdkDisabledForSession = false;
     notify();
   },
 };

@@ -25,6 +25,7 @@ import {
   youtubeAuthService,
   type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
+import { importAppleMusicUrl } from '../../services/appleMusicService';
 import { LinerSongRow } from './LinerSongRow';
 import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
@@ -78,13 +79,17 @@ export const LinerCollectionView: React.FC = React.memo(() => {
   const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
   const [loadingYtPlaylists, setLoadingYtPlaylists] = useState(false);
 
-  // Formularios inline: + Nueva playlist & Importar URL de YouTube
+  // Formularios inline: + Nueva playlist, Importar URL de YouTube e Importar Apple Music
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showImportForm, setShowImportForm] = useState(false);
   const [importUrl, setImportUrl] = useState('');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [showAppleImportForm, setShowAppleImportForm] = useState(false);
+  const [appleImportUrl, setAppleImportUrl] = useState('');
+  const [importingApple, setImportingApple] = useState(false);
+  const [appleImportError, setAppleImportError] = useState<string | null>(null);
 
   const entityAbortRef = useRef<AbortController | null>(null);
 
@@ -106,6 +111,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
     currentTrack,
     isPlaying,
     isSpotifyConnected,
+    activeMusicPlatform,
     toggleFavorite,
     setQueue,
     addToQueue,
@@ -119,6 +125,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       toggleFavorite: s.toggleFavorite,
       setQueue: s.setQueue,
       addToQueue: s.addToQueue,
@@ -127,6 +134,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
       addToPlaylist: s.addToPlaylist,
     }))
   );
+  const isSpotifyMode = activeMusicPlatform === 'spotify';
 
   const { playTrack, loadYouTubeTrack } = useAudioPlayerActions();
   const {
@@ -194,6 +202,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         kind: 'playlist',
         title: pl.name,
         subtitle: pl.description || 'Playlist de Spotify',
+        contextUri: `spotify:playlist:${pl.id}`,
         coverUrl: pl.coverUrl || undefined,
         tracks: [],
         loading: true,
@@ -212,6 +221,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         kind: 'album',
         title: alb.name,
         subtitle: `${alb.artist} · Álbum de Spotify`,
+        contextUri: `spotify:album:${alb.id}`,
         coverUrl: alb.coverUrl || undefined,
         tracks: [],
         loading: true,
@@ -249,31 +259,42 @@ export const LinerCollectionView: React.FC = React.memo(() => {
     );
   }, [activeSpotifyAlbumKey, spotifyAlbumTracks, isLoadingSpotifyAlbumTracks]);
 
-  // Cargar playlists remotas al abrir Biblioteca, conectar cuenta o completar OAuth
+  // Cerrar detalle abierto si el usuario cambia de plataforma (YouTube ↔ Spotify)
+  useEffect(() => {
+    entityAbortRef.current?.abort();
+    setActiveSpotifyPlaylistKey(null);
+    setActiveSpotifyAlbumKey(null);
+    setSelectedEntity(null);
+  }, [activeMusicPlatform]);
+
+  // Cargar playlists remotas solo de la plataforma activa
   useEffect(() => {
     if (!isCollectionOpen) return;
     let active = true;
-    void youtubeAuthService.getStatus(false).then((st) => {
-      if (active && st.connected) {
-        void loadYouTubePlaylists();
-      }
-    });
-    if (isSpotifyConnected) {
+    if (!isSpotifyMode) {
+      void youtubeAuthService.getStatus(false).then((st) => {
+        if (active && st.connected) {
+          void loadYouTubePlaylists();
+        }
+      });
+    } else if (isSpotifyConnected) {
       void refreshSpotifyPlaylists();
       void refreshSpotifyAlbums();
       void refreshSpotifyRecent();
     }
     const onOAuth = () => {
-      void youtubeAuthService.getStatus(true).then((st) => {
-        if (active && st.connected) void loadYouTubePlaylists();
-      });
+      if (!isSpotifyMode) {
+        void youtubeAuthService.getStatus(true).then((st) => {
+          if (active && st.connected) void loadYouTubePlaylists();
+        });
+      }
     };
     window.addEventListener('aura:oauth-completed', onOAuth);
     return () => {
       active = false;
       window.removeEventListener('aura:oauth-completed', onOAuth);
     };
-  }, [isCollectionOpen, ytStatus.connected, isSpotifyConnected, loadYouTubePlaylists, refreshSpotifyPlaylists, spotifyPlaylists.length]);
+  }, [isCollectionOpen, isSpotifyMode, ytStatus.connected, isSpotifyConnected, loadYouTubePlaylists, refreshSpotifyPlaylists, refreshSpotifyAlbums, refreshSpotifyRecent, spotifyPlaylists.length]);
 
   // Escuchar eventos directos desde LinerSidebarRail (cambiar pestaña o abrir playlist)
   useEffect(() => {
@@ -322,74 +343,73 @@ export const LinerCollectionView: React.FC = React.memo(() => {
 
   const recentEntries = useMemo(() => {
     if (!isCollectionOpen) return [];
-    const localEntries = playbackHistoryService.getAll().slice(0, 40);
-    if (!isSpotifyConnected || spotifyRecentTracks.length === 0) return localEntries;
-    const seen = new Set<string>(localEntries.map((e) => e.track.spotifyUri || e.track.id));
-    const merged = [...localEntries];
-    for (const tr of spotifyRecentTracks) {
-      const k = tr.spotifyUri || tr.id;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      merged.push({ track: tr, playedAt: Date.now() });
+    if (isSpotifyMode) {
+      if (!isSpotifyConnected) return [];
+      return spotifyRecentTracks.slice(0, 50).map((track) => ({ track, playedAt: Date.now() }));
     }
-    return merged.slice(0, 50);
-  }, [isCollectionOpen, isSpotifyConnected, spotifyRecentTracks]);
+    return playbackHistoryService
+      .getAll()
+      .filter((e) => e.track.sourceType !== 'spotify')
+      .slice(0, 40);
+  }, [isCollectionOpen, isSpotifyMode, isSpotifyConnected, spotifyRecentTracks]);
 
   const unifiedPlaylists = useMemo<UnifiedPlaylistCard[]>(() => {
     const cards: UnifiedPlaylistCard[] = [];
 
-    for (const pl of ytPlaylists) {
-      cards.push({
-        key: `yt:${pl.id}`,
-        pinId: `yt:${pl.id}`,
-        source: 'youtube',
-        title: pl.title,
-        subtitle: pl.total > 0 ? `${pl.total} pistas · YouTube Music` : pl.description || 'YouTube Music',
-        coverUrl: pl.coverUrl || undefined,
-        trackCount: pl.total,
-        ytPlaylist: pl,
-      });
-    }
-
-    if (isSpotifyConnected) {
-      for (const pl of spotifyPlaylists) {
+    if (isSpotifyMode) {
+      if (isSpotifyConnected) {
+        for (const pl of spotifyPlaylists) {
+          cards.push({
+            key: `sp:${pl.id}`,
+            pinId: `sp:${pl.id}`,
+            source: 'spotify',
+            title: pl.name,
+            subtitle: `${pl.total} pistas · Spotify`,
+            coverUrl: pl.coverUrl || undefined,
+            trackCount: pl.total,
+            spotifyPlaylist: pl,
+          });
+        }
+        for (const alb of spotifyAlbums) {
+          cards.push({
+            key: `sp-alb:${alb.id}`,
+            pinId: `sp-alb:${alb.id}`,
+            source: 'spotify',
+            title: alb.name,
+            subtitle: `${alb.artist} · Álbum Spotify`,
+            coverUrl: alb.coverUrl || undefined,
+            trackCount: alb.total || 0,
+            spotifyAlbum: alb,
+          });
+        }
+      }
+    } else {
+      for (const pl of ytPlaylists) {
         cards.push({
-          key: `sp:${pl.id}`,
-          pinId: `sp:${pl.id}`,
-          source: 'spotify',
-          title: pl.name,
-          subtitle: `${pl.total} pistas · Spotify`,
+          key: `yt:${pl.id}`,
+          pinId: `yt:${pl.id}`,
+          source: 'youtube',
+          title: pl.title,
+          subtitle: pl.total > 0 ? `${pl.total} pistas · YouTube Music` : pl.description || 'YouTube Music',
           coverUrl: pl.coverUrl || undefined,
           trackCount: pl.total,
-          spotifyPlaylist: pl,
+          ytPlaylist: pl,
         });
       }
-      for (const alb of spotifyAlbums) {
-        cards.push({
-          key: `sp-alb:${alb.id}`,
-          pinId: `sp-alb:${alb.id}`,
-          source: 'spotify',
-          title: alb.name,
-          subtitle: `${alb.artist} · Álbum Spotify`,
-          coverUrl: alb.coverUrl || undefined,
-          trackCount: alb.total || 0,
-          spotifyAlbum: alb,
-        });
-      }
-    }
 
-    for (const pl of playlists) {
-      const cover = pl.tracks.find((t) => t.coverUrl)?.coverUrl;
-      cards.push({
-        key: `local:${pl.id}`,
-        pinId: pl.id,
-        source: 'local',
-        title: pl.name,
-        subtitle: `${pl.tracks.length} ${pl.tracks.length === 1 ? 'pista' : 'pistas'} · Local`,
-        coverUrl: cover,
-        trackCount: pl.tracks.length,
-        localTracks: pl.tracks,
-      });
+      for (const pl of playlists) {
+        const cover = pl.tracks.find((t) => t.coverUrl)?.coverUrl;
+        cards.push({
+          key: `local:${pl.id}`,
+          pinId: pl.id,
+          source: 'local',
+          title: pl.name,
+          subtitle: `${pl.tracks.length} ${pl.tracks.length === 1 ? 'pista' : 'pistas'} · Local`,
+          coverUrl: cover,
+          trackCount: pl.tracks.length,
+          localTracks: pl.tracks,
+        });
+      }
     }
 
     return cards.sort((a, b) => {
@@ -400,7 +420,7 @@ export const LinerCollectionView: React.FC = React.memo(() => {
       if (bPin !== -1) return 1;
       return 0;
     });
-  }, [ytPlaylists, spotifyPlaylists, spotifyAlbums, isSpotifyConnected, playlists, pinnedIds]);
+  }, [isSpotifyMode, ytPlaylists, spotifyPlaylists, spotifyAlbums, isSpotifyConnected, playlists, pinnedIds]);
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault();
@@ -448,6 +468,45 @@ export const LinerCollectionView: React.FC = React.memo(() => {
     }
   };
 
+  const handleImportAppleMusicPlaylist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = appleImportUrl.trim();
+    if (!raw || importingApple) return;
+    setImportingApple(true);
+    setAppleImportError(null);
+    try {
+      const { data: imported, error } = await importAppleMusicUrl(raw);
+      if (!imported || imported.tracks.length === 0) {
+        setAppleImportError(
+          error || 'No se encontraron canciones. Verifica que la playlist de Apple Music sea pública.'
+        );
+        return;
+      }
+      createPlaylist(imported.playlist.title);
+      const latestPlaylists = usePlayerStore.getState().playlists;
+      const created = latestPlaylists[latestPlaylists.length - 1];
+      if (created) {
+        for (const tr of imported.tracks) {
+          addToPlaylist(created.id, tr);
+        }
+      }
+      setAppleImportUrl('');
+      setShowAppleImportForm(false);
+      setActiveSpotifyPlaylistKey(null);
+      setActiveSpotifyAlbumKey(null);
+      setSelectedEntity({
+        kind: imported.playlist.kind === 'album' ? 'album' : 'playlist',
+        title: imported.playlist.title,
+        subtitle: `${imported.playlist.owner || 'Apple Music'} · Importada de Apple Music`,
+        coverUrl: imported.playlist.coverUrl || imported.tracks[0]?.coverUrl,
+        tracks: imported.tracks,
+        loading: false,
+      });
+    } finally {
+      setImportingApple(false);
+    }
+  };
+
   if (!isCollectionOpen) return null;
 
   const handlePlayTrack = (t: Track, list?: Track[]) => {
@@ -469,7 +528,12 @@ export const LinerCollectionView: React.FC = React.memo(() => {
   };
 
   const renderSongRow = (t: Track, key: string, sourceList?: Track[]) => {
-    const isActive = currentTrack?.id === t.id;
+    const isActive = Boolean(
+      currentTrack &&
+        (currentTrack.id === t.id ||
+          (t.spotifyUri && currentTrack.spotifyUri === t.spotifyUri) ||
+          (t.youtubeId && currentTrack.youtubeId === t.youtubeId))
+    );
     const isFav = favorites.some((f) => f.id === t.id);
     return (
       <LinerSongRow
@@ -509,11 +573,6 @@ export const LinerCollectionView: React.FC = React.memo(() => {
               setActiveSpotifyPlaylistKey(null);
               setSelectedEntity(null);
             }}
-            onAfterPlay={() => {
-              setActiveSpotifyPlaylistKey(null);
-              setSelectedEntity(null);
-              setCollectionOpen(false);
-            }}
           />
         ) : (
         <>
@@ -521,6 +580,15 @@ export const LinerCollectionView: React.FC = React.memo(() => {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <h1 className="m-0 text-[20px] font-[700] tracking-tight text-white">Biblioteca</h1>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-[600] tracking-tight ${
+                isSpotifyMode
+                  ? 'bg-[#1db954]/20 text-[#1ed760] border border-[#1db954]/30'
+                  : 'bg-[#ff0033]/20 text-[#ff4d6d] border border-[#ff0033]/30'
+              }`}
+            >
+              {isSpotifyMode ? 'Spotify' : 'YouTube Music'}
+            </span>
             <div className="inline-flex h-[34px] rounded-[12px] bg-white/[0.07] p-[3px]">
               {(
                 [
@@ -625,32 +693,56 @@ export const LinerCollectionView: React.FC = React.memo(() => {
                   <Plus className="w-3.5 h-3.5" />
                   <span>Nueva playlist</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowImportForm((v) => !v);
-                    setShowCreateForm(false);
-                    setImportError(null);
-                  }}
-                  className="h-[34px] px-3.5 rounded-[9px] bg-white/[0.08] hover:bg-white/[0.13] text-white text-[13px] font-[500] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span>Importar de YouTube</span>
-                </button>
+                {!isSpotifyMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportForm((v) => !v);
+                        setShowAppleImportForm(false);
+                        setShowCreateForm(false);
+                        setImportError(null);
+                      }}
+                      className="h-[34px] px-3.5 rounded-[9px] bg-white/[0.08] hover:bg-white/[0.13] text-white text-[13px] font-[500] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Importar de YouTube</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAppleImportForm((v) => !v);
+                        setShowImportForm(false);
+                        setShowCreateForm(false);
+                        setAppleImportError(null);
+                      }}
+                      className="h-[34px] px-3.5 rounded-[9px] bg-[#fa233b]/20 hover:bg-[#fa233b]/30 border border-[#fa233b]/35 text-[#ff6b7d] hover:text-white text-[13px] font-[500] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Importar de Apple Music</span>
+                    </button>
+                  </>
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  if (ytStatus.connected) void loadYouTubePlaylists();
-                  if (isSpotifyConnected) void refreshSpotifyPlaylists();
+                  if (isSpotifyMode) {
+                    if (isSpotifyConnected) {
+                      void refreshSpotifyPlaylists();
+                      void refreshSpotifyAlbums();
+                    }
+                  } else if (ytStatus.connected) {
+                    void loadYouTubePlaylists();
+                  }
                 }}
-                disabled={loadingYtPlaylists || isLoadingSpotifyPlaylists}
-                title="Recargar playlists de YouTube y Spotify"
+                disabled={isSpotifyMode ? isLoadingSpotifyPlaylists : loadingYtPlaylists}
+                title={isSpotifyMode ? 'Recargar playlists de Spotify' : 'Recargar playlists de YouTube Music'}
                 className="h-[34px] px-3 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.12] text-white/75 hover:text-white text-[12.5px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${loadingYtPlaylists || isLoadingSpotifyPlaylists ? 'animate-spin' : ''}`}
+                  className={`w-3.5 h-3.5 ${(isSpotifyMode ? isLoadingSpotifyPlaylists : loadingYtPlaylists) ? 'animate-spin' : ''}`}
                 />
                 <span>Actualizar</span>
               </button>
@@ -711,15 +803,50 @@ export const LinerCollectionView: React.FC = React.memo(() => {
               </form>
             )}
 
-            {/* Estado de carga o rejilla unificada */}
-            {loadingYtPlaylists && unifiedPlaylists.length === 0 ? (
+            {/* Formulario inline: Importar playlist o álbum público de Apple Music */}
+            {showAppleImportForm && (
+              <form
+                onSubmit={(e) => void handleImportAppleMusicPlaylist(e)}
+                className="space-y-2 p-3 rounded-[12px] bg-[#fa233b]/[0.07] border border-[#fa233b]/25"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={appleImportUrl}
+                    onChange={(e) => {
+                      setAppleImportUrl(e.target.value);
+                      setAppleImportError(null);
+                    }}
+                    placeholder="Pega enlace público de Apple Music (ej. https://music.apple.com/es/playlist/... o /album/...)"
+                    autoFocus
+                    className="flex-1 h-[36px] px-3 rounded-[8px] bg-[#141414] border border-white/[0.08] text-[13.5px] text-white placeholder:text-white/35 outline-none focus:border-[#fa233b]/50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={importingApple || !appleImportUrl.trim()}
+                    className="h-[36px] px-4 rounded-[8px] bg-[#fa233b] hover:bg-[#e11d34] text-white text-[13px] font-[600] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {importingApple ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+                    <span>{importingApple ? 'Importando...' : 'Importar'}</span>
+                  </button>
+                </div>
+                {appleImportError && <div className="text-[12px] text-red-400">{appleImportError}</div>}
+              </form>
+            )}
+
+            {/* Estado de carga o rejilla filtrada por plataforma activa */}
+            {(isSpotifyMode ? isLoadingSpotifyPlaylists : loadingYtPlaylists) && unifiedPlaylists.length === 0 ? (
               <div className="rounded-[14px] bg-white/[0.04] py-14 flex items-center justify-center gap-2 text-[13.5px] text-white/50">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Cargando tus playlists...</span>
+                <span>Cargando tus playlists de {isSpotifyMode ? 'Spotify' : 'YouTube Music'}...</span>
               </div>
             ) : unifiedPlaylists.length === 0 ? (
               <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
-                No tienes playlists todavía. Crea una nueva, importa una URL de YouTube o inicia sesión en Ajustes → YouTube / Spotify.
+                {isSpotifyMode
+                  ? isSpotifyConnected
+                    ? 'No tienes playlists o álbumes guardados en tu cuenta de Spotify.'
+                    : 'Inicia sesión con Spotify desde la barra lateral para ver tus playlists de Spotify.'
+                  : 'No tienes playlists de YouTube Music todavía. Crea una nueva, importa una URL o conecta YouTube.'}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">

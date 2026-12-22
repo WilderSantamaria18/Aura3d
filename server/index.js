@@ -4217,7 +4217,8 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     return res.status(204).end();
   }
 
-  const { is_playing, progress_ms, item, context, device, shuffle_state, repeat_state } = result.data;
+  const { is_playing, progress_ms, item, context, device, shuffle_state, repeat_state, actions } = result.data;
+  const rawDisallows = actions?.disallows || {};
   const normalizedRepeatState =
     repeat_state === 'track' ? 'one' : repeat_state === 'context' ? 'all' : 'off';
   const capturedAt = Date.now();
@@ -4259,6 +4260,13 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
           isActive: Boolean(device.is_active),
         }
       : null,
+    disallows: {
+      skippingNext: Boolean(rawDisallows.skipping_next),
+      skippingPrev: Boolean(rawDisallows.skipping_prev),
+      pausing: Boolean(rawDisallows.pausing),
+      resuming: Boolean(rawDisallows.resuming),
+      seeking: Boolean(rawDisallows.seeking),
+    },
     tempo: audioFeatures?.tempo || 124,
     bpm: audioFeatures?.tempo || 124,
     energy: audioFeatures?.energy !== undefined ? audioFeatures.energy : 0.8,
@@ -5149,8 +5157,8 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
       : null;
 
     const targetDevice =
-      otherDevices.find((d) => d.is_active) ||
       (result.status === 404 ? preferredFound : null) ||
+      otherDevices.find((d) => d.is_active) ||
       otherDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
       otherDevices[0] ||
       preferredFound ||
@@ -5159,12 +5167,13 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     if (targetDevice?.id) {
       resolvedDeviceId = targetDevice.id;
       resolvedDeviceName = targetDevice.name || null;
-      // Si el dispositivo estaba inactivo (404), transferirlo brevemente antes de `/play`
+      // Si el dispositivo estaba inactivo (404), transferirlo brevemente y esperar 220 ms antes de `/play`
       if (result.status === 404 && !targetDevice.is_active) {
         await spotifyApiRequest(userId, '/me/player', 'PUT', {
           device_ids: [targetDevice.id],
           play: false,
         }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 220));
       }
       result = await tryPlay(payload, targetDevice.id);
       if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
@@ -5216,17 +5225,48 @@ app.post('/api/spotify/pause', authMiddleware, async (req, res) => {
   res.status(result.status || 500).json(result.data || { error: 'Error al pausar reproducción' });
 });
 
+async function executeSpotifySkipCommand(userId, direction, rawDeviceId) {
+  const endpointBase = direction === 'previous' ? '/me/player/previous' : '/me/player/next';
+  const preferredDeviceId =
+    typeof rawDeviceId === 'string' && rawDeviceId.trim() ? rawDeviceId.trim() : null;
+  const buildUrl = (devId) =>
+    devId ? `${endpointBase}?device_id=${encodeURIComponent(devId)}` : endpointBase;
+
+  let result = await spotifyApiRequest(userId, buildUrl(preferredDeviceId), 'POST');
+
+  // Si devuelve 404 (sin dispositivo activo), resolver dispositivo Connect y reintentar una vez
+  if (result.status === 404) {
+    const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
+    const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
+    const usable = devices.filter((d) => d && !d.is_restricted && d.id);
+    const target =
+      usable.find((d) => d.is_active) ||
+      (preferredDeviceId ? usable.find((d) => d.id === preferredDeviceId) : null) ||
+      usable.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      usable[0] ||
+      null;
+    if (target?.id) {
+      if (!target.is_active) {
+        await spotifyApiRequest(userId, '/me/player', 'PUT', {
+          device_ids: [target.id],
+          play: false,
+        }).catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 180));
+      }
+      result = await spotifyApiRequest(userId, buildUrl(target.id), 'POST');
+    }
+  }
+
+  return result;
+}
+
 /**
  * POST /api/spotify/next
- * Salta a la siguiente pista en Spotify
+ * Salta a la siguiente pista en Spotify (con resolución de dispositivo y reporte real de restricciones)
  */
 app.post('/api/spotify/next', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const deviceId =
-    typeof req.body?.device_id === 'string' && req.body.device_id.trim()
-      ? `?device_id=${encodeURIComponent(req.body.device_id.trim())}`
-      : '';
-  const result = await spotifyApiRequest(userId, `/me/player/next${deviceId}`, 'POST');
+  const result = await executeSpotifySkipCommand(userId, 'next', req.body?.device_id);
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
@@ -5234,22 +5274,18 @@ app.post('/api/spotify/next', authMiddleware, async (req, res) => {
   }
   if (result.status === 403 || result.status === 404) {
     const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
-    return res.json({ success: false, restricted: true, reason });
+    return res.json({ success: false, restricted: true, status: result.status, reason });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al pasar a la siguiente pista' });
 });
 
 /**
  * POST /api/spotify/previous
- * Vuelve a la pista anterior en Spotify
+ * Vuelve a la pista anterior en Spotify (con resolución de dispositivo y reporte real de restricciones)
  */
 app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const deviceId =
-    typeof req.body?.device_id === 'string' && req.body.device_id.trim()
-      ? `?device_id=${encodeURIComponent(req.body.device_id.trim())}`
-      : '';
-  const result = await spotifyApiRequest(userId, `/me/player/previous${deviceId}`, 'POST');
+  const result = await executeSpotifySkipCommand(userId, 'previous', req.body?.device_id);
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     spotifyQueueCache.delete(userId);
@@ -5257,9 +5293,62 @@ app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
   }
   if (result.status === 403 || result.status === 404) {
     const reason = result.data?.error?.reason || result.data?.error?.message || 'restricted';
-    return res.json({ success: false, restricted: true, reason });
+    return res.json({ success: false, restricted: true, status: result.status, reason });
   }
   res.status(result.status || 500).json(result.data || { error: 'Error al volver a la pista anterior' });
+});
+
+/**
+ * GET /api/spotify/next-candidates
+ * Devuelve pistas reales de Spotify para continuar la reproducción si la cola está vacía o `skipping_next` está restringido.
+ */
+app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const excludeUri = String(req.query.excludeUri || '').trim();
+  const artist = String(req.query.artist || '').trim();
+  const title = String(req.query.title || '').trim();
+
+  try {
+    // 1) Revisar primero la cola real de Spotify
+    const qRes = await spotifyApiRequest(userId, '/me/player/queue');
+    const seen = new Set(excludeUri ? [excludeUri] : []);
+    const candidates = [];
+
+    const pushNormalized = (raw) => {
+      const t = normalizeSpotifyTrack(raw);
+      if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
+        seen.add(t.spotifyUri);
+        candidates.push(t);
+      }
+    };
+
+    if (qRes.status === 200 && Array.isArray(qRes.data?.queue)) {
+      for (const item of qRes.data.queue) {
+        pushNormalized(item);
+        if (candidates.length >= 10) break;
+      }
+    }
+
+    // 2) Si la cola de Spotify viene vacía, buscar pistas del mismo artista / estilo en Spotify
+    if (candidates.length < 3 && (artist || title)) {
+      const primaryArtist = artist.split(/[,&·]/)[0]?.trim() || artist;
+      const query = primaryArtist ? `artist:${primaryArtist}` : title;
+      const searchRes = await spotifyApiRequest(
+        userId,
+        `/search?q=${encodeURIComponent(query)}&type=track&limit=12`
+      );
+      if (searchRes.status === 200 && Array.isArray(searchRes.data?.tracks?.items)) {
+        for (const item of searchRes.data.tracks.items) {
+          pushNormalized(item);
+          if (candidates.length >= 10) break;
+        }
+      }
+    }
+
+    return res.json({ tracks: candidates });
+  } catch (err) {
+    return res.status(500).json({ tracks: [], error: String(err?.message || 'Error obteniendo candidatos') });
+  }
 });
 
 /**
@@ -7001,6 +7090,257 @@ app.get('/api/youtube/playlist/import', async (req, res) => {
     return res.status(500).json({ error: 'Error importando playlist de YouTube.', detail: String(err?.message || '') });
   }
 });
+
+// ── APPLE MUSIC: Importador gratuito y seguro de playlists y álbumes públicos (iTunes API + JSON-LD/SSR) ──
+function parseIso8601DurationSec(raw) {
+  if (!raw || typeof raw !== 'string') return 0;
+  const m = raw.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?/i);
+  if (!m) return 0;
+  return Math.round((Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0));
+}
+
+function formatAppleArtworkUrl(template, size = 600) {
+  if (!template || typeof template !== 'string') return '';
+  return template
+    .replace(/\{w\}/gi, String(size))
+    .replace(/\{h\}/gi, String(size))
+    .replace(/\{f\}/gi, 'jpg')
+    .replace(/\/\d+x\d+bb\.[a-z]+$/i, `/${size}x${size}bb.jpg`);
+}
+
+function extractTracksFromSerializedAppleData(root, fallbackCover) {
+  const tracks = [];
+  const seen = new Set();
+  const stack = [root];
+  let visited = 0;
+
+  while (stack.length > 0 && visited < 15000 && tracks.length < 200) {
+    const node = stack.pop();
+    visited++;
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) {
+        if (node[i] && typeof node[i] === 'object') stack.push(node[i]);
+      }
+      continue;
+    }
+
+    const title = typeof node.title === 'string' ? node.title.trim() : '';
+    const artistFromLinks = Array.isArray(node.subtitleLinks)
+      ? node.subtitleLinks.map((l) => (typeof l?.title === 'string' ? l.title.trim() : '')).filter(Boolean).join(', ')
+      : '';
+    const artist = artistFromLinks || (typeof node.artistName === 'string' ? node.artistName.trim() : '');
+    const durMs = Number(node.duration || node.durationInMillis || 0);
+    const isSongLike = Boolean(
+      title &&
+        artist &&
+        (durMs >= 15000 || node.contentDescriptor?.kind === 'song' || node.itemKind === 'trackLockup')
+    );
+
+    if (isSongLike) {
+      const sig = `${artist.toLowerCase()}::${title.toLowerCase()}`;
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        const rawArt =
+          node.artwork?.dictionary?.url ||
+          node.artwork?.url ||
+          fallbackCover ||
+          '';
+        tracks.push({
+          id: `am_${Buffer.from(sig).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 14)}_${tracks.length}`,
+          title,
+          artist,
+          album: typeof node.tertiaryLinks?.[0]?.title === 'string' ? node.tertiaryLinks[0].title : '',
+          duration: durMs > 1000 ? Math.round(durMs / 1000) : Math.round(durMs),
+          coverUrl: formatAppleArtworkUrl(rawArt, 480) || fallbackCover || '',
+          sourceType: 'youtube',
+        });
+      }
+      continue;
+    }
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') stack.push(val);
+    }
+  }
+  return tracks;
+}
+
+async function handleAppleMusicImport(req, res) {
+  const rawUrl = String(req.body?.url || req.query?.url || '').trim();
+  if (!rawUrl) {
+    return res.status(400).json({ error: 'Pega un enlace público de playlist o álbum de Apple Music.' });
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return res.status(400).json({ error: 'Enlace de Apple Music inválido.' });
+  }
+
+  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'music.apple.com') {
+    return res.status(400).json({ error: 'Solo se permiten enlaces oficiales de https://music.apple.com/.' });
+  }
+
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  const country = /^[a-z]{2}$/i.test(parts[0] || '') ? parts[0].toLowerCase() : 'us';
+  const kindIdx = parts.findIndex((p) => p === 'playlist' || p === 'album');
+  const kind = kindIdx >= 0 ? parts[kindIdx] : null;
+  if (!kind) {
+    return res.status(400).json({ error: 'Usa un enlace de playlist o álbum de Apple Music (music.apple.com/.../playlist/... o /album/...).' });
+  }
+
+  const browserHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+  };
+
+  try {
+    // 1) Álbum de Apple Music -> iTunes Lookup API oficial (100% gratis, sin API key)
+    if (kind === 'album') {
+      const numericId = [...parts].reverse().find((p) => /^\d{5,}$/.test(p));
+      if (!numericId) {
+        return res.status(400).json({ error: 'No se encontró el ID del álbum de Apple Music.' });
+      }
+      const lookupRes = await fetch(
+        `https://itunes.apple.com/lookup?id=${encodeURIComponent(numericId)}&entity=song&country=${encodeURIComponent(country)}&limit=200`,
+        { headers: browserHeaders }
+      );
+      if (!lookupRes.ok) {
+        return res.status(502).json({ error: 'No se pudo consultar el catálogo de Apple Music / iTunes.' });
+      }
+      const data = await lookupRes.json();
+      const results = Array.isArray(data?.results) ? data.results : [];
+      const collection = results.find((r) => r.wrapperType === 'collection') || results[0];
+      const coverUrl = formatAppleArtworkUrl(collection?.artworkUrl100 || '', 600);
+      const tracks = results
+        .filter((r) => r.wrapperType === 'track' && r.trackName)
+        .map((r, i) => ({
+          id: `am_alb_${r.trackId || i}`,
+          title: String(r.trackName || ''),
+          artist: String(r.artistName || collection?.artistName || 'Apple Music'),
+          album: String(r.collectionName || collection?.collectionName || ''),
+          duration: Math.round((Number(r.trackTimeMillis) || 0) / 1000),
+          coverUrl: formatAppleArtworkUrl(r.artworkUrl100 || '', 480) || coverUrl,
+          sourceType: 'youtube',
+        }));
+
+      if (tracks.length === 0) {
+        return res.status(404).json({ error: 'No se encontraron canciones en este álbum de Apple Music.' });
+      }
+
+      return res.json({
+        playlist: {
+          id: `am_album_${numericId}`,
+          kind: 'album',
+          title: String(collection?.collectionName || 'Álbum de Apple Music'),
+          owner: String(collection?.artistName || 'Apple Music'),
+          coverUrl,
+          total: tracks.length,
+        },
+        tracks,
+      });
+    }
+
+    // 2) Playlist pública de Apple Music -> extraer JSON-LD y datos SSR oficiales de music.apple.com
+    const pageRes = await fetch(parsed.toString(), { headers: browserHeaders, redirect: 'follow' });
+    if (!pageRes.ok) {
+      return res.status(404).json({ error: 'No se pudo abrir esa playlist de Apple Music (verifica que sea pública).' });
+    }
+    const html = await pageRes.text();
+
+    const ogTitle = (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] || '')
+      .replace(/\s+on\s+Apple\s+Music$/i, '')
+      .replace(/\s+en\s+Apple\s+Music$/i, '')
+      .trim();
+    const ogImage = formatAppleArtworkUrl(
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1] || '',
+      600
+    );
+
+    let playlistTitle = ogTitle || 'Playlist de Apple Music';
+    let playlistOwner = 'Apple Music';
+    let playlistCover = ogImage;
+    let tracks = [];
+
+    // Estrategia A: JSON-LD oficial (`schema.org/MusicPlaylist`)
+    const ldMatches = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+    for (const m of ldMatches) {
+      try {
+        const json = JSON.parse(m[1]);
+        const candidates = Array.isArray(json) ? json : [json];
+        for (const item of candidates) {
+          if (item?.['@type'] === 'MusicPlaylist' || Array.isArray(item?.track)) {
+            if (typeof item.name === 'string' && item.name.trim()) playlistTitle = item.name.trim();
+            if (typeof item.author?.name === 'string' && item.author.name.trim()) playlistOwner = item.author.name.trim();
+            if (typeof item.image === 'string' && item.image.trim()) playlistCover = formatAppleArtworkUrl(item.image, 600);
+            if (Array.isArray(item.track) && item.track.length > 0) {
+              tracks = item.track
+                .map((tr, idx) => {
+                  const title = String(tr?.name || '').trim();
+                  const artist = Array.isArray(tr?.byArtist)
+                    ? tr.byArtist.map((a) => a?.name).filter(Boolean).join(', ')
+                    : String(tr?.byArtist?.name || tr?.author?.name || '').trim();
+                  if (!title) return null;
+                  return {
+                    id: `am_pl_${idx}_${title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`,
+                    title,
+                    artist: artist || playlistOwner,
+                    album: String(tr?.inAlbum?.name || ''),
+                    duration: parseIso8601DurationSec(tr?.duration),
+                    coverUrl: formatAppleArtworkUrl(tr?.image || '', 480) || playlistCover,
+                    sourceType: 'youtube',
+                  };
+                })
+                .filter(Boolean)
+                .slice(0, 200);
+            }
+          }
+        }
+      } catch {
+        /* ignorar bloque JSON-LD malformado */
+      }
+      if (tracks.length > 0) break;
+    }
+
+    // Estrategia B: `<script id="serialized-server-data">` (incluye portadas y artistas completos)
+    if (tracks.length === 0) {
+      const ssrMatch = html.match(/<script[^>]+id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i);
+      if (ssrMatch?.[1]) {
+        try {
+          const ssrJson = JSON.parse(ssrMatch[1]);
+          tracks = extractTracksFromSerializedAppleData(ssrJson, playlistCover);
+        } catch {
+          /* ignorar */
+        }
+      }
+    }
+
+    if (tracks.length === 0) {
+      return res.status(404).json({
+        error: 'No se encontraron canciones en esa playlist de Apple Music. Asegúrate de que la playlist sea pública y tenga enlace compartido.',
+      });
+    }
+
+    return res.json({
+      playlist: {
+        id: `am_pl_${Date.now()}`,
+        kind: 'playlist',
+        title: playlistTitle,
+        owner: playlistOwner,
+        coverUrl: playlistCover || tracks[0]?.coverUrl || '',
+        total: tracks.length,
+      },
+      tracks,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Error importando desde Apple Music.', detail: String(err?.message || '') });
+  }
+}
+
+app.get('/api/apple-music/import', handleAppleMusicImport);
+app.post('/api/apple-music/import', handleAppleMusicImport);
 
 app.get('/api/youtube/playlists/:id/items', async (req, res) => {
   const playlistId = String(req.params.id || '').trim().replace(/^VL/i, '');

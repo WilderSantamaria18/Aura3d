@@ -892,14 +892,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isPlaybackGenCurrent: (gen) => get().playbackGen === gen,
 
   setSpotifyConnectStatus: (patch) =>
-    set((state) => ({
-      spotifyConnectMode: patch.mode !== undefined ? patch.mode : state.spotifyConnectMode,
-      spotifyActiveDeviceId: patch.deviceId !== undefined ? patch.deviceId : state.spotifyActiveDeviceId,
-      spotifyActiveDeviceName:
-        patch.deviceName !== undefined ? patch.deviceName : state.spotifyActiveDeviceName,
-      spotifyFallbackReason:
-        patch.fallbackReason !== undefined ? patch.fallbackReason : state.spotifyFallbackReason,
-    })),
+    set((state) => {
+      const nextMode = patch.mode !== undefined ? patch.mode : state.spotifyConnectMode;
+      const nextDeviceId = patch.deviceId !== undefined ? patch.deviceId : state.spotifyActiveDeviceId;
+      const nextDeviceName = patch.deviceName !== undefined ? patch.deviceName : state.spotifyActiveDeviceName;
+      const nextFallbackReason =
+        patch.fallbackReason !== undefined ? patch.fallbackReason : state.spotifyFallbackReason;
+      if (
+        nextMode === state.spotifyConnectMode &&
+        nextDeviceId === state.spotifyActiveDeviceId &&
+        nextDeviceName === state.spotifyActiveDeviceName &&
+        nextFallbackReason === state.spotifyFallbackReason
+      ) {
+        return state;
+      }
+      return {
+        spotifyConnectMode: nextMode,
+        spotifyActiveDeviceId: nextDeviceId,
+        spotifyActiveDeviceName: nextDeviceName,
+        spotifyFallbackReason: nextFallbackReason,
+      };
+    }),
 
   /**
    * Exclusión mutua estricta: detiene y limpia de forma síncrona TODOS los motores de audio

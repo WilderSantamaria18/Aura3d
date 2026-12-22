@@ -1261,13 +1261,17 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
                   ? Math.abs(index - activeIndex)
                   : Math.abs(index)
                 : 0;
-              const lineModel = isSyncedLyrics ? liquidModel.lineModels[index] : undefined;
-              const hasLiquidWords = Boolean(isSyncedLyrics && lineModel && lineModel.words.length > 0);
+              const lineModel = isSyncedLyrics && distance <= 1 ? liquidModel.lineModels[index] : undefined;
+              const hasLiquidWords = Boolean(
+                isSyncedLyrics && distance <= 1 && lineModel && lineModel.words.length > 0
+              );
               const afterInterlude = isSyncedLyrics ? liquidModel.interludes.get(index) : undefined;
               const computedBlur =
                 !isSyncedLyrics || isActive || isHovered
                   ? 0
-                  : Math.min(3.6, distance * 1.05 * stageBlur);
+                  : distance > 5
+                    ? Math.min(2.4, 2.4 * stageBlur)
+                    : Math.min(3.0, distance * 0.85 * stageBlur);
 
               return (
                 <React.Fragment key={`${index}-${line.time}`}>
@@ -1308,9 +1312,10 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
                             ? 0.92
                             : Math.max(0.18, 0.72 - distance * 0.15),
                       '--ll-line-blur': `${computedBlur.toFixed(2)}px`,
-                      willChange: isSyncedLyrics && (distance <= 2 || isHovered) ? 'filter, opacity, transform' : 'auto',
-                      contentVisibility: isSyncedLyrics && distance > 6 && !isHovered ? 'auto' : undefined,
-                      containIntrinsicSize: isSyncedLyrics && distance > 6 && !isHovered ? '0 64px' : undefined,
+                      willChange: isSyncedLyrics && isActive ? 'opacity, transform' : 'auto',
+                      contain: 'layout style',
+                      contentVisibility: isSyncedLyrics && distance > 5 && !isHovered ? 'auto' : undefined,
+                      containIntrinsicSize: isSyncedLyrics && distance > 5 && !isHovered ? '0 64px' : undefined,
                     } as React.CSSProperties}
                   >
                     {isHovered && (
