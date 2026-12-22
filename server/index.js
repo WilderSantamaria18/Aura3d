@@ -7641,16 +7641,35 @@ setInterval(() => {
   pruneLyricsCaches();
 }, 10 * 60 * 1000).unref();
 
-// En modo app de escritorio Electron, servir el frontend compilado (dist/) desde el mismo origen
-// http://127.0.0.1:<PORT> para que /api/*, Socket.IO, YouTube IFrame y Spotify SDK funcionen sin restricciones de file://
-const DIST_DIR = process.env.AURA_DIST_DIR ? path.resolve(process.env.AURA_DIST_DIR) : '';
+// En modo app de escritorio Electron (o al abrir http://localhost:4000), servir el frontend compilado (dist/)
+// desde el mismo origen para que /api/*, Socket.IO, YouTube IFrame y Spotify SDK funcionen sin `Cannot GET /`.
+const DIST_DIR = process.env.AURA_DIST_DIR
+  ? path.resolve(process.env.AURA_DIST_DIR)
+  : path.resolve(__dirname, '..', 'dist');
 if (DIST_DIR && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { maxAge: '1h', index: 'index.html' }));
   app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
     if (req.method !== 'GET') return next();
+    // Si piden un archivo estático existente dentro de dist/ (incluyendo app.asar en Electron), servirlo directo
+    const relPath = decodeURIComponent(req.path || '/').replace(/^\/+/, '');
+    if (relPath && !relPath.includes('..')) {
+      const candidateFile = path.join(DIST_DIR, relPath);
+      if (fs.existsSync(candidateFile) && fs.statSync(candidateFile).isFile()) {
+        try {
+          return res.type(path.extname(candidateFile)).send(fs.readFileSync(candidateFile));
+        } catch {
+          /* fallback a index.html */
+        }
+      }
+    }
     const indexHtml = path.join(DIST_DIR, 'index.html');
     if (fs.existsSync(indexHtml)) {
-      return res.sendFile(indexHtml);
+      try {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(fs.readFileSync(indexHtml, 'utf8'));
+      } catch {
+        return res.sendFile(indexHtml);
+      }
     }
     return next();
   });
