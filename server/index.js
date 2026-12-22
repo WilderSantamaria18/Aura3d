@@ -4864,13 +4864,75 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
  * - Podcasts
  */
 const spotifyHomeFeedCache = new Map();
-const SPOTIFY_HOME_FEED_TTL_MS = 5 * 60 * 1000;
+const spotifyPlaylistMetaCache = new Map();
+const SPOTIFY_HOME_FEED_TTL_MS = 60 * 1000;
+
+async function resolveContextPlaylistsFromPlayback(userId, activeContextUri, recentItems) {
+  const orderedIds = [];
+  const seen = new Set();
+  const pushFromUri = (uri) => {
+    if (typeof uri !== 'string') return;
+    const m = uri.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
+    if (m && !seen.has(m[1])) {
+      seen.add(m[1]);
+      orderedIds.push(m[1]);
+    }
+  };
+
+  pushFromUri(activeContextUri);
+  for (const entry of recentItems || []) {
+    pushFromUri(entry?.context?.uri);
+    if (orderedIds.length >= 8) break;
+  }
+
+  if (orderedIds.length === 0) return [];
+
+  const now = Date.now();
+  const results = await Promise.all(
+    orderedIds.map(async (plId) => {
+      const cached = spotifyPlaylistMetaCache.get(plId);
+      if (cached && now - cached.ts < 10 * 60 * 1000) {
+        return cached.meta;
+      }
+      const r = await spotifyApiRequest(
+        userId,
+        `/playlists/${plId}?fields=id,name,description,images,owner(display_name),tracks(total),uri`
+      ).catch(() => null);
+      if (r?.status === 200 && r.data?.id && r.data?.name) {
+        const meta = {
+          id: r.data.id,
+          name: r.data.name,
+          description: r.data.description || '',
+          coverUrl: r.data.images?.[0]?.url || '',
+          total: Number(r.data.tracks?.total || 0),
+          owner: r.data.owner?.display_name || 'Spotify',
+          spotifyUri: r.data.uri || `spotify:playlist:${r.data.id}`,
+        };
+        spotifyPlaylistMetaCache.set(plId, { meta, ts: Date.now() });
+        return meta;
+      }
+      return null;
+    })
+  );
+
+  return results.filter(Boolean);
+}
 
 app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const force = req.query.force === '1' || req.query.force === 'true';
+  const currentRes = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => ({
+    status: 500,
+    data: null,
+  }));
+  const liveContextUri = currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null;
   const cached = spotifyHomeFeedCache.get(userId);
-  if (!force && cached && Date.now() - cached.timestamp < SPOTIFY_HOME_FEED_TTL_MS) {
+  if (
+    !force &&
+    cached &&
+    Date.now() - cached.timestamp < SPOTIFY_HOME_FEED_TTL_MS &&
+    cached.contextUri === liveContextUri
+  ) {
     return res.json(cached.data);
   }
 
@@ -5066,7 +5128,15 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       }
     }
 
+    const recentContextPlaylists = await resolveContextPlaylistsFromPlayback(
+      userId,
+      liveContextUri,
+      recentItems
+    );
+
     const payload = {
+      liveContextUri,
+      recentContextPlaylists,
       topArtistName,
       topArtists,
       newReleases,
@@ -5076,7 +5146,11 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       podcasts,
     };
 
-    spotifyHomeFeedCache.set(userId, { data: payload, timestamp: Date.now() });
+    spotifyHomeFeedCache.set(userId, {
+      data: payload,
+      contextUri: liveContextUri,
+      timestamp: Date.now(),
+    });
     return res.json(payload);
   } catch (err) {
     return res.status(500).json({ error: 'Error cargando Inicio de Spotify.', detail: String(err?.message || '') });
@@ -5248,12 +5322,29 @@ app.get('/api/spotify/wrapped', authMiddleware, async (req, res) => {
       auraColors = ['#10b981', '#06b6d4', '#6366f1'];
     }
 
-    // 6) Playlists personales de Wrapped del usuario (Your top songs / Tus canciones más escuchadas)
+    // 6) Playlists personales de Wrapped del usuario (incluyendo las que está escuchando en tiempo real)
+    const livePlayingRes = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => null);
+    const liveWrapContextUri = livePlayingRes?.status === 200 ? livePlayingRes.data?.context?.uri || null : null;
+    const liveContextPlaylists = await resolveContextPlaylistsFromPlayback(
+      userId,
+      liveWrapContextUri,
+      recentItems
+    );
+
     const userPlaylistsRaw =
       userPlRes?.status === 200 && Array.isArray(userPlRes.data?.items) ? userPlRes.data.items : [];
-    const personalWrappedRe = /tus canciones más escuchadas|tus canciones mas escuchadas|your top songs|wrapped|on repeat|tu resumen/i;
+    const personalWrappedRe = /tu top de canciones|tus canciones más escuchadas|tus canciones mas escuchadas|your top songs|wrapped|on repeat|tu resumen|top songs/i;
     const personalWrappedPlaylists = [];
     const seenPlId = new Set();
+
+    // Priorizar playlists de Wrapped que el usuario está escuchando ahora o escuchó recientemente en Spotify
+    for (const pl of liveContextPlaylists) {
+      if (!pl?.id || seenPlId.has(pl.id)) continue;
+      if (!personalWrappedRe.test(pl.name || '')) continue;
+      seenPlId.add(pl.id);
+      personalWrappedPlaylists.push(pl);
+    }
+
     for (const pl of userPlaylistsRaw) {
       if (!pl?.id || !pl?.name || seenPlId.has(pl.id)) continue;
       if (!personalWrappedRe.test(pl.name)) continue;

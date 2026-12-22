@@ -316,6 +316,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
     spotifyAlbumTracks,
     isLoadingSpotifyAlbumTracks,
     spotifyRecentTracks,
+    spotifyContextUri,
     selectSpotifyPlaylist,
     selectSpotifyAlbum,
     refreshSpotifyPlaylists,
@@ -340,6 +341,8 @@ export const LinerExploreView: React.FC = React.memo(() => {
   const [wrappedYear, setWrappedYear] = useState<number>(new Date().getFullYear());
   const [loadingWrappedTab, setLoadingWrappedTab] = useState(false);
   const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<{
+    liveContextUri?: string | null;
+    recentContextPlaylists?: Array<{ id: string; name: string; description: string; coverUrl: string; total: number; owner?: string; spotifyUri: string }>;
     topArtistName: string;
     topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
     newReleases: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
@@ -740,7 +743,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
   }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
-  // Cargar feed completo estilo Square para Inicio de Spotify (`/api/spotify/home-feed`)
+  // Cargar feed completo estilo Square en tiempo real (se actualiza automáticamente al cambiar de playlist en Spotify)
   useEffect(() => {
     if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected) return;
     let cancelled = false;
@@ -759,17 +762,11 @@ export const LinerExploreView: React.FC = React.memo(() => {
     return () => {
       cancelled = true;
     };
-  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected]);
+  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected, spotifyContextUri]);
 
-  // Cargar datos de la pestaña Wrapped (playlists personales + Playlists de Wrapped del año)
+  // Cargar datos de la pestaña Wrapped en tiempo real (re-sincroniza cuando cambia la playlist activa en Spotify)
   useEffect(() => {
     if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected || spotifyHomeTab !== 'wrapped') return;
-    if (
-      (wrappedPersonalPlaylists.length > 0 || wrappedEditorialPlaylists.length > 0 || wrappedTopTracks.length > 0) ||
-      loadingWrappedTab
-    ) {
-      return;
-    }
     let cancelled = false;
     setLoadingWrappedTab(true);
     void spotifyFetch('/wrapped?range=long_term')
@@ -792,16 +789,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
     return () => {
       cancelled = true;
     };
-  }, [
-    isSpotifyHubOpen,
-    isSpotifyEnv,
-    isSpotifyConnected,
-    spotifyHomeTab,
-    wrappedPersonalPlaylists.length,
-    wrappedEditorialPlaylists.length,
-    wrappedTopTracks.length,
-    loadingWrappedTab,
-  ]);
+  }, [isSpotifyHubOpen, isSpotifyEnv, isSpotifyConnected, spotifyHomeTab, spotifyContextUri]);
 
   const openSpotifyPlaylistById = useCallback(
     (pl: { id: string; name: string; description?: string; coverUrl?: string }) => {
@@ -977,27 +965,41 @@ export const LinerExploreView: React.FC = React.memo(() => {
 
   const playlistsShelf = useMemo<ShelfItem[]>(() => {
     if (isSpotifyEnv) {
-      return spotifyPlaylists.slice(0, 14).map((pl) => ({
-        id: `sp-pl-${pl.id}`,
-        title: pl.name,
-        subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist de Spotify',
-        coverUrl: pl.coverUrl,
-        onPlay: () => {
-          setActiveArtist(null);
-          setActiveSpotifyAlbumId(null);
-          setActiveSpotifyPlaylistId(pl.id);
-          setActiveEntity({
-            kind: 'playlist',
-            title: pl.name,
-            subtitle: pl.description || 'Playlist de Spotify',
-            contextUri: `spotify:playlist:${pl.id}`,
-            coverUrl: pl.coverUrl || undefined,
-            tracks: [],
-            loading: true,
-          });
-          void selectSpotifyPlaylist(pl.id);
-        },
-      }));
+      const seenIds = new Set<string>();
+      const merged: ShelfItem[] = [];
+      // 1) Primero las playlists que estás escuchando ahora / recientemente en Spotify (tiempo real)
+      for (const pl of spotifyHomeFeed?.recentContextPlaylists || []) {
+        if (!pl?.id || seenIds.has(pl.id)) continue;
+        seenIds.add(pl.id);
+        const isLiveNow = Boolean(
+          (spotifyContextUri && spotifyContextUri === pl.spotifyUri) ||
+            (spotifyHomeFeed?.liveContextUri && spotifyHomeFeed.liveContextUri === pl.spotifyUri)
+        );
+        merged.push({
+          id: `sp-live-pl-${pl.id}`,
+          title: pl.name,
+          subtitle: isLiveNow
+            ? 'Escuchando ahora · Spotify'
+            : pl.total
+              ? `${pl.total} canciones · Reciente`
+              : 'Reciente en Spotify',
+          coverUrl: pl.coverUrl || undefined,
+          onPlay: () => openSpotifyPlaylistById(pl),
+        });
+      }
+      // 2) Luego tus playlists guardadas de Spotify
+      for (const pl of spotifyPlaylists.slice(0, 14)) {
+        if (!pl?.id || seenIds.has(pl.id)) continue;
+        seenIds.add(pl.id);
+        merged.push({
+          id: `sp-pl-${pl.id}`,
+          title: pl.name,
+          subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist de Spotify',
+          coverUrl: pl.coverUrl || undefined,
+          onPlay: () => openSpotifyPlaylistById(pl),
+        });
+      }
+      return merged;
     }
     const items: ShelfItem[] = [];
     for (const pl of ytUserPlaylists) {
