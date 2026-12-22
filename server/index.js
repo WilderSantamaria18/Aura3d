@@ -4962,12 +4962,17 @@ async function resolveContextPlaylistsFromPlayback(
 ) {
   const orderedIds = [];
   const seen = new Set();
+  const extractPlaylistId = (uri) => {
+    if (typeof uri !== 'string') return '';
+    const m = uri.match(/^spotify:(?:user:[^:]+:)?playlist:([a-zA-Z0-9_-]+)$/);
+    return m ? m[1] : '';
+  };
+
   const pushFromUri = (uri) => {
-    if (typeof uri !== 'string') return;
-    const m = uri.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
-    if (m && !seen.has(m[1])) {
-      seen.add(m[1]);
-      orderedIds.push(m[1]);
+    const id = extractPlaylistId(uri);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      orderedIds.push(id);
     }
   };
 
@@ -4979,10 +4984,7 @@ async function resolveContextPlaylistsFromPlayback(
 
   if (orderedIds.length === 0) return [];
 
-  const activePlId =
-    typeof activeContextUri === 'string'
-      ? (activeContextUri.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/) || [])[1] || ''
-      : '';
+  const activePlId = extractPlaylistId(activeContextUri);
 
   const now = Date.now();
   const results = await Promise.all(
@@ -5049,10 +5051,19 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
   const force = req.query.force === '1' || req.query.force === 'true';
   const queryContextUri = typeof req.query.contextUri === 'string' ? req.query.contextUri.trim() : '';
   const queryContextName = typeof req.query.contextName === 'string' ? req.query.contextName.trim() : '';
-  const currentRes = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => ({
+  let currentRes = await spotifyApiRequest(userId, '/me/player').catch(() => ({
     status: 500,
     data: null,
   }));
+  if (currentRes?.status !== 200 || !currentRes.data?.item) {
+    const fallbackCur = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => ({
+      status: 500,
+      data: null,
+    }));
+    if (fallbackCur?.status === 200 && fallbackCur.data?.item) {
+      currentRes = fallbackCur;
+    }
+  }
   const liveContextUri =
     (currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null) ||
     (queryContextUri || null);

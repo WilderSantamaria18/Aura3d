@@ -1052,25 +1052,29 @@ export const LinerExploreView: React.FC = React.memo(() => {
     if (isSpotifyEnv) {
       const seenIds = new Set<string>();
       const merged: ShelfItem[] = [];
-      const libraryIdSet = new Set(spotifyPlaylists.map((p) => p.id));
       const activeLiveUri = spotifyContextUri || spotifyHomeFeed?.liveContextUri || null;
 
-      // 0) Si estás escuchando una playlist externa/algorítmica que NO está en tu biblioteca guardada
-      // (ej. "Tu top de canciones de 2026"), mostrarla al inicio sin alterar el orden de tus playlists guardadas
-      const livePlMatch = activeLiveUri?.match(/^spotify:playlist:([a-zA-Z0-9_-]+)$/);
-      if (livePlMatch && !libraryIdSet.has(livePlMatch[1])) {
+      // 0) Si estás escuchando una playlist en Spotify (soporta spotify:playlist:ID y spotify:user:...:playlist:ID),
+      // mostrarla primero en tiempo real para que siempre sea visible al instante en Inicio
+      const livePlMatch = activeLiveUri?.match(/^spotify:(?:user:[^:]+:)?playlist:([a-zA-Z0-9_-]+)$/);
+      if (livePlMatch) {
         const liveId = livePlMatch[1];
         const fromFeed = (spotifyHomeFeed?.recentContextPlaylists || []).find((p) => p.id === liveId);
-        const resolvedName = fromFeed?.name || spotifyContextName || 'Escuchando en Spotify';
+        const fromLibrary = spotifyPlaylists.find((p) => p.id === liveId);
+        const resolvedName =
+          fromFeed?.name || fromLibrary?.name || spotifyContextName || 'Escuchando en Spotify';
         const resolvedCover =
           fromFeed?.coverUrl ||
+          fromLibrary?.coverUrl ||
           (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
           undefined;
         seenIds.add(liveId);
         merged.push({
           id: `sp-live-now-${liveId}`,
           title: resolvedName,
-          subtitle: 'Escuchando ahora · Spotify',
+          subtitle: currentTrack?.sourceType === 'spotify'
+            ? `Escuchando ahora · ${currentTrack.title}`
+            : 'Escuchando ahora · Spotify',
           coverUrl: resolvedCover,
           onPlay: () =>
             openSpotifyPlaylistById({
@@ -1082,20 +1086,14 @@ export const LinerExploreView: React.FC = React.memo(() => {
         });
       }
 
-      // 1) Tus playlists guardadas en el ORDEN EXACTO de Spotify (/me/playlists), sin reordenarlas
+      // 1) Resto de tus playlists guardadas en el ORDEN EXACTO de Spotify (/me/playlists)
       for (const pl of spotifyPlaylists.slice(0, 30)) {
         if (!pl?.id || seenIds.has(pl.id)) continue;
         seenIds.add(pl.id);
-        const plUri = `spotify:playlist:${pl.id}`;
-        const isLiveNow = Boolean(activeLiveUri && activeLiveUri === plUri);
         merged.push({
           id: `sp-pl-${pl.id}`,
           title: pl.name,
-          subtitle: isLiveNow
-            ? 'Escuchando ahora · Spotify'
-            : pl.total
-              ? `${pl.total} canciones · Spotify`
-              : 'Playlist de Spotify',
+          subtitle: pl.total ? `${pl.total} canciones · Spotify` : 'Playlist de Spotify',
           coverUrl: pl.coverUrl || undefined,
           onPlay: () => openSpotifyPlaylistById(pl),
         });
