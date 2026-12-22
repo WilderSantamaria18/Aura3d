@@ -3676,6 +3676,7 @@ const SPOTIFY_SCOPES = [
   'playlist-modify-public',
   'playlist-modify-private',
   'user-read-recently-played',
+  'user-top-read',
   'user-library-read',
   'user-library-modify',
   'user-read-private',
@@ -4833,6 +4834,195 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
     }));
 
   res.json({ tracks, albums, playlists, artists });
+});
+
+/**
+ * GET /api/spotify/wrapped?range=short_term|medium_term|long_term
+ * Genera el resumen estilo Spotify Wrapped / Square (Top Artistas, Top Canciones, Géneros, Aura Musical y Horario Pico).
+ * Si la sesión aún no tiene `user-top-read`, calcula el resumen automáticamente desde `recently-played` sin errores.
+ */
+app.get('/api/spotify/wrapped', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawRange = String(req.query.range || 'medium_term');
+  const range =
+    rawRange === 'short_term' || rawRange === 'long_term' ? rawRange : 'medium_term';
+
+  try {
+    const [profileRes, topArtistsRes, topTracksRes, recentRes] = await Promise.all([
+      spotifyApiRequest(userId, '/me').catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/me/top/artists?time_range=${range}&limit=10`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/me/top/tracks?time_range=${range}&limit=10`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, '/me/player/recently-played?limit=50').catch(() => ({ status: 500, data: null })),
+    ]);
+
+    if (profileRes.status === 401 || recentRes.status === 401) {
+      return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    }
+
+    const needsTopScope = topArtistsRes.status === 403 || topTracksRes.status === 403;
+    const recentItems =
+      recentRes.status === 200 && Array.isArray(recentRes.data?.items) ? recentRes.data.items : [];
+
+    // 1) Top Artistas (oficial o agregado desde recientes si falta scope)
+    let topArtists = [];
+    if (topArtistsRes.status === 200 && Array.isArray(topArtistsRes.data?.items) && topArtistsRes.data.items.length > 0) {
+      topArtists = topArtistsRes.data.items.slice(0, 10).map((a) => ({
+        id: a.id || a.name,
+        name: a.name || 'Artista',
+        coverUrl: a.images?.[0]?.url || '',
+        genres: Array.isArray(a.genres) ? a.genres.slice(0, 3) : [],
+        popularity: Number(a.popularity || 0),
+        spotifyUri: a.uri || '',
+      }));
+    } else {
+      const artistCounts = new Map();
+      for (const entry of recentItems) {
+        const tr = entry?.track;
+        const cover = tr?.album?.images?.[0]?.url || '';
+        const firstArtist = tr?.artists?.[0];
+        if (!firstArtist?.name) continue;
+        const key = firstArtist.name.toLowerCase();
+        const prev = artistCounts.get(key) || {
+          id: firstArtist.id || key,
+          name: firstArtist.name,
+          coverUrl: cover,
+          genres: [],
+          popularity: Number(tr?.popularity || 70),
+          spotifyUri: firstArtist.uri || '',
+          count: 0,
+        };
+        prev.count += 1;
+        if (!prev.coverUrl && cover) prev.coverUrl = cover;
+        artistCounts.set(key, prev);
+      }
+      topArtists = [...artistCounts.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
+    }
+
+    // 2) Top Canciones (oficial o agregado desde recientes si falta scope)
+    let topTracks = [];
+    if (topTracksRes.status === 200 && Array.isArray(topTracksRes.data?.items) && topTracksRes.data.items.length > 0) {
+      topTracks = topTracksRes.data.items
+        .map((t) => normalizeSpotifyTrack(t))
+        .filter(Boolean)
+        .slice(0, 10);
+    } else {
+      const trackCounts = new Map();
+      for (const entry of recentItems) {
+        const norm = normalizeSpotifyTrack(entry?.track);
+        if (!norm?.spotifyUri) continue;
+        const prev = trackCounts.get(norm.spotifyUri) || { track: norm, count: 0 };
+        prev.count += 1;
+        trackCounts.set(norm.spotifyUri, prev);
+      }
+      topTracks = [...trackCounts.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10)
+        .map((x) => x.track);
+    }
+
+    // 3) Géneros principales y distribución
+    const genreCounts = new Map();
+    for (const a of topArtists) {
+      for (const g of a.genres || []) {
+        const label = String(g || '').trim();
+        if (!label) continue;
+        genreCounts.set(label, (genreCounts.get(label) || 0) + 1);
+      }
+    }
+    const totalGenreHits = [...genreCounts.values()].reduce((s, n) => s + n, 0) || 1;
+    const topGenres = [...genreCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, count]) => ({
+        name: name.replace(/\b\w/g, (c) => c.toUpperCase()),
+        percent: Math.max(12, Math.round((count / totalGenreHits) * 100)),
+      }));
+
+    // 4) Horario pico y minutos estimados de escucha
+    const hourBuckets = { madrugada: 0, manana: 0, tarde: 0, noche: 0 };
+    let recentDurationSec = 0;
+    const uniqueArtists = new Set(topArtists.map((a) => a.name.toLowerCase()));
+    for (const entry of recentItems) {
+      const dur = Math.round((Number(entry?.track?.duration_ms) || 180000) / 1000);
+      recentDurationSec += dur;
+      if (entry?.track?.artists?.[0]?.name) {
+        uniqueArtists.add(entry.track.artists[0].name.toLowerCase());
+      }
+      if (entry?.played_at) {
+        const h = new Date(entry.played_at).getHours();
+        if (h < 6) hourBuckets.madrugada++;
+        else if (h < 12) hourBuckets.manana++;
+        else if (h < 19) hourBuckets.tarde++;
+        else hourBuckets.noche++;
+      }
+    }
+    const peakKey = Object.entries(hourBuckets).sort((a, b) => b[1] - a[1])[0]?.[0] || 'noche';
+    const peakHourLabel =
+      peakKey === 'madrugada'
+        ? 'Madrugada (00:00 – 06:00)'
+        : peakKey === 'manana'
+          ? 'Mañana (06:00 – 12:00)'
+          : peakKey === 'tarde'
+            ? 'Tarde (12:00 – 19:00)'
+            : 'Noche (19:00 – 00:00)';
+
+    const rangeMultiplier = range === 'short_term' ? 4.5 : range === 'long_term' ? 38 : 16;
+    const estimatedMinutes = Math.max(
+      Math.round(recentDurationSec / 60),
+      Math.round((recentDurationSec / 60) * rangeMultiplier) || topTracks.length * 42
+    );
+
+    // 5) Arquetipo / Aura Musical estilo Wrapped
+    const primaryGenreLower = (topGenres[0]?.name || '').toLowerCase();
+    let auraTitle = 'Explorador Sónico';
+    let auraSubtitle = 'Mezclas ritmos intensos con descubrimientos constantes.';
+    let auraColors = ['#1db954', '#00f2fe', '#7c3aed'];
+    if (/reggaeton|urbano|latin|trap/.test(primaryGenreLower)) {
+      auraTitle = 'Frecuencia Urbana';
+      auraSubtitle = 'Tu pulso vibra con bajos profundos, perreo y energía nocturna.';
+      auraColors = ['#ff2e63', '#ff8c00', '#7c3aed'];
+    } else if (/pop|dance|electronic|house/.test(primaryGenreLower)) {
+      auraTitle = 'Pulso Neón';
+      auraSubtitle = 'Te mueves entre melodías luminosas, sintetizadores y ritmo constante.';
+      auraColors = ['#00f2fe', '#a855f7', '#ec4899'];
+    } else if (/rock|metal|indie|alt/.test(primaryGenreLower)) {
+      auraTitle = 'Alma Eléctrica';
+      auraSubtitle = 'Guitarras crudas, atmósferas intensas y clásicos que nunca envejecen.';
+      auraColors = ['#f43f5e', '#f59e0b', '#3b82f6'];
+    } else if (/hip hop|rap|r&b/.test(primaryGenreLower)) {
+      auraTitle = 'Flujo Nocturno';
+      auraSubtitle = 'Líricas afiladas, beats hipnóticos y sesiones largas sin pausa.';
+      auraColors = ['#10b981', '#06b6d4', '#6366f1'];
+    }
+
+    return res.json({
+      range,
+      year: new Date().getFullYear(),
+      needsTopScope,
+      user: {
+        displayName: profileRes.data?.display_name || 'Tu Cuenta Spotify',
+        avatarUrl: profileRes.data?.images?.[0]?.url || '',
+      },
+      stats: {
+        estimatedMinutes,
+        uniqueArtists: Math.max(uniqueArtists.size, topArtists.length),
+        tracksAnalyzed: Math.max(recentItems.length, topTracks.length),
+        peakHourLabel,
+      },
+      aura: {
+        title: auraTitle,
+        subtitle: auraSubtitle,
+        colors: auraColors,
+      },
+      topArtists,
+      topTracks,
+      topGenres,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'No se pudo generar tu Spotify Wrapped.', detail: String(err?.message || '') });
+  }
 });
 
 /**

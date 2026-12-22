@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -28,6 +28,7 @@ import {
   type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
 import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
+const SpotifyWrappedModal = lazy(() => import('./SpotifyWrappedModal'));
 import {
   LinerArtistPage,
   OPEN_LINER_ARTIST_EVENT,
@@ -328,6 +329,7 @@ export const LinerExploreView: React.FC = React.memo(() => {
 
   const [region, setRegion] = useState<ChartRegionId>('us');
   const [waveConfigOpen, setWaveConfigOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [waveHintHidden, setWaveHintHidden] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('liner_wave_hint_hidden') === '1';
@@ -950,6 +952,21 @@ export const LinerExploreView: React.FC = React.memo(() => {
                     />
                     <span>{isSpotifyEnv ? 'Catálogo Spotify' : 'Catálogo YouTube'}</span>
                   </button>
+
+                  {isSpotifyConnected && (
+                    <button
+                      type="button"
+                      onClick={() => setWrappedOpen(true)}
+                      title="Abrir tu Spotify Wrapped estilo Square"
+                      className="h-[40px] px-4 rounded-[10px] text-[12.5px] font-[700] text-white inline-flex items-center gap-2 cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98] shadow-lg border border-white/20"
+                      style={{
+                        background: 'linear-gradient(135deg, #1db954 0%, #0ea5e9 52%, #7c3aed 100%)',
+                      }}
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Spotify Wrapped</span>
+                    </button>
+                  )}
                 </div>
 
                 {!isSpotifyEnv && waveConfigOpen && (
@@ -1102,6 +1119,11 @@ export const LinerExploreView: React.FC = React.memo(() => {
           </>
         )}
       </div>
+      {wrappedOpen && (
+        <Suspense fallback={null}>
+          <SpotifyWrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+        </Suspense>
+      )}
     </section>
   );
 });
