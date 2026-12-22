@@ -343,6 +343,15 @@ export const LinerExploreView: React.FC = React.memo(() => {
   const [loadingWrappedTab, setLoadingWrappedTab] = useState(false);
   const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<{
     liveContextUri?: string | null;
+    liveContext?: {
+      type: 'playlist' | 'album' | 'collection';
+      id: string;
+      uri: string;
+      name: string;
+      coverUrl: string;
+      total?: number;
+      artist?: string;
+    } | null;
     recentContextPlaylists?: Array<{ id: string; name: string; description: string; coverUrl: string; total: number; owner?: string; spotifyUri: string }>;
     topArtistName: string;
     topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
@@ -1054,35 +1063,101 @@ export const LinerExploreView: React.FC = React.memo(() => {
       const merged: ShelfItem[] = [];
       const activeLiveUri = spotifyContextUri || spotifyHomeFeed?.liveContextUri || null;
 
-      // 0) Si estás escuchando una playlist en Spotify (soporta spotify:playlist:ID y spotify:user:...:playlist:ID),
-      // mostrarla primero en tiempo real para que siempre sea visible al instante en Inicio
+      // 0) Contexto activo en tiempo real (playlist, álbum o "Tus me gusta") — visible siempre al inicio
+      const liveCtx = spotifyHomeFeed?.liveContext;
       const livePlMatch = activeLiveUri?.match(/^spotify:(?:user:[^:]+:)?playlist:([a-zA-Z0-9_-]+)$/);
-      if (livePlMatch) {
-        const liveId = livePlMatch[1];
-        const fromFeed = (spotifyHomeFeed?.recentContextPlaylists || []).find((p) => p.id === liveId);
-        const fromLibrary = spotifyPlaylists.find((p) => p.id === liveId);
-        const resolvedName =
-          fromFeed?.name || fromLibrary?.name || spotifyContextName || 'Escuchando en Spotify';
+      const liveAlbMatch = activeLiveUri?.match(/^spotify:(?:user:[^:]+:)?album:([a-zA-Z0-9_-]+)$/);
+      const liveIsCollection = Boolean(activeLiveUri && /:collection$/i.test(activeLiveUri));
+      const nowPlayingSubtitle =
+        currentTrack?.sourceType === 'spotify'
+          ? `Escuchando ahora · ${currentTrack.title}`
+          : 'Escuchando ahora · Spotify';
+
+      if (livePlMatch || liveCtx?.type === 'playlist') {
+        const liveId = livePlMatch?.[1] || liveCtx?.id || '';
+        if (liveId) {
+          const fromFeed = (spotifyHomeFeed?.recentContextPlaylists || []).find((p) => p.id === liveId);
+          const fromLibrary = spotifyPlaylists.find((p) => p.id === liveId);
+          const resolvedName =
+            liveCtx?.name || fromFeed?.name || fromLibrary?.name || spotifyContextName || 'Playlist de Spotify';
+          const resolvedCover =
+            liveCtx?.coverUrl ||
+            fromFeed?.coverUrl ||
+            fromLibrary?.coverUrl ||
+            (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
+            undefined;
+          seenIds.add(liveId);
+          merged.push({
+            id: `sp-live-now-${liveId}`,
+            title: resolvedName,
+            subtitle: nowPlayingSubtitle,
+            coverUrl: resolvedCover,
+            onPlay: () =>
+              openSpotifyPlaylistById({
+                id: liveId,
+                name: resolvedName,
+                description: fromFeed?.description || 'Escuchando ahora en Spotify',
+                coverUrl: resolvedCover,
+              }),
+          });
+        }
+      } else if (liveAlbMatch || liveCtx?.type === 'album') {
+        const albId = liveAlbMatch?.[1] || liveCtx?.id || '';
+        if (albId) {
+          const resolvedName =
+            liveCtx?.name || spotifyContextName || currentTrack?.album || 'Álbum de Spotify';
+          const resolvedCover =
+            liveCtx?.coverUrl ||
+            (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
+            undefined;
+          const resolvedArtist = liveCtx?.artist || currentTrack?.artist || 'Spotify';
+          merged.push({
+            id: `sp-live-alb-${albId}`,
+            title: resolvedName,
+            subtitle: nowPlayingSubtitle,
+            coverUrl: resolvedCover,
+            onPlay: () => {
+              setActiveArtist(null);
+              setActiveSpotifyPlaylistId(null);
+              setActiveSpotifyAlbumId(albId);
+              setActiveEntity({
+                kind: 'album',
+                title: resolvedName,
+                subtitle: `${resolvedArtist} · Spotify`,
+                contextUri: `spotify:album:${albId}`,
+                coverUrl: resolvedCover,
+                tracks: [],
+                loading: true,
+              });
+              void selectSpotifyAlbum(albId);
+            },
+          });
+        }
+      } else if (liveIsCollection || liveCtx?.type === 'collection') {
         const resolvedCover =
-          fromFeed?.coverUrl ||
-          fromLibrary?.coverUrl ||
+          liveCtx?.coverUrl ||
           (currentTrack?.sourceType === 'spotify' ? currentTrack.coverUrl : '') ||
           undefined;
-        seenIds.add(liveId);
         merged.push({
-          id: `sp-live-now-${liveId}`,
-          title: resolvedName,
-          subtitle: currentTrack?.sourceType === 'spotify'
-            ? `Escuchando ahora · ${currentTrack.title}`
-            : 'Escuchando ahora · Spotify',
+          id: 'sp-live-liked',
+          title: 'Tus me gusta',
+          subtitle: nowPlayingSubtitle,
           coverUrl: resolvedCover,
-          onPlay: () =>
-            openSpotifyPlaylistById({
-              id: liveId,
-              name: resolvedName,
-              description: fromFeed?.description || 'Escuchando ahora en Spotify',
-              coverUrl: resolvedCover,
-            }),
+          onPlay: () => {
+            if (spotifyHomeFeed?.madeForYou?.length) {
+              setActiveArtist(null);
+              setActiveSpotifyPlaylistId(null);
+              setActiveSpotifyAlbumId(null);
+              setActiveEntity({
+                kind: 'playlist',
+                title: 'Tus me gusta',
+                subtitle: 'Canciones guardadas en Spotify',
+                coverUrl: resolvedCover,
+                tracks: spotifyHomeFeed.madeForYou,
+                loading: false,
+              });
+            }
+          },
         });
       }
 

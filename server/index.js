@@ -4478,6 +4478,7 @@ app.get('/api/spotify/playlists', authMiddleware, async (req, res) => {
         name,
         description,
         uri: p.uri || `spotify:playlist:${p.id}`,
+        snapshotId: typeof p.snapshot_id === 'string' ? p.snapshot_id : null,
         coverUrl: p.images?.[0]?.url || '',
         // Spotify Web API 2026 renombró `tracks` a `items`; leer ambos campos para no mostrar 0 canciones
         total: Number(p.items?.total ?? p.tracks?.total ?? 0),
@@ -4827,6 +4828,7 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
         name,
         description,
         uri: p.uri || `spotify:playlist:${p.id}`,
+        snapshotId: typeof p.snapshot_id === 'string' ? p.snapshot_id : null,
         coverUrl: p.images?.[0]?.url || '',
         total: Number(p.items?.total ?? p.tracks?.total ?? 0),
         hasMixTransitions: MIX_TRANSITION_RE.test(name) || MIX_TRANSITION_RE.test(description),
@@ -5299,8 +5301,47 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       { name: queryContextName, coverUrl: liveTrackCover }
     );
 
+    // Construir objeto `liveContext` para que Inicio muestre SIEMPRE lo que estás escuchando
+    // (playlist, álbum o "Tus me gusta"), incluso si la playlist es algorítmica o del formato spotify:user:...:playlist:ID
+    let liveContext = null;
+    if (liveContextUri) {
+      const plM = liveContextUri.match(/^spotify:(?:user:[^:]+:)?playlist:([a-zA-Z0-9_-]+)$/);
+      const albM = liveContextUri.match(/^spotify:(?:user:[^:]+:)?album:([a-zA-Z0-9_-]+)$/);
+      const isCol = /:collection$/i.test(liveContextUri);
+      if (plM) {
+        const matched = recentContextPlaylists.find((p) => p.id === plM[1]);
+        liveContext = {
+          type: 'playlist',
+          id: plM[1],
+          uri: `spotify:playlist:${plM[1]}`,
+          name: matched?.name || queryContextName || 'Playlist de Spotify',
+          coverUrl: matched?.coverUrl || liveTrackCover || '',
+          total: matched?.total || 0,
+        };
+      } else if (albM) {
+        const curAlb = currentRes?.status === 200 ? currentRes.data?.item?.album : null;
+        liveContext = {
+          type: 'album',
+          id: albM[1],
+          uri: `spotify:album:${albM[1]}`,
+          name: curAlb?.name || queryContextName || 'Álbum de Spotify',
+          coverUrl: curAlb?.images?.[0]?.url || liveTrackCover || '',
+          artist: curAlb?.artists?.map((a) => a.name).join(', ') || '',
+        };
+      } else if (isCol) {
+        liveContext = {
+          type: 'collection',
+          id: 'liked-songs',
+          uri: liveContextUri,
+          name: 'Tus me gusta',
+          coverUrl: liveTrackCover || '',
+        };
+      }
+    }
+
     const payload = {
       liveContextUri,
+      liveContext,
       recentContextPlaylists,
       topArtistName,
       topArtists,
@@ -5706,12 +5747,14 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 
   const cacheKey = `${userId}:${playlistId}`;
   const now = Date.now();
+  const force = req.query.force === '1' || req.query.force === 'true';
   const cached = spotifyPlaylistTracksCache.get(cacheKey);
-  if (cached && now - cached.timestamp < 15000) {
+  if (!force && cached && now - cached.timestamp < 15000) {
     return res.json(cached.data);
   }
 
-  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id) — paginado hasta 200 pistas en orden exacto de Spotify
+  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id) — paginado hasta 500 pistas en orden exacto de Spotify
+  // para que las canciones recién agregadas al final de cualquier playlist aparezcan SIEMPRE.
   let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=0`).catch(() => ({
     status: 500,
     data: null,
@@ -5723,9 +5766,20 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
   let rawEntries =
     result.status === 200 && Array.isArray(result.data?.items) ? [...result.data.items] : [];
   if (result.status === 200 && result.data?.next && rawEntries.length >= 100) {
-    const p2 = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=100`).catch(() => null);
-    if (p2?.status === 200 && Array.isArray(p2.data?.items)) {
-      rawEntries = [...rawEntries, ...p2.data.items];
+    let nextOffset = 100;
+    let hasMore = true;
+    while (hasMore && nextOffset < 500) {
+      const pNext = await spotifyApiRequest(
+        userId,
+        `/playlists/${playlistId}/items?limit=100&offset=${nextOffset}`
+      ).catch(() => null);
+      if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
+        rawEntries = [...rawEntries, ...pNext.data.items];
+        hasMore = Boolean(pNext.data.next) && pNext.data.items.length >= 100;
+        nextOffset += 100;
+      } else {
+        hasMore = false;
+      }
     }
   }
 
@@ -5741,9 +5795,20 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
       rawEntries = [...legacyRes.data.items];
       result = legacyRes;
       if (legacyRes.data?.next && rawEntries.length >= 100) {
-        const p2 = await spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=100&offset=100`).catch(() => null);
-        if (p2?.status === 200 && Array.isArray(p2.data?.items)) {
-          rawEntries = [...rawEntries, ...p2.data.items];
+        let nextOffset = 100;
+        let hasMore = true;
+        while (hasMore && nextOffset < 500) {
+          const pNext = await spotifyApiRequest(
+            userId,
+            `/playlists/${playlistId}/tracks?limit=100&offset=${nextOffset}`
+          ).catch(() => null);
+          if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
+            rawEntries = [...rawEntries, ...pNext.data.items];
+            hasMore = Boolean(pNext.data.next) && pNext.data.items.length >= 100;
+            nextOffset += 100;
+          } else {
+            hasMore = false;
+          }
         }
       }
     }

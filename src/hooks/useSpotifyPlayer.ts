@@ -1088,6 +1088,16 @@ function ensureSpotifyRuntimeInstalled(): void {
     void pollCurrentTrackShared(true);
   });
 
+  // Sincronizar contexto inicial si el SDK ya estaba reproduciendo antes de montar los listeners
+  const initialSdkCtx = spotifyWebPlaybackService.getActiveContext();
+  if (initialSdkCtx.uri || initialSdkCtx.name) {
+    if (initialSdkCtx.uri) lastPolledContextUri = initialSdkCtx.uri;
+    emitCatalogUpdate({
+      contextUri: initialSdkCtx.uri || catalogSnapshot.contextUri,
+      contextName: initialSdkCtx.name || catalogSnapshot.contextName,
+    });
+  }
+
   window.addEventListener('aura:spotify-context-changed', (ev: Event) => {
     const detail = (ev as CustomEvent<{ uri?: string | null; name?: string | null }>).detail;
     const nextUri = typeof detail?.uri === 'string' && detail.uri ? detail.uri : catalogSnapshot.contextUri;
@@ -1289,8 +1299,10 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       catalogCacheService.get<Track[]>(cacheKey) ||
       (await persistentContextCache.read(playlistUri, meta?.snapshotId))?.tracks ||
       null;
-    if (cached && cached.length > 0) {
-      catalogCacheService.set(cacheKey, cached, 3 * 60 * 1000);
+    const hasCached = Boolean(cached && cached.length > 0);
+    if (hasCached && cached) {
+      // Mostrar inmediatamente lo que haya en caché (stale-while-revalidate),
+      // pero SIEMPRE revalidar en vivo contra Spotify para reflejar canciones recién agregadas
       emitCatalogUpdate({
         activeAlbumId: null,
         activeAlbumName: null,
@@ -1302,23 +1314,22 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         playlistTracks: cached,
         isLoadingPlaylistTracks: false,
       });
-      return;
+    } else {
+      emitCatalogUpdate({
+        activeAlbumId: null,
+        activeAlbumName: null,
+        activeAlbumUri: null,
+        activePlaylistId: playlistId,
+        activePlaylistName: meta?.name || '',
+        activePlaylistUri: playlistUri,
+        activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
+        isLoadingPlaylistTracks: true,
+      });
     }
-
-    emitCatalogUpdate({
-      activeAlbumId: null,
-      activeAlbumName: null,
-      activeAlbumUri: null,
-      activePlaylistId: playlistId,
-      activePlaylistName: meta?.name || '',
-      activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
-      activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
-      isLoadingPlaylistTracks: true,
-    });
     try {
-      const res = await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/tracks`);
+      const res = await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/tracks?force=1`);
       if (!res.ok) {
-        emitCatalogUpdate({ isLoadingPlaylistTracks: false });
+        if (!hasCached) emitCatalogUpdate({ isLoadingPlaylistTracks: false });
         return;
       }
       const data = await res.json();
@@ -1326,6 +1337,18 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       const tracks = rawList
         .map(normalizeServerSpotifyTrack)
         .filter((t): t is Track => Boolean(t));
+      // Si el usuario ya cambió a otra playlist mientras llegaba la respuesta, no pisar la vista actual
+      if (catalogSnapshot.activePlaylistId !== playlistId) {
+        if (tracks.length > 0) {
+          catalogCacheService.set(cacheKey, tracks, 3 * 60 * 1000);
+          void persistentContextCache.write(
+            playlistUri,
+            tracks,
+            (typeof data?.snapshotId === 'string' ? data.snapshotId : meta?.snapshotId) ?? null
+          );
+        }
+        return;
+      }
       if (tracks.length > 0) {
         catalogCacheService.set(cacheKey, tracks, 3 * 60 * 1000);
         void persistentContextCache.write(
@@ -1335,22 +1358,22 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         );
       }
       const updatedPlaylists =
-        tracks.length > 0 && meta && meta.total === 0
+        tracks.length > 0 && meta && meta.total !== tracks.length
           ? catalogSnapshot.playlists.map((p) => (p.id === playlistId ? { ...p, total: tracks.length } : p))
           : catalogSnapshot.playlists;
       emitCatalogUpdate({
         playlists: updatedPlaylists,
         activePlaylistId: playlistId,
         activePlaylistName: meta?.name || '',
-        activePlaylistUri: meta?.uri || `spotify:playlist:${playlistId}`,
+        activePlaylistUri: playlistUri,
         activePlaylistHasMix: Boolean(meta?.hasMixTransitions),
-        playlistTracks: tracks,
+        playlistTracks: tracks.length > 0 ? tracks : cached || [],
         needsReauth: catalogSnapshot.needsReauth || Boolean(data?.requiresReauth),
         isLoadingPlaylistTracks: false,
       });
     } catch (err) {
       console.warn('[Spotify Playlist Tracks]', err);
-      emitCatalogUpdate({ isLoadingPlaylistTracks: false });
+      if (!hasCached) emitCatalogUpdate({ isLoadingPlaylistTracks: false });
     }
   }, []);
 
