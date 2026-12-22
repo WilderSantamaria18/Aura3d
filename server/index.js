@@ -5305,12 +5305,10 @@ app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
 app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const excludeUri = String(req.query.excludeUri || '').trim();
-  const artist = String(req.query.artist || '').trim();
+  let artist = String(req.query.artist || '').trim();
   const title = String(req.query.title || '').trim();
 
   try {
-    // 1) Revisar primero la cola real de Spotify
-    const qRes = await spotifyApiRequest(userId, '/me/player/queue');
     const seen = new Set(excludeUri ? [excludeUri] : []);
     const candidates = [];
 
@@ -5322,30 +5320,53 @@ app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
       }
     };
 
-    if (qRes.status === 200 && Array.isArray(qRes.data?.queue)) {
-      for (const item of qRes.data.queue) {
-        pushNormalized(item);
-        if (candidates.length >= 10) break;
-      }
-    }
-
-    // 2) Si la cola de Spotify viene vacía, buscar pistas del mismo artista / estilo en Spotify
-    if (candidates.length < 3 && (artist || title)) {
-      const primaryArtist = artist.split(/[,&·]/)[0]?.trim() || artist;
-      const query = primaryArtist ? `artist:${primaryArtist}` : title;
-      const searchRes = await spotifyApiRequest(
-        userId,
-        `/search?q=${encodeURIComponent(query)}&type=track&limit=12`
-      );
-      if (searchRes.status === 200 && Array.isArray(searchRes.data?.tracks?.items)) {
-        for (const item of searchRes.data.tracks.items) {
-          pushNormalized(item);
-          if (candidates.length >= 10) break;
+    // 1) Obtener artista exacto desde la pista de Spotify (si tenemos spotify:track:<id>)
+    let primaryArtistId = null;
+    const trackIdMatch = excludeUri.match(/^spotify:track:([a-zA-Z0-9]+)$/);
+    if (trackIdMatch) {
+      const trRes = await spotifyApiRequest(userId, `/tracks/${trackIdMatch[1]}`).catch(() => null);
+      if (trRes?.status === 200 && trRes.data?.artists?.[0]) {
+        primaryArtistId = trRes.data.artists[0].id || null;
+        if (!artist && trRes.data.artists[0].name) {
+          artist = trRes.data.artists[0].name;
         }
       }
     }
 
-    return res.json({ tracks: candidates });
+    // 2) Consultar en paralelo Top Tracks del artista + búsqueda relacionada en Spotify (100% compatible con API 2026)
+    const primaryArtistName = artist.split(/[,&·]/)[0]?.trim() || artist;
+    const requests = [];
+    if (primaryArtistId) {
+      requests.push(
+        spotifyApiRequest(userId, `/artists/${primaryArtistId}/top-tracks`).catch(() => null)
+      );
+    }
+    if (primaryArtistName || title) {
+      const q = primaryArtistName || title;
+      requests.push(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(q)}&type=track&limit=20`
+        ).catch(() => null)
+      );
+    }
+
+    const results = await Promise.all(requests);
+    for (const r of results) {
+      if (r?.status === 200 && Array.isArray(r.data?.tracks)) {
+        for (const item of r.data.tracks) {
+          pushNormalized(item);
+          if (candidates.length >= 20) break;
+        }
+      } else if (r?.status === 200 && Array.isArray(r.data?.tracks?.items)) {
+        for (const item of r.data.tracks.items) {
+          pushNormalized(item);
+          if (candidates.length >= 20) break;
+        }
+      }
+    }
+
+    return res.json({ tracks: candidates.slice(0, 20) });
   } catch (err) {
     return res.status(500).json({ tracks: [], error: String(err?.message || 'Error obteniendo candidatos') });
   }

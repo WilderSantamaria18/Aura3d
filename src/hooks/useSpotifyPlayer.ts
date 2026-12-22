@@ -1542,7 +1542,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 .catch(() => null);
               const candData = (await Promise.race([
                 candPromise,
-                new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+                new Promise((resolve) => setTimeout(() => resolve(null), 1800)),
               ])) as { tracks?: Track[] } | null;
               if (candData && Array.isArray(candData.tracks)) {
                 candData.tracks.forEach((tr) => appendUri(tr.spotifyUri));
