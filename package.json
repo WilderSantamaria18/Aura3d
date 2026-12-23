@@ -1,7 +1,7 @@
 {
   "name": "aura3d-studio",
   "private": true,
-  "version": "1.0.45",
+  "version": "1.0.46",
   "description": "Aura3D Studio — Reproductor de música 3D Liquid Glass con Spotify Connect, YouTube HD/4K y letras sincronizadas",
   "author": "Wilder Santamaria <wilder@auralis.studio>",
   "homepage": "https://github.com/WilderSantamaria18/Aura3d",

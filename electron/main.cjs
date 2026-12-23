@@ -231,21 +231,30 @@ function applyWindowZoom(actionOrFactor) {
   return currentZoomFactor;
 }
 
-function findAvailablePort(preferred = 4000) {
+function canBindPort(port) {
   return new Promise((resolve) => {
     const srv = net.createServer();
     srv.unref();
-    srv.on('error', () => {
-      const fallback = net.createServer();
-      fallback.unref();
-      fallback.listen(0, '127.0.0.1', () => {
-        const addr = fallback.address();
-        const port = typeof addr === 'object' && addr ? addr.port : 4000;
-        fallback.close(() => resolve(port));
-      });
+    srv.once('error', () => resolve(false));
+    // Probar el mismo bind dual-stack (`::` / `0.0.0.0`) que usa `server/index.js` (`server.listen(PORT)`),
+    // evitando falsos positivos en Windows cuando otro proceso (p. ej. node.exe dev) ocupa `:::4000`.
+    srv.listen(port, () => {
+      srv.close(() => resolve(true));
     });
-    srv.listen(preferred, '127.0.0.1', () => {
-      srv.close(() => resolve(preferred));
+  });
+}
+
+async function findAvailablePort(preferred = 4000) {
+  for (let p = preferred; p < preferred + 10; p += 1) {
+    if (await canBindPort(p)) return p;
+  }
+  return new Promise((resolve) => {
+    const fallback = net.createServer();
+    fallback.unref();
+    fallback.listen(0, () => {
+      const addr = fallback.address();
+      const port = typeof addr === 'object' && addr ? addr.port : preferred + 10;
+      fallback.close(() => resolve(port));
     });
   });
 }

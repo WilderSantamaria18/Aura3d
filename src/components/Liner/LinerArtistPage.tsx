@@ -17,6 +17,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
+import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import {
   fetchSimilarTracksForSeed,
@@ -131,17 +132,21 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
     const albumsRowRef = useRef<HTMLDivElement>(null);
     const playlistsRowRef = useRef<HTMLDivElement>(null);
 
-    const { currentTrack, isPlaying, favorites, toggleFavorite, setQueue } = usePlayerStore(
-      useShallow((s) => ({
-        currentTrack: s.currentTrack,
-        isPlaying: s.isPlaying,
-        favorites: s.favorites,
-        toggleFavorite: s.toggleFavorite,
-        setQueue: s.setQueue,
-      }))
-    );
+    const { currentTrack, isPlaying, favorites, toggleFavorite, setQueue, activeMusicPlatform, isSpotifyConnected } =
+      usePlayerStore(
+        useShallow((s) => ({
+          currentTrack: s.currentTrack,
+          isPlaying: s.isPlaying,
+          favorites: s.favorites,
+          toggleFavorite: s.toggleFavorite,
+          setQueue: s.setQueue,
+          activeMusicPlatform: s.activeMusicPlatform,
+          isSpotifyConnected: s.isSpotifyConnected,
+        }))
+      );
 
     const { loadYouTubeTrack } = useAudioPlayerActions();
+    const { playUri: spotifyPlayUri, searchSpotifyTracks } = useSpotifyActions();
 
     useEffect(() => {
       setSelectedAlbum(null);
@@ -239,6 +244,16 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
     });
 
     const playArtistTrack = async (row: ArtistTopTrack, list: ArtistTopTrack[]) => {
+      if (activeMusicPlatform === 'spotify' && isSpotifyConnected) {
+        const hits = await searchSpotifyTracks(`${row.title} ${row.artist || artistName}`, 5).catch(() => []);
+        const match = hits.find((h) => h.spotifyUri);
+        if (match?.spotifyUri) {
+          await spotifyPlayUri(match.spotifyUri, null, undefined, { track: match });
+          onAfterPlay?.();
+          return;
+        }
+        return;
+      }
       const startIdx = Math.max(0, list.findIndex((item) => item.id === row.id));
       const ytId = row.youtubeId || (await resolveYouTubeIdForTrack(row.artist || artistName, row.title));
       if (!ytId) return;
