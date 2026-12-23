@@ -41,6 +41,11 @@ import {
   YT_ATTEMPT_TIMEOUT_MS,
   type YouTubeFailureReason,
 } from "../../services/youtubeFallback";
+import {
+  forgetEmbeddableMirror,
+  rememberEmbeddableMirror,
+  resolveEmbeddableYouTubeMirror,
+} from "../../services/youtubeEmbedMirror";
 
 /* ──────────────────────────────────────────────────────────────
    YT IFrame API global types
@@ -652,8 +657,15 @@ interface HolderEntry {
  */
 const activeHolders = new Map<string, HolderEntry>();
 let pendingHideTimer: ReturnType<typeof setTimeout> | null = null;
+/** Mientras se rescata un vídeo bloqueado (Error 101/150), impide que el portal muestre la pantalla de error de YouTube. */
+let rescuingPortalVideoId: string | null = null;
 
 function applyTopHolder() {
+  if (rescuingPortalVideoId && rescuingPortalVideoId === latest.videoId) {
+    hidePortal();
+    useAestheticStore.getState().setYouTubeVideoVisible(false);
+    return;
+  }
   let winner: HolderEntry | null = null;
   for (const entry of activeHolders.values()) {
     if (!winner || entry.zIndex >= winner.zIndex) {
@@ -1102,6 +1114,10 @@ function createOrUpdatePlayer(_handlers: {
                 return;
               }
               pauseRecoveryAttempts = 0;
+              if (rescuingPortalVideoId === eventVideoId) {
+                rescuingPortalVideoId = null;
+                applyTopHolder();
+              }
               if (eventVideoId) bandwidthWatchService.playing(eventVideoId);
               applyQuality();
               if (desiredYouTubePlaybackRate !== 1.0) {
@@ -1383,6 +1399,8 @@ export const GlobalYouTubeController: React.FC = () => {
     }
   }, [playSavedTrack]);
 
+  const mirrorExcludeByTrackRef = useRef<Map<string, Set<string>>>(new Map());
+
   const handleUnavailable = useCallback(
     async (unavailableVideoId: string, reason: YouTubeFailureReason) => {
       const track = usePlayerStore.getState().currentTrack;
@@ -1391,8 +1409,91 @@ export const GlobalYouTubeController: React.FC = () => {
       const clean = unavailableVideoId.replace(/^yt_/, '');
       bandwidthWatchService.loadFailed(clean || undefined);
 
-      // Rescate instantáneo vía stream nativo WebM/Opus del backend local (evita "no permite reproducción incrustada"
-      // en vídeos oficiales/VEVO sin cambiar la canción ni depender de yt-dlp).
+      // Ocultar de inmediato el iframe bloqueado para no dejar la pantalla «Video no disponible» en pantalla
+      if (clean) {
+        rescuingPortalVideoId = clean;
+      }
+      try {
+        ytPlayer?.pauseVideo?.();
+        ytPlayer?.stopVideo?.();
+      } catch {
+        /* ignorar */
+      }
+      hidePortal();
+      useAestheticStore.getState().setYouTubeVideoVisible(false);
+
+      // 1. Rescate prioritario por espejo incrustable verificado (Error 101/150/153: LatinAutor/UMPG/VEVO):
+      //    localiza una subida verificada (`status === 'OK'`) de la MISMA canción y duración equivalente,
+      //    manteniendo intactos título, artista y portada del usuario (audio + vídeo HD completos 0:00 → fin).
+      if (
+        clean &&
+        (reason === 'NOT_EMBEDDABLE' || reason === 'VIDEO_UNAVAILABLE' || reason === 'PLAYER_ERROR') &&
+        track.isIframePlayback !== false
+      ) {
+        const trackKey = track.id || clean;
+        let excluded = mirrorExcludeByTrackRef.current.get(trackKey);
+        if (!excluded) {
+          excluded = new Set<string>();
+          mirrorExcludeByTrackRef.current.set(trackKey, excluded);
+        }
+        excluded.add(clean);
+        forgetEmbeddableMirror(clean);
+
+        // Máximo 2 rescates de espejo por pista para evitar bucles
+        if (excluded.size <= 3) {
+          usePlayerStore
+            .getState()
+            .setPlaybackStatus('retrying', `Buscando versión reproducible de ${track.title}…`);
+          try {
+            const mirror = await resolveEmbeddableYouTubeMirror({
+              videoId: clean,
+              title: track.title,
+              artist: track.artist,
+              duration: track.duration,
+              excludeIds: [...excluded],
+            });
+            const curAfterMirror = usePlayerStore.getState().currentTrack;
+            if (
+              mirror?.embeddable &&
+              mirror.videoId &&
+              mirror.videoId !== clean &&
+              curAfterMirror &&
+              curAfterMirror.id === track.id
+            ) {
+              const originalId = (track.id?.startsWith('yt_') ? track.id.replace(/^yt_/, '') : clean) || clean;
+              rememberEmbeddableMirror(clean, mirror.videoId);
+              if (originalId !== clean) {
+                rememberEmbeddableMirror(originalId, mirror.videoId);
+              }
+              markYouTubeVideoUnplayable(clean);
+              rescuingPortalVideoId = null;
+
+              const mirroredTrack = {
+                ...curAfterMirror,
+                youtubeId: mirror.videoId,
+                isIframePlayback: true,
+                duration: mirror.duration && mirror.duration > 30 ? mirror.duration : curAfterMirror.duration,
+              };
+              usePlayerStore.setState((st) => ({
+                currentTrack: mirroredTrack,
+                duration: mirroredTrack.duration || st.duration,
+                isPlaying: true,
+                queue: st.queue.map((q) =>
+                  q.id === mirroredTrack.id ? { ...q, youtubeId: mirror.videoId, isIframePlayback: true } : q
+                ),
+              }));
+              usePlayerStore
+                .getState()
+                .setPlaybackStatus('loading', `Cargando versión HD: ${mirroredTrack.title}`);
+              return;
+            }
+          } catch (mirrorErr) {
+            console.warn('[GlobalYouTubePlayer] Error buscando espejo incrustable:', mirrorErr);
+          }
+        }
+      }
+
+      // 2. Respaldo vía stream nativo del backend local (InnerTube / yt-dlp) si no se encontró espejo incrustable
       if (
         clean &&
         (reason === 'NOT_EMBEDDABLE' || reason === 'PLAYER_ERROR' || reason === 'VIDEO_UNAVAILABLE') &&
@@ -1403,16 +1504,12 @@ export const GlobalYouTubeController: React.FC = () => {
           usePlayerStore
             .getState()
             .setPlaybackStatus('loading', `Activando audio directo HD: ${track.title}`);
-          try {
-            ytPlayer?.pauseVideo?.();
-          } catch {
-            /* ignorar */
-          }
           hidePortal();
           audioEngine.setIframeMode(false);
           await audioEngine.loadTrack(streamUrl, true, { silentError: true });
           const curAfter = usePlayerStore.getState().currentTrack;
           if (curAfter && curAfter.id === track.id) {
+            rescuingPortalVideoId = null;
             const realDur = audioEngine.getDuration() || curAfter.duration || 210;
             const rescuedTrack = {
               ...curAfter,
@@ -1433,20 +1530,21 @@ export const GlobalYouTubeController: React.FC = () => {
             return;
           }
         } catch (rescueErr) {
-          console.warn('[GlobalYouTubePlayer] Stream nativo Opus no disponible, buscando alternativa:', rescueErr);
+          console.warn('[GlobalYouTubePlayer] Stream nativo no disponible:', rescueErr);
         }
       }
 
-      // NUNCA reemplazar silenciosamente la canción elegida por el usuario por otra diferente:
-      // si ni el stream directo InnerTube ni el IFrame pudieron reproducir este videoId,
-      // informamos claramente al usuario manteniendo su selección intacta.
+      // Si ni el espejo incrustable ni el stream directo pudieron reproducir este vídeo,
+      // mantener el portal oculto (sin pantalla rota de YouTube) e informar claramente al usuario.
       if (clean) markYouTubeVideoUnplayable(clean);
       invalidateCachedYouTubeCandidate(track);
       getActiveYouTubeSession()?.cancel();
+      hidePortal();
+      useAestheticStore.getState().setYouTubeVideoVisible(false);
       usePlayerStore.setState({
         isPlaying: false,
         playbackStatus: 'unavailable',
-        playbackMessage: `No se pudo reproducir «${track.title}». Verifica que el servidor local esté reiniciado o vuelve a intentarlo.`,
+        playbackMessage: `Este vídeo de YouTube bloqueó su reproducción externa y no se encontró una versión alternativa disponible para «${track.title}».`,
       });
     },
     []
@@ -1500,6 +1598,10 @@ export const GlobalYouTubeController: React.FC = () => {
       }
     }
     errorRetries = {};
+    if (rescuingPortalVideoId && rescuingPortalVideoId !== videoId) {
+      rescuingPortalVideoId = null;
+      applyTopHolder();
+    }
     bandwidthWatchService.loading(videoId);
     if (window.YT?.Player) {
       createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });

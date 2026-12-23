@@ -68,8 +68,11 @@ export function getLyricTime(): number {
   const offset = state.lyricsOffset || 0;
   const sourceType = state.currentTrack?.sourceType;
   const isSpotifySource =
-    (sourceType === 'spotify' && !state.isSpotifyYouTubeFallback) ||
-    (state.isSpotifyConnected && !state.currentTrack);
+    !state.isSpotifyYouTubeFallback &&
+    (sourceType === 'spotify' ||
+      Boolean(state.currentTrack?.spotifyUri) ||
+      (state.activeMusicPlatform === 'spotify' && state.isSpotifyConnected) ||
+      (state.isSpotifyConnected && !state.currentTrack));
   const isYouTubeSource =
     sourceType === 'youtube' ||
     Boolean(state.isSpotifyYouTubeFallback) ||
@@ -125,7 +128,7 @@ export function useLyricSync(
 
     const tick = () => {
       const t = getLyricTime();
-      const li = findActiveLine(lines, t);
+      const li = findActiveLine(lines, t, curLine >= 0 ? curLine : undefined);
       let wi = -1;
       let lineProgress = 0;
       let wordProgress = 0;

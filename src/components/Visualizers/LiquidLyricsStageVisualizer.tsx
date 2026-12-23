@@ -26,7 +26,13 @@ import { useLyricSync } from '../../hooks/useLyricSync';
 import { useLiquidLyricsEngine, type LiquidWordToken } from '../../hooks/useLiquidLyricsEngine';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
-import { positionClock } from '../../services/playbackClock';
+import {
+  MAX_EXTRAPOLATION_MS,
+  positionClock,
+  SPOTIFY_CONNECT_EXTRAPOLATION_MS,
+  SPOTIFY_SDK_EXTRAPOLATION_MS,
+} from '../../services/playbackClock';
+import { usePlaybackClockStore } from '../../stores/playbackClockStore';
 import { useChameleonPalette } from '../../hooks/useChameleonPalette';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { romanizeLine, type RomanizeResult } from '../../services/romanizationService';
@@ -522,8 +528,15 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
       if (userScrollTimerRef.current) clearTimeout(userScrollTimerRef.current);
       setIsUserScrolling(false);
       // Actualización optimista instantánea (0 ms) del reloj y store para respuesta inmediata de letras y barra
-      positionClock.syncSeconds(targetSec, usePlayerStore.getState().isPlaying);
-      usePlayerStore.getState().setCurrentTime(targetSec);
+      const stNow = usePlayerStore.getState();
+      const maxEx = spotifyActive
+        ? stNow.spotifyConnectMode === 'sdk'
+          ? SPOTIFY_SDK_EXTRAPOLATION_MS
+          : SPOTIFY_CONNECT_EXTRAPOLATION_MS
+        : MAX_EXTRAPOLATION_MS;
+      positionClock.syncSeconds(targetSec, stNow.isPlaying, 1, undefined, maxEx);
+      stNow.setCurrentTime(targetSec);
+      usePlaybackClockStore.getState().setCurrentTime(targetSec);
       if (typeof lineIdx === 'number') {
         const scroller = scrollerRef.current;
         const targetEl = scroller?.querySelector<HTMLElement>(`[data-stage-line="${lineIdx}"]`);
@@ -532,9 +545,12 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
         }
       }
       isSeekingRef.current = true;
-      window.setTimeout(() => {
-        isSeekingRef.current = false;
-      }, 320);
+      window.setTimeout(
+        () => {
+          isSeekingRef.current = false;
+        },
+        spotifyActive ? 540 : 320
+      );
       if (spotifyActive) {
         spotifySeek(Math.round(targetSec * 1000));
       } else {

@@ -31,6 +31,7 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useLyrics } from '../../hooks/useLyrics';
 import { GlobalYouTubePlayer, toggleYouTubeVideoFullscreen } from './GlobalYouTubePlayer';
+import { getCachedEmbeddableMirror } from '../../services/youtubeEmbedMirror';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { audioEngine } from '../../services/audioEngine';
 import { formatClock } from '../../hooks/usePlaybackLoop';
@@ -164,8 +165,9 @@ const VideoTheaterContent: React.FC = () => {
 
   // Picture-in-Picture (PiP) flotante estilo Lelonio/Square
   const handleOpenPiP = useCallback(async () => {
-    const ytId = currentTrack?.youtubeId;
-    if (!ytId) return;
+    const rawYtId = currentTrack?.youtubeId;
+    if (!rawYtId) return;
+    const ytId = getCachedEmbeddableMirror(rawYtId) || rawYtId;
     const startSec = Math.max(0, Math.floor(usePlayerStore.getState().currentTime || 0));
     const embedUrl = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}?autoplay=1&start=${startSec}&rel=0&modestbranding=1`;
 

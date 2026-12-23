@@ -11,6 +11,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { audioEngine } from '../services/audioEngine';
+import { getCachedEmbeddableMirror } from '../services/youtubeEmbedMirror';
 import { resolveYouTubeIdForTrack } from '../services/linerRadioService';
 import { autoMixService } from '../services/autoMixService';
 import { infiniteRadioService } from '../services/infiniteRadioService';
@@ -382,14 +383,14 @@ export const useAudioPlayerActions = () => {
           if (!resolvedYtId) {
             throw new Error(`No se encontró una versión reproducible en YouTube para "${track.title}".`);
           }
-          // Motor principal estable: YouTube IFrame oficial (0 ms, CDN Google, cero MEDIA_ELEMENT_ERROR
-          // de códecs en Electron/Windows). Si un vídeo bloquea embed (Error 101/150),
-          // GlobalYouTubePlayer lo rescata automáticamente con `/api/youtube/stream` sin cambiar la canción.
+          // Si este vídeo ya fue rescatado antes por un espejo incrustable (p. ej. bloqueo LatinAutor/UMPG),
+          // usar el espejo directamente en 0 ms sin volver a mostrar la pantalla de error de YouTube.
+          const mirroredYtId = getCachedEmbeddableMirror(resolvedYtId) || resolvedYtId;
           const cleanTrack: Track = {
             ...track,
             id: track.id?.startsWith('yt_') ? track.id : `yt_${resolvedYtId}`,
             sourceType: 'youtube',
-            youtubeId: resolvedYtId,
+            youtubeId: mirroredYtId,
             isIframePlayback: true,
             url: undefined,
             duration: track.duration || 210,
@@ -945,13 +946,14 @@ export const useAudioPlayerActions = () => {
         setHasStarted(true);
         positionClock.syncSeconds(0, true);
 
+        const effectiveVideoId = getCachedEmbeddableMirror(videoId) || videoId;
         const track: Track = {
           id: `yt_${videoId}`,
           title,
           artist,
           duration: realDur,
           sourceType: 'youtube',
-          youtubeId: videoId,
+          youtubeId: effectiveVideoId,
           isIframePlayback: true,
           url: undefined,
           coverUrl,

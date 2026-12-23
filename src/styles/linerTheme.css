@@ -352,15 +352,15 @@
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black 18%,
-    black 78%,
+    black 14%,
+    black 82%,
     transparent 100%
   ) !important;
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black 18%,
-    black 78%,
+    black 14%,
+    black 82%,
     transparent 100%
   ) !important;
 }

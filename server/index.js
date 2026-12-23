@@ -2040,13 +2040,15 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
   const startedAt = Date.now();
   try {
     const query = (req.query.q || req.query.query || '').toString().trim();
-    const type = (req.query.type || req.query.filter || 'video').toString().trim().toLowerCase();
+    const rawType = (req.query.type || req.query.filter || 'songs').toString().trim().toLowerCase();
     if (!query || query.length < 2) {
       return res.status(400).json({ error: 'Término de búsqueda requerido (mínimo 2 caracteres)' });
     }
 
-    const isPlaylistSearch = type === 'playlist' || type === 'playlists';
-    const cacheKey = `${isPlaylistSearch ? 'playlist' : 'video'}::${query.toLowerCase()}`;
+    const isPlaylistSearch = rawType === 'playlist' || rawType === 'playlists';
+    const isVideoSearch = rawType === 'video' || rawType === 'videos';
+    const cacheBucket = isPlaylistSearch ? 'playlist' : isVideoSearch ? 'videos' : 'songs';
+    const cacheKey = `${cacheBucket}::${query.toLowerCase()}`;
     const cached = readSearchCache(cacheKey);
     if (cached) {
       res.setHeader('Cache-Control', 'private, max-age=1800');
@@ -2062,17 +2064,21 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
       return res.json({ results: playlists, elapsedMs: Date.now() - startedAt });
     }
 
-    // 0. Prioridad cuando el usuario inició sesión con Google y la cuota v3 está sana:
-    // YouTube Data API v3 (`videoEmbeddable=true`) + enriquecimiento en lote (`videos?part=contentDetails,status` = 1 unidad)
-    // para entregar duración real exacta y filtrar vídeos bloqueados antes de llegar al reproductor.
-    let results = [];
-    if (Date.now() >= ytDataApiQuotaBlockedUntil) {
+    // 1. Prioridad absoluta (estilo Lelonio/Square y Liner): YouTube Music InnerTube WEB_REMIX
+    //    - `songs` (FILTER_SONG): canciones oficiales de álbumes/singles con carátulas cuadradas HD.
+    //    - `videos` (FILTER_VIDEO): vídeos oficiales y relacionados musicales (filtrando mixes largos y contenido infantil).
+    let results = await searchYouTubeMusicInnerTube(query, isVideoSearch ? 18 : 20, isVideoSearch ? 'videos' : 'songs');
+    results = filterNonMusicYouTubeResults(results, query);
+
+    // 2. Respaldo con YouTube Data API v3 si InnerTube devolvió vacío y el usuario tiene sesión Google sana
+    if ((!results || results.length === 0) && Date.now() >= ytDataApiQuotaBlockedUntil) {
       try {
         const ytAccessToken = await getValidYoutubeAccessToken(req.user?.id || 'default');
         if (ytAccessToken) {
           const apiUrl = new URL('https://www.googleapis.com/youtube/v3/search');
           apiUrl.searchParams.set('part', 'snippet');
           apiUrl.searchParams.set('type', 'video');
+          apiUrl.searchParams.set('videoCategoryId', '10'); // Categoría Música
           apiUrl.searchParams.set('videoEmbeddable', 'true');
           apiUrl.searchParams.set('maxResults', '15');
           apiUrl.searchParams.set('q', query);
@@ -2082,14 +2088,12 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
             4500
           );
           if (apiRes.status === 403) {
-            // Cuota diaria agotada o acceso restringido: omitir Data API v3 15 min e ir directo a InnerTube (~200 ms)
             ytDataApiQuotaBlockedUntil = Date.now() + 15 * 60 * 1000;
           } else if (apiRes.ok) {
             const apiData = await apiRes.json();
             const items = Array.isArray(apiData?.items) ? apiData.items : [];
             const rawIds = items.map((it) => it?.id?.videoId).filter(Boolean);
 
-            // Enriquecimiento en lote (1 sola unidad de cuota): duración ISO-8601 real + status.embeddable
             const detailsMap = new Map();
             if (rawIds.length > 0) {
               try {
@@ -2118,57 +2122,48 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
             }
 
             const seenIds = new Set();
-            results = items
-              .filter((it) => {
-                const vid = it?.id?.videoId;
-                if (!vid || seenIds.has(vid)) return false;
-                const det = detailsMap.get(vid);
-                if (det && det.embeddable === false) return false;
-                seenIds.add(vid);
-                return true;
-              })
-              .map((it) => {
-                const vid = it.id.videoId;
-                const snip = it.snippet || {};
-                const det = detailsMap.get(vid);
-                return {
-                  id: vid,
-                  title: (snip.title || 'Canción de YouTube')
-                    .replace(/&amp;/g, '&')
-                    .replace(/&#39;/g, "'")
-                    .replace(/&quot;/g, '"'),
-                  artist: snip.channelTitle || 'YouTube',
-                  duration: det?.duration || 0,
-                  thumbnail:
-                    snip.thumbnails?.high?.url ||
-                    snip.thumbnails?.medium?.url ||
-                    `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-                  url: `https://www.youtube.com/watch?v=${vid}`,
-                  embeddable: true,
-                };
-              });
+            results = filterNonMusicYouTubeResults(
+              items
+                .filter((it) => {
+                  const vid = it?.id?.videoId;
+                  if (!vid || seenIds.has(vid)) return false;
+                  const det = detailsMap.get(vid);
+                  if (det && det.embeddable === false) return false;
+                  seenIds.add(vid);
+                  return true;
+                })
+                .map((it) => {
+                  const vid = it.id.videoId;
+                  const snip = it.snippet || {};
+                  const det = detailsMap.get(vid);
+                  return {
+                    id: vid,
+                    title: (snip.title || 'Canción de YouTube')
+                      .replace(/&amp;/g, '&')
+                      .replace(/&#39;/g, "'")
+                      .replace(/&quot;/g, '"'),
+                    artist: snip.channelTitle || 'YouTube',
+                    duration: det?.duration || 0,
+                    thumbnail:
+                      snip.thumbnails?.high?.url ||
+                      snip.thumbnails?.medium?.url ||
+                      `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                    url: `https://www.youtube.com/watch?v=${vid}`,
+                    embeddable: true,
+                  };
+                }),
+              query
+            );
           }
         }
       } catch {
-        /* si falla cuota o red, continuar con InnerTube */
+        /* si falla cuota o red, continuar con respaldo directo */
       }
     }
 
-    // 1. Intento rápido sin sesión / respaldo: InnerTube YouTube Music JSON (~250ms, sin yt-dlp)
+    // 3. Scraping directo de YouTube (~400ms) sólo si InnerTube devolvió vacío
     if (!results || results.length === 0) {
-      if (type === 'song' || type === 'songs' || type === 'music') {
-        results = await searchYouTubeMusicInnerTube(query, 15);
-      }
-    }
-
-    // 2. Scraping directo de YouTube (~400ms) si no hubo resultados aún
-    if (!results || results.length === 0) {
-      results = await searchYouTubeDirect(query);
-    }
-
-    // 3. Respaldo InnerTube general si el scraping HTML devolvió vacío
-    if (!results || results.length === 0) {
-      results = await searchYouTubeMusicInnerTube(query, 15);
+      results = filterNonMusicYouTubeResults(await searchYouTubeDirect(query), query);
     }
 
     // 4. Último recurso: yt-dlp sólo si todo lo anterior falló y queda presupuesto
@@ -2517,10 +2512,41 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
   }
 });
 
-async function searchYouTubeMusicInnerTube(query, limit = 15) {
+const YT_KIDS_RX =
+  /\b(infantil(?:es)?|para\s+ni(?:n|ñ)os|cocomelon|baby\s+shark|plim\s+plim|gallina\s+pintadita|la\s+granja\s+de\s+zen[oó]n|canciones\s+de\s+cuna|nursery\s+rhymes?|dibujos\s+animados|kids\s+songs?|lullaby\s+for\s+babies)\b/i;
+const YT_MIX_JUNK_RX =
+  /\b(\d+\s*horas?|\d+\s*hours?|megamix|enganchados|non[\s-]?stop\s+mix|dj\s+mix|session\s+mix|reggaeton\s+mix|exitos\s+mix|éxitos\s+mix|lo\s+mejor\s+de\b|full\s+album|[aá]lbum\s+completo|mix\s+20\d\d|mix\s+de\s+|compilation|recopilaci[oó]n)\b/i;
+
+function filterNonMusicYouTubeResults(items, query = '') {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const qNorm = String(query || '').toLowerCase();
+  const wantsKids = /\b(infantil|niños|ninos|kids|cuna|cocomelon|plim|zenon|zenón|baby\s+shark)\b/i.test(qNorm);
+  const wantsMix = /\b(mix|megamix|enganchados|1\s*hora|1\s*hour|dj\s+set|full\s+album|album\s+completo|compilation)\b/i.test(qNorm);
+  const filtered = items.filter((item) => {
+    const combined = `${item?.title || ''} ${item?.artist || ''} ${item?.uploader || ''}`;
+    const dur = Number(item?.duration || 0);
+    if (!wantsKids && YT_KIDS_RX.test(combined)) return false;
+    if (!wantsMix) {
+      if (dur > 720) return false; // Descartar mixes/compilaciones > 12 min
+      if (YT_MIX_JUNK_RX.test(combined)) return false;
+      if (/\bmix\b/i.test(item?.title || '') && !/\bremix\b/i.test(item?.title || '') && dur >= 360) return false;
+    }
+    return true;
+  });
+  return filtered.length > 0 ? filtered : items;
+}
+
+async function searchYouTubeMusicInnerTube(query, limit = 15, mode = 'songs') {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5500);
+    // Filtros oficiales de YouTube Music InnerTube (patrón Lelonio/Square):
+    // - FILTER_SONG: canciones oficiales de álbumes/singles con portadas cuadradas HD
+    // - FILTER_VIDEO: vídeos oficiales y relacionados musicales
+    const filterParams =
+      mode === 'videos'
+        ? 'EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D'
+        : 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
     const resp = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
       method: 'POST',
       headers: {
@@ -2530,7 +2556,7 @@ async function searchYouTubeMusicInnerTube(query, limit = 15) {
       },
       body: JSON.stringify({
         query,
-        params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D', // Songs filter (Square FILTER_SONG)
+        params: filterParams,
         context: {
           client: {
             clientName: 'WEB_REMIX',
@@ -2563,20 +2589,32 @@ async function searchYouTubeMusicInnerTube(query, limit = 15) {
           const subParts = subRuns.map((x) => x.text).join('').split('•').map((s) => s.trim()).filter(Boolean);
           const artist = subParts[0] || 'YouTube Music';
           const durText = subParts.find((p) => /^\d+:\d{2}/.test(p)) || '';
+          const album =
+            mode === 'songs'
+              ? subParts.find(
+                  (p, idx) =>
+                    idx > 0 &&
+                    !/^\d+:\d{2}/.test(p) &&
+                    !/visualizaciones|views|reproducciones/i.test(p)
+                ) || ''
+              : '';
           const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
           const rawThumb = thumbs[thumbs.length - 1]?.url || '';
           const thumbnail = rawThumb
-            ? rawThumb.replace(/=w\d+-h\d+/i, '=w480-h480')
+            ? mode === 'songs'
+              ? rawThumb.replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj')
+              : rawThumb.replace(/=w\d+-h\d+[^&]*/i, '=w640-h360-l90-rj')
             : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
           if (title) {
             items.push({
               id: vid,
               title,
               artist,
+              album,
               uploader: artist,
               duration: parseDurationTextToSec(durText),
               thumbnail,
-              source: 'innertube',
+              source: mode === 'videos' ? 'innertube-video' : 'innertube-song',
             });
           }
         }
@@ -2933,11 +2971,11 @@ const YT_INNERTUBE_CLIENTS = [
   {
     name: 'ANDROID_VR',
     clientId: '28',
-    version: '1.60.19',
-    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    version: '1.65.10',
+    ua: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
     client: {
       clientName: 'ANDROID_VR',
-      clientVersion: '1.60.19',
+      clientVersion: '1.65.10',
       deviceMake: 'Oculus',
       deviceModel: 'Quest 3',
       androidSdkVersion: 32,
@@ -3166,6 +3204,301 @@ async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
   };
 }
 
+// ── Resolvedor de espejos incrustables para vídeos bloqueados (Error 101/150/153: UMPG/VEVO/Sony) ──
+const ytEmbeddableMirrorCache = new Map(); // videoId -> { embeddable, videoId, originalVideoId, mirrored, title, duration, ts }
+const YT_MIRROR_NOISE_WORDS = new Set([
+  'official', 'oficial', 'video', 'audio', 'music', 'musica', 'lyric', 'lyrics', 'letra',
+  'hd', '4k', 'hq', 'feat', 'ft', 'featuring', 'prod', 'by', 'x', 'the', 'el', 'la', 'los', 'las',
+  'de', 'del', 'y', 'and', 'con', 'en', 'a', 'un', 'una', 'visualizer', 'version',
+]);
+const YT_MIRROR_BANNED_MODIFIERS = [
+  'lofi', 'lo-fi', 'slowed', 'reverb', 'nightcore', '8d', 'karaoke', 'instrumental',
+  'cover', 'parodia', 'parody', 'tutorial', 'piano', 'guitar', 'guitarra', 'music box',
+  'midi', 'partitura', 'reaction', 'reaccion', 'acapella', 'a capella', 'sped up',
+  'speed up', 'chipmunk', 'bass boosted', 'live', 'en vivo', 'concierto', 'concert',
+  'tiktok', 'shorts', 'dj ', 'deejay', 'mashup', 'megamix', 'ringtone', '1 hour', '1 hora',
+];
+
+function normalizeMirrorText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeMirrorText(str) {
+  return normalizeMirrorText(str)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !YT_MIRROR_NOISE_WORDS.has(w));
+}
+
+function cleanMirrorTrackTitle(rawTitle) {
+  return String(rawTitle || '')
+    .replace(/\|.*$/, '')
+    .replace(/\((?:official|oficial|audio|video|lyric|lyrics|letra|visualizer|hd|4k)[^)]*\)/gi, '')
+    .replace(/\[(?:official|oficial|audio|video|lyric|lyrics|letra|visualizer|hd|4k)[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function checkYouTubeEmbeddable(videoId) {
+  try {
+    const r = await fetchWithTimeout(
+      `https://www.youtube.com/embed/${encodeURIComponent(videoId)}`,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          Referer: 'http://localhost:5173/',
+        },
+      },
+      4500
+    );
+    if (!r.ok) return { ok: false, status: `HTTP_${r.status}`, title: '', duration: 0 };
+    const html = await r.text();
+    const m = html.match(/"embedded_player_response":"((?:[^"\\]|\\.)*)"/);
+    if (!m) return { ok: false, status: 'NO_RESPONSE', title: '', duration: 0 };
+    const parsed = JSON.parse(JSON.parse(`"${m[1]}"`));
+    const status = parsed?.previewPlayabilityStatus?.status || 'UNKNOWN';
+    const title = parsed?.embedPreview?.thumbnailPreviewRenderer?.title?.runs?.[0]?.text || '';
+    const duration = Number(parsed?.embedPreview?.thumbnailPreviewRenderer?.videoDurationSeconds || 0) || 0;
+    return { ok: status === 'OK', status, title, duration };
+  } catch {
+    return { ok: false, status: 'ERR', title: '', duration: 0 };
+  }
+}
+
+async function searchYouTubeMirrorCandidates(query) {
+  try {
+    const r = await fetchWithTimeout(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        },
+      },
+      5500
+    );
+    if (!r.ok) return [];
+    const html = await r.text();
+    const results = [];
+    const seen = new Set();
+    const rx =
+      /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,1800}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"\}/g;
+    let m;
+    while ((m = rx.exec(html)) !== null && results.length < 18) {
+      const id = m[1];
+      if (seen.has(id)) continue;
+      seen.add(id);
+      let title = m[2];
+      try {
+        title = JSON.parse(`"${m[2]}"`);
+      } catch {
+        /* mantener título crudo */
+      }
+      results.push({ id, title });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchInnerTubeVideoDetails(videoId) {
+  try {
+    const profile = YT_INNERTUBE_CLIENTS[0];
+    const r = await fetchWithTimeout(
+      'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': profile.ua,
+          'X-YouTube-Client-Name': profile.clientId,
+          'X-YouTube-Client-Version': profile.version,
+        },
+        body: JSON.stringify({
+          videoId,
+          context: { client: profile.client },
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+      },
+      4500
+    );
+    if (!r.ok) return null;
+    const data = await r.json();
+    const d = data?.videoDetails;
+    if (!d) return null;
+    return {
+      title: String(d.title || ''),
+      artist: String(d.author || ''),
+      duration: Number(d.lengthSeconds || 0) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+app.get(['/api/youtube/embeddable-mirror', '/youtube/embeddable-mirror'], async (req, res) => {
+  const videoId = (req.query.v || req.query.id || '').toString().trim();
+  if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
+    return res.status(400).json({ error: 'ID de video requerido y válido' });
+  }
+
+  const excludeSet = new Set(
+    (req.query.exclude || '')
+      .toString()
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  excludeSet.add(videoId);
+
+  const cached = ytEmbeddableMirrorCache.get(videoId);
+  if (
+    cached &&
+    Date.now() - cached.ts < 30 * 60 * 1000 &&
+    cached.videoId &&
+    !excludeSet.has(cached.videoId)
+  ) {
+    return res.json(cached);
+  }
+
+  // 1. Verificar primero si el propio vídeo es incrustable (por si fue fallo transitorio)
+  const selfCheck = await checkYouTubeEmbeddable(videoId);
+  if (selfCheck.ok && !(req.query.exclude || '').toString().includes(videoId)) {
+    return res.json({
+      embeddable: true,
+      videoId,
+      originalVideoId: videoId,
+      mirrored: false,
+      title: selfCheck.title,
+      duration: selfCheck.duration,
+    });
+  }
+
+  // 2. Obtener título, artista y duración reales para buscar el espejo exacto de la misma canción
+  let rawTitle = (req.query.title || '').toString().trim();
+  let rawArtist = (req.query.artist || '').toString().trim();
+  let origDuration = Number(req.query.duration || 0) || 0;
+  if (!rawTitle || !origDuration) {
+    const details = await fetchInnerTubeVideoDetails(videoId);
+    if (details) {
+      if (!rawTitle) rawTitle = details.title;
+      if (!rawArtist) rawArtist = details.artist;
+      if (!origDuration) origDuration = details.duration;
+    }
+  }
+  if (!rawTitle) {
+    return res.json({ embeddable: false, videoId: '', originalVideoId: videoId, mirrored: false });
+  }
+
+  const cleanedTitle = cleanMirrorTrackTitle(rawTitle);
+  const origCombined = `${cleanedTitle} ${rawArtist}`.trim();
+  const origNorm = normalizeMirrorText(origCombined);
+  const titleTokens = tokenizeMirrorText(cleanedTitle);
+  const artistTokens = tokenizeMirrorText(rawArtist).filter((t) => !titleTokens.includes(t));
+  const origHasRemix = /\bremix\b/.test(origNorm);
+
+  // Evitar repetir el artista si ya está dentro del título (p. ej. "BAD BUNNY x JHAY CORTEZ - ...")
+  const queryBase =
+    artistTokens.length > 0 && !normalizeMirrorText(cleanedTitle).includes(normalizeMirrorText(rawArtist))
+      ? `${cleanedTitle} ${rawArtist}`
+      : cleanedTitle;
+
+  const queries = [
+    queryBase,
+    `${queryBase} lyrics`,
+    `${queryBase} letra`,
+  ];
+
+  const pool = new Map();
+  const searchBatches = await Promise.all(queries.map((q) => searchYouTubeMirrorCandidates(q)));
+  for (const list of searchBatches) {
+    for (const item of list) {
+      if (excludeSet.has(item.id) || pool.has(item.id)) continue;
+      pool.set(item.id, item);
+    }
+  }
+
+  const scored = [];
+  for (const cand of pool.values()) {
+    const cNorm = normalizeMirrorText(cand.title);
+    let banned = false;
+    for (const bad of YT_MIRROR_BANNED_MODIFIERS) {
+      if (cNorm.includes(bad) && !origNorm.includes(bad)) {
+        banned = true;
+        break;
+      }
+    }
+    if (banned) continue;
+
+    // Si el tema original es un Remix, descartar la versión solista sin remix ni colaboradores
+    const cTokens = new Set(tokenizeMirrorText(cand.title));
+    const titleMatches = titleTokens.filter((t) => cTokens.has(t)).length;
+    const overlap = titleTokens.length > 0 ? titleMatches / titleTokens.length : 0;
+    if (overlap < 0.5) continue;
+    if (origHasRemix && !/\bremix\b/.test(cNorm) && overlap < 0.72) continue;
+
+    let score = overlap * 100;
+    if (origHasRemix && /\bremix\b/.test(cNorm)) score += 28;
+    if (artistTokens.some((t) => cTokens.has(t))) score += 12;
+    if (/\blyrics\b|\bletra\b|\baudio\b|\btranslation\b|\bsub\b/.test(cNorm)) score += 10;
+    scored.push({ ...cand, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const topCandidates = scored.slice(0, 16);
+
+  const verified = await Promise.all(
+    topCandidates.map(async (c) => {
+      const emb = await checkYouTubeEmbeddable(c.id);
+      if (!emb.ok) return null;
+      let finalScore = c.score;
+      if (origDuration > 30 && emb.duration > 30) {
+        const diff = Math.abs(emb.duration - origDuration);
+        if (diff > 65) return null;
+        finalScore += Math.max(0, 30 - diff * 0.5);
+      } else if (emb.duration > 0 && emb.duration < 60 && origDuration > 90) {
+        return null;
+      }
+      return {
+        id: c.id,
+        title: emb.title || c.title,
+        duration: emb.duration || origDuration,
+        finalScore,
+      };
+    })
+  );
+
+  const best = verified.filter(Boolean).sort((a, b) => b.finalScore - a.finalScore)[0] || null;
+  if (!best) {
+    return res.json({ embeddable: false, videoId: '', originalVideoId: videoId, mirrored: false });
+  }
+
+  const payload = {
+    embeddable: true,
+    videoId: best.id,
+    originalVideoId: videoId,
+    mirrored: true,
+    title: best.title,
+    duration: best.duration,
+    ts: Date.now(),
+  };
+  if (ytEmbeddableMirrorCache.size >= 200) {
+    const oldest = ytEmbeddableMirrorCache.keys().next().value;
+    if (oldest) ytEmbeddableMirrorCache.delete(oldest);
+  }
+  ytEmbeddableMirrorCache.set(videoId, payload);
+  return res.json(payload);
+});
+
 /** Metadatos de calidades reales disponibles vía InnerTube (sin spawnear yt-dlp). */
 app.get(['/api/youtube/streams-meta', '/youtube/streams-meta'], async (req, res) => {
   const videoId = (req.query.v || req.query.id || '').toString().trim();
@@ -3291,7 +3624,8 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         req.on('close', () => upstreamCtrl.abort());
         const upstreamHeaders = {
           'User-Agent': info.ua,
-          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 2097152),
+          // googlevideo.com rechaza Range > 1 MB con HTTP 403 en streams IOS/ANDROID
+          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 1048576),
         };
         const upRes = await fetch(info.url, {
           headers: upstreamHeaders,
@@ -4663,15 +4997,15 @@ app.get('/api/spotify/profile', authMiddleware, async (req, res) => {
 
   // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
   if (result.status === 403) {
-    if (cached && cached.data) {
-      return res.json(cached.data);
-    }
     return res.status(204).end();
   }
   const data = result.data || {};
+  const images = Array.isArray(data.images) ? data.images : [];
+  const imageUrl = images[0]?.url || images[images.length - 1]?.url || '';
   res.json({
     id: data.id || '',
     displayName: data.display_name || 'Spotify',
+    imageUrl,
     product: data.product || 'free',
     isPremium: data.product === 'premium',
     country: data.country || '',
@@ -6936,8 +7270,103 @@ async function fetchYouTubeAccountInfoWithCookie(cookie, visitorData = '', dataS
     header?.accountName?.runs?.[0]?.text ||
     header?.accountName?.simpleText ||
     '';
-  const picture = header?.accountPhoto?.thumbnails?.[0]?.url || '';
+  const thumbs = header?.accountPhoto?.thumbnails || [];
+  const picture = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
   return { name: name || 'Cuenta YouTube Music', picture };
+}
+
+function isPlaceholderYtUser(user) {
+  if (!user || !user.name) return true;
+  const n = String(user.name).trim().toLowerCase();
+  if (!n || n === 'cuenta youtube' || n === 'cuenta youtube music' || n === 'conectado') return true;
+  return !user.picture;
+}
+
+async function fetchYouTubeAccountInfoWithBearer(accessToken) {
+  if (!accessToken) return null;
+  // 1. InnerTube WEB_REMIX account_menu (funciona con tokens TV/YouTube sin requerir Data API v3)
+  try {
+    const r = await fetchWithTimeout(
+      'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20250401.01.00',
+              hl: 'es',
+              gl: 'US',
+            },
+          },
+        }),
+      },
+      5000
+    );
+    if (r.ok) {
+      const data = await r.json().catch(() => null);
+      const header =
+        data?.actions?.[0]?.openPopupAction?.popup?.multiPageMenuRenderer?.header?.activeAccountHeaderRenderer;
+      const name =
+        header?.accountName?.runs?.[0]?.text ||
+        header?.accountName?.simpleText ||
+        '';
+      const thumbs = header?.accountPhoto?.thumbnails || [];
+      const picture = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
+      if (name || picture) {
+        return { name: name || 'Cuenta YouTube', picture };
+      }
+    }
+  } catch {
+    /* intentar siguiente proveedor de perfil */
+  }
+
+  // 2. Google OAuth2 UserInfo
+  try {
+    const uRes = await fetchWithTimeout(
+      'https://www.googleapis.com/oauth2/v2/userinfo',
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      4500
+    );
+    if (uRes.ok) {
+      const uData = await uRes.json().catch(() => null);
+      if (uData?.name || uData?.picture) {
+        return { name: String(uData.name || 'Cuenta YouTube'), picture: String(uData.picture || '') };
+      }
+    }
+  } catch {
+    /* intentar Data API v3 */
+  }
+
+  // 3. YouTube Data API v3 channels?mine=true
+  try {
+    const chRes = await fetchWithTimeout(
+      'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+      5000
+    );
+    if (chRes.ok) {
+      const chData = await chRes.json().catch(() => null);
+      const sn = chData?.items?.[0]?.snippet;
+      if (sn?.title || sn?.thumbnails) {
+        return {
+          name: sn.title || 'Cuenta YouTube',
+          picture: sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '',
+        };
+      }
+    }
+  } catch {
+    /* usar perfil por defecto */
+  }
+  return null;
 }
 
 async function fetchYouTubeMusicPlaylistsWithCookie(cookie, visitorData = '', dataSyncId = '') {
@@ -7182,26 +7611,8 @@ app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
     }
 
     youtubeDeviceSessions.delete(sessionId);
-    let user = { name: 'Cuenta YouTube', picture: '' };
-    try {
-      const chRes = await fetchWithTimeout(
-        'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
-        { headers: { Authorization: `Bearer ${body.access_token}` } },
-        6000
-      );
-      if (chRes.ok) {
-        const chData = await chRes.json().catch(() => null);
-        const sn = chData?.items?.[0]?.snippet;
-        if (sn?.title) {
-          user = {
-            name: sn.title,
-            picture: sn.thumbnails?.default?.url || sn.thumbnails?.medium?.url || '',
-          };
-        }
-      }
-    } catch {
-      /* usar perfil por defecto */
-    }
+    const resolvedProfile = await fetchYouTubeAccountInfoWithBearer(body.access_token).catch(() => null);
+    const user = resolvedProfile || { name: 'Cuenta YouTube', picture: '' };
 
     youtubeTokenStore[userId] = {
       accessToken: body.access_token,
@@ -7222,13 +7633,46 @@ app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
   }
 });
 
-app.get('/api/youtube/auth/status', authMiddleware, (req, res) => {
+const ytProfileRefreshAttemptAt = new Map();
+
+app.get('/api/youtube/auth/status', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const key = resolveYoutubeUserKey(userId);
   const rec = key ? youtubeTokenStore[key] : null;
+  const connected = Boolean(rec && (rec.accessToken || rec.cookie));
+
+  // Auto-enriquecer sesiones ya guardadas que todavía tenían «Cuenta YouTube» o sin foto de perfil
+  if (connected && rec && key && isPlaceholderYtUser(rec.user)) {
+    const lastTry = ytProfileRefreshAttemptAt.get(key) || 0;
+    if (Date.now() - lastTry > 5 * 60 * 1000) {
+      ytProfileRefreshAttemptAt.set(key, Date.now());
+      try {
+        let enriched = null;
+        if (rec.cookie) {
+          enriched = await fetchYouTubeAccountInfoWithCookie(rec.cookie, rec.visitorData, rec.dataSyncId);
+        } else {
+          const validToken = await getValidYoutubeAccessToken(key).catch(() => rec.accessToken);
+          if (validToken) {
+            enriched = await fetchYouTubeAccountInfoWithBearer(validToken);
+          }
+        }
+        if (enriched && (enriched.picture || !isPlaceholderYtUser(enriched))) {
+          rec.user = {
+            name: enriched.name || rec.user?.name || 'Cuenta YouTube',
+            picture: enriched.picture || rec.user?.picture || '',
+          };
+          rec.updatedAt = Date.now();
+          persistYoutubeTokens();
+        }
+      } catch {
+        /* mantener perfil actual */
+      }
+    }
+  }
+
   res.json({
     configured: Boolean((GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) || OAUTH_WORKER_URL),
-    connected: Boolean(rec && (rec.accessToken || rec.cookie)),
+    connected,
     authMode:
       rec?.authMode ||
       (rec?.cookie ? 'innertube-cookie' : rec?.accessToken ? 'oauth' : null),

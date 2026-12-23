@@ -42,6 +42,7 @@ interface LinerYtItem {
   videoId?: string;
   title: string;
   artist?: string;
+  album?: string;
   author?: string;
   channel?: string;
   thumbnail?: string;
@@ -218,10 +219,10 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
         } else {
           const base = resolveBackendBaseUrl();
           const [songsRes, videosRes, albumsList, playlistsRes, artistsList] = await Promise.all([
-            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=songs`, { signal: ctrl.signal })
               .then((r) => (r.ok ? r.json() : { results: [] }))
               .catch(() => ({ results: [] })),
-            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(`${q} official video`)}`, {
+            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=videos`, {
               signal: ctrl.signal,
             })
               .then((r) => (r.ok ? r.json() : { results: [] }))
@@ -751,6 +752,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                 <img
                                   src={topHit.thumbnail}
                                   alt={topHit.title}
+                                  referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
@@ -820,7 +822,12 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                 >
                                   <div className="w-[44px] h-[44px] rounded-[7px] overflow-hidden bg-[#141414] shrink-0">
                                     {item.thumbnail ? (
-                                      <img src={item.thumbnail} alt={item.title} className="w-full h-full object-cover" />
+                                      <img
+                                        src={item.thumbnail}
+                                        alt={item.title}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover"
+                                      />
                                     ) : (
                                       <div className="w-full h-full flex items-center justify-center">
                                         <Music className="w-4 h-4 text-white/30" />
@@ -829,7 +836,9 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
-                                    <div className="text-[12px] text-white/50 truncate">{artist}</div>
+                                    <div className="text-[12px] text-white/50 truncate">
+                                      {item.album ? `${artist} · ${item.album}` : artist}
+                                    </div>
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                                     {item.duration ? (
@@ -850,6 +859,65 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                               );
                             })}
                           </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Álbumes oficiales (estilo Square / Liner) */}
+                    {ytAlbums.length > 0 && (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Álbumes</h2>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('albums')}
+                            className="text-[12.5px] text-white/55 hover:text-white bg-transparent border-0 cursor-pointer"
+                          >
+                            Ver todos
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                          {ytAlbums.slice(0, 5).map((alb) => (
+                            <div
+                              key={`all-alb-${alb.id}`}
+                              onClick={() => handleOpenYtAlbum(alb, false)}
+                              className="group p-2.5 rounded-[12px] hover:bg-white/[0.07] cursor-pointer transition-colors flex flex-col gap-2"
+                            >
+                              <div className="relative w-full aspect-square rounded-[8px] overflow-hidden bg-[#141414] flex items-center justify-center">
+                                {alb.coverUrl ? (
+                                  <img
+                                    src={alb.coverUrl}
+                                    alt={alb.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Music className="w-8 h-8 text-white/25" />
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Reproducir álbum ${alb.title}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenYtAlbum(alb, true);
+                                  }}
+                                  className="absolute right-2 bottom-2 w-9 h-9 rounded-full flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all shadow-lg cursor-pointer border-0"
+                                  style={{
+                                    backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                                    color: 'var(--liner-btn-primary-text, #10140d)',
+                                  }}
+                                >
+                                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                                </button>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-[500] text-white truncate">{alb.title}</div>
+                                <div className="text-[12px] text-white/45 truncate">
+                                  {alb.artist || 'YouTube Music'}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
@@ -950,11 +1018,11 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                       </div>
                     )}
 
-                    {/* Vídeos */}
+                    {/* Vídeos relacionados */}
                     {ytVideos.length > 0 && (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
-                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Vídeos</h2>
+                          <h2 className="m-0 text-[18px] font-[700] tracking-tight text-white">Vídeos relacionados</h2>
                           <button
                             type="button"
                             onClick={() => setActiveTab('videos')}
@@ -1016,12 +1084,15 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                             <img
                               src={item.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`}
                               alt={item.title}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
-                            <div className="text-[12.5px] text-white/50 truncate">{artist}</div>
+                            <div className="text-[12.5px] text-white/50 truncate">
+                              {item.album ? `${artist} · ${item.album}` : artist}
+                            </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                             {item.duration ? (

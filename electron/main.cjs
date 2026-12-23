@@ -1286,14 +1286,15 @@ function registerIpcHandlers() {
                   const dataSyncId = (cfg && cfg.get('DATASYNC_ID')) || (window.yt && window.yt.config_ && window.yt.config_.DATASYNC_ID) || '';
                   const imgEl = document.querySelector('ytmusic-settings-button img, #avatar-btn img, img.yt-img-shadow');
                   const picture = (imgEl && imgEl.src) || '';
-                  return { visitorData: String(visitorData || ''), dataSyncId: String(dataSyncId || ''), picture: String(picture || '') };
+                  const rawName = (imgEl && imgEl.alt && !/avatar|profile|perfil/i.test(imgEl.alt) ? imgEl.alt : '') || '';
+                  return { visitorData: String(visitorData || ''), dataSyncId: String(dataSyncId || ''), picture: String(picture || ''), name: String(rawName || '') };
                 } catch {
-                  return { visitorData: '', dataSyncId: '', picture: '' };
+                  return { visitorData: '', dataSyncId: '', picture: '', name: '' };
                 }
               })()`,
               true
             )
-            .catch(() => ({ visitorData: '', dataSyncId: '', picture: '' }));
+            .catch(() => ({ visitorData: '', dataSyncId: '', picture: '', name: '' }));
 
           if (!loginWin.isDestroyed()) loginWin.close();
           finish({
@@ -1302,7 +1303,7 @@ function registerIpcHandlers() {
             visitorData: meta?.visitorData || '',
             dataSyncId: meta?.dataSyncId || '',
             user: {
-              name: 'Cuenta YouTube Music',
+              name: meta?.name || 'Cuenta YouTube Music',
               picture: meta?.picture || '',
             },
           });

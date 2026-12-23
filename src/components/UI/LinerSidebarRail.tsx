@@ -18,6 +18,7 @@ import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { linerAccentService } from '../../services/linerAccentService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { youtubeAuthService, type YouTubePlaylistSummary } from '../../services/youtubeAuthService';
+import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { openLinerSettingsModal, openLinerProfileModal } from '../../services/linerNavigationEvents';
 import { openLinerCollection } from '../Liner/LinerCollectionView';
 
@@ -77,6 +78,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
     () => youtubeAuthService.getCachedStatus(),
     () => youtubeAuthService.getCachedStatus()
   );
+  const { spotifyProfileName, spotifyProfileImage } = useSpotifyPlayer({ subscribeCatalog: true });
 
   const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
 
@@ -189,10 +191,17 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
   if (uiStyle !== 'liner') return null;
 
   const anyConnected = Boolean(ytStatus?.connected || isSpotifyConnected);
-  const avatarPhoto = ytStatus?.user?.picture || '';
+  const avatarPhoto =
+    activeMusicPlatform === 'spotify'
+      ? spotifyProfileImage || ytStatus?.user?.picture || ''
+      : ytStatus?.user?.picture || spotifyProfileImage || '';
+  const profileLabel =
+    activeMusicPlatform === 'spotify'
+      ? spotifyProfileName || ytStatus?.user?.name || ''
+      : ytStatus?.user?.name || spotifyProfileName || '';
   const sessionSummary = [
     ytStatus?.connected ? `YouTube: ${ytStatus?.user?.name || 'Conectado'}` : 'YouTube: Sin sesión',
-    isSpotifyConnected ? 'Spotify: Conectado' : 'Spotify: Sin sesión',
+    isSpotifyConnected ? `Spotify: ${spotifyProfileName || 'Conectado'}` : 'Spotify: Sin sesión',
   ].join(' · ');
 
   return (
@@ -416,9 +425,9 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
               className="w-full h-full rounded-[10px] object-cover"
               referrerPolicy="no-referrer"
             />
-          ) : ytStatus?.user?.name ? (
+          ) : profileLabel ? (
             <span className="text-[14px] font-[600] uppercase">
-              {ytStatus.user.name.slice(0, 1)}
+              {profileLabel.slice(0, 1)}
             </span>
           ) : (
             <UserRound className="w-[18px] h-[18px]" />

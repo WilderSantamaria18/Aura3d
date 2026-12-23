@@ -9,6 +9,7 @@ import {
   feedPlaybackClock,
   positionClock,
   SPOTIFY_CONNECT_EXTRAPOLATION_MS,
+  SPOTIFY_SDK_EXTRAPOLATION_MS,
 } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
@@ -75,6 +76,7 @@ const MIX_MONOGRAPH_STORAGE_KEY = 'aura3d_spotify_mix_monograph';
 interface SpotifyCatalogSnapshot {
   isPremium: boolean;
   profileName: string;
+  profileImage: string;
   queueTracks: Track[];
   queueSource: SpotifyQueueSource;
   contextUri: string | null;
@@ -119,6 +121,7 @@ function readMixMonographPref(): boolean {
 let catalogSnapshot: SpotifyCatalogSnapshot = {
   isPremium: false,
   profileName: '',
+  profileImage: '',
   queueTracks: [],
   queueSource: null,
   contextUri: null,
@@ -667,6 +670,7 @@ async function fetchSpotifyProfileShared() {
       emitCatalogUpdate({
         isPremium: Boolean(data?.isPremium),
         profileName: typeof data?.displayName === 'string' ? data.displayName : '',
+        profileImage: typeof data?.imageUrl === 'string' ? data.imageUrl : '',
       });
     } catch {
       /* permitir reintento en la siguiente interacción */
@@ -1932,7 +1936,14 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             { bypassBackoff: true }
           );
         }
-        positionClock.syncSeconds(0, st.isPlaying);
+        positionClock.syncSeconds(
+          0,
+          st.isPlaying,
+          1,
+          undefined,
+          st.spotifyConnectMode === 'sdk' ? SPOTIFY_SDK_EXTRAPOLATION_MS : SPOTIFY_CONNECT_EXTRAPOLATION_MS
+        );
+        usePlaybackClockStore.getState().setCurrentTime(0);
         return;
       }
 
@@ -2014,7 +2025,14 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             { bypassBackoff: true }
           ).catch(() => undefined);
         }
-        positionClock.syncSeconds(0, st.isPlaying);
+        positionClock.syncSeconds(
+          0,
+          st.isPlaying,
+          1,
+          undefined,
+          st.spotifyConnectMode === 'sdk' ? SPOTIFY_SDK_EXTRAPOLATION_MS : SPOTIFY_CONNECT_EXTRAPOLATION_MS
+        );
+        usePlaybackClockStore.getState().setCurrentTime(0);
       }
     } catch (err) {
       reportTransportError('Previous', err);
@@ -2505,6 +2523,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     isSpotifyConnected,
     isSpotifyPremium: catalog.isPremium,
     spotifyProfileName: catalog.profileName,
+    spotifyProfileImage: catalog.profileImage,
     isLoading,
     error,
     spotifyQueue: catalog.queueTracks,

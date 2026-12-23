@@ -489,12 +489,12 @@ export const LinerStageView: React.FC = React.memo(() => {
         const hideLyricsForVideoQueue = inlineVideoActive && isSidebarOpen && !isFullscreen;
         return (
       <div
-        className={`relative z-10 flex-1 min-h-0 w-full mx-auto px-6 md:px-10 py-6 grid items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-10 flex-1 min-h-0 w-full mx-auto px-6 md:px-10 py-4 md:py-6 grid items-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           hideLyricsForVideoQueue
             ? 'max-w-[920px] grid-cols-1 gap-6'
             : inlineVideoActive
-              ? 'max-w-[1440px] grid-cols-1 lg:grid-cols-[minmax(420px,52vw)_minmax(0,1fr)] gap-8 lg:gap-12'
-              : 'max-w-[1280px] grid-cols-1 lg:grid-cols-[minmax(280px,420px)_minmax(0,1fr)] gap-8 lg:gap-14'
+              ? 'max-w-[1440px] grid-cols-1 lg:grid-cols-[minmax(400px,48vw)_minmax(0,1fr)] gap-8 lg:gap-12'
+              : 'max-w-[1320px] grid-cols-1 lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] gap-8 lg:gap-16'
         }`}
       >
         {/* Columna izquierda: Carátula 1:1 o Vídeo 16:9 proporcional a la pantalla */}
@@ -735,16 +735,20 @@ export const LinerStageView: React.FC = React.memo(() => {
 
         {/* Columna derecha: Letras sincronizadas estilo Liner (se oculta automáticamente si Vídeo + Cola están abiertos) */}
         {!hideLyricsForVideoQueue && (
-        <div className="relative h-full max-h-[68vh] min-h-[240px] flex flex-col justify-center overflow-hidden">
+        <div
+          className={`relative w-full max-w-[700px] ${
+            isFullscreen ? 'h-[min(82vh,820px)]' : 'h-[min(78vh,740px)]'
+          } min-h-[280px] flex flex-col justify-center`}
+        >
           {isLoading ? (
-            <div className="space-y-4 px-2">
+            <div className="space-y-4 px-8 sm:px-10">
               <div className="h-7 w-3/4 rounded-[8px] liner-skeleton" />
               <div className="h-7 w-2/3 rounded-[8px] liner-skeleton" />
               <div className="h-7 w-4/5 rounded-[8px] liner-skeleton" />
               <div className="h-7 w-1/2 rounded-[8px] liner-skeleton" />
             </div>
           ) : lines.length === 0 ? (
-            <div className="flex flex-col items-center lg:items-start justify-center gap-2 text-white/45 px-2">
+            <div className="flex flex-col items-center lg:items-start justify-center gap-2 text-white/45 px-6 sm:px-8">
               <div className="inline-flex items-center gap-2 text-[13px] font-medium text-white/60">
                 <Sparkles className="w-4 h-4 text-[var(--liner-accent-brand,#dcf4ca)]" />
                 <span>{currentTrack ? 'Sin letras disponibles para esta pista' : 'Listo para reproducir'}</span>
@@ -758,7 +762,7 @@ export const LinerStageView: React.FC = React.memo(() => {
           ) : (
             <div
               ref={scrollerRef}
-              className="ll-scroller h-full overflow-y-auto px-2 py-[22vh] space-y-5"
+              className="ll-scroller h-full w-[calc(100%+3rem)] sm:w-[calc(100%+4rem)] overflow-y-auto overflow-x-hidden px-8 sm:px-10 -mx-6 sm:-mx-8 py-[26vh] space-y-6"
             >
               {lines.map((line, idx) => {
                 const isActive = isSynced && idx === activeIdx;
@@ -783,7 +787,7 @@ export const LinerStageView: React.FC = React.memo(() => {
                       transition: `transform 420ms ${activeLyricTransition.timing}, opacity 340ms ease, filter 340ms ease, text-shadow 320ms ease, color 260ms ease`,
                       opacity: isActive ? 1 : isPast ? 0.34 : 0.48,
                     }}
-                    className={`block w-full text-left border-0 bg-transparent p-0 font-[700] tracking-tight leading-[1.28] text-[clamp(20px,2.4vw,30px)] hover:!opacity-90 hover:!blur-none ${
+                    className={`block max-w-[94%] text-left border-0 bg-transparent p-0 font-[700] tracking-[-0.015em] leading-[1.34] break-words text-[clamp(21px,2.35vw,32px)] hover:!opacity-90 hover:!blur-none ${
                       isSynced ? 'cursor-pointer' : 'cursor-default'
                     } ${isActive ? 'text-white liner-lyric-active-glow' : 'text-white/90'}`}
                   >

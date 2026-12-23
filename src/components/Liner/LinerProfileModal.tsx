@@ -77,9 +77,10 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
     () => pinnedPlaylistService.getPinnedIds()
   );
 
-  const { isSpotifyConnected, currentTrack, isPlaying, playlists, userProfile } = usePlayerStore(
+  const { isSpotifyConnected, activeMusicPlatform, currentTrack, isPlaying, playlists, userProfile } = usePlayerStore(
     useShallow((s) => ({
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       currentTrack: s.currentTrack,
       isPlaying: s.isPlaying,
       playlists: s.playlists,
@@ -89,7 +90,8 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
 
   const setCollectionOpen = useAestheticStore((s) => s.setCollectionOpen);
   const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
-  const { connectSpotify, disconnectSpotify, playUri } = useSpotifyPlayer();
+  const { connectSpotify, disconnectSpotify, playUri, spotifyProfileName, spotifyProfileImage } =
+    useSpotifyPlayer({ subscribeCatalog: true });
   const { loadYouTubeTrack, playTrack } = useAudioPlayerActions();
 
   useEffect(() => {
@@ -150,13 +152,25 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
 
   const isYtConnected = Boolean(ytStatus.connected);
   const anyConnected = isYtConnected || isSpotifyConnected;
+  const ytRealName =
+    ytStatus.user?.name && !/^cuenta youtube( music)?$/i.test(ytStatus.user.name.trim())
+      ? ytStatus.user.name.trim()
+      : '';
+  const spRealName = spotifyProfileName?.trim() || '';
+  const preferredAccountName =
+    activeMusicPlatform === 'spotify'
+      ? spRealName || ytRealName || ytStatus.user?.name || ''
+      : ytRealName || spRealName || ytStatus.user?.name || '';
   const displayName =
     customName.trim() ||
-    ytStatus.user?.name ||
+    preferredAccountName ||
     (!userProfile?.isGuest && userProfile?.username ? userProfile.username : null) ||
-    (isSpotifyConnected ? 'Spotify User' : 'Invitado');
+    (isSpotifyConnected ? 'Spotify' : 'Invitado');
   const handleSlug = `@${displayName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'auralis'}`;
-  const avatarPhoto = ytStatus.user?.picture || '';
+  const avatarPhoto =
+    activeMusicPlatform === 'spotify'
+      ? spotifyProfileImage || ytStatus.user?.picture || ''
+      : ytStatus.user?.picture || spotifyProfileImage || '';
 
   const handlePlayFromProfile = (t: Track) => {
     onClose();
@@ -294,8 +308,17 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-[12px] bg-[#181818] p-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-[8px] bg-[#ff4d4d]/15 flex items-center justify-center shrink-0">
-                  <YouTubeIcon className="w-4 h-4 text-[#ff4d4d]" />
+                <div className="w-8 h-8 rounded-[8px] bg-[#ff4d4d]/15 flex items-center justify-center shrink-0 overflow-hidden">
+                  {isYtConnected && ytStatus.user?.picture ? (
+                    <img
+                      src={ytStatus.user.picture}
+                      alt={ytStatus.user.name || 'YouTube'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <YouTubeIcon className="w-4 h-4 text-[#ff4d4d]" />
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="text-[13px] font-[500] text-white flex items-center gap-1">
@@ -303,7 +326,7 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
                     {isYtConnected && <CheckCircle2 className="w-3.5 h-3.5 text-[#4ade80]" />}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
-                    {isYtConnected ? ytStatus.user?.name || 'Conectado' : 'Sin conectar'}
+                    {isYtConnected ? ytRealName || ytStatus.user?.name || 'Conectado' : 'Sin conectar'}
                   </div>
                 </div>
               </div>
@@ -344,8 +367,17 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
 
             <div className="rounded-[12px] bg-[#181818] p-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-[8px] bg-[#1DB954]/15 flex items-center justify-center shrink-0">
-                  <SpotifyIcon className="w-4 h-4 text-[#1DB954]" />
+                <div className="w-8 h-8 rounded-[8px] bg-[#1DB954]/15 flex items-center justify-center shrink-0 overflow-hidden">
+                  {isSpotifyConnected && spotifyProfileImage ? (
+                    <img
+                      src={spotifyProfileImage}
+                      alt={spRealName || 'Spotify'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <SpotifyIcon className="w-4 h-4 text-[#1DB954]" />
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="text-[13px] font-[500] text-white flex items-center gap-1">
@@ -353,7 +385,7 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
                     {isSpotifyConnected && <CheckCircle2 className="w-3.5 h-3.5 text-[#4ade80]" />}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
-                    {isSpotifyConnected ? 'Conectado' : 'Sin conectar'}
+                    {isSpotifyConnected ? spRealName || 'Conectado' : 'Sin conectar'}
                   </div>
                 </div>
               </div>
