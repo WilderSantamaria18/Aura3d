@@ -137,6 +137,8 @@ function configureDesktopSession() {
         'https://*.youtube-nocookie.com/*',
         'https://*.googlevideo.com/*',
         'https://*.ytimg.com/*',
+        'https://*.spotify.com/*',
+        'https://*.scdn.co/*',
       ],
     },
     (details, callback) => {
@@ -162,6 +164,7 @@ function configureDesktopSession() {
   const allowedPermissions = new Set([
     'media',
     'mediaKeySystem',
+    'protected-media-identifier',
     'fullscreen',
     'clipboard-read',
     'clipboard-sanitized-write',

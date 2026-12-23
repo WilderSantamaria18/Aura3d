@@ -604,8 +604,15 @@ export const spotifyWebPlaybackService = {
 
             const nowErr = Date.now();
             recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 6000), nowErr];
-            if (recentPlaybackErrors.length >= 2) {
-              // Error DRM/codec repetido: desconectar este dispositivo SDK roto para esta sesión
+            const isElectronRuntime =
+              (typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '')) ||
+              (typeof window !== 'undefined' && Boolean((window as unknown as { auraDesktop?: unknown }).auraDesktop));
+
+            // En Windows/Electron (o tras 2 errores seguidos en navegador), un `playback_error` del SDK
+            // suele indicar fallo de licencia Widevine VMP/codec: desconectar el SDK roto de inmediato
+            // y emitir evento para que `useSpotifyPlayer` reintente en otro dispositivo Spotify Connect.
+            if (isElectronRuntime || recentPlaybackErrors.length >= 2) {
+              const failedDeviceId = deviceId;
               recentPlaybackErrors = [];
               sdkDisabledForSession = true;
               deviceId = null;
@@ -616,6 +623,13 @@ export const spotifyWebPlaybackService = {
                 deviceId: null,
                 fallbackReason: msg,
               });
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                window.dispatchEvent(
+                  new CustomEvent('aura:spotify-sdk-playback-error', {
+                    detail: { message: msg, failedDeviceId, isElectron: isElectronRuntime },
+                  })
+                );
+              }
             }
 
             // Aislamiento estricto: si el usuario está en YouTube o audio local, JAMÁS tocar

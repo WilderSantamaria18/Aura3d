@@ -6473,12 +6473,28 @@ app.post('/api/spotify/transfer', authMiddleware, async (req, res) => {
  */
 app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const { uris, context_uri, offset, fallback_uris, device_id } = req.body || {};
-  const preferredDeviceId = typeof device_id === 'string' && device_id.trim() ? device_id.trim() : null;
+  const { uris, context_uri, offset, fallback_uris, device_id, exclude_device_id } = req.body || {};
+  const excludedDeviceId =
+    typeof exclude_device_id === 'string' && exclude_device_id.trim() ? exclude_device_id.trim() : null;
+  const preferredDeviceId =
+    typeof device_id === 'string' && device_id.trim() && device_id.trim() !== excludedDeviceId
+      ? device_id.trim()
+      : null;
   const payload = {};
-  if (Array.isArray(uris) && uris.length > 0) payload.uris = uris.slice(0, 50);
+  if (Array.isArray(uris) && uris.length > 0) {
+    const cleanUris = uris.filter((u) => typeof u === 'string' && /^spotify:(track|episode):/.test(u));
+    if (cleanUris.length > 0) payload.uris = cleanUris.slice(0, 50);
+  }
   if (typeof context_uri === 'string' && context_uri) payload.context_uri = context_uri;
-  if (offset && typeof offset === 'object') payload.offset = offset;
+  if (offset && typeof offset === 'object') {
+    const offsetUri = typeof offset.uri === 'string' ? offset.uri : '';
+    const canOffset =
+      !offsetUri ||
+      (/^spotify:(track|episode):/.test(offsetUri) &&
+        typeof payload.context_uri === 'string' &&
+        /^spotify:(?:user:[^:]+:)?(playlist|album):/.test(payload.context_uri));
+    if (canOffset) payload.offset = offset;
+  }
 
   // Lista de respaldo (empezando por la pista elegida + continuación de la lista) para nunca borrar la cola
   const fallbackList =
@@ -6498,7 +6514,10 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
 
   let resolvedDeviceId = preferredDeviceId;
   let resolvedDeviceName = null;
-  let result = await tryPlay(payload, preferredDeviceId);
+  // Si se excluyó explícitamente un SDK que acaba de fallar por DRM/playback_error, elegir otro dispositivo disponible primero
+  let result = excludedDeviceId && !preferredDeviceId
+    ? { status: 404, data: null }
+    : await tryPlay(payload, preferredDeviceId);
 
   // Si falló con context_uri + offset.uri (p.ej. track fuera del contexto actual -> 400/403),
   // reintentar preservando la lista completa a partir de la canción elegida (nunca 1 sola pista si hay lista).
@@ -6507,12 +6526,14 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
   }
 
   // Si Spotify responde 404 (sin dispositivo activo o device_id no transferido aún) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED,
-  // buscar un dispositivo Spotify Connect disponible (priorizando otro activo si el SDK dio 403, o despertando el preferredDeviceId en 404).
+  // buscar un dispositivo Spotify Connect disponible (priorizando Aura Studio salvo que haya sido excluido por error DRM).
   const isPremiumError = /premium/i.test(String(result.data?.error?.reason || result.data?.error?.message || ''));
   if (result.status === 404 || (result.status === 403 && preferredDeviceId && !isPremiumError)) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
-    const usableDevices = devices.filter((d) => d && !d.is_restricted && d.id);
+    const usableDevices = devices.filter(
+      (d) => d && !d.is_restricted && d.id && (!excludedDeviceId || d.id !== excludedDeviceId)
+    );
     const otherDevices = preferredDeviceId
       ? usableDevices.filter((d) => d.id !== preferredDeviceId)
       : usableDevices;
@@ -6520,14 +6541,14 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
       ? usableDevices.find((d) => d.id === preferredDeviceId) || null
       : null;
 
-    const auraDevice =
-      preferredFound ||
-      usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
-      null;
+    const auraDevice = excludedDeviceId
+      ? null
+      : preferredFound ||
+        usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+        null;
 
-    // Priorizar SIEMPRE el dispositivo local "Aura Studio" cuando esté disponible en la sesión,
-    // transfiriéndolo explícitamente en Spotify Connect antes de reintentar `/play`, en vez de
-    // desviar el audio al celular u otra app externa de Spotify.
+    // Priorizar el dispositivo local "Aura Studio" cuando esté sano; si fue excluido por fallo DRM,
+    // usar el dispositivo Spotify Connect activo o disponible (PC, móvil, web).
     const targetDevice =
       auraDevice ||
       otherDevices.find((d) => d.is_active) ||
