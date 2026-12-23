@@ -772,6 +772,7 @@ async function transferSdkDeviceShared(targetDeviceId: string, playOnTransfer = 
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data?.success) {
+          spotifyWebPlaybackService.markTransferredOnServer(true);
           usePlayerStore.getState().setSpotifyConnectStatus({
             mode: 'sdk',
             deviceId: targetDeviceId,
@@ -1629,12 +1630,19 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
         }
 
-        // Si el SDK de Aura Studio está listo, asegurar transferencia explícita antes de `/play?device_id=...`
-        // y esperar 420 ms para que Spotify Connect registre el dispositivo sin necesitar abrir Spotify externo.
-        if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
+        // Si el SDK de Aura Studio está listo, asegurar transferencia real en servidores de Spotify
+        // (`PUT /v1/me/player`) antes de `/play?device_id=...` para que el audio salga SIEMPRE desde
+        // Aura Studio (Windows/Linux) y nunca se desvíe a otro dispositivo externo.
+        const stBeforePlay = usePlayerStore.getState();
+        if (
+          activeDeviceId &&
+          (!spotifyWebPlaybackService.isTransferredOnServer() ||
+            stBeforePlay.spotifyActiveDeviceId !== activeDeviceId ||
+            stBeforePlay.spotifyConnectMode !== 'sdk')
+        ) {
           await transferSdkDevice(activeDeviceId, false);
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-          await new Promise((r) => setTimeout(r, 420));
+          await new Promise((r) => setTimeout(r, 380));
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
         }
 
@@ -1659,29 +1667,18 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           res = await sendPlay({ uris: singleTrackUris });
         }
         // Si el SDK devolvió 404 (dispositivo aún despertando), re-transferir UNA vez al SDK de Aura Studio
-        // antes de caer a un dispositivo externo de Spotify Connect.
+        // manteniendo siempre el audio dentro de Aura Studio en lugar de enviarlo a otro dispositivo.
         if (!res.ok && res.status === 404 && activeDeviceId) {
+          spotifyWebPlaybackService.markTransferredOnServer(false);
           await transferSdkDevice(activeDeviceId, false);
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-          await new Promise((r) => setTimeout(r, 320));
+          await new Promise((r) => setTimeout(r, 450));
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
           res = await sendPlay(
             usableContext
               ? { context_uri: usableContext, offset: { uri: trackUri } }
               : { uris: singleTrackUris }
           );
-        }
-        // Último respaldo sin device_id solo si el SDK no pudo activarse
-        if (!res.ok && res.status === 404 && activeDeviceId) {
-          res = await spotifyFetch('/play', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(
-              usableContext
-                ? { context_uri: usableContext, offset: { uri: trackUri } }
-                : { uris: singleTrackUris }
-            ),
-          });
         }
         if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
 
@@ -2182,8 +2179,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             onReadyTransfer: transferSdkDevice,
           });
         }
-        if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+        if (
+          deviceId &&
+          (!spotifyWebPlaybackService.isTransferredOnServer() ||
+            usePlayerStore.getState().spotifyActiveDeviceId !== deviceId)
+        ) {
           await transferSdkDevice(deviceId, false);
+          await new Promise((r) => setTimeout(r, 340));
         }
         const res = await spotifyFetch(
           '/play',
@@ -2262,7 +2264,11 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             })
           : null);
 
-      if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
+      if (
+        activeDeviceId &&
+        (!spotifyWebPlaybackService.isTransferredOnServer() ||
+          usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId)
+      ) {
         await transferSdkDevice(activeDeviceId, false);
         await new Promise((r) => setTimeout(r, 340));
       }

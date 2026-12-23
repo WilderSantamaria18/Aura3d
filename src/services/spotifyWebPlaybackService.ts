@@ -101,6 +101,7 @@ let rapidTrackChanges: number[] = [];
 let rapidLoopBreakerUntil = 0;
 let recentPlaybackErrors: number[] = [];
 let sdkDisabledForSession = false;
+let sdkDeviceTransferredOnServer = false;
 const listeners = new Set<() => void>();
 
 type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlayer | null };
@@ -108,6 +109,7 @@ type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlay
 function disconnectExistingSdkPlayers(): void {
   stopStatePoll();
   hasSilencedCompetingForSdk = false;
+  sdkDeviceTransferredOnServer = false;
   const globalPlayer =
     typeof window !== 'undefined'
       ? (window as WindowWithSdkSingleton).__auraSpotifySdkPlayer ?? null
@@ -452,6 +454,14 @@ export const spotifyWebPlaybackService = {
     return Boolean(deviceId);
   },
 
+  isTransferredOnServer(): boolean {
+    return Boolean(deviceId && sdkDeviceTransferredOnServer);
+  },
+
+  markTransferredOnServer(transferred: boolean): void {
+    sdkDeviceTransferredOnServer = Boolean(transferred && deviceId);
+  },
+
   getLastClockUpdateAt(): number {
     return lastSdkClockUpdateAt;
   },
@@ -522,6 +532,7 @@ export const spotifyWebPlaybackService = {
           player.addListener('ready', (payload) => {
             window.clearTimeout(timer);
             deviceId = typeof payload?.device_id === 'string' ? payload.device_id : null;
+            sdkDeviceTransferredOnServer = false;
             if (deviceId) {
               lastFailureReason = null;
               console.info(`[Spotify SDK] Dispositivo "${SPOTIFY_SDK_DEVICE_NAME}" registrado (${deviceId}).`);
@@ -542,6 +553,7 @@ export const spotifyWebPlaybackService = {
           });
           player.addListener('not_ready', () => {
             deviceId = null;
+            sdkDeviceTransferredOnServer = false;
             stopStatePoll();
             notify();
           });

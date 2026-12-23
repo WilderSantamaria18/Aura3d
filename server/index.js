@@ -6514,24 +6514,29 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
       ? usableDevices.find((d) => d.id === preferredDeviceId) || null
       : null;
 
-    const targetDevice =
-      (result.status === 404 ? preferredFound : null) ||
-      otherDevices.find((d) => d.is_active) ||
-      otherDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
-      otherDevices[0] ||
+    const auraDevice =
       preferredFound ||
+      usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      null;
+
+    // Priorizar SIEMPRE el dispositivo local "Aura Studio" cuando esté disponible en la sesión,
+    // transfiriéndolo explícitamente en Spotify Connect antes de reintentar `/play`, en vez de
+    // desviar el audio al celular u otra app externa de Spotify.
+    const targetDevice =
+      auraDevice ||
+      otherDevices.find((d) => d.is_active) ||
+      otherDevices[0] ||
       null;
 
     if (targetDevice?.id) {
       resolvedDeviceId = targetDevice.id;
       resolvedDeviceName = targetDevice.name || null;
-      // Si el dispositivo estaba inactivo (404), transferirlo brevemente y esperar 220 ms antes de `/play`
-      if (result.status === 404 && !targetDevice.is_active) {
+      if (!targetDevice.is_active || result.status === 404 || result.status === 403) {
         await spotifyApiRequest(userId, '/me/player', 'PUT', {
           device_ids: [targetDevice.id],
           play: false,
         }).catch(() => undefined);
-        await new Promise((r) => setTimeout(r, 220));
+        await new Promise((r) => setTimeout(r, 320));
       }
       result = await tryPlay(payload, targetDevice.id);
       if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
