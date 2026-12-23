@@ -1344,43 +1344,45 @@ app.get(['/api/music/home-catalog', '/music/home-catalog'], async (req, res) => 
 // ── Tracklist Oficial de Álbum (1..N vía iTunes Lookup) ─────────────────────
 const albumDetailCache = new Map();
 
-async function fetchAlbumTracksViaYtMusic(artist, title) {
+async function fetchAlbumTracksViaYtMusic(artist, title, directBrowseId = '') {
   const q = `${artist || ''} ${title || ''}`.trim();
-  if (!q) return null;
+  if (!directBrowseId && !q) return null;
   try {
-    const searchRes = await fetchWithTimeout(
-      'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          Origin: 'https://music.youtube.com',
-        },
-        body: JSON.stringify({
-          query: q,
-          params: 'EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D',
-          context: {
-            client: {
-              clientName: 'WEB_REMIX',
-              clientVersion: '1.20260101.01.00',
-              hl: 'es',
-              gl: 'US',
-            },
+    let browseId = String(directBrowseId || '').trim();
+    if (!browseId) {
+      const searchRes = await fetchWithTimeout(
+        'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            Origin: 'https://music.youtube.com',
           },
-        }),
-      },
-      5500
-    );
-    if (!searchRes.ok) return null;
-    const searchData = await searchRes.json();
-    const listItems = collectNodesByKey(searchData, 'musicResponsiveListItemRenderer');
-    let browseId = '';
-    for (const item of listItems) {
-      const bid = String(item?.navigationEndpoint?.browseEndpoint?.browseId || '');
-      if (bid.startsWith('MPREb_')) {
-        browseId = bid;
-        break;
+          body: JSON.stringify({
+            query: q,
+            params: 'EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D',
+            context: {
+              client: {
+                clientName: 'WEB_REMIX',
+                clientVersion: '1.20260101.01.00',
+                hl: 'es',
+                gl: 'US',
+              },
+            },
+          }),
+        },
+        5500
+      );
+      if (!searchRes.ok) return null;
+      const searchData = await searchRes.json();
+      const listItems = collectNodesByKey(searchData, 'musicResponsiveListItemRenderer');
+      for (const item of listItems) {
+        const bid = String(item?.navigationEndpoint?.browseEndpoint?.browseId || '');
+        if (bid.startsWith('MPREb_')) {
+          browseId = bid;
+          break;
+        }
       }
     }
     if (!browseId) return null;
@@ -1450,24 +1452,33 @@ async function fetchAlbumTracksViaYtMusic(artist, title) {
 
 app.get(['/api/music/album', '/music/album'], async (req, res) => {
   let collectionId = (req.query.collectionId || '').toString().replace(/^it_/i, '').trim();
+  const browseId = (req.query.browseId || '').toString().trim();
   const artist = (req.query.artist || '').toString().trim();
   const title = (req.query.title || '').toString().trim();
 
-  if (!collectionId && (!title || title.length < 1)) {
-    return res.status(400).json({ error: 'collectionId o title requerido' });
+  if (!collectionId && !browseId && (!title || title.length < 1)) {
+    return res.status(400).json({ error: 'collectionId, browseId o title requerido' });
   }
 
-  const cacheKey = `${collectionId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}`;
+  const cacheKey = `${browseId || collectionId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}`;
   const cached = albumDetailCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
+  if (cached && Date.now() - cached.ts < 60 * 60 * 1000 && cached.payload?.tracks?.length > 0) {
     return res.json(cached.payload);
   }
 
   try {
     let payload = null;
 
+    // 0) Si viene un browseId oficial de YouTube Music (`MPREb_...`), consultar directo en ~300 ms
+    if (browseId && browseId.startsWith('MPREb_')) {
+      const ytDirect = await fetchAlbumTracksViaYtMusic(artist, title, browseId);
+      if (ytDirect && ytDirect.tracks.length > 0) {
+        payload = ytDirect;
+      }
+    }
+
     // 1) Intento principal: iTunes Lookup oficial (tracklist numerado exacto 1..N)
-    if (!collectionId && title) {
+    if (!payload && !collectionId && title) {
       const q = artist ? `${artist} ${title}` : title;
       const searchData = await fetchJsonWithTimeout(
         `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&limit=5`,
@@ -1477,7 +1488,7 @@ app.get(['/api/music/album', '/music/album'], async (req, res) => {
       if (first?.collectionId) collectionId = String(first.collectionId);
     }
 
-    if (collectionId && /^\d+$/.test(collectionId)) {
+    if (!payload && collectionId && /^\d+$/.test(collectionId)) {
       const lookup = await fetchJsonWithTimeout(
         `https://itunes.apple.com/lookup?id=${encodeURIComponent(collectionId)}&entity=song&limit=100`,
         5000
@@ -1533,14 +1544,14 @@ app.get(['/api/music/album', '/music/album'], async (req, res) => {
 
     // 2) Respaldo fiable: YouTube Music InnerTube (`MPREb_` browse oficial) si iTunes no devolvió pistas
     if (!payload || payload.tracks.length === 0) {
-      const ytAlbum = await fetchAlbumTracksViaYtMusic(artist, title);
+      const ytAlbum = await fetchAlbumTracksViaYtMusic(artist, title, browseId);
       if (ytAlbum && ytAlbum.tracks.length > 0) {
         payload = ytAlbum;
       }
     }
 
-    if (!payload) {
-      return res.json({ album: null, tracks: [] });
+    if (!payload || payload.tracks.length === 0) {
+      return res.json({ album: payload?.album || null, tracks: [] });
     }
 
     if (albumDetailCache.size >= 120) {
@@ -1705,14 +1716,100 @@ async function fetchArtistPlaylistsFromYtMusic(artistName) {
   return results.slice(0, 12);
 }
 
+async function fetchArtistAlbumsFromYtMusic(artistName) {
+  try {
+    const r = await fetchWithTimeout(
+      'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36',
+          Origin: 'https://music.youtube.com',
+        },
+        body: JSON.stringify({
+          query: artistName,
+          params: 'EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D',
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20250401.01.00',
+              hl: 'es',
+              gl: 'US',
+            },
+          },
+        }),
+      },
+      4500
+    );
+    if (!r.ok) return [];
+    const data = await r.json();
+    const listItems = collectNodesByKey(data, 'musicResponsiveListItemRenderer');
+    const seen = new Set();
+    const out = [];
+    for (const item of listItems) {
+      const browseId = String(item?.navigationEndpoint?.browseEndpoint?.browseId || '');
+      if (!browseId.startsWith('MPREb_') || seen.has(browseId)) continue;
+      seen.add(browseId);
+      const cols = item.flexColumns || [];
+      const title = (cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+        .map((x) => x.text)
+        .join('')
+        .trim();
+      const subParts = (cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+        .map((x) => x.text)
+        .join('')
+        .split('•')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const kind = (subParts[0] || '').toLowerCase();
+      const year = subParts.find((p) => /^(19|20)\d{2}$/.test(p)) || '';
+      const artistLabel =
+        subParts.find((p, idx) => idx > 0 && !/^(19|20)\d{2}$/.test(p)) || artistName;
+      const thumbs = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+      const rawThumb = thumbs[thumbs.length - 1]?.url || '';
+      const thumbnail = rawThumb ? rawThumb.replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj') : '';
+      if (!title) continue;
+      out.push({
+        id: `ytalb_${browseId}`,
+        browseId,
+        collectionId: '',
+        title,
+        artist: artistLabel,
+        year,
+        trackCount: 0,
+        explicit: false,
+        thumbnail,
+        isSingle: /sencillo|single|\bep\b/i.test(kind),
+      });
+      if (out.length >= 20) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
-  const name = (req.query.name || '').toString().trim();
-  if (!name || name.length < 2) {
+  const rawName = (req.query.name || '').toString().trim();
+  if (!rawName || rawName.length < 2) {
     return res.status(400).json({ error: 'Nombre de artista requerido' });
   }
-  const cacheKey = `v5_${name.toLowerCase()}`;
+  // Normalizar colaboraciones de YouTube Music (p. ej. "Bad Bunny y Feid", "JHAYCO, J Balvin y Bad Bunny")
+  const primaryName =
+    rawName
+      .replace(/\s*-\s*Topic$/i, '')
+      .split(/\s*(?:,|&|\by\b|\band\b|\bx\b|\bfeat\.?\b|\bft\.?\b|\bcon\b)\s*/i)[0]
+      ?.trim() || rawName;
+  const name = primaryName.length >= 2 ? primaryName : rawName;
+
+  const cacheKey = `v6_${name.toLowerCase()}`;
   const cached = artistProfileCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+  if (
+    cached &&
+    Date.now() - cached.ts < 30 * 60 * 1000 &&
+    (cached.payload?.albums?.length > 0 || cached.payload?.topTracks?.length > 0)
+  ) {
     return res.json(cached.payload);
   }
 
@@ -1723,10 +1820,10 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
     ]);
 
   try {
-    // 1) Buscar artistId oficial en iTunes con timeouts estrictos (máx ~2.2 s total)
+    // 1) Buscar artistId oficial en iTunes + respaldo paralelo en YouTube Music InnerTube (álbumes + canciones)
     const artistLookupPromise = fetchJsonWithTimeout(
       `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=musicArtist&limit=5`,
-      1800
+      3200
     )
       .then(async (d) => {
         const list = Array.isArray(d?.results) ? d.results : [];
@@ -1738,30 +1835,39 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
         if (!exact?.artistId) return null;
         return fetchJsonWithTimeout(
           `https://itunes.apple.com/lookup?id=${encodeURIComponent(String(exact.artistId))}&entity=album&limit=60`,
-          2000
+          3500
         );
       })
       .catch(() => null);
 
-    const [itunesArtistAlbumsLookup, itunesAlbumsFallback, itunesSongsData, ytTopRaw, wikiBio, artistPlaylists] = await Promise.all([
-      withSoftTimeout(artistLookupPromise, 2400, null),
+    const [
+      itunesArtistAlbumsLookup,
+      itunesAlbumsFallback,
+      itunesSongsData,
+      ytSongsTop,
+      ytAlbumsFallback,
+      wikiBio,
+      artistPlaylists,
+    ] = await Promise.all([
+      withSoftTimeout(artistLookupPromise, 5000, null),
       withSoftTimeout(
         fetchJsonWithTimeout(
           `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=40`,
-          2000
+          3500
         ),
-        2100,
+        3800,
         null
       ),
       withSoftTimeout(
         fetchJsonWithTimeout(
           `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=song&limit=25`,
-          2000
+          3500
         ),
-        2100,
+        3800,
         null
       ),
-      withSoftTimeout(searchYouTubeDirect(`${name} official audio`), 2200, []),
+      withSoftTimeout(searchYouTubeMusicInnerTube(name, 16, 'songs'), 3800, []),
+      withSoftTimeout(fetchArtistAlbumsFromYtMusic(name), 3800, []),
       withSoftTimeout(
         fetch(`https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, {
           headers: { 'User-Agent': 'Aura3D/1.0' },
@@ -1771,10 +1877,10 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
             bio: typeof d?.extract === 'string' ? d.extract.slice(0, 680) : '',
             avatar: d?.thumbnail?.source || '',
           })),
-        1800,
+        2400,
         { bio: '', avatar: '' }
       ),
-      withSoftTimeout(fetchArtistPlaylistsFromYtMusic(name), 2200, []),
+      withSoftTimeout(fetchArtistPlaylistsFromYtMusic(name), 2800, []),
     ]);
 
     const targetLower = name.toLowerCase();
@@ -1783,7 +1889,7 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
       return Boolean(low && (low.includes(targetLower) || targetLower.includes(low)));
     };
 
-    // 1. Álbumes de estudio vs Sencillos/EPs (combinando lookup directo por artistId + fallback)
+    // 1. Álbumes de estudio vs Sencillos/EPs (combinando iTunes + respaldo garantizado YouTube Music InnerTube)
     const lookupRows = Array.isArray(itunesArtistAlbumsLookup?.results)
       ? itunesArtistAlbumsLookup.results.filter((r) => r?.wrapperType === 'collection')
       : [];
@@ -1821,13 +1927,22 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
       }
     }
 
+    // Respaldo garantizado de álbumes/sencillos vía YouTube Music InnerTube si iTunes no devolvió resultados o sufrió rate-limit
+    if (albums.length < 3 && Array.isArray(ytAlbumsFallback) && ytAlbumsFallback.length > 0) {
+      for (const yAlb of ytAlbumsFallback) {
+        const key = yAlb.title.toLowerCase().replace(/\s*\((?:deluxe|explicit|clean)[^)]*\)/gi, '').trim();
+        if (!key || seenAlb.has(key)) continue;
+        seenAlb.add(key);
+        if (yAlb.isSingle) singles.push(yAlb);
+        else albums.push(yAlb);
+      }
+    }
+
     albums.sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
     singles.sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
 
-    // 2. Canciones más populares reales (iTunes Songs del artista, enriquecidas con YouTube limpio)
-    const cleanYt = (Array.isArray(ytTopRaw) ? ytTopRaw : []).filter((v) =>
-      isCleanMusicTrack(v.title, v.duration)
-    );
+    // 2. Canciones más populares reales (iTunes Songs enriquecidas con YouTube Music Songs oficiales)
+    const cleanYt = filterNonMusicYouTubeResults(Array.isArray(ytSongsTop) ? ytSongsTop : [], name);
     const rawSongs = Array.isArray(itunesSongsData?.results) ? itunesSongsData.results : [];
     const seenTrack = new Set();
     const topTracks = [];
@@ -1866,7 +1981,7 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
           youtubeId: v.id,
           title: v.title,
           artist: v.artist || name,
-          album: '',
+          album: v.album || '',
           collectionId: '',
           duration: v.duration || 0,
           explicit: false,
@@ -1886,11 +2001,14 @@ app.get(['/api/music/artist', '/music/artist'], async (req, res) => {
       playlists: Array.isArray(artistPlaylists) ? artistPlaylists : [],
     };
 
-    if (artistProfileCache.size >= 80) {
-      const oldest = artistProfileCache.keys().next().value;
-      if (oldest) artistProfileCache.delete(oldest);
+    // Solo cachear respuestas con contenido real (jamás envenenar caché con vacíos por timeout)
+    if (payload.albums.length > 0 || payload.topTracks.length > 0 || payload.singles.length > 0) {
+      if (artistProfileCache.size >= 80) {
+        const oldest = artistProfileCache.keys().next().value;
+        if (oldest) artistProfileCache.delete(oldest);
+      }
+      artistProfileCache.set(cacheKey, { ts: Date.now(), payload });
     }
-    artistProfileCache.set(cacheKey, { ts: Date.now(), payload });
     return res.json(payload);
   } catch {
     return res.status(500).json({ name, bio: '', avatar: '', topTracks: [], albums: [], singles: [], playlists: [] });

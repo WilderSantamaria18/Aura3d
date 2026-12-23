@@ -51,6 +51,7 @@ export function openLinerArtistPage(name: string, coverUrl?: string): void {
 interface ArtistAlbum {
   id: string;
   collectionId?: string;
+  browseId?: string;
   title: string;
   artist: string;
   year?: string;
@@ -181,7 +182,12 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
           .catch(() => null)
           .then((data) => {
             if (ctrl.signal.aborted) return;
-            if (data) {
+            if (
+              data &&
+              ((data.topTracks?.length || 0) > 0 ||
+                (data.albums?.length || 0) > 0 ||
+                (data.singles?.length || 0) > 0)
+            ) {
               artistPageMemoryCache.set(cacheKey, { data, ts: Date.now() });
               if (artistPageMemoryCache.size > 30) {
                 const oldestKey = artistPageMemoryCache.keys().next().value;
@@ -252,6 +258,7 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
 
     const handleOpenAlbum = (alb: {
       collectionId?: string;
+      browseId?: string;
       title: string;
       artist?: string;
       year?: string;
@@ -272,6 +279,7 @@ export const LinerArtistPage: React.FC<LinerArtistPageProps> = React.memo(
 
       const params = new URLSearchParams({
         collectionId: alb.collectionId || '',
+        browseId: alb.browseId || '',
         artist: alb.artist || artistName,
         title: alb.title,
       });
