@@ -1001,9 +1001,10 @@ function ensureSpotifyRuntimeInstalled(): void {
       void pollCurrentTrackShared(true);
       void fetchSpotifyQueueShared(true);
       void fetchSpotifyPlaylistsShared(true);
-      // Escalonar catálogos secundarios para evitar pico de lag al conectar Spotify
-      setTimeout(() => void fetchSpotifyAlbumsShared(false), 450);
-      setTimeout(() => void fetchSpotifyRecentShared(false), 900);
+      void fetchSpotifyAlbumsShared(false);
+      void fetchSpotifyRecentShared(false);
+      // Pre-calentar en segundo plano el feed de Inicio / My Wave para apertura en 0 ms
+      void spotifyFetch('/home-feed').catch(() => undefined);
       sharedPollTimer = setInterval(() => void pollCurrentTrackShared(false), 1600);
     }
     if (!spotifyClockTickTimer) {

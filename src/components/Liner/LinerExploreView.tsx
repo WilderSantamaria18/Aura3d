@@ -90,6 +90,47 @@ interface HomeCatalogResponse {
   featuredArtists?: HomeCatalogArtist[];
 }
 
+interface SpotifyHomeFeedSnapshot {
+  liveContextUri?: string | null;
+  liveContext?: {
+    type: 'playlist' | 'album' | 'collection';
+    id: string;
+    uri: string;
+    name: string;
+    coverUrl: string;
+    total?: number;
+    artist?: string;
+  } | null;
+  recentContextPlaylists?: Array<{
+    id: string;
+    name: string;
+    description: string;
+    coverUrl: string;
+    total: number;
+    owner?: string;
+    spotifyUri: string;
+  }>;
+  topArtistName: string;
+  topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
+  followedArtists?: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
+  newReleases: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
+  madeForYou: Track[];
+  likedAlbums: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
+  moreLikeTopArtist: Track[];
+  podcasts: Array<{
+    id: string;
+    name: string;
+    publisher: string;
+    coverUrl: string;
+    totalEpisodes?: number;
+    spotifyUri?: string;
+  }>;
+}
+
+let cachedSpotifyHomeFeedSnapshot: SpotifyHomeFeedSnapshot | null = null;
+let cachedSpotifyHomeFeedAt = 0;
+let cachedSpotifyHomeFeedContextUri: string | null = null;
+
 /** SectionHeading 1:1 de `tryliner/desktop/src/features/home/ui/SectionHeading.tsx` */
 const LinerSectionHeading: React.FC<{ title: string; marginTop?: string }> = ({
   title,
@@ -341,27 +382,9 @@ export const LinerExploreView: React.FC = React.memo(() => {
   >([]);
   const [wrappedYear, setWrappedYear] = useState<number>(new Date().getFullYear());
   const [loadingWrappedTab, setLoadingWrappedTab] = useState(false);
-  const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<{
-    liveContextUri?: string | null;
-    liveContext?: {
-      type: 'playlist' | 'album' | 'collection';
-      id: string;
-      uri: string;
-      name: string;
-      coverUrl: string;
-      total?: number;
-      artist?: string;
-    } | null;
-    recentContextPlaylists?: Array<{ id: string; name: string; description: string; coverUrl: string; total: number; owner?: string; spotifyUri: string }>;
-    topArtistName: string;
-    topArtists: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
-    followedArtists?: Array<{ id: string; name: string; coverUrl: string; genres?: string[] }>;
-    newReleases: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
-    madeForYou: Track[];
-    likedAlbums: Array<{ id: string; name: string; artist: string; coverUrl: string; total?: number }>;
-    moreLikeTopArtist: Track[];
-    podcasts: Array<{ id: string; name: string; publisher: string; coverUrl: string; totalEpisodes?: number; spotifyUri?: string }>;
-  } | null>(null);
+  const [spotifyHomeFeed, setSpotifyHomeFeed] = useState<SpotifyHomeFeedSnapshot | null>(
+    () => cachedSpotifyHomeFeedSnapshot
+  );
   const [loadingSpotifyHomeFeed, setLoadingSpotifyHomeFeed] = useState(false);
   const [waveHintHidden, setWaveHintHidden] = useState(() => {
     try {
@@ -821,14 +844,25 @@ export const LinerExploreView: React.FC = React.memo(() => {
   }, [isSpotifyEnv, ytUserArtists, catalogArtists, spotifyHomeFeed, spotifyAlbums, spotifyRecentTracks, openArtistDetail]);
 
   // 6. Tus Playlists guardadas (YouTube Music / Spotify / Locales)
-  // Cargar feed completo estilo Square en tiempo real (se actualiza automáticamente al cambiar de pista o playlist en Spotify)
+  // Cargar feed completo estilo Square con caché instantánea (0 ms al reabrir My Wave / Inicio)
+  // y revalidación silenciosa en segundo plano sin vaciar ni bloquear artistas/álbumes/playlists.
   useEffect(() => {
     if (!isSpotifyHubOpen || !isSpotifyEnv || !isSpotifyConnected) return;
     let cancelled = false;
-    setLoadingSpotifyHomeFeed(true);
+    const hasWarmCache = Boolean(cachedSpotifyHomeFeedSnapshot);
+    const cacheAge = Date.now() - cachedSpotifyHomeFeedAt;
+    const contextChanged = Boolean(
+      spotifyContextUri && spotifyContextUri !== cachedSpotifyHomeFeedContextUri
+    );
+    if (hasWarmCache && !contextChanged && cacheAge < 90_000) {
+      if (!spotifyHomeFeed) setSpotifyHomeFeed(cachedSpotifyHomeFeedSnapshot);
+      return;
+    }
+    if (!hasWarmCache) {
+      setLoadingSpotifyHomeFeed(true);
+    }
     const params = new URLSearchParams();
     if (spotifyContextUri) {
-      params.set('force', '1');
       params.set('contextUri', spotifyContextUri);
     }
     if (spotifyContextName) {
@@ -837,8 +871,11 @@ export const LinerExploreView: React.FC = React.memo(() => {
     const qs = params.toString() ? `?${params.toString()}` : '';
     void spotifyFetch(`/home-feed${qs}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
+      .then((json: SpotifyHomeFeedSnapshot | null) => {
         if (!cancelled && json) {
+          cachedSpotifyHomeFeedSnapshot = json;
+          cachedSpotifyHomeFeedAt = Date.now();
+          cachedSpotifyHomeFeedContextUri = spotifyContextUri || json.liveContextUri || null;
           setSpotifyHomeFeed(json);
         }
       })
@@ -855,7 +892,6 @@ export const LinerExploreView: React.FC = React.memo(() => {
     isSpotifyConnected,
     spotifyContextUri,
     spotifyContextName,
-    currentTrack?.spotifyUri,
   ]);
 
   // Cargar datos de la pestaña Wrapped en tiempo real (re-sincroniza cuando cambia la playlist activa en Spotify)

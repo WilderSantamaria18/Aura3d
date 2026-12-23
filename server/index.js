@@ -5327,7 +5327,7 @@ app.get('/api/spotify/search', authMiddleware, async (req, res) => {
  */
 const spotifyHomeFeedCache = new Map();
 const spotifyPlaylistMetaCache = new Map();
-const SPOTIFY_HOME_FEED_TTL_MS = 60 * 1000;
+const SPOTIFY_HOME_FEED_TTL_MS = 5 * 60 * 1000;
 
 async function fetchSpotifyPlaylistOEmbed(playlistId) {
   try {
@@ -5505,44 +5505,55 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
   const force = req.query.force === '1' || req.query.force === 'true';
   const queryContextUri = typeof req.query.contextUri === 'string' ? req.query.contextUri.trim() : '';
   const queryContextName = typeof req.query.contextName === 'string' ? req.query.contextName.trim() : '';
-  let currentRes = await spotifyApiRequest(userId, '/me/player').catch(() => ({
-    status: 500,
-    data: null,
-  }));
-  if (currentRes?.status !== 200 || !currentRes.data?.item) {
-    const fallbackCur = await spotifyApiRequest(userId, '/me/player/currently-playing').catch(() => ({
-      status: 500,
-      data: null,
-    }));
-    if (fallbackCur?.status === 200 && fallbackCur.data?.item) {
-      currentRes = fallbackCur;
-    }
-  }
-  const liveContextUri =
-    (currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null) ||
-    (queryContextUri || null);
-  const liveTrackCover =
-    currentRes?.status === 200 ? currentRes.data?.item?.album?.images?.[0]?.url || '' : '';
+
+  // Respuesta instantánea (0 ms) desde caché si sigue vigente, evitando esperar `/me/player`
   const cached = spotifyHomeFeedCache.get(userId);
   if (
     !force &&
     cached &&
     Date.now() - cached.timestamp < SPOTIFY_HOME_FEED_TTL_MS &&
-    cached.contextUri === liveContextUri
+    (!queryContextUri || cached.contextUri === queryContextUri)
   ) {
     return res.json(cached.data);
   }
 
-  try {
-    const [topArtistsMedRes, topArtistsShortRes, followingRes, recentRes, savedTracksRes, newRelRes, showsRes] = await Promise.all([
-      spotifyApiRequest(userId, '/me/top/artists?time_range=medium_term&limit=20').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/me/top/artists?time_range=short_term&limit=20').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/me/following?type=artist&limit=50').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/me/player/recently-played?limit=30').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/me/tracks?limit=20').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/browse/new-releases?limit=10').catch(() => ({ status: 500, data: null })),
-      spotifyApiRequest(userId, '/me/shows?limit=10').catch(() => ({ status: 500, data: null })),
+  const withHomeTimeout = (promise, ms, fallback) =>
+    Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
     ]);
+
+  try {
+    // Ola 1 única paralela: player + top artists + seguidos + recientes + guardadas + novedades + podcasts
+    const [currentResRaw, topArtistsMedRes, followingRes, recentRes, savedTracksRes, newRelRes, showsRes] =
+      await Promise.all([
+        withHomeTimeout(spotifyApiRequest(userId, '/me/player'), 2200, { status: 500, data: null }),
+        withHomeTimeout(spotifyApiRequest(userId, '/me/top/artists?time_range=medium_term&limit=20'), 2800, {
+          status: 500,
+          data: null,
+        }),
+        withHomeTimeout(spotifyApiRequest(userId, '/me/following?type=artist&limit=50'), 2800, {
+          status: 500,
+          data: null,
+        }),
+        withHomeTimeout(spotifyApiRequest(userId, '/me/player/recently-played?limit=30'), 2800, {
+          status: 500,
+          data: null,
+        }),
+        withHomeTimeout(spotifyApiRequest(userId, '/me/tracks?limit=20'), 2800, { status: 500, data: null }),
+        withHomeTimeout(spotifyApiRequest(userId, '/browse/new-releases?limit=10'), 2500, {
+          status: 500,
+          data: null,
+        }),
+        withHomeTimeout(spotifyApiRequest(userId, '/me/shows?limit=10'), 2500, { status: 500, data: null }),
+      ]);
+
+    const currentRes = currentResRaw;
+    const liveContextUri =
+      (currentRes?.status === 200 ? currentRes.data?.context?.uri || null : null) ||
+      (queryContextUri || null);
+    const liveTrackCover =
+      currentRes?.status === 200 ? currentRes.data?.item?.album?.images?.[0]?.url || '' : '';
 
     if (recentRes.status === 401 && savedTracksRes.status === 401) {
       return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
@@ -5555,13 +5566,11 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
         ? savedTracksRes.data.items
         : [];
 
-    // 1) Artistas más escuchados (orden oficial de Spotify: medium_term → short_term)
+    // 1) Artistas más escuchados (orden oficial de Spotify)
     const primaryTopArtistsRaw =
-      topArtistsMedRes.status === 200 && Array.isArray(topArtistsMedRes.data?.items) && topArtistsMedRes.data.items.length > 0
+      topArtistsMedRes.status === 200 && Array.isArray(topArtistsMedRes.data?.items)
         ? topArtistsMedRes.data.items
-        : topArtistsShortRes.status === 200 && Array.isArray(topArtistsShortRes.data?.items)
-          ? topArtistsShortRes.data.items
-          : [];
+        : [];
 
     let topArtists = [];
     if (primaryTopArtistsRaw.length > 0) {
@@ -5657,38 +5666,42 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
         }));
     }
 
-    // 5) Consultas paralelas ligeras (limit=10): "Más como <Artista #1>", Novedades fallback y Podcasts fallback
-    const extraReqs = [];
+    // 5) Ola 2 única paralela (con tope suave de 2.2 s): "Más como", Novedades/Podcasts fallback y playlists de contexto
     const wantMoreLike = Boolean(topArtistName);
     const wantNewFallback = newReleases.length === 0;
     const wantPodcastFallback = podcasts.length < 4;
 
-    extraReqs.push(
+    const [moreLikeRes, newFallbackRes, podFallbackRes, recentContextPlaylists] = await Promise.all([
       wantMoreLike
-        ? spotifyApiRequest(
-            userId,
-            `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`
-          ).catch(() => null)
-        : Promise.resolve(null)
-    );
-    extraReqs.push(
+        ? withHomeTimeout(
+            spotifyApiRequest(userId, `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`),
+            2200,
+            null
+          )
+        : Promise.resolve(null),
       wantNewFallback
-        ? spotifyApiRequest(
-            userId,
-            `/search?q=${encodeURIComponent('tag:new')}&type=album&limit=10`
-          ).catch(() => null)
-        : Promise.resolve(null)
-    );
-    extraReqs.push(
+        ? withHomeTimeout(
+            spotifyApiRequest(userId, `/search?q=${encodeURIComponent('tag:new')}&type=album&limit=10`),
+            2200,
+            null
+          )
+        : Promise.resolve(null),
       wantPodcastFallback
-        ? spotifyApiRequest(
-            userId,
-            `/search?q=${encodeURIComponent('musica cultura')}&type=show&limit=10`
-          ).catch(() => null)
-        : Promise.resolve(null)
-    );
-
-    const [moreLikeRes, newFallbackRes, podFallbackRes] = await Promise.all(extraReqs);
+        ? withHomeTimeout(
+            spotifyApiRequest(userId, `/search?q=${encodeURIComponent('musica cultura')}&type=show&limit=10`),
+            2200,
+            null
+          )
+        : Promise.resolve(null),
+      withHomeTimeout(
+        resolveContextPlaylistsFromPlayback(userId, liveContextUri, recentItems, {
+          name: queryContextName,
+          coverUrl: liveTrackCover,
+        }),
+        2200,
+        []
+      ),
+    ]);
 
     const moreLikeTopArtist = [];
     if (moreLikeRes?.status === 200 && Array.isArray(moreLikeRes.data?.tracks?.items)) {
@@ -5745,13 +5758,6 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
         if (madeForYou.length >= 12) break;
       }
     }
-
-    const recentContextPlaylists = await resolveContextPlaylistsFromPlayback(
-      userId,
-      liveContextUri,
-      recentItems,
-      { name: queryContextName, coverUrl: liveTrackCover }
-    );
 
     // Construir objeto `liveContext` para que Inicio muestre SIEMPRE lo que estás escuchando
     // (playlist, álbum o "Tus me gusta"), incluso si la playlist es algorítmica o del formato spotify:user:...:playlist:ID
