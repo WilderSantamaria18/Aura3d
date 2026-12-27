@@ -74,4 +74,7 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   cover: {
     fetchDataUrl: (url) => ipcRenderer.invoke('aura:cover-fetch', url),
   },
+  diagnostics: {
+    getWidevineStatus: () => ipcRenderer.invoke('aura:get-widevine-status'),
+  },
 });

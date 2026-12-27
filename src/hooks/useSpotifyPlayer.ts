@@ -570,6 +570,65 @@ export function resetSpotifyBackendStateForTests(): void {
 
 export { spotifyFetch };
 
+const hydratedCoverRequestedIds = new Set<string>();
+let isHydratingCovers = false;
+
+async function hydrateMissingSpotifyCovers(tracks: Track[]): Promise<void> {
+  if (isHydratingCovers || !usePlayerStore.getState().isSpotifyConnected) return;
+  if (Date.now() < backendDownUntil) return;
+  const missingIds: string[] = [];
+  for (const tr of tracks) {
+    if (!tr || tr.sourceType !== 'spotify') continue;
+    if (resolveSpotifyCover(tr)) continue;
+    const rawId = (tr.spotifyUri || tr.id || '').replace(/^spotify:track:/, '').trim();
+    if (/^[a-zA-Z0-9]{10,32}$/.test(rawId) && !hydratedCoverRequestedIds.has(rawId)) {
+      hydratedCoverRequestedIds.add(rawId);
+      missingIds.push(rawId);
+      if (missingIds.length >= 50) break;
+    }
+  }
+  if (missingIds.length === 0) return;
+
+  isHydratingCovers = true;
+  try {
+    const res = await spotifyFetch(`/tracks?ids=${encodeURIComponent(missingIds.join(','))}`);
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    const fetchedRaw: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+    let updatedAny = false;
+    for (const raw of fetchedRaw) {
+      const norm = normalizeServerSpotifyTrack(raw);
+      if (norm?.coverUrl) {
+        cacheSpotifyCover(norm);
+        updatedAny = true;
+      }
+    }
+    if (!updatedAny) return;
+
+    const patchList = (list: Track[]) =>
+      list.map((t) => {
+        if (t.coverUrl) return t;
+        const resolved = resolveSpotifyCover(t);
+        return resolved ? { ...t, coverUrl: resolved } : t;
+      });
+
+    if (catalogSnapshot.queueTracks.length > 0) {
+      const patched = patchList(catalogSnapshot.queueTracks);
+      emitCatalogUpdate({ queueTracks: patched });
+      syncSpotifyTracksIntoStoreQueue(patched);
+    } else {
+      const sessQ = usePlayerStore.getState().spotifySession.queue;
+      if (sessQ.length > 0) {
+        syncSpotifyTracksIntoStoreQueue(patchList(sessQ));
+      }
+    }
+  } catch {
+    /* ignorar error no crítico de hidratación */
+  } finally {
+    isHydratingCovers = false;
+  }
+}
+
 async function fetchSpotifyQueueShared(force = false, allowWhenDetached = false) {
   if (!usePlayerStore.getState().isSpotifyConnected || isQueueFetchInFlight) return;
   // Si el usuario ya eligió o modificó la cola desde Aura Studio, NO sobrescribir con la cola remota de Spotify
@@ -608,23 +667,41 @@ async function fetchSpotifyQueueShared(force = false, allowWhenDetached = false)
       return;
     }
 
+    // Respaldo instantáneo: si `/me/player/queue` viene vacío porque Spotify externo está cerrado,
+    // usar la ventana real del SDK (`track_window.next_tracks`) o conservar la sesión previa con portadas hidratadas.
+    const sdkFallbackQueue =
+      normalized.length === 0 ? dedupeSpotifyTracks(spotifyWebPlaybackService.getSdkQueueTracks()) : [];
+    const persistedSessionQueue =
+      normalized.length === 0 && sdkFallbackQueue.length === 0
+        ? dedupeSpotifyTracks(usePlayerStore.getState().spotifySession.queue)
+        : [];
+    const effectiveNormalized =
+      normalized.length > 0
+        ? normalized
+        : sdkFallbackQueue.length > 0
+          ? sdkFallbackQueue
+          : persistedSessionQueue;
+
     // Protección: si Spotify devuelve temporalmente 0 o 1 pista tras un salto de canción
     // pero ya teníamos una lista válida con varias canciones, conservar la lista sin borrarla.
     const shouldPreserveExistingQueue =
-      normalized.length <= 1 && catalogSnapshot.queueTracks.length > 1;
+      effectiveNormalized.length <= 1 && catalogSnapshot.queueTracks.length > 1;
     const nextQueueTracks = shouldPreserveExistingQueue
       ? catalogSnapshot.queueTracks
-      : normalized;
+      : effectiveNormalized;
 
     emitCatalogUpdate({
       queueTracks: nextQueueTracks,
-      queueSource: shouldPreserveExistingQueue ? catalogSnapshot.queueSource : source,
+      queueSource: shouldPreserveExistingQueue ? catalogSnapshot.queueSource : source || (sdkFallbackQueue.length > 0 ? 'queue' : null),
       contextUri,
       needsReauth: Boolean(data?.requiresReauth),
       isSyncingQueue: false,
     });
     if (nextQueueTracks.length > 0) {
       syncSpotifyTracksIntoStoreQueue(nextQueueTracks);
+      if (nextQueueTracks.some((t) => !t.coverUrl)) {
+        void hydrateMissingSpotifyCovers(nextQueueTracks);
+      }
     }
   } catch {
     markBackendUnavailable();
@@ -779,6 +856,7 @@ async function transferSdkDeviceShared(targetDeviceId: string, playOnTransfer = 
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data?.success) {
+          spotifyWebPlaybackService.markTransferredOnServer(true);
           usePlayerStore.getState().setSpotifyConnectStatus({
             mode: 'sdk',
             deviceId: targetDeviceId,
@@ -1125,10 +1203,42 @@ function ensureSpotifyRuntimeInstalled(): void {
     }
   });
 
+  window.addEventListener('aura:spotify-sdk-queue-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ tracks?: Track[] }>).detail;
+    const sdkTracks = Array.isArray(detail?.tracks) ? detail.tracks : [];
+    if (sdkTracks.length === 0) return;
+    if (usePlayerStore.getState().activeMusicPlatform !== 'spotify') return;
+    sdkTracks.forEach((t) => cacheSpotifyCover(t));
+    if (spotifyQueueDetached) return;
+
+    const currentQueue = catalogSnapshot.queueTracks;
+    const missingCoversInCurrent = currentQueue.some((t) => !t.coverUrl);
+    if (currentQueue.length <= 1 || missingCoversInCurrent) {
+      const merged = dedupeSpotifyTracks(
+        currentQueue.length > 1
+          ? currentQueue.map((t) => ({ ...t, coverUrl: resolveSpotifyCover(t) }))
+          : sdkTracks
+      );
+      if (merged.length > 0) {
+        emitCatalogUpdate({
+          queueTracks: merged,
+          queueSource: catalogSnapshot.queueSource || 'queue',
+        });
+        syncSpotifyTracksIntoStoreQueue(merged);
+      }
+    }
+  });
+
   window.addEventListener('aura:spotify-sdk-playback-error', (ev: Event) => {
-    const detail = (ev as CustomEvent<{ message?: string; failedDeviceId?: string | null }>).detail;
+    const detail = (
+      ev as CustomEvent<{
+        message?: string;
+        failedDeviceId?: string | null;
+        fatal?: boolean;
+      }>
+    ).detail;
     const intent = lastPlayIntent;
-    if (!intent || intent.retriedAfterSdkError || Date.now() - intent.at > 8000) return;
+    if (!intent || intent.retriedAfterSdkError || Date.now() - intent.at > 9000) return;
     if (usePlayerStore.getState().activeMusicPlatform !== 'spotify') return;
     intent.retriedAfterSdkError = true;
 
@@ -1143,11 +1253,47 @@ function ensureSpotifyRuntimeInstalled(): void {
       : usableCtx
         ? { context_uri: usableCtx, offset: { uri: intent.trackUri } }
         : { uris: [intent.trackUri] };
+
+    // Si es el 1er error transitorio (no fatal) en "Aura Studio", re-transferir y reintentar
+    // sobre el propio "Aura Studio" antes de desviar el audio a un dispositivo Spotify externo.
+    if (!detail?.fatal && detail?.failedDeviceId) {
+      const recoverId = detail.failedDeviceId;
+      void (async () => {
+        try {
+          spotifyWebPlaybackService.markTransferredOnServer(false);
+          await transferSdkDeviceShared(recoverId, false);
+          await new Promise((r) => setTimeout(r, 420));
+          const r = await spotifyFetch('/play', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...retryBody, device_id: recoverId }),
+          });
+          if (!r.ok) return;
+          const okData = await r.json().catch(() => ({}));
+          if (!okData?.restricted) {
+            usePlayerStore.getState().setAudioError(null);
+            usePlayerStore.setState({ playbackStatus: 'playing', playbackMessage: null, isPlaying: true });
+            usePlayerStore.getState().setSpotifyConnectStatus({
+              mode: 'sdk',
+              deviceId: recoverId,
+              deviceName: spotifyWebPlaybackService.getDeviceName(),
+              fallbackReason: null,
+            });
+            setTimeout(() => void pollCurrentTrackShared(true), 450);
+            setTimeout(() => void fetchSpotifyQueueShared(true, true), 900);
+          }
+        } catch {
+          /* ignorar fallo de recuperación */
+        }
+      })();
+      return;
+    }
+
     if (detail?.failedDeviceId) {
       retryBody.exclude_device_id = detail.failedDeviceId;
     }
 
-    // Reintentar automáticamente en cualquier otro dispositivo Spotify Connect disponible (PC/móvil/web)
+    // Solo si el SDK falló repetidamente (fatal: true), reintentar en otro dispositivo Connect disponible
     void spotifyFetch('/play', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1463,6 +1609,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
 
   /** Permite al usuario transferir explícitamente la reproducción del teléfono de vuelta a Aura Studio. */
   const transferToAuraStudio = useCallback(async (): Promise<boolean> => {
+    spotifyWebPlaybackService.resetSdkSession();
     spotifyWebPlaybackService.activateAudioElement();
     const id =
       spotifyWebPlaybackService.getDeviceId() ||
@@ -1689,9 +1836,16 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
           }
 
-          // Si el SDK de Aura Studio está listo, asegurar transferencia explícita antes de `/play?device_id=...`
-          // y esperar 420 ms para que Spotify Connect registre el dispositivo sin necesitar abrir Spotify externo.
-          if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
+          // Si el SDK de Aura Studio está listo, asegurar transferencia real en servidores de Spotify
+          // (`PUT /v1/me/player`) antes de `/play?device_id=...` para despertar el dispositivo
+          // sin necesitar que Spotify Web o Spotify Windows esté abierto.
+          const stBeforePlay = usePlayerStore.getState();
+          if (
+            activeDeviceId &&
+            (!spotifyWebPlaybackService.isTransferredOnServer() ||
+              stBeforePlay.spotifyActiveDeviceId !== activeDeviceId ||
+              stBeforePlay.spotifyConnectMode !== 'sdk')
+          ) {
             await transferSdkDevice(activeDeviceId, false);
             if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
             await new Promise((r) => setTimeout(r, 420));
@@ -2233,8 +2387,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             onReadyTransfer: transferSdkDevice,
           });
         }
-        if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+        if (
+          deviceId &&
+          (!spotifyWebPlaybackService.isTransferredOnServer() ||
+            usePlayerStore.getState().spotifyActiveDeviceId !== deviceId)
+        ) {
           await transferSdkDevice(deviceId, false);
+          await new Promise((r) => setTimeout(r, 380));
         }
         const res = await spotifyFetch(
           '/play',
@@ -2313,9 +2472,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           })
           : null);
 
-      if (activeDeviceId && usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId) {
+      if (
+        activeDeviceId &&
+        (!spotifyWebPlaybackService.isTransferredOnServer() ||
+          usePlayerStore.getState().spotifyActiveDeviceId !== activeDeviceId)
+      ) {
         await transferSdkDevice(activeDeviceId, false);
-        await new Promise((r) => setTimeout(r, 340));
+        await new Promise((r) => setTimeout(r, 380));
       }
 
       const res = await spotifyFetch(

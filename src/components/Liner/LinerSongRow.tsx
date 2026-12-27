@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Track } from '../../types/audio';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
+import { resolveSpotifyCover } from '../../hooks/useSpotifyPlayer';
 
 function formatTrackDuration(sec?: number): string {
   if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
@@ -53,13 +54,22 @@ export const LinerSongRow: React.FC<LinerSongRowProps> = React.memo(
     onRemove,
   }) => {
     const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+    const [imgFailed, setImgFailed] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    const thumb = track.coverUrl
-      ? optimizeThumbnailUrl(track.coverUrl, 120)
+    const resolvedCover =
+      track.coverUrl ||
+      (track.sourceType === 'spotify' ? resolveSpotifyCover(track) : '');
+
+    const thumb = resolvedCover
+      ? optimizeThumbnailUrl(resolvedCover, 120)
       : track.youtubeId
         ? `https://i.ytimg.com/vi/${track.youtubeId}/mqdefault.jpg`
         : '';
+
+    useEffect(() => {
+      setImgFailed(false);
+    }, [thumb]);
 
     useEffect(() => {
       if (!menuPos) return;
@@ -116,13 +126,15 @@ export const LinerSongRow: React.FC<LinerSongRowProps> = React.memo(
             <div
               className={`relative ${imgClass} rounded-[6px] overflow-hidden bg-[#141414] shrink-0 flex items-center justify-center`}
             >
-              {thumb ? (
+              {thumb && !imgFailed ? (
                 <img
                   src={thumb}
                   alt={track.title}
                   loading="lazy"
                   decoding="async"
+                  referrerPolicy="no-referrer"
                   draggable={false}
+                  onError={() => setImgFailed(true)}
                   className={`w-full h-full object-cover transition-all ${
                     isActive ? 'brightness-75' : 'group-hover:brightness-75'
                   }`}

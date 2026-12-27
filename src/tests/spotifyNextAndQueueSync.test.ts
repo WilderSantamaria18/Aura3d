@@ -19,6 +19,10 @@ vi.mock('../services/audioEngine', () => ({
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 import { usePlayerStore } from '../stores/playerStore';
 import { positionClock } from '../services/playbackClock';
+import {
+  handleSdkStateSnapshot,
+  spotifyWebPlaybackService,
+} from '../services/spotifyWebPlaybackService';
 
 describe('Spotify Square-style Sync, Next/Previous Recovery & Context Routing', () => {
   beforeEach(() => {
@@ -92,5 +96,51 @@ describe('Spotify Square-style Sync, Next/Previous Recovery & Context Routing', 
     expect(positionClock.nowSeconds() > 3).toBe(false);
     positionClock.syncSeconds(8.2, false);
     expect(positionClock.nowSeconds() > 3).toBe(true);
+  });
+
+  it('handleSdkStateSnapshot sincroniza track_window.next_tracks con portadas', () => {
+    usePlayerStore.setState({ activeMusicPlatform: 'spotify' });
+    try {
+      handleSdkStateSnapshot(
+        {
+          paused: false,
+          position: 1200,
+          duration: 180000,
+          track_window: {
+            current_track: {
+              id: 'trackA',
+              uri: 'spotify:track:trackA',
+              name: 'Canción A',
+              duration_ms: 180000,
+              artists: [{ name: 'Artista A' }],
+              album: { name: 'Álbum A', images: [{ url: 'https://i.scdn.co/image/coverA' }] },
+            },
+            next_tracks: [
+              {
+                id: 'trackB',
+                uri: 'spotify:track:trackB',
+                name: 'Canción B',
+                duration_ms: 210000,
+                artists: [{ name: 'Artista B' }],
+                album: { name: 'Álbum B', images: [{ url: 'https://i.scdn.co/image/coverB' }] },
+              },
+            ],
+          },
+        },
+        true
+      );
+
+      const sdkQueue = spotifyWebPlaybackService.getSdkQueueTracks();
+      expect(sdkQueue.length).toBe(2);
+      expect(sdkQueue[0].coverUrl).toBe('https://i.scdn.co/image/coverA');
+      expect(sdkQueue[1].coverUrl).toBe('https://i.scdn.co/image/coverB');
+    } finally {
+      spotifyWebPlaybackService.disconnect();
+    }
+  });
+
+  it('resetSdkSession limpia fallos previos para permitir reactivar Aura Studio sin reiniciar', () => {
+    spotifyWebPlaybackService.resetSdkSession();
+    expect(spotifyWebPlaybackService.getFailureReason()).toBeNull();
   });
 });

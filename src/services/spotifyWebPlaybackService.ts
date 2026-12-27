@@ -20,6 +20,7 @@ import { resetLyricsForTrack } from './lyrics/lyricsSyncBus';
 import { usePlayerStore } from '../stores/playerStore';
 import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { playbackController } from './playback/playbackController';
+import type { Track } from '../types/audio';
 
 export interface SpotifySdkTrack {
   id?: string | null;
@@ -102,7 +103,33 @@ let rapidLoopBreakerUntil = 0;
 let recentPlaybackErrors: number[] = [];
 let sdkDisabledForSession = false;
 let sdkDeviceTransferredOnServer = false;
+let lastSdkQueueTracks: Track[] = [];
+let lastSdkQueueSig = '';
 const listeners = new Set<() => void>();
+
+function mapSdkTrackToTrack(sdkTrack?: SpotifySdkTrack | null): Track | null {
+  if (!sdkTrack) return null;
+  const uri = extractCanonicalTrackId(sdkTrack);
+  if (!uri) return null;
+  const imgs = Array.isArray(sdkTrack.album?.images) ? sdkTrack.album.images : [];
+  const bestImg =
+    imgs.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() || '';
+  const artistNames =
+    Array.isArray(sdkTrack.artists) && sdkTrack.artists.length > 0
+      ? sdkTrack.artists.map((a) => a.name).filter(Boolean).join(', ')
+      : 'Spotify';
+  return {
+    id: uri,
+    spotifyUri: uri,
+    title: sdkTrack.name || 'Pista de Spotify',
+    artist: artistNames,
+    album: sdkTrack.album?.name || '',
+    duration: Math.round((sdkTrack.duration_ms || 0) / 1000),
+    coverUrl: bestImg,
+    sourceType: 'spotify',
+    addedAt: Date.now(),
+  };
+}
 
 type WindowWithSdkSingleton = Window & { __auraSpotifySdkPlayer?: SpotifySdkPlayer | null };
 
@@ -282,6 +309,37 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     });
   } else if (sdkTrackUri) {
     lastSdkTrackId = sdkTrackUri;
+  }
+
+  // Sincronizar ventana de cola real del SDK (`current_track` + `next_tracks`) con sus portadas
+  // para que la cola nunca quede vacía ni sin portadas cuando Spotify externo está cerrado.
+  const sdkWindowItems: Track[] = [];
+  const seenWin = new Set<string>();
+  const pushWinTrack = (raw?: SpotifySdkTrack | null) => {
+    const mapped = mapSdkTrackToTrack(raw);
+    if (!mapped || !mapped.spotifyUri || seenWin.has(mapped.spotifyUri)) return;
+    seenWin.add(mapped.spotifyUri);
+    sdkWindowItems.push(mapped);
+  };
+  pushWinTrack(sdkTrack);
+  if (Array.isArray(s.track_window?.next_tracks)) {
+    for (const nt of s.track_window.next_tracks) {
+      pushWinTrack(nt);
+    }
+  }
+  if (sdkWindowItems.length > 0) {
+    const sig = sdkWindowItems.map((t) => `${t.spotifyUri}|${t.coverUrl}`).join(',');
+    if (sig !== lastSdkQueueSig) {
+      lastSdkQueueSig = sig;
+      lastSdkQueueTracks = sdkWindowItems;
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('aura:spotify-sdk-queue-changed', {
+            detail: { tracks: sdkWindowItems },
+          })
+        );
+      }
+    }
   }
 
   const incomingCtxUri = typeof s.context?.uri === 'string' && s.context.uri ? s.context.uri : null;
@@ -590,29 +648,32 @@ export const spotifyWebPlaybackService = {
               typeof errPayload?.message === 'string' && errPayload.message
                 ? errPayload.message
                 : 'Error de reproducción en Spotify Web Playback SDK';
-            // "Cannot perform operation; no list was loaded." es un aviso benigno cuando se envía
-            // play/next/pause antes de cargar una lista en el SDK: no es un error DRM ni debe desconectar el SDK.
-            if (/no list was loaded/i.test(msg)) {
+            // Avisos benignos o de estado transitorio mientras el dispositivo SDK despierta:
+            // nunca desconectar el SDK ni forzar Spotify externo.
+            if (/no list was loaded|cannot perform operation/i.test(msg)) {
               console.debug('[Spotify SDK] Aviso benigno ignorado:', msg);
               return;
             }
             console.warn('[Spotify SDK] Error de reproducción DRM/media:', errPayload);
             // Patrón Square WebSdkPlayer.kt: pausar inmediatamente el SDK ante playback_error
-            // para evitar que Spotify salte en bucle 15 canciones seguidas una tras otra.
+            // para evitar que Spotify salte en bucle canciones seguidas.
             void player.pause?.().catch?.(() => undefined);
             stopStatePoll();
 
             const nowErr = Date.now();
-            recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 6000), nowErr];
+            recentPlaybackErrors = [...recentPlaybackErrors.filter((t) => nowErr - t < 8000), nowErr];
             const isElectronRuntime =
               (typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '')) ||
               (typeof window !== 'undefined' && Boolean((window as unknown as { auraDesktop?: unknown }).auraDesktop));
 
-            // En Windows/Electron (o tras 2 errores seguidos en navegador), un `playback_error` del SDK
-            // suele indicar fallo de licencia Widevine VMP/codec: desconectar el SDK roto de inmediato
-            // y emitir evento para que `useSpotifyPlayer` reintente en otro dispositivo Spotify Connect.
-            if (isElectronRuntime || recentPlaybackErrors.length >= 2) {
-              const failedDeviceId = deviceId;
+            const failedDeviceId = deviceId;
+            const isFatalRepeatedError = recentPlaybackErrors.length >= 2;
+
+            // Resiliencia: en el 1er error (p.ej. transferencia pendiente al despertar "Aura Studio"),
+            // NO destruir el SDK ni marcar `sdkDisabledForSession = true`; emitir evento recuperable
+            // para que `useSpotifyPlayer` re-transfiera y reintente en el propio "Aura Studio".
+            // Solo tras 2 errores reales consecutivos en < 8 s degradar a otro dispositivo Connect.
+            if (isFatalRepeatedError) {
               recentPlaybackErrors = [];
               sdkDisabledForSession = true;
               deviceId = null;
@@ -623,13 +684,22 @@ export const spotifyWebPlaybackService = {
                 deviceId: null,
                 fallbackReason: msg,
               });
-              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-                window.dispatchEvent(
-                  new CustomEvent('aura:spotify-sdk-playback-error', {
-                    detail: { message: msg, failedDeviceId, isElectron: isElectronRuntime },
-                  })
-                );
-              }
+            } else {
+              sdkDeviceTransferredOnServer = false;
+            }
+
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+              window.dispatchEvent(
+                new CustomEvent('aura:spotify-sdk-playback-error', {
+                  detail: {
+                    message: msg,
+                    failedDeviceId,
+                    isElectron: isElectronRuntime,
+                    fatal: isFatalRepeatedError,
+                    attempt: recentPlaybackErrors.length,
+                  },
+                })
+              );
             }
 
             // Aislamiento estricto: si el usuario está en YouTube o audio local, JAMÁS tocar
@@ -648,7 +718,7 @@ export const spotifyWebPlaybackService = {
               type: 'error',
               code: 'SPOTIFY_SDK_PLAYBACK_ERROR',
               message: msg,
-              recoverable: true,
+              recoverable: !isFatalRepeatedError,
             });
           });
         });
@@ -785,9 +855,22 @@ export const spotifyWebPlaybackService = {
     return { uri: lastSdkContextUri, name: lastSdkContextName };
   },
 
+  getSdkQueueTracks(): Track[] {
+    return lastSdkQueueTracks;
+  },
+
   resetLoopBreaker(): void {
     rapidTrackChanges = [];
     rapidLoopBreakerUntil = 0;
+  },
+
+  resetSdkSession(): void {
+    sdkDisabledForSession = false;
+    recentPlaybackErrors = [];
+    rapidTrackChanges = [];
+    rapidLoopBreakerUntil = 0;
+    lastFailureReason = null;
+    notify();
   },
 
   disconnect(): void {
@@ -796,7 +879,10 @@ export const spotifyWebPlaybackService = {
     lastSdkTrackId = null;
     lastSdkContextUri = null;
     lastSdkContextName = null;
+    lastSdkQueueTracks = [];
+    lastSdkQueueSig = '';
     sdkDisabledForSession = false;
+    recentPlaybackErrors = [];
     notify();
   },
 };

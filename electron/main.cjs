@@ -948,7 +948,11 @@ function createMainWindow() {
       idleMemoryTrimTimer = null;
       try {
         clearCoverCache();
-        void session.defaultSession?.clearCache?.().catch(() => {});
+        // No purgar la caché HTTP del navegador mientras hay música reproduciéndose activamente
+        // para que las portadas de la cola (i.scdn.co / ytimg) no se pierdan al restaurar.
+        if (!playbackState?.isPlaying) {
+          void session.defaultSession?.clearCache?.().catch(() => {});
+        }
       } catch {
         /* ignorar */
       }
@@ -1422,6 +1426,18 @@ function registerIpcHandlers() {
       return true;
     } catch {
       return false;
+    }
+  });
+
+  ipcMain.handle('aura:get-widevine-status', async (ev) => {
+    assertTrustedSender(ev, 'aura:get-widevine-status');
+    try {
+      if (components && typeof components.status === 'function') {
+        return { available: true, components: components.status() };
+      }
+      return { available: false, components: null };
+    } catch (err) {
+      return { available: false, error: err?.message || String(err) };
     }
   });
 }

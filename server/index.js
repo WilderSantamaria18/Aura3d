@@ -4596,7 +4596,13 @@ function normalizeSpotifyTrack(item) {
   const artistsStr = Array.isArray(item.artists)
     ? item.artists.map((a) => a.name).join(', ')
     : 'Spotify Artist';
-  const coverUrl = item.album?.images?.[0]?.url || item.album?.images?.[1]?.url || '';
+  const albumImages = Array.isArray(item.album?.images) ? item.album.images : [];
+  const itemImages = Array.isArray(item.images) ? item.images : [];
+  const coverUrl =
+    albumImages.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() ||
+    itemImages.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() ||
+    (typeof item.coverUrl === 'string' ? item.coverUrl.trim() : '') ||
+    '';
   return {
     id: item.uri,
     spotifyUri: item.uri,
@@ -4881,6 +4887,32 @@ app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
   };
   spotifyQueueCache.set(userId, { data: payload, timestamp: now });
   res.json(payload);
+});
+
+/**
+ * GET /api/spotify/tracks?ids=id1,id2,...
+ * Hidrata metadatos y portadas (album.images) por lote para pistas de la cola que llegaron sin portada.
+ */
+app.get('/api/spotify/tracks', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawIds = String(req.query.ids || '')
+    .split(',')
+    .map((s) => s.trim().replace(/^spotify:track:/, ''))
+    .filter((s) => /^[a-zA-Z0-9]{10,32}$/.test(s));
+  const uniqueIds = [...new Set(rawIds)].slice(0, 50);
+  if (uniqueIds.length === 0) {
+    return res.json({ tracks: [] });
+  }
+  const result = await spotifyApiRequest(
+    userId,
+    `/tracks?ids=${encodeURIComponent(uniqueIds.join(','))}`
+  );
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  const rawTracks = Array.isArray(result.data?.tracks) ? result.data.tracks : [];
+  const tracks = rawTracks.map((t) => normalizeSpotifyTrack(t)).filter(Boolean);
+  res.json({ tracks });
 });
 
 /**
@@ -6525,9 +6557,28 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
   }
 
-  // Si Spotify responde 404 (sin dispositivo activo o device_id no transferido aún) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED,
-  // buscar un dispositivo Spotify Connect disponible (priorizando Aura Studio salvo que haya sido excluido por error DRM).
+  // Si Spotify responde 404 (sin dispositivo activo o device_id no transferido aún) o 403 sobre un device_id específico que no sea PREMIUM_REQUIRED:
+  // 1) Si tenemos `preferredDeviceId` (ej. SDK "Aura Studio" recién conectado), despertarlo primero con PUT /me/player
+  //    incluso antes de consultar /me/player/devices (donde un SDK recién conectado puede tardar ~1 s en aparecer).
   const isPremiumError = /premium/i.test(String(result.data?.error?.reason || result.data?.error?.message || ''));
+  if (result.status === 404 && preferredDeviceId && !excludedDeviceId) {
+    const wakeRes = await spotifyApiRequest(userId, '/me/player', 'PUT', {
+      device_ids: [preferredDeviceId],
+      play: false,
+    }).catch(() => ({ status: 500, data: null }));
+    if (wakeRes.status >= 200 && wakeRes.status < 300) {
+      await new Promise((r) => setTimeout(r, 380));
+      resolvedDeviceId = preferredDeviceId;
+      resolvedDeviceName = 'Aura Studio';
+      result = await tryPlay(payload, preferredDeviceId);
+      if ((result.status === 400 || result.status === 403) && payload.context_uri && fallbackList && fallbackList.length > 0) {
+        result = await tryPlay({ uris: fallbackList }, preferredDeviceId);
+      }
+    }
+  }
+
+  // 2) Si aún sigue en 404 (o 403 no-Premium), buscar un dispositivo Spotify Connect disponible
+  //    (priorizando Aura Studio salvo que haya sido excluido por error DRM repetido).
   if (result.status === 404 || (result.status === 403 && preferredDeviceId && !isPremiumError)) {
     const devicesRes = await spotifyApiRequest(userId, '/me/player/devices');
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
