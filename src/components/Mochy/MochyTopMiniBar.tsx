@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlignLeft,
   Heart,
+  Info,
   ListMusic,
   MonitorSpeaker,
   Music,
@@ -10,6 +11,7 @@ import {
   Repeat,
   Repeat1,
   Shuffle,
+  Smartphone,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -42,6 +44,8 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     rightPane,
     toggleRightPane,
     setLyricsEditorOpen,
+    setSongDetailsTrack,
+    setRemoteModalOpen,
     animationsEnabled,
   } = useMochyStore(
     useShallow((s) => ({
@@ -50,6 +54,8 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
       rightPane: s.rightPane,
       toggleRightPane: s.toggleRightPane,
       setLyricsEditorOpen: s.setLyricsEditorOpen,
+      setSongDetailsTrack: s.setSongDetailsTrack,
+      setRemoteModalOpen: s.setRemoteModalOpen,
       animationsEnabled: s.animationsEnabled,
     }))
   );
@@ -225,24 +231,28 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                 }
               : undefined
           }
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[92px] flex items-start justify-center pt-[10px] px-[14px]"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[82px] flex items-start justify-center pt-[4px] px-[12px]"
         >
-          {/* Difuminado progresivo superior estilo Mochy sobre el que flota el reproductor minimalista */}
-          <div aria-hidden="true" className="lg-top-window-blur absolute inset-0" />
+          {/* Difuminado progresivo superior estilo Mochy (3 capas reales sin corte duro) */}
+          <div aria-hidden="true" className="lg-top-window-blur">
+            <div className="lg-top-blur-layer-strong" />
+            <div className="lg-top-blur-layer-mid" />
+            <div className="lg-top-blur-scrim" />
+          </div>
 
-          {/* Cápsula minimalista corta: Portada · Reproducción · Volumen · Menú desplegable */}
+          {/* Cápsula minimalista acoplada al borde superior: Portada · Reproducción · Volumen · Menú */}
           <motion.div
-            initial={animationsEnabled ? { scale: 0.95 } : false}
+            initial={animationsEnabled ? { scale: 0.96 } : false}
             animate={{
               scale: 1,
-              transition: { duration: animationsEnabled ? 0.42 : 0, ease: TOP_EASE },
+              transition: { duration: animationsEnabled ? 0.36 : 0, ease: TOP_EASE },
             }}
             exit={
               animationsEnabled
-                ? { scale: 0.95, transition: { duration: 0.2, ease: TOP_EASE } }
+                ? { scale: 0.96, transition: { duration: 0.18, ease: TOP_EASE } }
                 : undefined
             }
-            className="lg-top-mini-pill lg-no-drag pointer-events-auto relative h-[44px] w-full max-w-[520px] rounded-full px-[8px] pr-[10px] flex items-center gap-[8px] select-none"
+            className="lg-top-mini-pill lg-no-drag pointer-events-auto relative h-[36px] w-full max-w-[432px] rounded-full px-[5px] pr-[8px] flex items-center gap-[6px] select-none"
           >
             {/* 1. Portada + Título/Artista (abre el reproductor de letras) */}
             <button
@@ -250,9 +260,9 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
               disabled={!hasSong}
               onClick={() => hasSong && setFullPlayerOpen(true)}
               title={hasSong ? 'Abrir reproductor de letras' : undefined}
-              className="min-w-0 flex-1 flex items-center gap-[8px] py-[3px] pr-[4px] rounded-full hover:bg-white/[0.06] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer disabled:cursor-default disabled:hover:bg-transparent text-left"
+              className="min-w-0 flex-1 flex items-center gap-[7px] py-[2px] pr-[4px] rounded-full hover:bg-white/[0.06] active:scale-[0.98] transition-[transform,background-color] duration-150 cursor-pointer disabled:cursor-default disabled:hover:bg-transparent text-left"
             >
-              <span className="lg-surface relative w-[30px] h-[30px] rounded-full overflow-hidden shrink-0 flex items-center justify-center">
+              <span className="lg-surface relative w-[26px] h-[26px] rounded-full overflow-hidden shrink-0 flex items-center justify-center">
                 {coverUrl && !coverFailed ? (
                   <img
                     src={coverUrl}
@@ -276,45 +286,45 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
 
               <span className="min-w-0 flex flex-col">
                 <span
-                  className={`text-[12.5px] font-semibold truncate leading-tight ${
+                  className={`text-[12px] font-semibold truncate leading-tight ${
                     hasSong ? 'text-white' : 'text-white/65'
                   }`}
                 >
                   {currentTrack?.title || 'Sin reproducción'}
                 </span>
-                <span className="text-[11px] text-white/55 truncate leading-tight">
+                <span className="text-[10.5px] text-white/55 truncate leading-tight">
                   {currentTrack?.artist || 'Elige una canción'}
                 </span>
               </span>
             </button>
 
             {/* 2. Controles de reproducción esenciales (transparentes) */}
-            <div className="flex items-center gap-[2px] shrink-0">
+            <div className="flex items-center gap-[1px] shrink-0">
               <button
                 type="button"
                 onClick={() => (spotifyActive ? void spotifyPrev() : playPrevious())}
                 aria-label="Anterior"
-                className="w-[26px] h-[26px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
+                className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
               >
-                <MochyIcon name="prev" size={12} />
+                <MochyIcon name="prev" size={11.5} />
               </button>
 
               <button
                 type="button"
                 onClick={() => (spotifyActive ? void spotifyToggle() : togglePlayPause())}
                 aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                className="dock-play w-[30px] h-[30px] rounded-full flex items-center justify-center text-white hover:bg-white/[0.14] active:scale-[0.90] transition-[transform,background-color] duration-150 cursor-pointer"
+                className="dock-play w-[26px] h-[26px] rounded-full flex items-center justify-center text-white hover:bg-white/[0.14] active:scale-[0.90] transition-[transform,background-color] duration-150 cursor-pointer"
               >
-                <MochyIcon name={isPlaying ? 'pause' : 'play'} size={13.5} />
+                <MochyIcon name={isPlaying ? 'pause' : 'play'} size={12.5} />
               </button>
 
               <button
                 type="button"
                 onClick={() => (spotifyActive ? void spotifyNext() : playNext())}
                 aria-label="Siguiente"
-                className="w-[26px] h-[26px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
+                className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/[0.1] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
               >
-                <MochyIcon name="next" size={12} />
+                <MochyIcon name="next" size={11.5} />
               </button>
             </div>
 
@@ -532,6 +542,38 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                         </span>
                       </button>
                     )}
+
+                    {hasSong && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          if (currentTrack) setSongDetailsTrack(currentTrack);
+                          setMoreMenuOpen(false);
+                        }}
+                        className="h-[34px] px-[10px] rounded-[8px] flex items-center justify-between text-[12.5px] font-medium text-white/90 hover:bg-white/[0.09] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-[9px]">
+                          <Info className="w-[14px] h-[14px] text-white/70" />
+                          <span>Detalles de la canción</span>
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setRemoteModalOpen(true);
+                      }}
+                      className="h-[34px] px-[10px] rounded-[8px] flex items-center justify-between text-[12.5px] font-medium text-white/90 hover:bg-white/[0.09] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-[9px]">
+                        <Smartphone className="w-[14px] h-[14px] text-white/70" />
+                        <span>Control remoto LAN</span>
+                      </span>
+                    </button>
 
                     <button
                       type="button"

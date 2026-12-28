@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Download,
   Folder,
   Heart,
   Home,
@@ -31,6 +32,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: MochyTab; label: string; icon: React.Compon
   { id: 'home', label: 'Inicio', icon: Home },
   { id: 'search', label: 'Buscar', icon: Search },
   { id: 'library', label: 'Biblioteca', icon: Library },
+  { id: 'downloads', label: 'Descargas', icon: Download },
   { id: 'local', label: 'Local', icon: Folder },
 ];
 
@@ -51,6 +53,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
     setTab,
     toggleSidebar,
     setSettingsOpen,
+    setPlaylistFormOpen,
     openCollection,
   } = useMochyStore(
     useShallow((s) => ({
@@ -62,6 +65,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
       setTab: s.setTab,
       toggleSidebar: s.toggleSidebar,
       setSettingsOpen: s.setSettingsOpen,
+      setPlaylistFormOpen: s.setPlaylistFormOpen,
       openCollection: s.openCollection,
     }))
   );
@@ -71,7 +75,6 @@ export const MochySidebarRail: React.FC = React.memo(() => {
     activeMusicPlatform,
     isSpotifyConnected,
     switchMusicPlatform,
-    createPlaylist,
     setProfileModalOpen,
   } = usePlayerStore(
     useShallow((s) => ({
@@ -79,7 +82,6 @@ export const MochySidebarRail: React.FC = React.memo(() => {
       activeMusicPlatform: s.activeMusicPlatform,
       isSpotifyConnected: s.isSpotifyConnected,
       switchMusicPlatform: s.switchMusicPlatform,
-      createPlaylist: s.createPlaylist,
       setProfileModalOpen: s.setProfileModalOpen,
     }))
   );
@@ -160,9 +162,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
       ];
 
   const handleQuickNewPlaylist = () => {
-    const name = `Lista ${playlists.length + 1}`;
-    createPlaylist(name);
-    setTab('library');
+    setPlaylistFormOpen(true);
   };
 
   const labelTransitionClass = animationsEnabled

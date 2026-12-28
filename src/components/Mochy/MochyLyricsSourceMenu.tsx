@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MochyIcon } from './MochyIcons';
+import { useMochyStore } from './mochyStore';
 import type {
   ComparableLyricsProvider,
   LyricsSourceCandidate,
@@ -103,6 +104,14 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
       candidateByProvider.set(c.provider, c);
     }
 
+    const lyricsSyncMode = useMochyStore((s) => s.lyricsSyncMode);
+    const setLyricsSyncMode = useMochyStore((s) => s.setLyricsSyncMode);
+    const lyricsRomanize = useMochyStore((s) => s.lyricsRomanize);
+    const setLyricsRomanize = useMochyStore((s) => s.setLyricsRomanize);
+    const lyricsTranslate = useMochyStore((s) => s.lyricsTranslate);
+    const setLyricsTranslate = useMochyStore((s) => s.setLyricsTranslate);
+    const lyricsTargetLang = useMochyStore((s) => s.lyricsTargetLang);
+    const setLyricsTargetLang = useMochyStore((s) => s.setLyricsTargetLang);
     const offsetActive = Math.abs(lyricsOffset) >= 0.01;
     const isAutoSelected =
       !currentSource || currentSource.toLowerCase() === 'auto' || currentSource === 'Automático';
@@ -155,6 +164,77 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
                 className="h-[32px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-[0.94] text-[11.5px] font-bold text-white tabular-nums transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-35"
               >
                 {step.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 2b. Selector rápido de modo de sincronía: Sílaba × Sílaba (Auto) vs Línea × Línea */}
+        <div className="p-[4px] rounded-[14px] bg-white/[0.06] grid grid-cols-2 gap-[4px] shrink-0">
+          <button
+            type="button"
+            onClick={() => setLyricsSyncMode('auto')}
+            className={`h-[30px] rounded-[10px] text-[12px] font-bold transition-colors cursor-pointer ${
+              lyricsSyncMode === 'auto'
+                ? 'bg-white/[0.92] text-black'
+                : 'text-white/70 hover:text-white hover:bg-white/[0.08]'
+            }`}
+          >
+            Sílaba × Sílaba
+          </button>
+          <button
+            type="button"
+            onClick={() => setLyricsSyncMode('line')}
+            className={`h-[30px] rounded-[10px] text-[12px] font-bold transition-colors cursor-pointer ${
+              lyricsSyncMode === 'line'
+                ? 'bg-white/[0.92] text-black'
+                : 'text-white/70 hover:text-white hover:bg-white/[0.08]'
+            }`}
+          >
+            Línea × Línea
+          </button>
+        </div>
+
+        {/* 2c. Romanización y Traducción automática (`romanize.rs`) */}
+        <div className="px-[10px] py-[8px] rounded-[14px] bg-white/[0.06] flex items-center justify-between gap-[6px] shrink-0">
+          <button
+            type="button"
+            onClick={() => setLyricsRomanize(!lyricsRomanize)}
+            className={`h-[28px] px-[10px] rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
+              lyricsRomanize
+                ? 'bg-white/[0.92] text-black'
+                : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.14]'
+            }`}
+          >
+            Romanizar
+          </button>
+          <button
+            type="button"
+            onClick={() => setLyricsTranslate(!lyricsTranslate)}
+            className={`h-[28px] px-[10px] rounded-full text-[11.5px] font-bold transition-colors cursor-pointer ${
+              lyricsTranslate
+                ? 'bg-white/[0.92] text-black'
+                : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.14]'
+            }`}
+          >
+            Traducir
+          </button>
+          <div className="flex items-center gap-[3px]">
+            {(['es', 'en', 'pt'] as const).map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => {
+                  setLyricsTargetLang(lang);
+                  if (!lyricsTranslate) setLyricsTranslate(true);
+                }}
+                className={`h-[24px] px-[6px] rounded-full text-[10.5px] font-bold uppercase transition-colors cursor-pointer ${
+                  lyricsTranslate && lyricsTargetLang === lang
+                    ? 'bg-white/[0.24] text-white'
+                    : 'text-white/45 hover:text-white/80'
+                }`}
+              >
+                {lang}
               </button>
             ))}
           </div>

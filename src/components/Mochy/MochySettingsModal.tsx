@@ -10,11 +10,14 @@ import {
   Palette,
   PenLine,
   Play,
+  Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Trash2,
+  User,
   Waves,
   X,
 } from 'lucide-react';
@@ -50,6 +53,17 @@ import { clearAppCache, getAppCacheStats } from '../../services/appCleanupServic
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
+import { scrobbleService } from '../../services/scrobbleService';
+import { localProfilesService } from '../../services/localProfilesService';
+
+const ACCENT_SWATCHES = ['#e4e4e7', '#60a5fa', '#34d399', '#f59e0b', '#fb7185', '#a78bfa'];
+
+const HOME_MODULES: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'videos', label: 'Vídeos musicales' },
+  { id: 'favorites', label: 'Tus favoritos' },
+  { id: 'podcasts', label: 'Podcasts y programas' },
+  { id: 'moods', label: 'Géneros y estados de ánimo' },
+];
 
 type SettingsSectionId =
   | 'integrations'
@@ -167,6 +181,7 @@ const SectionIcon: React.FC<{ id: SettingsSectionId }> = ({ id }) => {
 const MochySettingsDialog: React.FC = React.memo(() => {
   const {
     setSettingsOpen,
+    setRemoteModalOpen,
     playerLayout,
     setPlayerLayout,
     backdropStyle,
@@ -224,9 +239,19 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     setAppLanguage,
     backgroundRestriction,
     setBackgroundRestriction,
+    accentMode,
+    setAccentMode,
+    customAccentHex,
+    setCustomAccentHex,
+    compactDensity,
+    setCompactDensity,
+    homeHiddenSections,
+    toggleHomeSectionHidden,
+    resetAppearanceDefaults,
   } = useMochyStore(
     useShallow((s) => ({
       setSettingsOpen: s.setSettingsOpen,
+      setRemoteModalOpen: s.setRemoteModalOpen,
       playerLayout: s.playerLayout,
       setPlayerLayout: s.setPlayerLayout,
       backdropStyle: s.backdropStyle,
@@ -284,8 +309,34 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       setAppLanguage: s.setAppLanguage,
       backgroundRestriction: s.backgroundRestriction,
       setBackgroundRestriction: s.setBackgroundRestriction,
+      accentMode: s.accentMode,
+      setAccentMode: s.setAccentMode,
+      customAccentHex: s.customAccentHex,
+      setCustomAccentHex: s.setCustomAccentHex,
+      compactDensity: s.compactDensity,
+      setCompactDensity: s.setCompactDensity,
+      homeHiddenSections: s.homeHiddenSections,
+      toggleHomeSectionHidden: s.toggleHomeSectionHidden,
+      resetAppearanceDefaults: s.resetAppearanceDefaults,
     }))
   );
+
+  const [scrobblePrefs, setScrobblePrefs] = useState(() => scrobbleService.getPrefs());
+  const [localProfiles, setLocalProfiles] = useState(() => localProfilesService.list());
+  const [activeProfileId, setActiveProfileId] = useState(() => localProfilesService.getActiveId());
+  const [newProfileName, setNewProfileName] = useState('');
+
+  useEffect(() => {
+    const u1 = scrobbleService.subscribe(() => setScrobblePrefs(scrobbleService.getPrefs()));
+    const u2 = localProfilesService.subscribe(() => {
+      setLocalProfiles(localProfilesService.list());
+      setActiveProfileId(localProfilesService.getActiveId());
+    });
+    return () => {
+      u1();
+      u2();
+    };
+  }, []);
 
   const {
     activeMusicPlatform,
@@ -654,6 +705,139 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     >
                       {ytAuth.connected ? 'Gestionar' : 'Conectar'}
                     </button>
+                  </div>
+
+                  {/* Control remoto LAN */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Control remoto LAN</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Empareja tu móvil en la misma red Wi-Fi con PIN de 6 dígitos.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setRemoteModalOpen(true);
+                      }}
+                      className="lg-surface h-[30px] px-[12px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] text-[12px] font-semibold text-white inline-flex items-center gap-[6px] cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Smartphone className="w-[13px] h-[13px]" />
+                      <span>Configurar</span>
+                    </button>
+                  </div>
+
+                  {/* Discord Rich Presence */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Discord Rich Presence</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Muestra lo que estás escuchando en tu perfil de Discord (app de escritorio).
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={scrobblePrefs.discordRpcEnabled}
+                      onChange={(next) => scrobbleService.updatePrefs({ discordRpcEnabled: next })}
+                      ariaLabel="Activar Discord Rich Presence"
+                    />
+                  </div>
+
+                  {/* ListenBrainz Scrobbling */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Scrobbling (ListenBrainz)</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Registra tus escuchas automáticamente al superar el 50% de cada pista.
+                        </p>
+                      </div>
+                      <MochySwitch
+                        checked={scrobblePrefs.listenBrainzEnabled}
+                        onChange={(next) => scrobbleService.updatePrefs({ listenBrainzEnabled: next })}
+                        ariaLabel="Activar scrobbling ListenBrainz"
+                      />
+                    </div>
+                    {scrobblePrefs.listenBrainzEnabled && (
+                      <input
+                        type="password"
+                        value={scrobblePrefs.listenBrainzToken}
+                        onChange={(e) =>
+                          scrobbleService.updatePrefs({ listenBrainzToken: e.target.value })
+                        }
+                        placeholder="Pega tu ListenBrainz User Token..."
+                        className="w-full h-[34px] px-[11px] rounded-[8px] bg-white/[0.05] border border-white/[0.1] text-[12.5px] text-white placeholder:text-white/40 outline-none focus:border-white/30"
+                      />
+                    )}
+                  </div>
+
+                  {/* Perfiles locales */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div>
+                      <p className="text-[13.5px] font-semibold text-white">Perfiles locales</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Crea y alterna perfiles de escucha en este dispositivo.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-[6px]">
+                      {localProfiles.map((prof) => {
+                        const isActive = prof.id === activeProfileId;
+                        return (
+                          <div
+                            key={prof.id}
+                            className={`inline-flex items-center gap-[6px] h-[30px] pl-[10px] pr-[6px] rounded-full text-[12px] font-semibold border transition-colors ${
+                              isActive
+                                ? 'bg-white/[0.14] border-white/[0.24] text-white'
+                                : 'bg-white/[0.04] border-white/[0.08] text-white/70 hover:text-white'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => localProfilesService.setActive(prof.id)}
+                              className="inline-flex items-center gap-[5px] cursor-pointer"
+                            >
+                              <User className="w-[12px] h-[12px]" />
+                              <span>{prof.name}</span>
+                            </button>
+                            {prof.id !== 'default' && (
+                              <button
+                                type="button"
+                                onClick={() => localProfilesService.remove(prof.id)}
+                                aria-label={`Eliminar perfil ${prof.name}`}
+                                className="w-[18px] h-[18px] rounded-full flex items-center justify-center text-white/45 hover:text-rose-300 cursor-pointer"
+                              >
+                                <X className="w-[11px] h-[11px]" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!newProfileName.trim()) return;
+                        localProfilesService.create(newProfileName);
+                        setNewProfileName('');
+                      }}
+                      className="flex items-center gap-[8px]"
+                    >
+                      <input
+                        type="text"
+                        value={newProfileName}
+                        onChange={(e) => setNewProfileName(e.target.value)}
+                        placeholder="Nuevo perfil local..."
+                        maxLength={32}
+                        className="flex-1 h-[32px] px-[10px] rounded-[8px] bg-white/[0.05] border border-white/[0.1] text-[12.5px] text-white placeholder:text-white/40 outline-none focus:border-white/30"
+                      />
+                      <button
+                        type="submit"
+                        className="h-[32px] px-[11px] rounded-[8px] bg-white/[0.1] hover:bg-white/[0.18] text-[12px] font-semibold text-white inline-flex items-center gap-[5px] cursor-pointer"
+                      >
+                        <Plus className="w-[13px] h-[13px]" />
+                        <span>Crear</span>
+                      </button>
+                    </form>
                   </div>
                 </div>
               </>
@@ -1510,6 +1694,113 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                       >
                         Liner
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Color de acento (Bloque 7) */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Color de acento</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Usa el tono de la carátula actual o fija un acento personalizado.
+                        </p>
+                      </div>
+                      <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAccentMode('album')}
+                          className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold cursor-pointer ${
+                            accentMode === 'album'
+                              ? 'lg-pill-active text-white'
+                              : 'text-white/68 hover:text-white'
+                          }`}
+                        >
+                          Álbum
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAccentMode('custom')}
+                          className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold cursor-pointer ${
+                            accentMode === 'custom'
+                              ? 'lg-pill-active text-white'
+                              : 'text-white/68 hover:text-white'
+                          }`}
+                        >
+                          Personalizado
+                        </button>
+                      </div>
+                    </div>
+
+                    {accentMode === 'custom' && (
+                      <div className="flex items-center gap-[8px] flex-wrap pt-[2px]">
+                        {ACCENT_SWATCHES.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => setCustomAccentHex(hex)}
+                            aria-label={`Color ${hex}`}
+                            style={{ backgroundColor: hex }}
+                            className={`w-[24px] h-[24px] rounded-full cursor-pointer transition-transform ${
+                              customAccentHex.toLowerCase() === hex.toLowerCase()
+                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[#121215] scale-110'
+                                : 'opacity-75 hover:opacity-100'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Densidad compacta */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Densidad compacta</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Reduce márgenes en listados y estantes para ver más contenido en pantalla.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={compactDensity}
+                      onChange={setCompactDensity}
+                      ariaLabel="Activar densidad compacta"
+                    />
+                  </div>
+
+                  {/* Módulos visibles en Inicio */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[13.5px] font-semibold text-white">Módulos visibles en Inicio</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Elige qué estantes quieres mostrar u ocultar en la pantalla principal.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={resetAppearanceDefaults}
+                        className="text-[11.5px] text-white/60 hover:text-white underline cursor-pointer shrink-0"
+                      >
+                        Restablecer
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-[8px]">
+                      {HOME_MODULES.map((mod) => {
+                        const visible = !homeHiddenSections.includes(mod.id);
+                        return (
+                          <div
+                            key={mod.id}
+                            className="flex items-center justify-between gap-2 px-[10px] py-[7px] rounded-[8px] bg-white/[0.03] border border-white/[0.06]"
+                          >
+                            <span className="text-[12px] text-white/85 truncate">{mod.label}</span>
+                            <MochySwitch
+                              checked={visible}
+                              onChange={() => toggleHomeSectionHidden(mod.id)}
+                              ariaLabel={`Mostrar ${mod.label}`}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

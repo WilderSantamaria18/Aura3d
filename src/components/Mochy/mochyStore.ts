@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { audioEngine } from '../../services/audioEngine';
+import type { Track } from '../../types/audio';
 
-export type MochyTab = 'home' | 'search' | 'library' | 'local';
+export type MochyTab = 'home' | 'search' | 'library' | 'downloads' | 'local';
 export type MochyRightPane = 'queue' | 'lyrics' | null;
 export type MochyPlayerLayout = 'square' | 'edge';
 export type MochyBackdropStyle = 'ambient' | 'warp';
@@ -10,6 +11,9 @@ export type MochyGlassIntensity = 'subtle' | 'balanced' | 'deep';
 export type MochyAudioQuality = 'auto' | 'high' | 'low';
 export type MochyCoverRounding = 'sharp' | 'rounded' | 'soft';
 export type MochyAppLanguage = 'es' | 'en';
+export type MochyLyricsSyncMode = 'auto' | 'line';
+export type MochyLyricsTargetLang = 'es' | 'en' | 'pt';
+export type MochyAccentMode = 'album' | 'custom';
 export type MochyEqGains = [number, number, number, number, number, number];
 
 export interface MochyEqPreset {
@@ -75,9 +79,10 @@ export function applyMochyEqToAudioEngine(params: {
 }
 
 export interface MochyCollectionRoute {
-  kind: 'liked' | 'local-playlist' | 'spotify-playlist' | 'spotify-album' | 'youtube-playlist';
+  kind: 'liked' | 'local-playlist' | 'spotify-playlist' | 'spotify-album' | 'youtube-playlist' | 'youtube-album';
   id: string;
   title: string;
+  artist?: string;
   coverUrl?: string;
   uri?: string;
 }
@@ -110,6 +115,10 @@ interface PersistedGlassPrefs {
   dataSaver: boolean;
   appLanguage: MochyAppLanguage;
   backgroundRestriction: boolean;
+  accentMode: MochyAccentMode;
+  customAccentHex: string;
+  compactDensity: boolean;
+  homeHiddenSections: string[];
 }
 
 function sanitizeEqGains(raw: unknown): MochyEqGains {
@@ -147,6 +156,10 @@ function loadGlassPrefs(): PersistedGlassPrefs {
     dataSaver: false,
     appLanguage: 'es',
     backgroundRestriction: true,
+    accentMode: 'album',
+    customAccentHex: '#e4e4e7',
+    compactDensity: false,
+    homeHiddenSections: [],
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -214,6 +227,15 @@ function loadGlassPrefs(): PersistedGlassPrefs {
       dataSaver: Boolean(parsed.dataSaver),
       appLanguage,
       backgroundRestriction: parsed.backgroundRestriction !== false,
+      accentMode: parsed.accentMode === 'custom' ? 'custom' : 'album',
+      customAccentHex:
+        typeof parsed.customAccentHex === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.customAccentHex)
+          ? parsed.customAccentHex
+          : defaults.customAccentHex,
+      compactDensity: Boolean(parsed.compactDensity),
+      homeHiddenSections: Array.isArray(parsed.homeHiddenSections)
+        ? parsed.homeHiddenSections.filter((x): x is string => typeof x === 'string')
+        : [],
     };
   } catch {
     return defaults;
@@ -256,6 +278,10 @@ function extractPersisted(s: MochyShellState): PersistedGlassPrefs {
     dataSaver: s.dataSaver,
     appLanguage: s.appLanguage,
     backgroundRestriction: s.backgroundRestriction,
+    accentMode: s.accentMode,
+    customAccentHex: s.customAccentHex,
+    compactDensity: s.compactDensity,
+    homeHiddenSections: s.homeHiddenSections,
   };
 }
 
@@ -268,6 +294,9 @@ interface MochyShellState {
   fullPlayerOpen: boolean;
   settingsOpen: boolean;
   lyricsEditorOpen: boolean;
+  songDetailsTrack: Track | null;
+  playlistFormOpen: boolean;
+  remoteModalOpen: boolean;
   collectionRoute: MochyCollectionRoute | null;
   artistRoute: { name: string; imageUrl?: string } | null;
   playerLayout: MochyPlayerLayout;
@@ -297,6 +326,14 @@ interface MochyShellState {
   dataSaver: boolean;
   appLanguage: MochyAppLanguage;
   backgroundRestriction: boolean;
+  accentMode: MochyAccentMode;
+  customAccentHex: string;
+  compactDensity: boolean;
+  homeHiddenSections: string[];
+  lyricsSyncMode: MochyLyricsSyncMode;
+  lyricsRomanize: boolean;
+  lyricsTranslate: boolean;
+  lyricsTargetLang: MochyLyricsTargetLang;
 
   setTab: (tab: MochyTab) => void;
   toggleSidebar: () => void;
@@ -306,6 +343,9 @@ interface MochyShellState {
   setFullPlayerOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setLyricsEditorOpen: (open: boolean) => void;
+  setSongDetailsTrack: (track: Track | null) => void;
+  setPlaylistFormOpen: (open: boolean) => void;
+  setRemoteModalOpen: (open: boolean) => void;
   openCollection: (route: MochyCollectionRoute | null) => void;
   openArtist: (artist: { name: string; imageUrl?: string } | null) => void;
   setPlayerLayout: (layout: MochyPlayerLayout) => void;
@@ -326,6 +366,10 @@ interface MochyShellState {
   setLyricsTextScale: (scale: number) => void;
   setLyricsDistanceBlur: (enabled: boolean) => void;
   setLyricsHighQualityBloom: (enabled: boolean) => void;
+  setLyricsSyncMode: (mode: MochyLyricsSyncMode) => void;
+  setLyricsRomanize: (enabled: boolean) => void;
+  setLyricsTranslate: (enabled: boolean) => void;
+  setLyricsTargetLang: (lang: MochyLyricsTargetLang) => void;
   setCoverRounding: (rounding: MochyCoverRounding) => void;
   setAutoAdvanceHero: (enabled: boolean) => void;
   setAnimatedAmbientBackdrop: (enabled: boolean) => void;
@@ -335,6 +379,11 @@ interface MochyShellState {
   setDataSaver: (enabled: boolean) => void;
   setAppLanguage: (lang: MochyAppLanguage) => void;
   setBackgroundRestriction: (enabled: boolean) => void;
+  setAccentMode: (mode: MochyAccentMode) => void;
+  setCustomAccentHex: (hex: string) => void;
+  setCompactDensity: (enabled: boolean) => void;
+  toggleHomeSectionHidden: (sectionId: string) => void;
+  resetAppearanceDefaults: () => void;
 }
 
 export const useMochyStore = create<MochyShellState>((set) => {
@@ -352,10 +401,13 @@ export const useMochyStore = create<MochyShellState>((set) => {
     fullPlayerOpen: false,
     settingsOpen: false,
     lyricsEditorOpen: false,
+    songDetailsTrack: null,
+    playlistFormOpen: false,
+    remoteModalOpen: false,
     collectionRoute: null,
     artistRoute: null,
-    playerLayout: 'square',
-    backdropStyle: 'ambient',
+    playerLayout: 'edge',
+    backdropStyle: 'warp',
     glassPreset: initialGlass.glassPreset,
     glassIntensity: initialGlass.glassIntensity,
     ambientCoverTint: initialGlass.ambientCoverTint,
@@ -372,6 +424,10 @@ export const useMochyStore = create<MochyShellState>((set) => {
     lyricsTextScale: initialGlass.lyricsTextScale,
     lyricsDistanceBlur: initialGlass.lyricsDistanceBlur,
     lyricsHighQualityBloom: initialGlass.lyricsHighQualityBloom,
+    lyricsSyncMode: 'auto',
+    lyricsRomanize: false,
+    lyricsTranslate: false,
+    lyricsTargetLang: 'es',
     coverRounding: initialGlass.coverRounding,
     autoAdvanceHero: initialGlass.autoAdvanceHero,
     animatedAmbientBackdrop: initialGlass.animatedAmbientBackdrop,
@@ -381,6 +437,10 @@ export const useMochyStore = create<MochyShellState>((set) => {
     dataSaver: initialGlass.dataSaver,
     appLanguage: initialGlass.appLanguage,
     backgroundRestriction: initialGlass.backgroundRestriction,
+    accentMode: initialGlass.accentMode,
+    customAccentHex: initialGlass.customAccentHex,
+    compactDensity: initialGlass.compactDensity,
+    homeHiddenSections: initialGlass.homeHiddenSections,
 
     setTab: (tab) => set({ tab, collectionRoute: null, artistRoute: null }),
     toggleSidebar: () => set((s) => ({ sidebarExpanded: !s.sidebarExpanded })),
@@ -391,6 +451,9 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setFullPlayerOpen: (fullPlayerOpen) => set({ fullPlayerOpen }),
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     setLyricsEditorOpen: (lyricsEditorOpen) => set({ lyricsEditorOpen }),
+    setSongDetailsTrack: (songDetailsTrack) => set({ songDetailsTrack }),
+    setPlaylistFormOpen: (playlistFormOpen) => set({ playlistFormOpen }),
+    setRemoteModalOpen: (remoteModalOpen) => set({ remoteModalOpen }),
     openCollection: (collectionRoute) => set({ collectionRoute, artistRoute: null }),
     openArtist: (artistRoute) => set({ artistRoute, collectionRoute: null }),
     setPlayerLayout: (playerLayout) => set({ playerLayout }),
@@ -436,6 +499,10 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setLyricsDistanceBlur: (lyricsDistanceBlur) => updatePersisted({ lyricsDistanceBlur }),
     setLyricsHighQualityBloom: (lyricsHighQualityBloom) =>
       updatePersisted({ lyricsHighQualityBloom }),
+    setLyricsSyncMode: (lyricsSyncMode) => set({ lyricsSyncMode }),
+    setLyricsRomanize: (lyricsRomanize) => set({ lyricsRomanize }),
+    setLyricsTranslate: (lyricsTranslate) => set({ lyricsTranslate }),
+    setLyricsTargetLang: (lyricsTargetLang) => set({ lyricsTargetLang }),
     setCoverRounding: (coverRounding) => updatePersisted({ coverRounding }),
     setAutoAdvanceHero: (autoAdvanceHero) => updatePersisted({ autoAdvanceHero }),
     setAnimatedAmbientBackdrop: (animatedAmbientBackdrop) =>
@@ -447,5 +514,25 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setAppLanguage: (appLanguage) => updatePersisted({ appLanguage }),
     setBackgroundRestriction: (backgroundRestriction) =>
       updatePersisted({ backgroundRestriction }),
+    setAccentMode: (accentMode) => updatePersisted({ accentMode }),
+    setCustomAccentHex: (customAccentHex) => updatePersisted({ customAccentHex }),
+    setCompactDensity: (compactDensity) => updatePersisted({ compactDensity }),
+    toggleHomeSectionHidden: (sectionId) =>
+      set((s) => {
+        const exists = s.homeHiddenSections.includes(sectionId);
+        const homeHiddenSections = exists
+          ? s.homeHiddenSections.filter((x) => x !== sectionId)
+          : [...s.homeHiddenSections, sectionId];
+        const patch = { homeHiddenSections };
+        persistGlassPrefs(extractPersisted({ ...s, ...patch }));
+        return patch;
+      }),
+    resetAppearanceDefaults: () =>
+      updatePersisted({
+        accentMode: 'album',
+        customAccentHex: '#e4e4e7',
+        compactDensity: false,
+        homeHiddenSections: [],
+      }),
   };
 });

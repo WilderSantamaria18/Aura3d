@@ -344,12 +344,17 @@ export const useLyrics = (): UseLyricsResult => {
       if (preferredProvider === 'auto') {
         const cached = lyricsPipeline.cached(metadata);
         if (cached && cached.lines.length > 0) {
-          writeResolvedLyricsCache(resolvedCacheKey, cached, 'LRCLIB');
+          // Solo cortar inmediatamente si ya es sílaba/palabra×palabra sincronizada;
+          // si solo es línea×línea (LRCLIB), mostrarla al instante y continuar buscando
+          // una versión sílaba×sílaba (AMLL / BetterLyrics / Unison / YouLyPlus / KuGou).
           setLyricsData(cached);
           setStatus('loaded');
           setStatusMessage(null);
           setLyricsSource('LRCLIB');
-          return;
+          if (cached.isWordSynced && cached.synced) {
+            writeResolvedLyricsCache(resolvedCacheKey, cached, 'LRCLIB');
+            return;
+          }
         }
       }
     }
@@ -369,25 +374,31 @@ export const useLyrics = (): UseLyricsResult => {
       return false;
     };
 
-    // Limpiar inmediatamente las letras de la canción anterior para evitar que se mezclen
-    // o bloqueen el cambio de layout cuando la nueva pista aún carga o no tiene letra.
-    setLyricsData(EMPTY_LYRICS);
-    setActiveLineIndex(-1);
-    setLyricsSource(null);
-    setStatus('loading');
-    setStatusMessage(null);
+    // Solo limpiar letras anteriores si no teníamos vista previa instantánea de esta misma pista
+    const hadInstantPreview =
+      reloadToken === 0 &&
+      preferredProvider === 'auto' &&
+      Boolean(lyricsPipeline.cached(metadata)?.lines?.length);
+    if (!hadInstantPreview) {
+      setLyricsData(EMPTY_LYRICS);
+      setActiveLineIndex(-1);
+      setLyricsSource(null);
+      setStatus('loading');
+      setStatusMessage(null);
+    }
 
-    lyricsPipeline
-      .lookup(metadata, { signal: controller.signal, force: reloadToken > 0 })
-      .then(async (result) => {
-        if (isStale()) return; // respuesta de una canción anterior: se descarta
-
-        // Mejora estilo Lelonio/Square: consultar backend modular (AMLL / BetterLyrics / lossless / NetEase / KuGou)
-        if (
-          preferredProvider !== 'lrclib' &&
-          (preferredProvider !== 'auto' || result.status !== 'loaded' || !result.data.isWordSynced) &&
-          metadata.title
-        ) {
+    // Lanzar LRCLIB y el motor multi-proveedor (AMLL / BetterLyrics / Unison / YouLyPlus / KuGou / NetEase / Deezer)
+    // en paralelo para asignar automáticamente por prioridad estricta:
+    //   1º Sílaba / Palabra × Palabra (`isWordSynced && synced`)
+    //   2º Línea × Línea (`synced`)
+    //   3º Texto plano (solo si no existe sincronizada)
+    const shouldQueryBackend = preferredProvider !== 'lrclib' && Boolean(metadata.title);
+    const backendLyricsPromise: Promise<{
+      syncedLyrics?: string | null;
+      plainLyrics?: string | null;
+      source?: string;
+    } | null> = shouldQueryBackend
+      ? (async () => {
           try {
             const backendUrl = resolveBackendBaseUrl();
             const llParams = new URLSearchParams({
@@ -413,83 +424,102 @@ export const useLyrics = (): UseLyricsResult => {
               `${backendUrl}/api/lyrics/lossless?${llParams.toString()}`,
               { signal: controller.signal }
             );
-            if (llRes.ok && !isStale()) {
-              const llData = (await llRes.json()) as {
-                syncedLyrics?: string | null;
-                plainLyrics?: string | null;
-                source?: string;
-              };
-              if (llData?.syncedLyrics) {
-                const parsed = parseEnhancedLRC(llData.syncedLyrics);
-                const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
-                const durationCompatible =
-                  !metadata.durationTrusted ||
-                  !metadata.duration ||
-                  metadata.duration <= 30 ||
-                  lastLineTime <= metadata.duration + 45;
-                const lrclibLineCount = result.status === 'loaded' ? result.data.lines.length : 0;
-                const lineCountCompatible =
-                  preferredProvider !== 'auto' ||
-                  lrclibLineCount === 0 ||
-                  parsed.lines.length >= Math.max(4, Math.floor(lrclibLineCount * 0.55));
-                if (
-                  parsed.lines.length > 0 &&
-                  durationCompatible &&
-                  lineCountCompatible &&
-                  (preferredProvider !== 'auto' ||
-                    (parsed.isWordSynced && parsed.synced) ||
-                    !result.data.synced ||
-                    result.status !== 'loaded')
-                ) {
-                  const srcLabel =
-                    llData.source === 'amll-ttml'
-                      ? 'AMLL'
-                      : llData.source === 'betterlyrics-ttml'
-                        ? 'BetterLyrics'
-                        : llData.source === 'unison'
-                          ? 'Unison'
-                          : llData.source === 'lyricsplus'
-                            ? 'YouLyPlus'
-                            : llData.source === 'simpmusic'
-                              ? 'SimpMusic'
-                              : llData.source === 'lrcred'
-                                ? 'LrcRed'
-                                : llData.source === 'deezer'
-                                  ? 'Deezer'
-                                  : llData.source === 'qqmusic'
-                                    ? 'QQMusic'
-                                    : llData.source === 'lyrica'
-                                      ? 'Lyrica'
-                                      : llData.source === 'kugou-krc'
-                                        ? 'KuGou'
-                                        : llData.source === 'netease-lrc'
-                                          ? 'NetEase'
-                                          : llData.source === 'lrclib'
-                                            ? 'LRCLIB'
-                                            : 'Lossless';
-                  writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
-                  setLyricsData(parsed);
-                  setStatus('loaded');
-                  setStatusMessage(null);
-                  setLyricsSource(srcLabel);
-                  return;
-                }
-              } else if (llData?.plainLyrics && result.status !== 'loaded') {
-                const plainParsed = plainTextToLines(llData.plainLyrics);
-                if (plainParsed.lines.length > 0) {
-                  const srcLabel =
-                    llData.source === 'lyrics-ovh'
-                      ? 'Lyrics.ovh'
-                      : llData.source === 'lrclib'
-                        ? 'LRCLIB'
-                        : 'Lossless';
-                  writeResolvedLyricsCache(resolvedCacheKey, plainParsed, srcLabel);
-                  setLyricsData(plainParsed);
-                  setStatus('loaded');
-                  setStatusMessage(null);
-                  setLyricsSource(srcLabel);
-                  return;
-                }
+            if (!llRes.ok) return null;
+            return (await llRes.json()) as {
+              syncedLyrics?: string | null;
+              plainLyrics?: string | null;
+              source?: string;
+            };
+          } catch {
+            return null;
+          }
+        })()
+      : Promise.resolve(null);
+
+    Promise.all([
+      lyricsPipeline.lookup(metadata, { signal: controller.signal, force: reloadToken > 0 }),
+      backendLyricsPromise,
+    ])
+      .then(async ([result, llData]) => {
+        if (isStale()) return; // respuesta de una canción anterior: se descarta
+
+        // Prioridad estricta automática: Sílaba×Sílaba (word-synced) > Línea×Línea (synced) > Texto plano
+        if (
+          shouldQueryBackend &&
+          llData &&
+          (preferredProvider !== 'auto' || result.status !== 'loaded' || !result.data.isWordSynced)
+        ) {
+          try {
+            if (llData.syncedLyrics) {
+              const parsed = parseEnhancedLRC(llData.syncedLyrics);
+              const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
+              const durationCompatible =
+                !metadata.durationTrusted ||
+                !metadata.duration ||
+                metadata.duration <= 30 ||
+                lastLineTime <= metadata.duration + 45;
+              const lrclibLineCount = result.status === 'loaded' ? result.data.lines.length : 0;
+              const lineCountCompatible =
+                preferredProvider !== 'auto' ||
+                lrclibLineCount === 0 ||
+                parsed.lines.length >= Math.max(4, Math.floor(lrclibLineCount * 0.55));
+              if (
+                parsed.lines.length > 0 &&
+                durationCompatible &&
+                lineCountCompatible &&
+                (preferredProvider !== 'auto' ||
+                  (parsed.isWordSynced && parsed.synced) ||
+                  !result.data.synced ||
+                  result.status !== 'loaded')
+              ) {
+                const srcLabel =
+                  llData.source === 'amll-ttml'
+                    ? 'AMLL'
+                    : llData.source === 'betterlyrics-ttml'
+                      ? 'BetterLyrics'
+                      : llData.source === 'unison'
+                        ? 'Unison'
+                        : llData.source === 'lyricsplus'
+                          ? 'YouLyPlus'
+                          : llData.source === 'simpmusic'
+                            ? 'SimpMusic'
+                            : llData.source === 'lrcred'
+                              ? 'LrcRed'
+                              : llData.source === 'deezer'
+                                ? 'Deezer'
+                                : llData.source === 'qqmusic'
+                                  ? 'QQMusic'
+                                  : llData.source === 'lyrica'
+                                    ? 'Lyrica'
+                                    : llData.source === 'kugou-krc'
+                                      ? 'KuGou'
+                                      : llData.source === 'netease-lrc'
+                                        ? 'NetEase'
+                                        : llData.source === 'lrclib'
+                                          ? 'LRCLIB'
+                                          : 'Lossless';
+                writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
+                setLyricsData(parsed);
+                setStatus('loaded');
+                setStatusMessage(null);
+                setLyricsSource(srcLabel);
+                return;
+              }
+            } else if (llData.plainLyrics && result.status !== 'loaded') {
+              const plainParsed = plainTextToLines(llData.plainLyrics);
+              if (plainParsed.lines.length > 0) {
+                const srcLabel =
+                  llData.source === 'lyrics-ovh'
+                    ? 'Lyrics.ovh'
+                    : llData.source === 'lrclib'
+                      ? 'LRCLIB'
+                      : 'Lossless';
+                writeResolvedLyricsCache(resolvedCacheKey, plainParsed, srcLabel);
+                setLyricsData(plainParsed);
+                setStatus('loaded');
+                setStatusMessage(null);
+                setLyricsSource(srcLabel);
+                return;
               }
             }
           } catch {

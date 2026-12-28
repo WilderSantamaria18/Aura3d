@@ -5,7 +5,15 @@
  * Expone únicamente las capacidades controladas bajo `window.auraDesktop`.
  */
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+ipcRenderer.on('aura:renderer-clear-cache', () => {
+  try {
+    webFrame.clearCache();
+  } catch {
+    /* ignorar */
+  }
+});
 
 function readArg(prefix, fallback) {
   const match = process.argv.find((arg) => arg.startsWith(prefix));
@@ -78,6 +86,13 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   diagnostics: {
     getWidevineStatus: () => ipcRenderer.invoke('aura:get-widevine-status'),
     getMemoryStats: () => ipcRenderer.invoke('aura:get-memory-stats'),
-    trimMemory: () => ipcRenderer.invoke('aura:trim-memory'),
+    trimMemory: () => {
+      try {
+        webFrame.clearCache();
+      } catch {
+        /* ignorar */
+      }
+      return ipcRenderer.invoke('aura:trim-memory');
+    },
   },
 });

@@ -6,6 +6,8 @@ import { useMochyStore } from './mochyStore';
 import type { EnhancedLyricLine, EnhancedLyricsData, LyricWord } from '../../types/lyrics';
 import type { LyricsStatus } from '../../services/lyrics/lyricsPipeline';
 import { getLyricTime } from '../../hooks/useLyricSync';
+import { romanizeLine } from '../../services/romanizationService';
+import { translateLyricLines } from '../../services/lyricsTranslationService';
 
 interface MochyLyricsStageProps {
   lyricsData: EnhancedLyricsData;
@@ -323,15 +325,66 @@ export const MochyLyricsStage: React.FC<MochyLyricsStageProps> = React.memo(
       lyricsTextScale,
       lyricsDistanceBlur,
       lyricsHighQualityBloom,
+      lyricsSyncMode,
+      lyricsRomanize,
+      lyricsTranslate,
+      lyricsTargetLang,
       animationsEnabled,
     } = useMochyStore(
       useShallow((s) => ({
         lyricsTextScale: s.lyricsTextScale,
         lyricsDistanceBlur: s.lyricsDistanceBlur,
         lyricsHighQualityBloom: s.lyricsHighQualityBloom,
+        lyricsSyncMode: s.lyricsSyncMode,
+        lyricsRomanize: s.lyricsRomanize,
+        lyricsTranslate: s.lyricsTranslate,
+        lyricsTargetLang: s.lyricsTargetLang,
         animationsEnabled: s.animationsEnabled,
       }))
     );
+
+    const [romanizedLines, setRomanizedLines] = useState<string[]>([]);
+    const [translatedLines, setTranslatedLines] = useState<string[]>([]);
+
+    useEffect(() => {
+      if (!lyricsRomanize || lyricsData.lines.length === 0) {
+        setRomanizedLines([]);
+        return;
+      }
+      let alive = true;
+      void Promise.all(
+        lyricsData.lines.map((l) =>
+          romanizeLine(l.text, 'romaji')
+            .then((res) => (res.romanized && res.romanized.trim() !== l.text.trim() ? res.romanized : ''))
+            .catch(() => '')
+        )
+      ).then((out) => {
+        if (alive) setRomanizedLines(out);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [lyricsRomanize, lyricsData.lines]);
+
+    useEffect(() => {
+      if (!lyricsTranslate || lyricsData.lines.length === 0) {
+        setTranslatedLines([]);
+        return;
+      }
+      const ctrl = new AbortController();
+      void translateLyricLines(
+        lyricsData.lines.map((l) => l.text),
+        lyricsTargetLang,
+        ctrl.signal
+      )
+        .then((out) => {
+          if (!ctrl.signal.aborted) setTranslatedLines(out);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setTranslatedLines([]);
+        });
+      return () => ctrl.abort();
+    }, [lyricsTranslate, lyricsTargetLang, lyricsData.lines]);
 
     const lines = lyricsData.lines;
     const isStage = variant === 'stage';
@@ -559,7 +612,7 @@ export const MochyLyricsStage: React.FC<MochyLyricsStageProps> = React.memo(
                   >
                     {interlude ? (
                       <InterludeDots active={isActive} compact={!isStage} />
-                    ) : isActive ? (
+                    ) : isActive && lyricsSyncMode !== 'line' && Boolean(line.words && line.words.length > 0) ? (
                       <ActiveSyllableWaveLine
                         line={line}
                         nextLineTime={nextLine?.time}
@@ -567,6 +620,20 @@ export const MochyLyricsStage: React.FC<MochyLyricsStageProps> = React.memo(
                         isEco={!animationsEnabled}
                         highBloom={lyricsHighQualityBloom}
                       />
+                    ) : isActive ? (
+                      <span className="block">
+                        <span
+                          className="block text-white transition-colors duration-200"
+                          style={{ textShadow: '0 0 22px rgba(255,255,255,0.28)' }}
+                        >
+                          {lead || line.text}
+                        </span>
+                        {backing && (
+                          <span className="block text-[0.68em] text-white/75 mt-[4px] leading-snug">
+                            ({backing})
+                          </span>
+                        )}
+                      </span>
                     ) : (
                       <span className="block">
                         <span className="block">{lead}</span>
@@ -575,6 +642,16 @@ export const MochyLyricsStage: React.FC<MochyLyricsStageProps> = React.memo(
                             {backing}
                           </span>
                         )}
+                      </span>
+                    )}
+                    {!interlude && lyricsRomanize && romanizedLines[index] && (
+                      <span className="block mt-[0.22em] text-[0.58em] leading-[1.3] font-medium text-white/60 tracking-normal">
+                        {romanizedLines[index]}
+                      </span>
+                    )}
+                    {!interlude && lyricsTranslate && translatedLines[index] && (
+                      <span className="block mt-[0.18em] text-[0.56em] leading-[1.3] font-normal italic text-white/52 tracking-normal">
+                        {translatedLines[index]}
                       </span>
                     )}
                   </button>

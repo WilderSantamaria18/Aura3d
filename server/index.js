@@ -15,7 +15,14 @@ import ytdl from '@distube/ytdl-core';
 import wallpapersRouter from './routes/wallpapers.js';
 import lyricsRouter, { pruneLyricsCaches } from './routes/lyricsRoutes.js';
 import canvasRouter, { pruneCanvasCaches } from './routes/canvasRoutes.js';
+import { createMochySearchRouter } from './routes/mochySearchRoutes.js';
+import { createRemoteControlController } from './routes/remoteControlRoutes.js';
 import { createJsonPerfMiddleware } from './middleware/perfMiddleware.js';
+import {
+  supportedAudioMime,
+  patchFmp4Init,
+  resolveYtDlpBinaryName,
+} from './utils/mochyStreamUtils.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -46,7 +53,7 @@ const SPOTIFY_TOKENS_FILE = path.join(DATA_DIR, 'spotify_tokens.json');
 const CACHE_ROOT = process.env.AURA_CACHE_DIR
   ? path.resolve(process.env.AURA_CACHE_DIR)
   : path.resolve(__dirname, '..', '.cache');
-const YTDLP_BIN = path.join(CACHE_ROOT, 'bin', 'yt-dlp.exe');
+const YTDLP_BIN = path.join(CACHE_ROOT, 'bin', resolveYtDlpBinaryName());
 const AUDIO_CACHE_DIR = path.join(CACHE_ROOT, 'audio');
 if (!fs.existsSync(AUDIO_CACHE_DIR)) {
   fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true });
@@ -125,6 +132,45 @@ const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST'],
   },
+});
+
+// Control remoto LAN estilo Mochy (`/remote` + `/api/remote/*` + Socket.IO)
+const remoteControl = createRemoteControlController(io, PORT);
+app.use('/api/remote', remoteControl.router);
+app.get('/remote', remoteControl.pageHandler);
+
+// Proxy ligero de scrobbling (ListenBrainz) para evitar CORS en navegador/Electron
+app.post('/api/integrations/scrobble', async (req, res) => {
+  try {
+    const { provider, token, track, listenType } = req.body || {};
+    if (provider !== 'listenbrainz' || !token || !track?.title || !track?.artist) {
+      return res.status(400).json({ ok: false, error: 'Datos de scrobble incompletos' });
+    }
+    const type = listenType === 'playing_now' ? 'playing_now' : 'single';
+    const listen = {
+      track_metadata: {
+        artist_name: String(track.artist),
+        track_name: String(track.title),
+        ...(track.album ? { release_name: String(track.album) } : {}),
+      },
+      ...(type === 'single' ? { listened_at: Math.floor(Date.now() / 1000) } : {}),
+    };
+    const resp = await fetchWithTimeout(
+      'https://api.listenbrainz.org/1/submit-listens',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Token ${String(token).trim()}`,
+        },
+        body: JSON.stringify({ listen_type: type, payload: [listen] }),
+      },
+      6000
+    );
+    return res.status(resp.ok ? 200 : resp.status).json({ ok: resp.ok });
+  } catch (err) {
+    return res.status(502).json({ ok: false, error: err?.message || 'Error de red' });
+  }
 });
 
 // ── 2. In-Memory Database with Safe Disk Persistence ──────────────────────
@@ -707,9 +753,9 @@ async function fetchPublicYouTubePlaylistTracks(playlistId) {
                 `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
             });
           }
-        } catch {}
+        } catch { }
       }
-    } catch {}
+    } catch { }
   }
 
   return { id: cleanId, title: playlistTitle, artist: playlistArtist, tracks };
@@ -875,6 +921,8 @@ app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) =
 app.use(lyricsRouter);
 // ── Portadas Animadas / Canvas estilo Apple Music (`Mochy-Desktop/native/src/canvas.rs`) ──
 app.use(canvasRouter);
+// ── Buscador completo 1:1 Mochy-Desktop (Canciones, Vídeos, Álbumes, Artistas, Playlists, Sugerencias, Moods) ──
+app.use('/api/mochy', createMochySearchRouter());
 
 // ── Descubrimiento real vía YouTube Music InnerTube WEB_REMIX (arquitectura Lelonio/Square) ──
 const ytDiscoverCache = new Map();
@@ -1529,16 +1577,16 @@ app.get(['/api/music/album', '/music/album'], async (req, res) => {
         payload = {
           album: colInfo
             ? {
-                collectionId,
-                title: String(colInfo.collectionName || title).trim(),
-                artist: String(colInfo.artistName || artist).trim(),
-                year,
-                explicit: colInfo.collectionExplicitness === 'explicit',
-                trackCount: tracks.length || Number(colInfo.trackCount) || 0,
-                totalDurationSec,
-                genre: String(colInfo.primaryGenreName || ''),
-                coverUrl,
-              }
+              collectionId,
+              title: String(colInfo.collectionName || title).trim(),
+              artist: String(colInfo.artistName || artist).trim(),
+              year,
+              explicit: colInfo.collectionExplicitness === 'explicit',
+              trackCount: tracks.length || Number(colInfo.trackCount) || 0,
+              totalDurationSec,
+              genre: String(colInfo.primaryGenreName || ''),
+              coverUrl,
+            }
             : null,
           tracks,
         };
@@ -2315,7 +2363,7 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
                 url: `https://www.youtube.com/watch?v=${item.id}`,
               });
             }
-          } catch {}
+          } catch { }
         }
       } catch (dlpErr) {
         console.warn('[yt-dlp fallback search error]:', dlpErr.message);
@@ -2549,14 +2597,14 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
             if (searchRes && searchRes.length > 0) {
               results.push(...searchRes);
             }
-          } catch {}
+          } catch { }
         }
       } else if (title) {
         const cleanT = title.replace(/[([{].*?[)\]}]/g, '').trim();
         try {
           const searchRes = await searchYouTubeDirect(`${cleanT} radio mix`);
           if (searchRes && searchRes.length > 0) results.push(...searchRes);
-        } catch {}
+        } catch { }
       }
     }
 
@@ -2713,11 +2761,11 @@ async function searchYouTubeMusicInnerTube(query, limit = 15, mode = 'songs') {
           const album =
             mode === 'songs'
               ? subParts.find(
-                  (p, idx) =>
-                    idx > 0 &&
-                    !/^\d+:\d{2}/.test(p) &&
-                    !/visualizaciones|views|reproducciones/i.test(p)
-                ) || ''
+                (p, idx) =>
+                  idx > 0 &&
+                  !/^\d+:\d{2}/.test(p) &&
+                  !/visualizaciones|views|reproducciones/i.test(p)
+              ) || ''
               : '';
           const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
           const rawThumb = thumbs[thumbs.length - 1]?.url || '';
@@ -3034,10 +3082,10 @@ function findCachedAudioFile(videoId) {
 
     const files = fs.readdirSync(AUDIO_CACHE_DIR);
     // Excluir terminaciones temporales o parciales
-    const match = files.find(f => 
-      f.startsWith(`${videoId}.`) && 
-      !f.endsWith('.part') && 
-      !f.endsWith('.ytdl') && 
+    const match = files.find(f =>
+      f.startsWith(`${videoId}.`) &&
+      !f.endsWith('.part') &&
+      !f.endsWith('.ytdl') &&
       !f.endsWith('.temp')
     );
     if (match) {
@@ -3057,7 +3105,43 @@ function findCachedAudioFile(videoId) {
 // Caché en memoria de streams directos (Audio + Video HD + Muxed) vía cascada InnerTube estilo Square
 // (IOS → ANDROID → ANDROID_VR → TVHTML5) — IOS/ANDROID devuelven 206 directo en vídeos VEVO/discográficas.
 const ytInnerTubeStreamCache = new Map(); // videoId -> { audio, videos, muxed, qualities, ua, ts }
+const ytSkipSegmentsCache = new Map(); // sb:videoId -> { ts, segments }
 const YT_INNERTUBE_CLIENTS = [
+  {
+    name: 'VISIONOS',
+    clientId: '101',
+    version: '1.04',
+    ua: 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)',
+    client: {
+      clientName: 'VISIONOS',
+      clientVersion: '1.04',
+      clientScreen: 'WATCH',
+      platform: 'MOBILE',
+      osName: 'visionOS',
+      osVersion: '26.6.0.23O770',
+      deviceMake: 'Apple',
+      deviceModel: 'RealityDevice17,1',
+      utcOffsetMinutes: 0,
+      hl: 'en',
+      gl: 'US',
+    },
+  },
+  {
+    name: 'IPADOS',
+    clientId: '5',
+    version: '21.03.3',
+    ua: 'com.google.ios.youtube/21.03.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)',
+    client: {
+      clientName: 'IOS',
+      clientVersion: '21.03.3',
+      deviceMake: 'Apple',
+      deviceModel: 'iPad7,6',
+      osName: 'iPadOS',
+      osVersion: '17.7.10.21H450',
+      hl: 'en',
+      gl: 'US',
+    },
+  },
   {
     name: 'IOS',
     clientId: '5',
@@ -3227,14 +3311,19 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
         ? data.streamingData.formats
         : [];
 
-      const audioFormats = adaptive.filter(
+      const rawAudioFormats = adaptive.filter(
         (f) => f && typeof f.url === 'string' && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/')
       );
+      const compatibleAudio = rawAudioFormats.filter((f) => supportedAudioMime(f.mimeType));
+      const audioFormats = compatibleAudio.length > 0 ? compatibleAudio : rawAudioFormats;
       const opusFormats = audioFormats
         .filter((f) => /webm|opus/i.test(f.mimeType))
         .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      const aacFormats = audioFormats
+        .filter((f) => /audio\/mp4/i.test(f.mimeType))
+        .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
       const fallbackAudio = [...audioFormats].sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const chosenAudio = opusFormats[0] || fallbackAudio[0] || null;
+      const chosenAudio = aacFormats[0] || opusFormats[0] || fallbackAudio[0] || null;
 
       const videoFormats = adaptive
         .filter(
@@ -3279,11 +3368,11 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
       const entry = {
         audio: chosenAudio
           ? {
-              url: chosenAudio.url,
-              mimeType: chosenAudio.mimeType.split(';')[0].trim() || 'audio/webm',
-              contentLength: Number(chosenAudio.contentLength || 0) || 0,
-              ua: profile.ua,
-            }
+            url: chosenAudio.url,
+            mimeType: chosenAudio.mimeType.split(';')[0].trim() || 'audio/webm',
+            contentLength: Number(chosenAudio.contentLength || 0) || 0,
+            ua: profile.ua,
+          }
           : null,
         videos: videoFormats,
         muxed: muxedFormats[0] || null,
@@ -3621,6 +3710,53 @@ app.get(['/api/youtube/embeddable-mirror', '/youtube/embeddable-mirror'], async 
 });
 
 /** Metadatos de calidades reales disponibles vía InnerTube (sin spawnear yt-dlp). */
+app.get(['/api/youtube/skip-segments', '/youtube/skip-segments'], async (req, res) => {
+  const videoId = String(req.query.v || req.query.videoID || '').trim();
+  if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
+    return res.json({ segments: [] });
+  }
+  const cacheKey = `sb:${videoId}`;
+  const hit = ytSkipSegmentsCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) {
+    return res.json({ segments: hit.segments });
+  }
+  try {
+    const categories = encodeURIComponent(
+      JSON.stringify(['music_offtopic', 'sponsor', 'intro', 'outro', 'selfpromo'])
+    );
+    const resp = await fetchWithTimeout(
+      `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${categories}`,
+      {},
+      3500
+    );
+    if (!resp.ok) {
+      if (ytSkipSegmentsCache.size >= 200) {
+        const oldest = ytSkipSegmentsCache.keys().next().value;
+        if (oldest) ytSkipSegmentsCache.delete(oldest);
+      }
+      ytSkipSegmentsCache.set(cacheKey, { ts: Date.now(), segments: [] });
+      return res.json({ segments: [] });
+    }
+    const data = await resp.json();
+    const segments = (Array.isArray(data) ? data : [])
+      .filter((s) => Array.isArray(s?.segment) && s.segment.length === 2)
+      .map((s) => ({
+        start: Number(s.segment[0]) || 0,
+        end: Number(s.segment[1]) || 0,
+        category: String(s.category || 'music_offtopic'),
+      }))
+      .filter((s) => s.end - s.start >= 2);
+    if (ytSkipSegmentsCache.size >= 200) {
+      const oldest = ytSkipSegmentsCache.keys().next().value;
+      if (oldest) ytSkipSegmentsCache.delete(oldest);
+    }
+    ytSkipSegmentsCache.set(cacheKey, { ts: Date.now(), segments });
+    return res.json({ segments });
+  } catch {
+    return res.json({ segments: [] });
+  }
+});
+
 app.get(['/api/youtube/streams-meta', '/youtube/streams-meta'], async (req, res) => {
   const videoId = (req.query.v || req.query.id || '').toString().trim();
   if (!videoId || !/^[a-zA-Z0-9_-]{8,20}$/.test(videoId)) {
@@ -3774,13 +3910,37 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
           if (cl) outHeaders['Content-Length'] = cl;
           if (cr) outHeaders['Content-Range'] = cr;
           res.writeHead(upRes.status, outHeaders);
-          const { Readable } = await import('node:stream');
+          const { Readable, Transform } = await import('node:stream');
           const nodeStream = Readable.fromWeb(upRes.body);
           req.on('close', () => nodeStream.destroy());
           nodeStream.on('error', () => {
             if (!res.writableEnded) res.end();
           });
-          nodeStream.pipe(res);
+          const isInitialMp4Slice =
+            /audio\/mp4/i.test(String(outHeaders['Content-Type'] || '')) &&
+            (!req.headers.range || /^bytes=0-/i.test(String(req.headers.range)));
+          if (isInitialMp4Slice) {
+            let patchedFirst = false;
+            const fmp4Patcher = new Transform({
+              transform(chunk, _enc, cb) {
+                if (!patchedFirst) {
+                  patchedFirst = true;
+                  try {
+                    const mutable = Buffer.from(chunk);
+                    patchFmp4Init(mutable);
+                    cb(null, mutable);
+                    return;
+                  } catch {
+                    /* enviar chunk intacto */
+                  }
+                }
+                cb(null, chunk);
+              },
+            });
+            nodeStream.pipe(fmp4Patcher).pipe(res);
+          } else {
+            nodeStream.pipe(res);
+          }
           return;
         }
       } catch (proxyErr) {
@@ -4016,13 +4176,13 @@ app.get(['/auth/verify', '/api/auth/verify'], authMiddleware, (req, res) => {
     valid: true,
     user: fullUser
       ? {
-          id: fullUser.id,
-          username: fullUser.username,
-          email: fullUser.email,
-          role: fullUser.role,
-          genres: fullUser.genres || [],
-          createdAt: fullUser.createdAt,
-        }
+        id: fullUser.id,
+        username: fullUser.username,
+        email: fullUser.email,
+        role: fullUser.role,
+        genres: fullUser.genres || [],
+        createdAt: fullUser.createdAt,
+      }
       : req.user,
   });
 });
@@ -4734,11 +4894,11 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
     context: context && context.uri ? { type: context.type || '', uri: context.uri } : null,
     device: device
       ? {
-          id: device.id || null,
-          name: device.name || '',
-          type: device.type || '',
-          isActive: Boolean(device.is_active),
-        }
+        id: device.id || null,
+        name: device.name || '',
+        type: device.type || '',
+        isActive: Boolean(device.is_active),
+      }
       : null,
     disallows: {
       skippingNext: Boolean(rawDisallows.skipping_next),
@@ -5099,9 +5259,9 @@ app.get(['/api/music/credits', '/music/credits'], async (req, res) => {
         : [appleItem?.artistName || artist].filter(Boolean);
       const mbGenres = Array.isArray(rec?.tags)
         ? rec.tags
-            .sort((a, b) => (b.count || 0) - (a.count || 0))
-            .slice(0, 4)
-            .map((t) => t.name)
+          .sort((a, b) => (b.count || 0) - (a.count || 0))
+          .slice(0, 4)
+          .map((t) => t.name)
         : [];
       const genres =
         mbGenres.length > 0
@@ -5185,17 +5345,17 @@ app.get('/api/spotify/albums', authMiddleware, async (req, res) => {
   }
   const albums = Array.isArray(result.data?.items)
     ? result.data.items
-        .map((entry) => entry?.album)
-        .filter((a) => a && a.id)
-        .map((a) => ({
-          id: a.id,
-          name: a.name || 'Álbum',
-          artist: Array.isArray(a.artists) ? a.artists.map((ar) => ar.name).join(', ') : 'Artista',
-          uri: a.uri || `spotify:album:${a.id}`,
-          coverUrl: a.images?.[0]?.url || '',
-          total: Number(a.total_tracks ?? a.tracks?.total ?? a.items?.total ?? 0),
-          releaseDate: a.release_date || '',
-        }))
+      .map((entry) => entry?.album)
+      .filter((a) => a && a.id)
+      .map((a) => ({
+        id: a.id,
+        name: a.name || 'Álbum',
+        artist: Array.isArray(a.artists) ? a.artists.map((ar) => ar.name).join(', ') : 'Artista',
+        uri: a.uri || `spotify:album:${a.id}`,
+        coverUrl: a.images?.[0]?.url || '',
+        total: Number(a.total_tracks ?? a.tracks?.total ?? a.items?.total ?? 0),
+        releaseDate: a.release_date || '',
+      }))
     : [];
   res.json({ albums, requiresReauth: result.status === 403 });
 });
@@ -5206,7 +5366,9 @@ app.get('/api/spotify/albums', authMiddleware, async (req, res) => {
  */
 app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const albumId = String(req.params.albumId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const albumId = String(req.params.albumId || '')
+    .replace(/^spotify:album:/i, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '');
   if (!albumId) return res.status(400).json({ error: 'albumId inválido' });
 
   const albumRes = await spotifyApiRequest(userId, `/albums/${albumId}`);
@@ -5216,11 +5378,31 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
   const album = albumRes.data || {};
   const coverUrl = album.images?.[0]?.url || '';
   const albumName = album.name || '';
-  let rawTracks = Array.isArray(album.tracks?.items) ? album.tracks.items : [];
+  const albumArtists = Array.isArray(album.artists)
+    ? album.artists.map((ar) => ar.name).join(', ')
+    : 'Spotify';
+  const year = typeof album.release_date === 'string' ? album.release_date.slice(0, 4) : '';
+  let rawTracks = Array.isArray(album.tracks?.items) ? [...album.tracks.items] : [];
   if (rawTracks.length === 0) {
-    const fallbackTracksRes = await spotifyApiRequest(userId, `/albums/${albumId}/tracks?limit=50`);
+    const fallbackTracksRes = await spotifyApiRequest(userId, `/albums/${albumId}/tracks?limit=50&offset=0`);
     if (fallbackTracksRes.status === 200 && Array.isArray(fallbackTracksRes.data?.items)) {
-      rawTracks = fallbackTracksRes.data.items;
+      rawTracks = [...fallbackTracksRes.data.items];
+    }
+  } else if (album.tracks?.next && rawTracks.length >= 50) {
+    let nextOffset = 50;
+    let hasMore = true;
+    while (hasMore && nextOffset < 150) {
+      const pNext = await spotifyApiRequest(
+        userId,
+        `/albums/${albumId}/tracks?limit=50&offset=${nextOffset}`
+      ).catch(() => null);
+      if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
+        rawTracks = [...rawTracks, ...pNext.data.items];
+        hasMore = Boolean(pNext.data.next) && pNext.data.items.length >= 50;
+        nextOffset += 50;
+      } else {
+        hasMore = false;
+      }
     }
   }
   const tracks = rawTracks
@@ -5231,14 +5413,187 @@ app.get('/api/spotify/albums/:albumId/tracks', authMiddleware, async (req, res) 
         id: uri,
         spotifyUri: uri,
         title: t.name || 'Sin título',
-        artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : 'Spotify',
+        artist: Array.isArray(t.artists) ? t.artists.map((ar) => ar.name).join(', ') : albumArtists,
         album: albumName,
         duration: Math.round((t.duration_ms || 0) / 1000),
         coverUrl,
         sourceType: 'spotify',
       };
     });
-  res.json({ tracks, albumUri: album.uri || `spotify:album:${albumId}` });
+  res.json({
+    tracks,
+    albumUri: album.uri || `spotify:album:${albumId}`,
+    album: {
+      id: albumId,
+      name: albumName,
+      artist: albumArtists,
+      year,
+      coverUrl,
+      total: tracks.length,
+    },
+  });
+});
+
+/**
+ * GET /api/spotify/artist?name=<artist>&id=<spotifyArtistId>
+ * Perfil completo de artista de Spotify estilo Mochy:
+ * Populares, Álbumes, Sencillos y EP, Aparece en, Artistas similares, Biografía y Vídeos.
+ */
+const spotifyArtistCache = new Map();
+app.get('/api/spotify/artist', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const rawId = String(req.query.id || '').replace(/[^a-zA-Z0-9]/g, '');
+  const rawName = String(req.query.name || '').trim();
+  if (!rawId && !rawName) {
+    return res.status(400).json({ error: 'name o id requerido' });
+  }
+
+  const cacheKey = `${userId}:${(rawId || rawName).toLowerCase()}`;
+  const cached = spotifyArtistCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return res.json(cached.data);
+  }
+
+  try {
+    let artistId = rawId;
+    let artistObj = null;
+    if (!artistId && rawName) {
+      const searchRes = await spotifyApiRequest(
+        userId,
+        `/search?q=${encodeURIComponent(rawName)}&type=artist&limit=5`
+      );
+      if (searchRes.status === 401) {
+        return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+      }
+      const items = Array.isArray(searchRes.data?.artists?.items) ? searchRes.data.artists.items : [];
+      const qLow = rawName.toLowerCase();
+      artistObj = items.find((a) => String(a?.name || '').toLowerCase() === qLow) || items[0] || null;
+      artistId = artistObj?.id || '';
+    }
+
+    if (!artistId) {
+      return res.status(404).json({ error: 'Artista no encontrado en Spotify' });
+    }
+
+    const [profileRes, topRes, albumsRes, singlesRes, appearsRes, relatedRes] = await Promise.all([
+      artistObj ? Promise.resolve({ status: 200, data: artistObj }) : spotifyApiRequest(userId, `/artists/${artistId}`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/artists/${artistId}/top-tracks?market=US`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/artists/${artistId}/albums?include_groups=album&limit=20`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/artists/${artistId}/albums?include_groups=single&limit=20`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/artists/${artistId}/albums?include_groups=appears_on,compilation&limit=15`).catch(() => ({ status: 500, data: null })),
+      spotifyApiRequest(userId, `/artists/${artistId}/related-artists`).catch(() => ({ status: 500, data: null })),
+    ]);
+
+    const profile = profileRes.status === 200 && profileRes.data ? profileRes.data : artistObj || {};
+    const artistName = profile.name || rawName || 'Artista';
+    const avatarUrl = profile.images?.[0]?.url || '';
+    const followers = Number(profile.followers?.total || 0);
+    const genres = Array.isArray(profile.genres) ? profile.genres.slice(0, 4) : [];
+
+    const topTracks = (Array.isArray(topRes.data?.tracks) ? topRes.data.tracks : [])
+      .map((t) => normalizeSpotifyTrack(t))
+      .filter(Boolean);
+
+    const mapAlbumList = (rawList, kind) => {
+      const seen = new Set();
+      const out = [];
+      for (const a of Array.isArray(rawList) ? rawList : []) {
+        if (!a?.id || !a?.name) continue;
+        const key = a.name.toLowerCase().trim();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const year = typeof a.release_date === 'string' ? a.release_date.slice(0, 4) : '';
+        out.push({
+          kind,
+          id: a.id,
+          spotifyUri: a.uri || `spotify:album:${a.id}`,
+          title: a.name,
+          artist: Array.isArray(a.artists) ? a.artists.map((x) => x.name).join(', ') : artistName,
+          year: year || null,
+          totalTracks: Number(a.total_tracks || 0),
+          subtitle: [
+            kind === 'single' ? (Number(a.total_tracks || 0) >= 4 ? 'EP' : 'Sencillo') : 'Álbum',
+            year,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          thumbnail: a.images?.[0]?.url || '',
+        });
+      }
+      return out;
+    };
+
+    const albums = mapAlbumList(albumsRes.data?.items, 'album');
+    const singles = mapAlbumList(singlesRes.data?.items, 'single');
+    const appearsOn = mapAlbumList(appearsRes.data?.items, 'album');
+
+    let similarArtists = (Array.isArray(relatedRes.data?.artists) ? relatedRes.data.artists : [])
+      .slice(0, 14)
+      .map((a) => ({
+        kind: 'artist',
+        id: a.id,
+        spotifyUri: a.uri || `spotify:artist:${a.id}`,
+        title: a.name,
+        subtitle: a.followers?.total
+          ? `${Number(a.followers.total).toLocaleString('es-ES')} seguidores`
+          : 'Artista',
+        thumbnail: a.images?.[0]?.url || '',
+      }));
+
+    // Spotify Web API 2026: si /related-artists devolvió 404/vacío, buscar artistas del mismo género
+    if (similarArtists.length === 0) {
+      const simQuery = genres[0] || artistName;
+      const simRes = await spotifyApiRequest(
+        userId,
+        `/search?q=${encodeURIComponent(simQuery)}&type=artist&limit=10`
+      ).catch(() => null);
+      similarArtists = (Array.isArray(simRes?.data?.artists?.items) ? simRes.data.artists.items : [])
+        .filter((a) => a?.id && a.id !== artistId)
+        .slice(0, 12)
+        .map((a) => ({
+          kind: 'artist',
+          id: a.id,
+          spotifyUri: a.uri || `spotify:artist:${a.id}`,
+          title: a.name,
+          subtitle: a.followers?.total
+            ? `${Number(a.followers.total).toLocaleString('es-ES')} seguidores`
+            : 'Artista',
+          thumbnail: a.images?.[0]?.url || '',
+        }));
+    }
+
+    const latestRelease =
+      [...albums, ...singles].sort((a, b) => Number(b.year || 0) - Number(a.year || 0))[0] || null;
+
+    const payload = {
+      source: 'spotify',
+      id: artistId,
+      spotifyUri: profile.uri || `spotify:artist:${artistId}`,
+      name: artistName,
+      avatarUrl,
+      bannerUrl: avatarUrl,
+      subscribers: followers > 0 ? `${followers.toLocaleString('es-ES')} seguidores` : '',
+      monthlyListeners: genres.length > 0 ? genres.slice(0, 2).join(' · ') : '',
+      description: '',
+      latestRelease,
+      topTracks,
+      albums,
+      singles,
+      appearsOn,
+      videos: [],
+      playlists: [],
+      similarArtists,
+    };
+
+    if (spotifyArtistCache.size >= 80) {
+      const firstKey = spotifyArtistCache.keys().next().value;
+      if (firstKey) spotifyArtistCache.delete(firstKey);
+    }
+    spotifyArtistCache.set(cacheKey, { data: payload, ts: Date.now() });
+    return res.json(payload);
+  } catch (err) {
+    return res.status(502).json({ error: 'Error cargando artista de Spotify', detail: String(err?.message || '') });
+  }
 });
 
 /**
@@ -5643,12 +5998,12 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
     const followedArtists =
       followingRes.status === 200 && Array.isArray(followingRes.data?.artists?.items)
         ? followingRes.data.artists.items.map((a) => ({
-            id: a.id || a.name,
-            name: a.name || 'Artista',
-            coverUrl: a.images?.[0]?.url || '',
-            genres: Array.isArray(a.genres) ? a.genres.slice(0, 2) : [],
-            spotifyUri: a.uri || '',
-          }))
+          id: a.id || a.name,
+          name: a.name || 'Artista',
+          coverUrl: a.images?.[0]?.url || '',
+          genres: Array.isArray(a.genres) ? a.genres.slice(0, 2) : [],
+          spotifyUri: a.uri || '',
+        }))
         : [];
 
     const topArtistName = topArtists[0]?.name || '';
@@ -5709,24 +6064,24 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
     const [moreLikeRes, newFallbackRes, podFallbackRes, recentContextPlaylists] = await Promise.all([
       wantMoreLike
         ? withHomeTimeout(
-            spotifyApiRequest(userId, `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`),
-            2200,
-            null
-          )
+          spotifyApiRequest(userId, `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`),
+          2200,
+          null
+        )
         : Promise.resolve(null),
       wantNewFallback
         ? withHomeTimeout(
-            spotifyApiRequest(userId, `/search?q=${encodeURIComponent('tag:new')}&type=album&limit=10`),
-            2200,
-            null
-          )
+          spotifyApiRequest(userId, `/search?q=${encodeURIComponent('tag:new')}&type=album&limit=10`),
+          2200,
+          null
+        )
         : Promise.resolve(null),
       wantPodcastFallback
         ? withHomeTimeout(
-            spotifyApiRequest(userId, `/search?q=${encodeURIComponent('musica cultura')}&type=show&limit=10`),
-            2200,
-            null
-          )
+          spotifyApiRequest(userId, `/search?q=${encodeURIComponent('musica cultura')}&type=show&limit=10`),
+          2200,
+          null
+        )
         : Promise.resolve(null),
       withHomeTimeout(
         resolveContextPlaylistsFromPlayback(userId, liveContextUri, recentItems, {
@@ -6233,7 +6588,9 @@ app.post('/api/spotify/saved', authMiddleware, async (req, res) => {
  */
 app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
-  const playlistId = String(req.params.playlistId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const playlistId = String(req.params.playlistId || '')
+    .replace(/^spotify:playlist:/i, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '');
   if (!playlistId) {
     return res.status(400).json({ error: 'playlistId inválido' });
   }
@@ -6405,6 +6762,34 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
       const topRes = await spotifyApiRequest(userId, `/me/top/tracks?time_range=${range}&limit=50`).catch(() => null);
       if (topRes?.status === 200 && Array.isArray(topRes.data?.items)) {
         for (const item of topRes.data.items) {
+          pushTrack(normalizeSpotifyTrack(item));
+        }
+      }
+    }
+  }
+
+  // Capa 5: Rescate para Mixes algorítmicos o playlists editoriales bloqueadas por la API Dev de Spotify
+  // (`/v1/search` limitado a limit=10 en Spotify 2026) o top tracks del usuario
+  if (tracks.length === 0) {
+    const cleanName = String(embedMeta?.name || req.query.name || '').trim();
+    if (cleanName && !/^daily mix|^discover weekly|^release radar/i.test(cleanName)) {
+      const sRes = await spotifyApiRequest(
+        userId,
+        `/search?q=${encodeURIComponent(cleanName)}&type=track&limit=10`
+      ).catch(() => null);
+      if (sRes?.status === 200 && Array.isArray(sRes.data?.tracks?.items)) {
+        for (const item of sRes.data.tracks.items) {
+          pushTrack(normalizeSpotifyTrack(item));
+        }
+      }
+    }
+    if (tracks.length === 0) {
+      const topFallback = await spotifyApiRequest(
+        userId,
+        '/me/top/tracks?time_range=short_term&limit=30'
+      ).catch(() => null);
+      if (topFallback?.status === 200 && Array.isArray(topFallback.data?.items)) {
+        for (const item of topFallback.data.items) {
           pushTrack(normalizeSpotifyTrack(item));
         }
       }
@@ -6617,8 +7002,8 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     const auraDevice = excludedDeviceId
       ? null
       : preferredFound ||
-        usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
-        null;
+      usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      null;
 
     // Priorizar el dispositivo local "Aura Studio" cuando esté sano; si fue excluido por fallo DRM,
     // usar el dispositivo Spotify Connect activo o disponible (PC, móvil, web).
@@ -8899,8 +9284,8 @@ function extractTracksFromSerializedAppleData(root, fallbackCover) {
     const durMs = Number(node.duration || node.durationInMillis || 0);
     const isSongLike = Boolean(
       title &&
-        artist &&
-        (durMs >= 15000 || node.contentDescriptor?.kind === 'song' || node.itemKind === 'trackLockup')
+      artist &&
+      (durMs >= 15000 || node.contentDescriptor?.kind === 'song' || node.itemKind === 'trackLockup')
     );
 
     if (isSongLike) {
@@ -9740,7 +10125,7 @@ const DIST_DIR = process.env.AURA_DIST_DIR
   : path.resolve(__dirname, '..', 'dist');
 if (DIST_DIR && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { maxAge: '1h', index: 'index.html' }));
-  app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
+  app.get(/^\/(?!api\/|socket\.io\/|remote(?:\/|$)).*/, (req, res, next) => {
     if (req.method !== 'GET') return next();
     // Si piden un archivo estático existente dentro de dist/ (incluyendo app.asar en Electron), servirlo directo
     const relPath = decodeURIComponent(req.path || '/').replace(/^\/+/, '');

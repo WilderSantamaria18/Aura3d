@@ -27,6 +27,7 @@ const FRAG_AMBIENT = `
 precision mediump float;
 varying vec2 vUv;
 uniform float uTime;
+uniform float uRipple;
 uniform vec2 uRes;
 uniform vec3 uGrid[16];
 
@@ -35,6 +36,14 @@ void main() {
   vec2 uv = vUv - 0.5;
   float aspect = uRes.x / max(1.0, uRes.y);
   uv.x *= aspect;
+
+  // Onda radial sutil al cambiar de canción (ripple.agsl)
+  if (uRipple > 0.001 && uRipple < 0.999) {
+    float dist = length(uv);
+    float ring = exp(-pow((dist - uRipple * 1.15) * 7.5, 2.0));
+    float env = (1.0 - uRipple) * uRipple * 4.0;
+    uv += normalize(uv + vec2(0.0001)) * ring * env * 0.022;
+  }
 
   // Respiración rotacional y escala orgánica de ambient.agsl
   float angle = 0.32 * sin(t) + 0.12 * sin(3.0 * t + 1.1);
@@ -80,6 +89,7 @@ const FRAG_WARP = `
 precision mediump float;
 varying vec2 vUv;
 uniform float uTime;
+uniform float uRipple;
 uniform sampler2D uTex;
 
 void main() {
@@ -90,6 +100,13 @@ void main() {
     sin(p.y * 3.0 + t) * 0.05 + cos(p.x * 2.0 - t * 0.6) * 0.04,
     cos(p.x * 3.0 + t * 0.7) * 0.05 + sin(p.y * 2.5 + t * 0.9) * 0.04
   );
+  if (uRipple > 0.001 && uRipple < 0.999) {
+    vec2 d = vUv - centre;
+    float dist = length(d);
+    float ring = exp(-pow((dist - uRipple * 0.95) * 8.5, 2.0));
+    float env = (1.0 - uRipple) * uRipple * 4.0;
+    warpOffset += normalize(d + vec2(0.0001)) * ring * env * 0.018;
+  }
   vec2 uv = clamp(p + warpOffset, 0.01, 0.99);
   vec3 col = texture2D(uTex, vec2(uv.x, 1.0 - uv.y)).rgb;
   col *= (1.0 - 0.22);
@@ -179,6 +196,8 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
     const modeRef = useRef<MochyBackdropStyle>(styleMode);
     const pausedRef = useRef(paused);
     const calmRef = useRef(calm);
+    const rippleRef = useRef(1.0);
+    const lastCoverRef = useRef(coverUrl);
 
     useEffect(() => {
       modeRef.current = styleMode;
@@ -194,6 +213,10 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
 
     // Extraer malla 4×4 + textura pre-difuminada 128×128 cuando cambia la portada
     useEffect(() => {
+      if (coverUrl && coverUrl !== lastCoverRef.current) {
+        lastCoverRef.current = coverUrl;
+        rippleRef.current = 0.0;
+      }
       let cancelled = false;
       const fallback = buildFallbackGrid(coverUrl || 'mochy-default');
       targetGridRef.current = fallback;
@@ -350,11 +373,13 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
 
       const locAmbPos = gl.getAttribLocation(progAmbient, 'aPos');
       const locAmbTime = gl.getUniformLocation(progAmbient, 'uTime');
+      const locAmbRipple = gl.getUniformLocation(progAmbient, 'uRipple');
       const locAmbRes = gl.getUniformLocation(progAmbient, 'uRes');
       const locAmbGrid = gl.getUniformLocation(progAmbient, 'uGrid');
 
       const locWarpPos = gl.getAttribLocation(progWarp, 'aPos');
       const locWarpTime = gl.getUniformLocation(progWarp, 'uTime');
+      const locWarpRipple = gl.getUniformLocation(progWarp, 'uRipple');
       const locWarpTex = gl.getUniformLocation(progWarp, 'uTex');
 
       const resize = () => {
@@ -376,14 +401,22 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
       let raf = 0;
       let elapsed = 0;
       let lastTs = performance.now();
+      let lastDrawTs = 0;
+      const TARGET_FRAME_MS = 33.3; // 30 FPS interpolados (idéntico en ondas lentas, -50% GPU)
 
       const frame = (ts: number) => {
         raf = window.requestAnimationFrame(frame);
-        const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+        if (document.hidden || pausedRef.current) return;
+        const isRippling = !reducedMotion && rippleRef.current < 1.0;
+        if (!isRippling && ts - lastDrawTs < TARGET_FRAME_MS) return;
+        lastDrawTs = ts;
+        const dt = Math.min(0.08, Math.max(0, (ts - lastTs) / 1000));
         lastTs = ts;
 
-        if (document.hidden || pausedRef.current) return;
         if (!reducedMotion && !calmRef.current) elapsed += dt;
+        if (!reducedMotion && rippleRef.current < 1.0) {
+          rippleRef.current = Math.min(1.0, rippleRef.current + dt / 1.1);
+        }
 
         // Interpolar suavemente la malla 4×4 hacia los colores de la portada actual
         const cur = currentGridRef.current;
@@ -393,7 +426,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
           cur[i] += (tgt[i] - cur[i]) * blend;
         }
 
-        if (modeRef.current === 'warp' && !calmRef.current) {
+        if (modeRef.current === 'warp') {
           gl.useProgram(progWarp);
           gl.bindBuffer(gl.ARRAY_BUFFER, buf);
           gl.enableVertexAttribArray(locWarpPos);
@@ -414,6 +447,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
           }
           gl.uniform1i(locWarpTex, 0);
           gl.uniform1f(locWarpTime, elapsed);
+          gl.uniform1f(locWarpRipple, rippleRef.current);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         } else {
           gl.useProgram(progAmbient);
@@ -421,6 +455,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
           gl.enableVertexAttribArray(locAmbPos);
           gl.vertexAttribPointer(locAmbPos, 2, gl.FLOAT, false, 0, 0);
           gl.uniform1f(locAmbTime, elapsed);
+          gl.uniform1f(locAmbRipple, rippleRef.current);
           gl.uniform2f(locAmbRes, canvas.width, canvas.height);
           gl.uniform3fv(locAmbGrid, cur);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -435,6 +470,8 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
         gl.deleteBuffer(buf);
         gl.deleteProgram(progAmbient);
         gl.deleteProgram(progWarp);
+        canvas.width = 0;
+        canvas.height = 0;
       };
     }, []);
 
@@ -443,13 +480,13 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
         <canvas
           ref={canvasRef}
           className={`w-full h-full object-cover transition-opacity duration-500 ${
-            calm ? 'opacity-65' : 'opacity-95'
+            calm ? 'opacity-85' : 'opacity-95'
           }`}
         />
         <div
           className={`absolute inset-0 transition-colors duration-500 ${
             calm
-              ? 'bg-gradient-to-b from-black/55 via-black/45 to-black/75'
+              ? 'bg-gradient-to-b from-black/38 via-black/26 to-black/58'
               : 'bg-gradient-to-b from-black/25 via-black/15 to-black/50'
           }`}
         />

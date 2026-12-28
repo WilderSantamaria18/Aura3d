@@ -1,7 +1,7 @@
 {
   "name": "aura3d-studio",
   "private": true,
-  "version": "1.0.54",
+  "version": "1.0.55",
   "description": "Aura3D Studio — Reproductor de música 3D Liquid Glass con Spotify Connect, YouTube HD/4K y letras sincronizadas",
   "author": "Wilder Santamaria <wilder@auralis.studio>",
   "homepage": "https://github.com/WilderSantamaria18/Aura3d",
@@ -15,6 +15,9 @@
     "desktop:dev": "concurrently -n \"web,desktop\" -c \"cyan,yellow\" \"npm run dev\" \"electron .\"",
     "desktop:pack": "npm run build && electron-builder --dir",
     "desktop:build": "npm run build && electron-builder --publish never",
+    "verify:cross-platform": "node scripts/verify-cross-platform.mjs",
+    "desktop:build:win": "npm run verify:cross-platform && npm run build && electron-builder --win --x64 --publish never",
+    "desktop:build:linux": "npm run verify:cross-platform && npm run build && electron-builder --linux AppImage deb --x64 --publish never",
     "lint": "oxlint",
     "perf:baseline": "node scripts/perf-baseline.mjs",
     "test:e2e": "playwright test",

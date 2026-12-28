@@ -42,13 +42,13 @@ function fmtDur(sec?: number): string {
 export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = React.memo(
   ({ initialFilter = 'all' }) => {
     const openCollection = useMochyStore((s) => s.openCollection);
+    const setPlaylistFormOpen = useMochyStore((s) => s.setPlaylistFormOpen);
     const {
       favorites,
       playlists,
       queue,
       isSpotifyConnected,
       activeMusicPlatform,
-      createPlaylist,
       deletePlaylist,
     } = usePlayerStore(
       useShallow((s) => ({
@@ -57,7 +57,6 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
         queue: s.queue,
         isSpotifyConnected: s.isSpotifyConnected,
         activeMusicPlatform: s.activeMusicPlatform,
-        createPlaylist: s.createPlaylist,
         deletePlaylist: s.deletePlaylist,
       }))
     );
@@ -67,8 +66,6 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
     const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
-    const [creating, setCreating] = useState(false);
-    const [newName, setNewName] = useState('');
     const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -123,15 +120,6 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
         return;
       }
       playTrack(tr);
-    };
-
-    const handleCreate = (e: React.FormEvent) => {
-      e.preventDefault();
-      const clean = newName.trim();
-      if (!clean) return;
-      createPlaylist(clean);
-      setNewName('');
-      setCreating(false);
     };
 
     const handleLocalFiles = (files: FileList | null) => {
@@ -194,33 +182,6 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
             </button>
           )}
         </div>
-
-        {/* Formulario inline nueva playlist */}
-        {creating && (
-          <form onSubmit={handleCreate} className="flex items-center gap-[8px] max-w-[420px]">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Nombre de la playlist..."
-              autoFocus
-              className="lg-surface flex-1 h-[36px] px-[12px] rounded-[10px] text-[13px] text-white placeholder:text-white/42 outline-none focus:border-[var(--lg-border-strong)]"
-            />
-            <button
-              type="submit"
-              className="h-[36px] px-[14px] rounded-[10px] bg-[#e4e4e7] text-[#09090b] text-[12.5px] font-bold cursor-pointer"
-            >
-              Crear
-            </button>
-            <button
-              type="button"
-              onClick={() => setCreating(false)}
-              className="lg-surface h-[36px] px-[12px] rounded-[10px] hover:bg-[var(--lg-surface-hover)] text-[12.5px] text-white/75 hover:text-white cursor-pointer transition-colors"
-            >
-              Cancelar
-            </button>
-          </form>
-        )}
 
         {/* Contenido según filtro activo */}
         {filter === 'local' || initialFilter === 'local' ? (
@@ -619,7 +580,7 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
             {/* Tarjeta + Nueva playlist (`library.rs`) */}
             <button
               type="button"
-              onClick={() => setCreating(true)}
+              onClick={() => setPlaylistFormOpen(true)}
               className="mochy-surface w-[152px] p-[6px] flex flex-col gap-[8px] text-left active:scale-[0.97] cursor-pointer"
             >
               <div className="w-[140px] h-[140px] rounded-[10px] border border-dashed border-white/[0.14] flex items-center justify-center text-white/50 hover:text-white transition-colors">

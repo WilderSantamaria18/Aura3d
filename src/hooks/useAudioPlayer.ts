@@ -932,13 +932,79 @@ export const useAudioPlayerActions = () => {
         const artist = fallbackInfo?.artist || 'YouTube Stream';
         const coverUrl = fallbackInfo?.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
 
-        // Motor principal estable: YouTube IFrame oficial (0 ms, CDN Google, sin MEDIA_ELEMENT_ERROR
-        // de códecs en Electron/Windows). Si un vídeo bloquea embed (Error 101/150),
-        // GlobalYouTubePlayer lo rescata automáticamente con `/api/youtube/stream` sin cambiar la canción.
+        // Motor nativo directo estilo Mochy (0 IFrames, EQ real de 6 bandas, -150 MB RAM)
+        // en Electron / backend local; en Vercel o si el stream falla, cae automáticamente al IFrame oficial.
+        const effectiveVideoId = getCachedEmbeddableMirror(videoId) || videoId;
+        const canUseNativeStream = !isVercelDeployment();
+
+        if (canUseNativeStream) {
+          usePlayerStore.getState().stopAllExcept('youtube-stream');
+          const streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(effectiveVideoId)}`;
+          const nativeTrack: Track = {
+            id: `yt_${videoId}`,
+            title,
+            artist,
+            duration: FALLBACK_YOUTUBE_DURATION,
+            sourceType: 'youtube',
+            youtubeId: effectiveVideoId,
+            isIframePlayback: false,
+            url: streamUrl,
+            coverUrl,
+            addedAt: Date.now(),
+          };
+          audioEngine.setIframeMode(false);
+          setDuration(FALLBACK_YOUTUBE_DURATION);
+          setCurrentTime(0);
+          setCurrentTrack(nativeTrack);
+          setIsPlaying(true);
+          setHasStarted(true);
+          positionClock.syncSeconds(0, true);
+          setPlaybackStatus('loading', `Conectando audio directo: ${nativeTrack.title}`);
+
+          // Metadatos en segundo plano
+          void fetchYouTubeInfo(videoId).then((info) => {
+            if (!info || seq !== youtubeLoadSeq) return;
+            const state = usePlayerStore.getState();
+            const current = state.currentTrack;
+            if (!current || current.id !== nativeTrack.id) return;
+            const patch = buildYouTubeInfoPatch(info);
+            if (Object.keys(patch).length === 0) return;
+            usePlayerStore.setState({
+              currentTrack: { ...current, ...patch },
+              queue: state.queue.map((qItem) =>
+                qItem.id === current.id || (Boolean(current.youtubeId) && qItem.youtubeId === current.youtubeId)
+                  ? { ...qItem, ...patch }
+                  : qItem
+              ),
+              ...(patch.duration && state.duration === FALLBACK_YOUTUBE_DURATION ? { duration: patch.duration } : {}),
+            });
+          });
+
+          try {
+            await startStream(streamUrl);
+            if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+              throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
+            }
+            const realAudioDur = audioEngine.getDuration();
+            if (realAudioDur && realAudioDur > 0) {
+              setDuration(realAudioDur);
+            }
+            setPlaybackStatus('playing', `Reproduciendo: ${nativeTrack.title}`);
+            setError(null);
+            return nativeTrack;
+          } catch (nativeErr) {
+            if (isAbort(nativeErr) || seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+              throw nativeErr;
+            }
+            console.warn('[useAudioPlayer] Stream nativo no disponible, cayendo a IFrame oficial:', nativeErr);
+          }
+        }
+
         if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
           throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
         }
 
+        usePlayerStore.getState().stopAllExcept('youtube-iframe');
         const realDur = FALLBACK_YOUTUBE_DURATION;
         setDuration(realDur);
         setCurrentTime(0);
@@ -946,7 +1012,6 @@ export const useAudioPlayerActions = () => {
         setHasStarted(true);
         positionClock.syncSeconds(0, true);
 
-        const effectiveVideoId = getCachedEmbeddableMirror(videoId) || videoId;
         const track: Track = {
           id: `yt_${videoId}`,
           title,

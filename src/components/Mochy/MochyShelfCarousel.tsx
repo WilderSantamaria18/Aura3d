@@ -146,11 +146,29 @@ export const MochyShelfCarousel: React.FC<MochyShelfCarouselProps> = React.memo(
           </div>
         </div>
 
-        {/* Carril horizontal limpio SIN scrollbar */}
+        {/* Carril horizontal estilo Mochy (`shelves.rs`) con desvanecimiento lateral suave y sin scrollbar */}
         <div
           ref={scrollerRef}
           onScroll={syncScrollState}
-          className="flex gap-[16px] overflow-x-auto no-scrollbar scroll-smooth px-[24px] py-[2px]"
+          style={{
+            WebkitMaskImage:
+              canPrev && canNext
+                ? 'linear-gradient(to right, transparent 0px, #000 26px, #000 calc(100% - 26px), transparent 100%)'
+                : canPrev
+                  ? 'linear-gradient(to right, transparent 0px, #000 26px, #000 100%)'
+                  : canNext
+                    ? 'linear-gradient(to right, #000 0px, #000 calc(100% - 26px), transparent 100%)'
+                    : undefined,
+            maskImage:
+              canPrev && canNext
+                ? 'linear-gradient(to right, transparent 0px, #000 26px, #000 calc(100% - 26px), transparent 100%)'
+                : canPrev
+                  ? 'linear-gradient(to right, transparent 0px, #000 26px, #000 100%)'
+                  : canNext
+                    ? 'linear-gradient(to right, #000 0px, #000 calc(100% - 26px), transparent 100%)'
+                    : undefined,
+          }}
+          className="flex gap-[16px] overflow-x-auto no-scrollbar scroll-smooth snap-x snap-proximity px-[24px] py-[2px]"
         >
           {children}
         </div>

@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { io as createSocketClient } from 'socket.io-client';
 import { useShallow } from 'zustand/react/shallow';
 import '../styles/liquidLyrics.css';
 import '../styles/mochyLiquidGlass.css';
@@ -6,6 +7,7 @@ import { TrackActionSheet } from '../components/UI/TrackActionSheet';
 import { MochySidebarRail } from '../components/Mochy/MochySidebarRail';
 import { MochyHomePage } from '../components/Mochy/MochyHomePage';
 import { MochyLibraryPage } from '../components/Mochy/MochyLibraryPage';
+import { MochyDownloadsPage } from '../components/Mochy/MochyDownloadsPage';
 import { MochyCollectionView } from '../components/Mochy/MochyCollectionView';
 import { MochySearchPage } from '../components/Mochy/MochySearchPage';
 import { MochyArtistPage } from '../components/Mochy/MochyArtistPage';
@@ -15,6 +17,12 @@ import { MochyTopMiniBar } from '../components/Mochy/MochyTopMiniBar';
 import { MochyWindowControls } from '../components/Mochy/MochyWindowControls';
 import { MochySettingsModal } from '../components/Mochy/MochySettingsModal';
 import { MochyProfileModal } from '../components/Mochy/MochyProfileModal';
+import { MochyPageTransition } from '../components/Mochy/MochyPageTransition';
+import { MochySongDetailsModal } from '../components/Mochy/MochySongDetailsModal';
+import { MochyPlaylistFormModal } from '../components/Mochy/MochyPlaylistFormModal';
+import { MochyRemoteModal } from '../components/Mochy/MochyRemoteModal';
+import { resolveBackendBaseUrl } from '../services/desktopBridge';
+import { scrobbleService, shouldScrobbleTrack } from '../services/scrobbleService';
 import {
   useMochyStore,
   applyMochyEqToAudioEngine,
@@ -98,10 +106,19 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
       artistRoute,
       lyricsEditorOpen,
       setLyricsEditorOpen,
+      songDetailsTrack,
+      setSongDetailsTrack,
+      playlistFormOpen,
+      setPlaylistFormOpen,
+      remoteModalOpen,
+      setRemoteModalOpen,
       fullPlayerOpen,
       glassPreset,
       glassIntensity,
       ambientCoverTint,
+      accentMode,
+      customAccentHex,
+      compactDensity,
       pauseWhenMuted,
       eqEnabled,
       eqAutoPreamp,
@@ -121,10 +138,19 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         artistRoute: s.artistRoute,
         lyricsEditorOpen: s.lyricsEditorOpen,
         setLyricsEditorOpen: s.setLyricsEditorOpen,
+        songDetailsTrack: s.songDetailsTrack,
+        setSongDetailsTrack: s.setSongDetailsTrack,
+        playlistFormOpen: s.playlistFormOpen,
+        setPlaylistFormOpen: s.setPlaylistFormOpen,
+        remoteModalOpen: s.remoteModalOpen,
+        setRemoteModalOpen: s.setRemoteModalOpen,
         fullPlayerOpen: s.fullPlayerOpen,
         glassPreset: s.glassPreset,
         glassIntensity: s.glassIntensity,
         ambientCoverTint: s.ambientCoverTint,
+        accentMode: s.accentMode,
+        customAccentHex: s.customAccentHex,
+        compactDensity: s.compactDensity,
         pauseWhenMuted: s.pauseWhenMuted,
         eqEnabled: s.eqEnabled,
         eqAutoPreamp: s.eqAutoPreamp,
@@ -165,9 +191,105 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
     );
     const currentCoverUrl = currentTrack?.coverUrl || '';
 
-    const { togglePlayPause } = useAudioPlayerActions();
-    const { togglePlayPause: spotifyToggle } = useSpotifyActions();
+    const { togglePlayPause, playNext, playPrevious, seek: engineSeek } = useAudioPlayerActions();
+    const {
+      togglePlayPause: spotifyToggle,
+      playNext: spotifyNext,
+      playPrevious: spotifyPrev,
+      seek: spotifySeek,
+    } = useSpotifyActions();
     const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+    // Puente Socket.IO para Control Remoto LAN (`remote:desktop-command` / `remote:desktop-state`)
+    const remoteActionsRef = useRef({
+      spotifyActive,
+      togglePlayPause,
+      playNext,
+      playPrevious,
+      engineSeek,
+      spotifyToggle,
+      spotifyNext,
+      spotifyPrev,
+      spotifySeek,
+    });
+    remoteActionsRef.current = {
+      spotifyActive,
+      togglePlayPause,
+      playNext,
+      playPrevious,
+      engineSeek,
+      spotifyToggle,
+      spotifyNext,
+      spotifyPrev,
+      spotifySeek,
+    };
+
+    useEffect(() => {
+      const base = resolveBackendBaseUrl();
+      if (!base) return;
+      const socket = createSocketClient(base, {
+        transports: ['websocket', 'polling'],
+        reconnectionAttempts: 4,
+      });
+
+      const pushState = () => {
+        const st = usePlayerStore.getState();
+        socket.emit('remote:desktop-state', {
+          title: st.currentTrack?.title || 'Sin reproducción',
+          artist: st.currentTrack?.artist || 'Auralis Studio',
+          coverUrl: st.currentTrack?.coverUrl || '',
+          isPlaying: st.isPlaying,
+          currentTime: st.currentTime || 0,
+          duration: st.duration || st.currentTrack?.duration || 0,
+          volume: st.volume,
+        });
+      };
+
+      socket.on('connect', pushState);
+      socket.on('remote:desktop-command', (cmd: { action?: string; value?: number }) => {
+        const a = remoteActionsRef.current;
+        if (!cmd?.action) return;
+        if (cmd.action === 'toggle') {
+          if (a.spotifyActive) void a.spotifyToggle();
+          else a.togglePlayPause();
+        } else if (cmd.action === 'next') {
+          if (a.spotifyActive) void a.spotifyNext();
+          else a.playNext();
+        } else if (cmd.action === 'prev') {
+          if (a.spotifyActive) void a.spotifyPrev();
+          else a.playPrevious();
+        } else if (cmd.action === 'seek' && typeof cmd.value === 'number') {
+          if (a.spotifyActive) void a.spotifySeek(Math.round(cmd.value * 1000));
+          else a.engineSeek(cmd.value);
+        } else if (cmd.action === 'volume' && typeof cmd.value === 'number') {
+          usePlayerStore.getState().setVolume(Math.max(0, Math.min(1, cmd.value)));
+        }
+      });
+
+      const timer = window.setInterval(pushState, 1500);
+      return () => {
+        window.clearInterval(timer);
+        socket.disconnect();
+      };
+    }, []);
+
+    // Scrobbling automático (ListenBrainz) al cruzar >=50% o 240s de reproducción
+    const scrobbledTrackKeyRef = useRef<string>('');
+    useEffect(() => {
+      if (!currentTrack?.id || !isPlaying) return;
+      const trackKey = `${currentTrack.id}:${currentTrack.title}`;
+      void scrobbleService.submitListen(currentTrack, 'playing_now');
+      const timer = window.setInterval(() => {
+        if (scrobbledTrackKeyRef.current === trackKey) return;
+        const st = usePlayerStore.getState();
+        const dur = st.duration > 0 ? st.duration : currentTrack.duration || 0;
+        if (st.isPlaying && shouldScrobbleTrack(st.currentTime, dur)) {
+          scrobbledTrackKeyRef.current = trackKey;
+          void scrobbleService.submitListen(currentTrack, 'single');
+        }
+      }, 4000);
+      return () => window.clearInterval(timer);
+    }, [currentTrack, isPlaying]);
 
     // Ecualizador de 6 bandas Mochy + Auto-Preamp aplicado en vivo sobre Web Audio
     useEffect(() => {
@@ -328,15 +450,52 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
 
     const tintStyle = useMemo(() => {
       const base = PRESET_TINTS[glassPreset];
-      const chosen = ambientCoverTint && coverRgb ? coverRgb : base;
+      const customRgb = accentMode === 'custom' ? parseCssColorToRgbTuple(customAccentHex) : null;
+      const chosen = customRgb
+        ? { primary: customRgb, secondary: base.secondary }
+        : ambientCoverTint && coverRgb
+          ? coverRgb
+          : base;
       const coverRadiusPx =
         coverRounding === 'sharp' ? '6px' : coverRounding === 'soft' ? '18px' : '12px';
       return {
         '--lg-tint-primary': chosen.primary,
         '--lg-tint-secondary': chosen.secondary,
+        '--lg-accent': accentMode === 'custom' ? customAccentHex : '#e4e4e7',
         '--lg-cover-radius': coverRadiusPx,
       } as React.CSSProperties;
-    }, [glassPreset, ambientCoverTint, coverRgb, coverRounding]);
+    }, [glassPreset, ambientCoverTint, coverRgb, coverRounding, accentMode, customAccentHex]);
+
+    const rootElRef = useRef<HTMLDivElement>(null);
+    const mainScrollRef = useRef<HTMLElement>(null);
+    const scrollFreezeTimerRef = useRef<number | null>(null);
+
+    const routeKey = artistRoute
+      ? `artist:${artistRoute.name}`
+      : collectionRoute
+        ? `col:${collectionRoute.kind}:${collectionRoute.id}`
+        : `tab:${tab}`;
+
+    useEffect(() => {
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = 0;
+      }
+    }, [routeKey]);
+
+    const handleMainScroll = () => {
+      const root = rootElRef.current;
+      if (!root) return;
+      if (root.getAttribute('data-lg-scrolling') !== 'true') {
+        root.setAttribute('data-lg-scrolling', 'true');
+      }
+      if (scrollFreezeTimerRef.current !== null) {
+        window.clearTimeout(scrollFreezeTimerRef.current);
+      }
+      scrollFreezeTimerRef.current = window.setTimeout(() => {
+        scrollFreezeTimerRef.current = null;
+        rootElRef.current?.removeAttribute('data-lg-scrolling');
+      }, 140);
+    };
 
     if (!hasStarted) return null;
 
@@ -351,11 +510,13 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
     return (
       <>
         <div
+          ref={rootElRef}
           data-lg-preset={glassPreset}
           data-lg-intensity={glassIntensity}
           data-lg-tier={effectiveTier}
           data-lg-blur={blurEnabled ? 'true' : 'false'}
           data-lg-animations={animationsEnabled ? 'true' : 'false'}
+          data-lg-compact={compactDensity ? 'true' : 'false'}
           data-lg-paused={pauseAmbient ? 'true' : 'false'}
           style={tintStyle}
           className="mochy-lg-root fixed inset-0 z-30 p-[8px] flex flex-col gap-[8px] overflow-hidden text-white font-sans"
@@ -375,20 +536,28 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
               {/* Reproductor minimalista superior + difuminado progresivo al salir de Letras */}
               <MochyTopMiniBar />
 
-              <main className="flex-1 min-h-0 w-full overflow-y-auto liquid-glass-scrollbar pt-[24px]">
-                {artistRoute ? (
-                  <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
-                ) : collectionRoute ? (
-                  <MochyCollectionView route={collectionRoute} />
-                ) : tab === 'home' ? (
-                  <MochyHomePage />
-                ) : tab === 'search' ? (
-                  <MochySearchPage />
-                ) : tab === 'library' ? (
-                  <MochyLibraryPage key="library" initialFilter="all" />
-                ) : (
-                  <MochyLibraryPage key="local" initialFilter="local" />
-                )}
+              <main
+                ref={mainScrollRef}
+                onScroll={handleMainScroll}
+                className="flex-1 min-h-0 w-full overflow-y-auto liquid-glass-scrollbar pt-[42px]"
+              >
+                <MochyPageTransition routeKey={routeKey} enabled={animationsEnabled}>
+                  {artistRoute ? (
+                    <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
+                  ) : collectionRoute ? (
+                    <MochyCollectionView route={collectionRoute} />
+                  ) : tab === 'home' ? (
+                    <MochyHomePage />
+                  ) : tab === 'search' ? (
+                    <MochySearchPage />
+                  ) : tab === 'library' ? (
+                    <MochyLibraryPage key="library" initialFilter="all" />
+                  ) : tab === 'downloads' ? (
+                    <MochyDownloadsPage />
+                  ) : (
+                    <MochyLibraryPage key="local" initialFilter="local" />
+                  )}
+                </MochyPageTransition>
               </main>
             </div>
 
@@ -408,6 +577,24 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
 
         {/* Modal de Perfil Liquid Glass (con avatar YouTube/Spotify proxied) */}
         <MochyProfileModal />
+
+        {/* Modal Detalles de Canción (`song_details.rs`) */}
+        {songDetailsTrack && (
+          <MochySongDetailsModal
+            track={songDetailsTrack}
+            onClose={() => setSongDetailsTrack(null)}
+          />
+        )}
+
+        {/* Modal Crear Playlist (`playlist_form.rs`) */}
+        {playlistFormOpen && (
+          <MochyPlaylistFormModal onClose={() => setPlaylistFormOpen(false)} />
+        )}
+
+        {/* Modal Control Remoto LAN (`remote.rs`) */}
+        {remoteModalOpen && (
+          <MochyRemoteModal onClose={() => setRemoteModalOpen(false)} />
+        )}
 
         <TrackActionSheet />
         <Suspense fallback={null}>

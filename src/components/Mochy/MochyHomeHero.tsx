@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MochyIcon } from './MochyIcons';
+import { MochyCoverCrossfade } from './MochyCoverCrossfade';
 import { useMochyStore } from './mochyStore';
 import { isLetterboxedYouTubeCover, optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 
@@ -79,7 +80,7 @@ export const MochyHomeHero: React.FC<MochyHomeHeroProps> = React.memo(({ slides,
     <section
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative px-[24px] pt-[26px] pb-[42px] overflow-visible"
+      className="relative -mt-[18px] px-[24px] pt-[26px] pb-[42px] overflow-visible"
     >
       {/* Sangrado ambiental full-bleed (`BLEED_H = 84px` extendiéndose detrás del primer título) */}
       {coverSrc && (
@@ -102,7 +103,7 @@ export const MochyHomeHero: React.FC<MochyHomeHeroProps> = React.memo(({ slides,
         className="pointer-events-none absolute inset-x-0 top-0 h-[280px] bg-gradient-to-b from-black/24 via-black/10 to-transparent"
       />
 
-      <div className="relative z-10 flex items-end justify-between gap-[20px] min-h-[168px]">
+      <div key={activeSlide.id} className="relative z-10 flex items-end justify-between gap-[20px] min-h-[168px] transition-opacity duration-300">
         <div className="flex items-center gap-[22px] min-w-0 flex-1">
           {coverSrc && (
             <div
@@ -110,12 +111,11 @@ export const MochyHomeHero: React.FC<MochyHomeHeroProps> = React.memo(({ slides,
                 gachaSpinIdx !== null ? 'scale-[1.04]' : 'scale-100'
               }`}
             >
-              <img
+              <MochyCoverCrossfade
                 src={coverSrc}
                 alt=""
-                referrerPolicy="no-referrer"
-                decoding="async"
-                className={`w-full h-full object-cover ${needsCrop ? 'scale-[1.36]' : ''}`}
+                imgClassName={needsCrop ? 'scale-[1.36]' : ''}
+                className="w-full h-full"
               />
             </div>
           )}

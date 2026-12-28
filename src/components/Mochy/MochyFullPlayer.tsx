@@ -956,18 +956,13 @@ export const MochyFullPlayer: React.FC = React.memo(() => {
       {fullPlayerOpen && (
         <motion.div
           key="mochy-full-player-stage"
-          initial={
-            animationsEnabled
-              ? { opacity: 0, scale: 0.94, y: 26, borderRadius: 20 }
-              : false
-          }
+          initial={animationsEnabled ? { opacity: 0, scale: 0.97, y: 18 } : false}
           animate={{
             opacity: 1,
             scale: 1,
             y: 0,
-            borderRadius: 0,
             transition: {
-              duration: animationsEnabled ? 0.62 : 0,
+              duration: animationsEnabled ? 0.36 : 0,
               ease: FULL_OPEN_EASE,
             },
           }}
@@ -975,13 +970,13 @@ export const MochyFullPlayer: React.FC = React.memo(() => {
             animationsEnabled
               ? {
                   opacity: 0,
-                  scale: 0.94,
-                  y: -22,
-                  borderRadius: 20,
-                  transition: { duration: 0.48, ease: FULL_CLOSE_EASE },
+                  scale: 0.97,
+                  y: -14,
+                  transition: { duration: 0.26, ease: FULL_CLOSE_EASE },
                 }
               : undefined
           }
+          style={{ willChange: animationsEnabled ? 'transform, opacity' : 'auto' }}
           className="fixed inset-0 z-50 overflow-hidden"
         >
           <MochyFullPlayerOverlay />

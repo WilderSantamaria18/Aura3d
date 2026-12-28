@@ -29,6 +29,7 @@ import { installAdaptiveQuality } from './services/adaptiveQualityService';
 import { installAdGuard } from './services/adGuardService';
 import { ambientLightsService } from './services/ambientLightsService';
 import { backgroundPowerService } from './services/backgroundPowerService';
+import { getDesktopApi } from './services/desktopBridge';
 import { readPendingDeepLinkFromLocation } from './services/deepLinkService';
 import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
@@ -117,6 +118,9 @@ export const App: React.FC = () => {
     isVideoTheaterOpen,
     isAdminModalOpen,
     isSysReqModalOpen,
+    isShortcutsModalOpen,
+    isCommandPaletteOpen,
+    isSessionStatsOpen,
     setSysReqModalOpen,
     blobSettings,
     updateBlobSettings,
@@ -136,6 +140,9 @@ export const App: React.FC = () => {
       isVideoTheaterOpen: s.isVideoTheaterOpen,
       isAdminModalOpen: s.isAdminModalOpen,
       isSysReqModalOpen: s.isSysReqModalOpen,
+      isShortcutsModalOpen: s.isShortcutsModalOpen,
+      isCommandPaletteOpen: s.isCommandPaletteOpen,
+      isSessionStatsOpen: s.isSessionStatsOpen,
       setSysReqModalOpen: s.setSysReqModalOpen,
       blobSettings: s.blobSettings,
       updateBlobSettings: s.updateBlobSettings,
@@ -267,25 +274,17 @@ export const App: React.FC = () => {
     };
   }, [isVideoActive]);
 
-  // Fase 3 Zero-Latency: precarga ociosa de paneles críticos tras entrar al reproductor
-  // para que el primer clic en Ajustes, Biblioteca o Letras abra sin delay de red/chunk.
+  // Purga automática de cachés en memoria y Working Set al cambiar de shell (Liquid Glass ↔ Liner)
+  const prevUiStyleRef = useRef(uiStyle);
   useEffect(() => {
-    if (!hasStarted || typeof window === 'undefined') return;
-    const schedule =
-      'requestIdleCallback' in window
-        ? (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback
-        : (cb: () => void) => window.setTimeout(cb, 350);
-    const cancel =
-      'cancelIdleCallback' in window
-        ? (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback
-        : (id: number) => window.clearTimeout(id);
-    const id = schedule(() => {
-      void import('./components/UI/IOSControlCenter');
-      void import('./components/UI/PlaylistSidebar');
-      void import('./components/Visualizers/LiquidLyricsStageVisualizer');
-    });
-    return () => cancel(id);
-  }, [hasStarted]);
+    if (prevUiStyleRef.current === uiStyle) return;
+    prevUiStyleRef.current = uiStyle;
+    window.dispatchEvent(new Event('aura:purge-memory-caches'));
+    const t = window.setTimeout(() => {
+      void getDesktopApi()?.diagnostics?.trimMemory?.();
+    }, 450);
+    return () => window.clearTimeout(t);
+  }, [uiStyle]);
 
   // Bloque 1B: Prefetch 0 ms de portada HD y letras de la siguiente canción en la cola + Auto-relleno de similares estilo Liner
   useEffect(() => {
@@ -498,9 +497,9 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Utilidades globales mínimas */}
+      {/* Utilidades globales estrictamente bajo demanda (0 RAM mientras están cerradas) */}
       <Suspense fallback={null}>
-        <KeyboardShortcutsModal />
+        {isShortcutsModalOpen && <KeyboardShortcutsModal />}
         <AccountOnboardingModal />
         {isSysReqModalOpen && (
           <SystemRequirementsModal
@@ -508,8 +507,8 @@ export const App: React.FC = () => {
             onClose={() => setSysReqModalOpen(false)}
           />
         )}
-        <UniversalCommandPalette />
-        <StatsForNerdsModal />
+        {isCommandPaletteOpen && <UniversalCommandPalette />}
+        {isSessionStatsOpen && <StatsForNerdsModal />}
       </Suspense>
 
       <GlobalYouTubeController />

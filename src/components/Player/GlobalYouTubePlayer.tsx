@@ -1556,12 +1556,13 @@ export const GlobalYouTubeController: React.FC = () => {
     liveHandlers.onUnavailable = handleUnavailable;
   });
 
-  /* ── 1. Cargar la API una sola vez al montar ────────────────── */
+  /* ── 1. Carga estrictamente bajo demanda: NO descargar www-widgetapi.js hasta necesitar IFrame ── */
   useEffect(() => {
+    if (!isYT || !videoId) return;
     ensureYtApi({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
-  }, []);
+  }, [isYT, videoId]);
 
-  /* ── 2. Crear/actualizar el reproductor al cambiar el video ─── */
+  /* ── 2. Crear/actualizar el reproductor al cambiar el video y destruir iframe ocioso tras 15 s (-150 MB RAM) ─── */
   useEffect(() => {
     if (!isYT || !videoId) {
       if (portalResumeTimer) {
@@ -1576,7 +1577,7 @@ export const GlobalYouTubeController: React.FC = () => {
         clearInterval(ytFadeInTimer);
         ytFadeInTimer = null;
       }
-      if (ytPlayer && ytPlayerReady) {
+      if (isYtPlayerAttached()) {
         try {
           ytPlayer.pauseVideo?.();
           ytPlayer.stopVideo?.();
@@ -1586,7 +1587,14 @@ export const GlobalYouTubeController: React.FC = () => {
       }
       hidePortal();
       audioEngine.setIframeMode(false);
-      return;
+      // Liberar subproceso Chromium cross-origin de YouTube si lleva 15 s inactivo
+      const idleDestroyTimer = window.setTimeout(() => {
+        if (!latest.videoId && (ytPlayer || document.getElementById(PORTAL_ID))) {
+          resetPlayer("iframe inactivo liberado para ahorrar RAM", false);
+          document.getElementById(PORTAL_ID)?.remove();
+        }
+      }, 15_000);
+      return () => window.clearTimeout(idleDestroyTimer);
     }
     if (ytPlayer && ytPlayerReady) {
       try {
@@ -1666,7 +1674,7 @@ export const GlobalYouTubeController: React.FC = () => {
       latest.isPlaying = false;
       userPauseIntentUntil = performance.now() + 1800;
       positionClock.syncSeconds(positionClock.nowSeconds(), false);
-      if (ytPlayer && ytPlayerReady) {
+      if (isYtPlayerAttached()) {
         try {
           ytPlayer.pauseVideo?.();
         } catch {
@@ -1708,7 +1716,7 @@ export const GlobalYouTubeController: React.FC = () => {
 
   /* ── 4. Volumen ─────────────────────────────────────────────── */
   useEffect(() => {
-    if (!ytPlayer || !ytPlayerReady || !isYT) return;
+    if (!isYtPlayerAttached() || !isYT) return;
     try {
       ytPlayer.setVolume(isMuted ? 0 : Math.round(volume * 100));
     } catch {

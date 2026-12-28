@@ -41,6 +41,7 @@ const { createDiscordRpcManager } = require('./discordRpc.cjs');
 const { fetchCoverDataUrl, clearCoverCache } = require('./coverFetch.cjs');
 const { createThumbarController } = require('./thumbar.cjs');
 const { isTrustedIpcEvent, confineWindowNavigation } = require('./ipcGuard.cjs');
+const { resolveWindowIconPath, trimProcessWorkingSet } = require('./memoryTrim.cjs');
 
 let autoUpdater = null;
 try {
@@ -104,19 +105,27 @@ if (process.platform === 'win32') {
 
 app.setAsDefaultProtocolClient(PROTOCOL);
 
-// Optimizaciones Chromium para WebGL 2 + Liquid Glass + perfil mínimo de RAM + Windows SMTC
+// Optimizaciones Chromium para WebGL 2 + Liquid Glass + perfil mínimo de RAM + Windows SMTC + Linux X11/Wayland
 // Nota: no usamos `enable-zero-copy` porque rompe el decodificador de video HTML5 en varias GPUs Windows.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=192');
-app.commandLine.appendSwitch('disk-cache-size', '26214400');
+app.commandLine.appendSwitch('process-per-site');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=160 --optimize-for-size');
+app.commandLine.appendSwitch('disk-cache-size', '20971520');
+app.commandLine.appendSwitch('media-cache-size', '16777216');
+app.commandLine.appendSwitch('gpu-rasterization-msaa-sample-count', '0');
 app.commandLine.appendSwitch('renderer-process-limit', '2');
 app.commandLine.appendSwitch(
   'disable-features',
-  'Autofill,Translate,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints'
+  'Autofill,Translate,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints,BackForwardCache,Prerender2'
 );
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+  app.commandLine.appendSwitch('class', 'aura3d-studio');
+}
 
 let cleanChromeUserAgent = '';
 
@@ -388,20 +397,26 @@ function updateWindowsTaskbarIntegration(forceThumbar = false) {
     mainWindow.setTitle(nextTitle);
   }
 
-  // 2. Barra de progreso nativa en el ícono de Windows
+  // 2. Barra de progreso nativa en el ícono de Windows (o Linux/macOS compatible)
   if (hasTrack && playbackState.duration > 0) {
     const ratio = Math.max(0.01, Math.min(1, playbackState.currentTime / playbackState.duration));
-    mainWindow.setProgressBar(ratio, { mode: playbackState.isPlaying ? 'normal' : 'paused' });
+    if (process.platform === 'win32') {
+      mainWindow.setProgressBar(ratio, { mode: playbackState.isPlaying ? 'normal' : 'paused' });
+    } else {
+      mainWindow.setProgressBar(ratio);
+    }
   } else {
     mainWindow.setProgressBar(-1);
   }
 
   // 3. Botones multimedia nativos en la vista previa de la barra de tareas de Windows (supersampling 4x, memoizado)
-  if (forceThumbar) {
-    thumbarController.update(hasTrack, playbackState.isPlaying);
-    thumbarController.refresh();
-  } else {
-    thumbarController.update(hasTrack, playbackState.isPlaying);
+  if (process.platform === 'win32') {
+    if (forceThumbar) {
+      thumbarController.update(hasTrack, playbackState.isPlaying);
+      thumbarController.refresh();
+    } else {
+      thumbarController.update(hasTrack, playbackState.isPlaying);
+    }
   }
 }
 
@@ -871,6 +886,7 @@ function registerGlobalMediaKeys() {
 function createMainWindow() {
   const state = loadWindowState();
   currentZoomFactor = state.zoomFactor || 1.0;
+  const windowIcon = resolveWindowIconPath(app.getAppPath());
   mainWindow = new BrowserWindow({
     width: state.width,
     height: state.height,
@@ -878,6 +894,7 @@ function createMainWindow() {
     y: state.y,
     minWidth: 960,
     minHeight: 640,
+    icon: windowIcon,
     backgroundColor: '#05070e',
     show: false,
     frame: process.platform === 'darwin',
@@ -965,10 +982,13 @@ function createMainWindow() {
         if (!playbackState?.isPlaying) {
           void session.defaultSession?.clearCache?.().catch(() => {});
         }
+        sendToRenderer('aura:renderer-clear-cache');
+        const pids = app.getAppMetrics().map((m) => m.pid);
+        void trimProcessWorkingSet(pids);
       } catch {
         /* ignorar */
       }
-    }, 20000);
+    }, 15000);
     idleMemoryTrimTimer.unref?.();
   };
 
@@ -1429,9 +1449,14 @@ function registerIpcHandlers() {
     if (!file || !fs.existsSync(file)) return null;
     try {
       const buf = fs.readFileSync(file);
-      return safeStorage.isEncryptionAvailable()
-        ? safeStorage.decryptString(buf)
-        : buf.toString('utf8');
+      if (safeStorage.isEncryptionAvailable()) {
+        try {
+          return safeStorage.decryptString(buf);
+        } catch {
+          return null;
+        }
+      }
+      return buf.toString('utf8');
     } catch {
       return null;
     }
@@ -1493,13 +1518,15 @@ function registerIpcHandlers() {
     assertTrustedSender(ev, 'aura:trim-memory');
     try {
       clearCoverCache();
+      sendToRenderer('aura:renderer-clear-cache');
       if (typeof session.defaultSession?.clearCodeCaches === 'function') {
         await session.defaultSession.clearCodeCaches({});
       }
-      await session.defaultSession?.clearCache?.();
-      if (typeof global.gc === 'function') {
-        global.gc();
+      if (!playbackState?.isPlaying) {
+        await session.defaultSession?.clearCache?.();
       }
+      const pids = app.getAppMetrics().map((m) => m.pid);
+      await trimProcessWorkingSet(pids, { force: true });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };

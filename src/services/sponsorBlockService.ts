@@ -3,6 +3,8 @@
  * (intros largas, outros hablados, `music_offtopic`, `sponsor`), portado de Lelonio/Square.
  */
 
+import { resolveBackendBaseUrl } from './desktopBridge';
+
 const STORAGE_KEY = 'aura3d_sponsorblock_v1';
 
 export interface SkipSegment {
@@ -55,13 +57,11 @@ export const sponsorBlockService = {
     }
 
     try {
-      const categories = encodeURIComponent(
-        JSON.stringify(['music_offtopic', 'sponsor', 'intro', 'outro', 'selfpromo'])
-      );
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 3500);
+      const base = resolveBackendBaseUrl();
       const res = await fetch(
-        `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${categories}`,
+        `${base}/api/youtube/skip-segments?v=${encodeURIComponent(videoId)}`,
         { signal: ctrl.signal }
       ).finally(() => clearTimeout(timer));
 
@@ -69,15 +69,8 @@ export const sponsorBlockService = {
         segmentCache.set(videoId, { ts: Date.now(), segments: [] });
         return [];
       }
-      const data = await res.json();
-      const segments: SkipSegment[] = (Array.isArray(data) ? data : [])
-        .filter((s) => Array.isArray(s?.segment) && s.segment.length === 2)
-        .map((s) => ({
-          start: Number(s.segment[0]) || 0,
-          end: Number(s.segment[1]) || 0,
-          category: String(s.category || 'music_offtopic'),
-        }))
-        .filter((s) => s.end - s.start >= 2);
+      const data = (await res.json()) as { segments?: SkipSegment[] };
+      const segments: SkipSegment[] = Array.isArray(data?.segments) ? data.segments : [];
 
       if (segmentCache.size >= 100) {
         const oldest = segmentCache.keys().next().value;

@@ -141,7 +141,7 @@ export const PlatformSwitchOverlay: React.FC = () => {
             animate={{ opacity: 0.52 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.28, ease: IOS_EASE.out }}
-            className="fixed inset-0 z-[115] pointer-events-none select-none backdrop-blur-[2px]"
+            className="fixed inset-0 z-[115] pointer-events-none select-none"
             style={{
               background: `radial-gradient(ellipse 70% 50% at 50% 0%, ${accent}38 0%, rgba(0,0,0,0.28) 72%)`,
             }}
