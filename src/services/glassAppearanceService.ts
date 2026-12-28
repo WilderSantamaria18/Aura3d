@@ -1,6 +1,29 @@
 export type GlassGpuProfile = 'performance' | 'balanced' | 'quality';
 export type GlassMaterialPreset = 'caustic' | 'mercury' | 'sapphire' | 'gold' | 'amethyst' | 'titanium';
 export type AppUiStyle = 'liquid_glass' | 'liner';
+export type GlassButtonStyle = 'glass' | 'expressive' | 'tonal' | 'minimal';
+export type GlassCornerStyle = 'organic' | 'pill' | 'crisp';
+
+export const GLASS_BUTTON_STYLES: ReadonlyArray<{
+  id: GlassButtonStyle;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'glass', label: 'Cristal', desc: 'Vidrio óptico con bisel especular' },
+  { id: 'expressive', label: 'Expressive', desc: 'Cápsula morfológica tintada (Mochy M3)' },
+  { id: 'tonal', label: 'Tonal', desc: 'Relleno suave derivado de la portada' },
+  { id: 'minimal', label: 'Minimal', desc: 'Glifos limpios de estudio sin cajas' },
+];
+
+export const GLASS_CORNER_STYLES: ReadonlyArray<{
+  id: GlassCornerStyle;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'organic', label: 'Orgánico', desc: 'Curvas continuas Liquid (24–28 px)' },
+  { id: 'pill', label: 'Cápsula', desc: 'Contornos ultra-redondeados' },
+  { id: 'crisp', label: 'Preciso', desc: 'Geometría compacta de estudio (12–16 px)' },
+];
 
 export const GLASS_MATERIAL_PRESETS: ReadonlyArray<{
   id: GlassMaterialPreset;
@@ -64,6 +87,10 @@ export interface GlassAppearanceSettings {
   causticBevel: boolean;   // Localized Fresnel chromatic dispersion glint on curved edges
   materialPreset: GlassMaterialPreset; // Global obsidian-glass finish preset
   uiStyle: AppUiStyle;     // 'liquid_glass' (Apple Liquid Glass) | 'liner' (Minimalista Uniforme estilo Liner)
+  buttonStyle: GlassButtonStyle; // Mochy-Music ButtonStyles.kt adaptation
+  cornerStyle: GlassCornerStyle; // Mochy-Music LiquidSurface corner language
+  coverTint: boolean;      // Mochy-Music CoverTint: tint active buttons/inputs from album cover
+  liquidPress: boolean;    // Mochy-Music LiquidTouch tactile elastic press compression
 }
 
 export const GLASS_PROFILE_PRESETS: Record<
@@ -119,6 +146,10 @@ export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
   causticBevel: true,
   materialPreset: 'caustic',
   uiStyle: 'liquid_glass',
+  buttonStyle: 'glass',
+  cornerStyle: 'organic',
+  coverTint: true,
+  liquidPress: true,
 };
 
 function loadSettings(): GlassAppearanceSettings {
@@ -167,6 +198,27 @@ function loadSettings(): GlassAppearanceSettings {
             ? 'mercury'
             : 'caustic',
       uiStyle: parsed.uiStyle === 'liner' ? 'liner' : 'liquid_glass',
+      buttonStyle:
+        parsed.buttonStyle === 'expressive' ||
+        parsed.buttonStyle === 'tonal' ||
+        parsed.buttonStyle === 'minimal' ||
+        parsed.buttonStyle === 'glass'
+          ? parsed.buttonStyle
+          : DEFAULT_GLASS_APPEARANCE.buttonStyle,
+      cornerStyle:
+        parsed.cornerStyle === 'pill' ||
+        parsed.cornerStyle === 'crisp' ||
+        parsed.cornerStyle === 'organic'
+          ? parsed.cornerStyle
+          : DEFAULT_GLASS_APPEARANCE.cornerStyle,
+      coverTint:
+        typeof parsed.coverTint === 'boolean'
+          ? parsed.coverTint
+          : DEFAULT_GLASS_APPEARANCE.coverTint,
+      liquidPress:
+        typeof parsed.liquidPress === 'boolean'
+          ? parsed.liquidPress
+          : DEFAULT_GLASS_APPEARANCE.liquidPress,
     };
   } catch {
     return { ...DEFAULT_GLASS_APPEARANCE };
@@ -221,6 +273,18 @@ export function applyGlassAppearanceToDom(settings: GlassAppearanceSettings = cu
   }
   root.setAttribute('data-glass-material', settings.materialPreset || 'caustic');
   root.setAttribute('data-glass-profile', settings.profile);
+  root.setAttribute('data-button-style', settings.buttonStyle || 'glass');
+  root.setAttribute('data-corner-style', settings.cornerStyle || 'organic');
+  if (settings.coverTint) {
+    root.setAttribute('data-cover-tint', '1');
+  } else {
+    root.removeAttribute('data-cover-tint');
+  }
+  if (settings.liquidPress) {
+    root.setAttribute('data-liquid-press', '1');
+  } else {
+    root.removeAttribute('data-liquid-press');
+  }
   root.setAttribute(
     'data-glass-tier',
     settings.profile === 'performance'

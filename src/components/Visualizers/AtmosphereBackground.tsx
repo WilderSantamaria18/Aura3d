@@ -623,7 +623,12 @@ export const AtmosphereBackground: React.FC = () => {
     };
 
     const onVisibility = () => {
-      if (!document.hidden && !reducedMotion && !rafId) {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!reducedMotion && !rafId) {
         lastMs = performance.now();
         rafId = requestAnimationFrame(drawFrame);
       }

@@ -68,9 +68,19 @@ interface UnifiedPlaylistCard {
  * LinerCollectionView — Port 1:1 de `LibraryPage.tsx` + `LibraryGrid.tsx` + `EntityHero.tsx`
  * de `tryliner/desktop`. Unifica playlists de YouTube Music, Spotify y Locales + creación e importación por URL.
  */
-export const LinerCollectionView: React.FC = React.memo(() => {
+export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = React.memo(({ surface = 'liner' }) => {
+  const isLiquidSurface = surface === 'liquid';
   const isCollectionOpen = useAestheticStore((s) => s.isCollectionOpen);
   const setCollectionOpen = useAestheticStore((s) => s.setCollectionOpen);
+
+  useEffect(() => {
+    if (!isLiquidSurface || !isCollectionOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCollectionOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isLiquidSurface, isCollectionOpen, setCollectionOpen]);
   const [tab, setTab] = useState<CollectionTab>('favorites');
   const [selectedEntity, setSelectedEntity] = useState<LinerEntityDetail | null>(null);
   const [activeSpotifyPlaylistKey, setActiveSpotifyPlaylistKey] = useState<string | null>(null);
@@ -560,10 +570,15 @@ export const LinerCollectionView: React.FC = React.memo(() => {
 
   return (
     <section
-      aria-label="Biblioteca Liner"
-      className="liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[58] rounded-[14px] bg-[#0a0a0a] overflow-y-auto text-white select-none pointer-events-auto"
+      role={isLiquidSurface ? 'dialog' : undefined}
+      aria-label={isLiquidSurface ? 'Colección Liquid Glass' : 'Biblioteca Liner'}
+      className={
+        isLiquidSurface
+          ? 'liner-page-enter liner-main-view ios-glass-sheet aura-liquid-surface fixed top-[68px] left-[12px] right-[12px] bottom-[96px] z-[64] rounded-[26px] overflow-y-auto liquid-glass-scrollbar text-white select-none pointer-events-auto'
+          : 'liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[58] rounded-[14px] bg-[#0a0a0a] overflow-y-auto text-white select-none pointer-events-auto'
+      }
     >
-      <LinerCoverBackdrop variant="surface" />
+      {!isLiquidSurface && <LinerCoverBackdrop variant="surface" />}
       <div className="relative z-10 max-w-[1180px] mx-auto px-6 py-6 space-y-6">
         {selectedEntity ? (
           <LinerEntityDetailView

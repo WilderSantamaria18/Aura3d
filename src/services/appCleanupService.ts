@@ -6,6 +6,7 @@
  * favoritos, playlists y ajustes visuales.
  */
 import { catalogCacheService } from './catalogCacheService';
+import { audioEngine } from './audioEngine';
 import { lyricsPipeline } from './lyrics/lyricsPipeline';
 import { offlineAudioCache } from './offlineAudioCache';
 import { youtubeAuthService } from './youtubeAuthService';
@@ -89,10 +90,11 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
   let freedOfflineBytes = 0;
   let clearedSwCaches = 0;
 
-  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo + Waveforms/Módulos)
+  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo + AudioBuffers de reverb)
   catalogCacheService.clear();
   lyricsPipeline.clear();
   youtubeAuthService.clearMemoryCache();
+  audioEngine.clearCachedAudioBuffers();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('aura:purge-memory-caches'));
   }

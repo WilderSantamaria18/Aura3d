@@ -1,0 +1,348 @@
+/*
+ * mochyLiquidGlass.css — Fase 2 (Capa CSS Liquid Glass GPU-optimizada)
+ *
+ * Presupuesto estricto:
+ *  - `backdrop-filter` reservado exclusivamente a paneles primarios (.lg-panel, .lg-modal).
+ *  - Las filas de listas y tarjetas internas usan .lg-surface (translucidez + bisel 1px, 0 blur por ítem).
+ *  - Se adapta automáticamente a `data-lg-tier="high|medium|eco"` y `prefers-reduced-motion`.
+ */
+
+.mochy-lg-root {
+  /* Valores base: Obsidiana Glass · Equilibrado · Alto */
+  --lg-canvas-bg: #050608;
+  --lg-panel-bg: rgba(16, 17, 21, 0.68);
+  --lg-panel-bg-strong: rgba(16, 17, 21, 0.82);
+  --lg-surface-bg: rgba(255, 255, 255, 0.045);
+  --lg-surface-hover: rgba(255, 255, 255, 0.085);
+  --lg-pill-active: rgba(255, 255, 255, 0.14);
+  --lg-border: rgba(255, 255, 255, 0.085);
+  --lg-border-strong: rgba(255, 255, 255, 0.14);
+  --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --lg-blur-panel: 22px;
+  --lg-blur-modal: 28px;
+  --lg-sat: 165%;
+  --lg-halo-opacity: 0.42;
+  --lg-tint-primary: 74, 114, 178;
+  --lg-tint-secondary: 112, 82, 168;
+
+  background-color: var(--lg-canvas-bg);
+}
+
+/* ─── Presets de acabado de cristal ─── */
+.mochy-lg-root[data-lg-preset='obsidian'] {
+  --lg-canvas-bg: #050608;
+  --lg-panel-bg: rgba(16, 17, 21, 0.68);
+  --lg-panel-bg-strong: rgba(16, 17, 21, 0.84);
+  --lg-border: rgba(255, 255, 255, 0.085);
+  --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+.mochy-lg-root[data-lg-preset='sapphire'] {
+  --lg-canvas-bg: #04070e;
+  --lg-panel-bg: rgba(12, 18, 30, 0.64);
+  --lg-panel-bg-strong: rgba(12, 18, 30, 0.82);
+  --lg-surface-bg: rgba(148, 197, 255, 0.055);
+  --lg-surface-hover: rgba(148, 197, 255, 0.105);
+  --lg-pill-active: rgba(148, 197, 255, 0.18);
+  --lg-border: rgba(165, 208, 255, 0.12);
+  --lg-specular-top: inset 0 1px 0 rgba(191, 219, 254, 0.2);
+}
+
+.mochy-lg-root[data-lg-preset='mercury'] {
+  --lg-canvas-bg: #08090b;
+  --lg-panel-bg: rgba(24, 25, 30, 0.62);
+  --lg-panel-bg-strong: rgba(24, 25, 30, 0.8);
+  --lg-surface-bg: rgba(255, 255, 255, 0.06);
+  --lg-surface-hover: rgba(255, 255, 255, 0.11);
+  --lg-pill-active: rgba(255, 255, 255, 0.18);
+  --lg-border: rgba(255, 255, 255, 0.12);
+  --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.mochy-lg-root[data-lg-preset='solid'] {
+  --lg-canvas-bg: #000000;
+  --lg-panel-bg: #101012;
+  --lg-panel-bg-strong: #101012;
+  --lg-surface-bg: #18181b;
+  --lg-surface-hover: #222226;
+  --lg-pill-active: #2e2e32;
+  --lg-border: rgba(255, 255, 255, 0.06);
+  --lg-border-strong: rgba(255, 255, 255, 0.09);
+  --lg-specular-top: inset 0 1px 0 transparent;
+  --lg-blur-panel: 0px;
+  --lg-blur-modal: 0px;
+  --lg-sat: 100%;
+  --lg-halo-opacity: 0;
+}
+
+/* ─── Intensidad de translucidez ─── */
+.mochy-lg-root[data-lg-intensity='subtle']:not([data-lg-preset='solid']) {
+  --lg-panel-bg: rgba(16, 17, 21, 0.82);
+  --lg-halo-opacity: 0.26;
+}
+
+.mochy-lg-root[data-lg-intensity='deep']:not([data-lg-preset='solid']) {
+  --lg-panel-bg: rgba(14, 15, 20, 0.54);
+  --lg-halo-opacity: 0.56;
+}
+
+/* ─── Presupuesto GPU por perfil (`performanceTier`) ─── */
+.mochy-lg-root[data-lg-tier='medium']:not([data-lg-preset='solid']) {
+  --lg-blur-panel: 14px;
+  --lg-blur-modal: 18px;
+  --lg-sat: 145%;
+}
+
+.mochy-lg-root[data-lg-tier='eco']:not([data-lg-preset='solid']) {
+  --lg-blur-panel: 0px;
+  --lg-blur-modal: 0px;
+  --lg-sat: 100%;
+  --lg-panel-bg: rgba(16, 17, 21, 0.9);
+  --lg-panel-bg-strong: rgba(16, 17, 21, 0.94);
+  --lg-halo-opacity: 0.28;
+}
+
+/* ─── Clases estructurales reutilizables (Bloques 2–6) ─── */
+.lg-panel {
+  background-color: var(--lg-panel-bg);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-specular-top);
+  -webkit-backdrop-filter: blur(var(--lg-blur-panel)) saturate(var(--lg-sat));
+  backdrop-filter: blur(var(--lg-blur-panel)) saturate(var(--lg-sat));
+  contain: layout style;
+}
+
+.mochy-lg-root[data-lg-tier='eco'] .lg-panel,
+.mochy-lg-root[data-lg-preset='solid'] .lg-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.lg-modal {
+  background-color: var(--lg-panel-bg-strong);
+  border: 1px solid var(--lg-border-strong);
+  box-shadow: var(--lg-specular-top), 0 32px 80px -16px rgba(0, 0, 0, 0.85);
+  -webkit-backdrop-filter: blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
+  backdrop-filter: blur(var(--lg-blur-modal)) saturate(var(--lg-sat));
+}
+
+.mochy-lg-root[data-lg-tier='eco'] .lg-modal,
+.mochy-lg-root[data-lg-preset='solid'] .lg-modal {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.lg-surface {
+  background-color: var(--lg-surface-bg);
+  border: 1px solid var(--lg-border);
+}
+
+.lg-surface-interactive {
+  background-color: var(--lg-surface-bg);
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.lg-surface-interactive:hover {
+  background-color: var(--lg-surface-hover);
+  border-color: var(--lg-border);
+}
+
+.lg-pill-active {
+  background-color: var(--lg-pill-active);
+  box-shadow: var(--lg-specular-top);
+}
+
+.lg-play-pill {
+  background-color: rgba(244, 244, 246, 0.94);
+  color: #09090b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px -2px rgba(0, 0, 0, 0.42);
+}
+
+.lg-play-pill:hover {
+  background-color: #ffffff;
+}
+
+.mochy-lg-root[data-lg-preset='solid'] .lg-play-pill {
+  background-color: #e4e4e7;
+  box-shadow: none;
+}
+
+/* ─── Armonización óptica de superficies repetidas dentro del scroll (0 backdrop-filter por ítem) ─── */
+.mochy-lg-root .mochy-surface {
+  background-color: var(--lg-surface-bg);
+  border-color: var(--lg-border);
+  box-shadow: var(--lg-specular-top);
+}
+
+.mochy-lg-root .mochy-surface:hover {
+  background-color: var(--lg-surface-hover);
+  border-color: var(--lg-border-strong);
+}
+
+.mochy-lg-root .mochy-filter-capsule {
+  background-color: var(--lg-surface-bg);
+  border-color: var(--lg-border);
+}
+
+.mochy-lg-root .mochy-filter-capsule:hover {
+  background-color: var(--lg-surface-hover);
+}
+
+.mochy-lg-root .mochy-filter-capsule[data-active='true'] {
+  background-color: var(--lg-pill-active);
+  border-color: var(--lg-border-strong);
+  box-shadow: var(--lg-specular-top);
+}
+
+.mochy-lg-root .mochy-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 48px;
+}
+
+.mochy-lg-root .mochy-track-row:hover {
+  background-color: var(--lg-surface-hover);
+}
+
+.lg-now-playing-card {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--lg-tint-primary), 0.16) 0%,
+    var(--lg-surface-bg) 100%
+  );
+  border: 1px solid var(--lg-border-strong);
+  box-shadow: var(--lg-specular-top);
+}
+
+.mochy-lg-root[data-lg-preset='solid'] .lg-now-playing-card {
+  background: #18181b;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.lg-scrim {
+  background-color: rgba(0, 0, 0, 0.56);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.mochy-lg-root[data-lg-tier='eco'] .lg-scrim,
+.mochy-lg-root[data-lg-preset='solid'] .lg-scrim {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ─── Controles de cristal del Reproductor Completo sobre shaders ambient/warp ─── */
+.lg-stage-chip {
+  background-color: rgba(14, 15, 20, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+}
+
+.lg-stage-chip:hover {
+  background-color: rgba(24, 26, 34, 0.56);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.lg-stage-panel {
+  background-color: rgba(12, 13, 18, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 24px 60px -16px rgba(0, 0, 0, 0.65);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+}
+
+.lg-stage-cover-frame {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 32px 64px -14px rgba(0, 0, 0, 0.78);
+}
+
+.mochy-lg-root[data-lg-tier='eco'] .lg-stage-chip,
+.mochy-lg-root[data-lg-tier='eco'] .lg-stage-panel,
+.mochy-lg-root[data-lg-preset='solid'] .lg-stage-chip,
+.mochy-lg-root[data-lg-preset='solid'] .lg-stage-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgba(16, 16, 18, 0.82);
+}
+
+/* ─── Lienzo ambiental reactivo detrás del marco Bento (costo GPU mínimo) ─── */
+.lg-ambient-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--lg-halo-opacity);
+  transition: opacity 420ms ease;
+}
+
+.lg-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+  pointer-events: none;
+  transition: background 700ms ease;
+}
+
+.lg-ambient-orb-a {
+  width: 62vw;
+  height: 62vw;
+  max-width: 820px;
+  max-height: 820px;
+  top: -22%;
+  left: -12%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(var(--lg-tint-primary), 0.72) 0%,
+    rgba(var(--lg-tint-primary), 0.22) 42%,
+    transparent 72%
+  );
+  animation: lgHaloFloatA 24s ease-in-out infinite alternate;
+}
+
+.lg-ambient-orb-b {
+  width: 58vw;
+  height: 58vw;
+  max-width: 780px;
+  max-height: 780px;
+  bottom: -26%;
+  right: -10%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(var(--lg-tint-secondary), 0.68) 0%,
+    rgba(var(--lg-tint-secondary), 0.18) 44%,
+    transparent 74%
+  );
+  animation: lgHaloFloatB 28s ease-in-out infinite alternate;
+}
+
+@keyframes lgHaloFloatA {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(6%, 5%, 0) scale(1.08);
+  }
+}
+
+@keyframes lgHaloFloatB {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-6%, -5%, 0) scale(0.96);
+  }
+}
+
+.mochy-lg-root[data-lg-paused='true'] .lg-ambient-orb,
+.mochy-lg-root[data-lg-tier='eco'] .lg-ambient-orb,
+.mochy-lg-root[data-lg-preset='solid'] .lg-ambient-orb {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-ambient-orb {
+    animation: none !important;
+  }
+}

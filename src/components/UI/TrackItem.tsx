@@ -5,7 +5,7 @@ import { triggerVisualShockwave } from './VisualFeedbackRipple';
 import { openTrackActionSheet } from '../../services/trackCreditsService';
 import { episodeProgressService } from '../../services/episodeProgressService';
 import { persistentContextCache } from '../../services/persistentContextCache';
-import { getFallbackCoverUrl, upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { getFallbackCoverUrl, optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 
 interface TrackItemProps {
   track: Track;
@@ -90,8 +90,8 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
           <img
             src={
               track.coverUrl
-                ? upgradeCoverUrl(track.coverUrl, 240)
-                : `https://i.ytimg.com/vi/${track.youtubeId}/hqdefault.jpg`
+                ? optimizeThumbnailUrl(track.coverUrl, 120)
+                : `https://i.ytimg.com/vi/${track.youtubeId}/mqdefault.jpg`
             }
             alt={track.title}
             referrerPolicy="no-referrer"
@@ -221,12 +221,12 @@ export const TrackItem: React.FC<TrackItemProps> = React.memo(({
               });
               onToggleFavorite(track);
             }}
-            className="p-2 rounded-full hover:bg-white/15 text-white/60 hover:text-white transition-all cursor-pointer btn-spring"
+            className="p-2 rounded-full hover:bg-white/15 text-white/60 hover:text-white transition-[transform,color,background-color] duration-150 cursor-pointer btn-spring ios-press"
             title={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
             aria-label={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
           >
             <Heart
-              className={`w-4 h-4 transition-all ${
+              className={`w-4 h-4 transition-[transform,color] duration-150 ${
                 isFavorite ? 'fill-rose-500 text-rose-500 scale-110' : 'text-white/40 hover:text-rose-400'
               }`}
             />

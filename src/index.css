@@ -3587,7 +3587,9 @@ input.studio-range::-moz-range-thumb {
 .ios-glass-modal .ios-glass-tile,
 .ios-glass-chrome .ios-glass-tile,
 .liquify-card .ios-glass-tile,
-.ios-glass-sheet .track-item-glass {
+.ios-glass-sheet .track-item-glass,
+.ios-glass-sheet .glass-input,
+.ios-glass-modal .glass-input {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -3596,7 +3598,285 @@ input.studio-range::-moz-range-thumb {
 .aura-track-row {
   contain: layout style paint;
   content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
+  contain-intrinsic-size: auto 68px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Personalización Liquid Glass inspirada en Mochy-Music
+   (ButtonStyles.kt · LiquidSurface.kt · CoverTint.kt · LookTheme)
+   100 % GPU-composited vía atributos en :root (0 re-renders en React).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 1. Campos de texto y buscadores unificados (sin transition: all ni blur duplicado) */
+.glass-input {
+  contain: layout style;
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.085) 0%, rgba(16, 20, 32, 0.52) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px -12px rgba(0, 0, 0, 0.55);
+  transition: background-color 160ms var(--ease-smooth), border-color 160ms var(--ease-smooth), box-shadow 160ms var(--ease-smooth);
+}
+
+.glass-input input,
+.glass-input textarea {
+  caret-color: rgb(var(--album-primary-rgb, 165, 198, 255));
+}
+
+:root[data-cover-tint="1"] .glass-input:focus-within {
+  border-color: rgba(var(--album-primary-rgb, 165, 198, 255), 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 0 3px rgba(var(--album-primary-rgb, 165, 198, 255), 0.16),
+    0 10px 24px -14px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-cover-tint="1"] .track-item-glass.is-active {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--album-primary-rgb, 165, 198, 255), 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  border-color: rgba(var(--album-primary-rgb, 165, 198, 255), 0.36);
+}
+
+:root[data-cover-tint="1"] .ios-pill-active {
+  background: rgba(var(--album-primary-rgb, 165, 198, 255), 0.92);
+  color: #05080f;
+}
+
+/* 2. Lenguaje de esquinas (LiquidSurface.kt: Orgánico | Cápsula | Preciso) */
+:root[data-corner-style="crisp"] {
+  --radius-material: 18px;
+  --radius-material-sm: 14px;
+  --radius-material-lg: 20px;
+  --radius-card: 12px;
+  --radius-dock: 14px;
+}
+
+:root[data-corner-style="crisp"] .glass-input,
+:root[data-corner-style="crisp"] .track-item-glass {
+  border-radius: 11px;
+}
+
+:root[data-corner-style="crisp"] .liquify-card,
+:root[data-corner-style="crisp"] .aura-dock-capsule {
+  border-radius: 16px;
+}
+
+:root[data-corner-style="pill"] .glass-input {
+  border-radius: 9999px;
+}
+
+:root[data-corner-style="pill"] .track-item-glass {
+  border-radius: 20px;
+}
+
+:root[data-corner-style="pill"] .aura-dock-capsule {
+  border-radius: 32px;
+}
+
+/* 3. Estilos de botones de transporte y acción (ButtonStyles.kt de Mochy-Music) */
+:root[data-button-style="expressive"] button.dock-play {
+  border-radius: 16px !important;
+  background: rgba(var(--album-primary-rgb, 165, 198, 255), 0.95) !important;
+  color: #05080f !important;
+  box-shadow: 0 10px 26px -10px rgba(var(--album-primary-rgb, 165, 198, 255), 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+  transition: transform 180ms var(--ease-spring), border-radius 220ms var(--ease-spring), background-color 180ms var(--ease-smooth) !important;
+}
+
+:root[data-button-style="expressive"] .glass-btn,
+:root[data-button-style="expressive"] .ios-glass-tile {
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(var(--album-primary-rgb, 165, 198, 255), 0.08) 100%);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-button-style="tonal"] button.dock-play {
+  background: rgba(var(--album-primary-rgb, 165, 198, 255), 0.24) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(var(--album-primary-rgb, 165, 198, 255), 0.48) !important;
+}
+
+:root[data-button-style="tonal"] .glass-btn,
+:root[data-button-style="tonal"] .ios-glass-tile {
+  background: rgba(var(--album-primary-rgb, 165, 198, 255), 0.11);
+  border-color: rgba(var(--album-primary-rgb, 165, 198, 255), 0.22);
+}
+
+:root[data-button-style="minimal"] .aura-transport-cluster .ios-glass-tile,
+:root[data-button-style="minimal"] .aura-dock-capsule .glass-btn:not(.dock-play) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-button-style="minimal"] .aura-transport-cluster .ios-glass-tile:hover,
+:root[data-button-style="minimal"] .aura-dock-capsule .glass-btn:not(.dock-play):hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* 4. Compresión táctil líquida GPU (LiquidTouch BandGive) */
+:root[data-liquid-press="1"] .ios-press,
+:root[data-liquid-press="1"] .glass-btn,
+:root[data-liquid-press="1"] .track-item-glass {
+  transition: transform 170ms var(--ease-spring), background-color 150ms var(--ease-smooth), border-color 150ms var(--ease-smooth), opacity 150ms var(--ease-smooth);
+}
+
+:root[data-liquid-press="1"] .ios-press:active,
+:root[data-liquid-press="1"] .glass-btn:active {
+  transform: scale(0.955);
+}
+
+:root[data-liquid-press="1"] .track-item-glass:active {
+  transform: scale(0.985);
+}
+
+:root:not([data-liquid-press="1"]) .ios-press:active,
+:root:not([data-liquid-press="1"]) .glass-btn:active,
+:root:not([data-liquid-press="1"]) .track-item-glass:active {
+  transform: none;
+}
+
+/* 5. Superficies de Cola, Catálogo y Colección con layout limpio Liner en transparencia Liquid Glass */
+.aura-liquid-surface {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(var(--album-surface-rgb, 12, 15, 24), 0.62) 38%,
+    rgba(6, 8, 14, 0.78) 100%
+  ) !important;
+  backdrop-filter: blur(var(--blur-glass, 22px)) saturate(var(--saturate-glass, 175%));
+  -webkit-backdrop-filter: blur(var(--blur-glass, 22px)) saturate(var(--saturate-glass, 175%));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.28);
+  box-shadow: var(--shadow-near-dark), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  contain: layout style;
+}
+
+:root[data-cover-tint="1"] .aura-liquid-surface {
+  background: linear-gradient(
+    155deg,
+    rgba(var(--album-primary-rgb, 165, 198, 255), 0.10) 0%,
+    rgba(var(--album-surface-rgb, 12, 15, 24), 0.64) 42%,
+    rgba(6, 8, 14, 0.80) 100%
+  ) !important;
+}
+
+.aura-liquid-surface .liner-chrome-surface {
+  background: transparent !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOCHY-DESKTOP × LIQUID GLASS DESIGN SYSTEM
+   Tokens y medidas portados de ryukeicii/Mochy-Desktop (native/src/theme.rs):
+   PANEL #101012 · SURFACE #18181b · HOVER #222226 · PILL_ACTIVE #2e2e32
+   GLASS_BLUR 18px · GLASS_SATURATION 1.2 · BORDER 0.06 / 0.08 · RADIUS 12px
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  --mochy-panel: rgba(16, 16, 18, 0.78);
+  --mochy-surface: rgba(24, 24, 27, 0.72);
+  --mochy-surface-hover: rgba(34, 34, 38, 0.88);
+  --mochy-pill-active: #2e2e32;
+  --mochy-border-subtle: rgba(255, 255, 255, 0.06);
+  --mochy-border-glass: rgba(255, 255, 255, 0.08);
+  --mochy-text: #ffffff;
+  --mochy-text-secondary: rgba(255, 255, 255, 0.68);
+  --mochy-text-tertiary: rgba(255, 255, 255, 0.42);
+  --mochy-accent: #e4e4e7;
+  --mochy-accent-ink: #09090b;
+  --mochy-panel-radius: 14px;
+  --mochy-blur: 18px;
+  --mochy-sat: 1.2;
+}
+
+.mochy-panel {
+  position: relative;
+  background: var(--mochy-panel);
+  backdrop-filter: blur(var(--mochy-blur)) saturate(var(--mochy-sat));
+  -webkit-backdrop-filter: blur(var(--mochy-blur)) saturate(var(--mochy-sat));
+  border: 1px solid var(--mochy-border-glass);
+  border-top-color: rgba(255, 255, 255, 0.14);
+  border-radius: var(--mochy-panel-radius);
+  box-shadow: 0 20px 56px -16px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  contain: layout style;
+}
+
+:root[data-cover-tint="1"] .mochy-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--album-primary-rgb, 165, 198, 255), 0.07) 0%,
+    rgba(16, 16, 18, 0.82) 34%,
+    rgba(16, 16, 18, 0.90) 100%
+  );
+}
+
+/* Cero doble blur dentro de un panel Mochy */
+.mochy-panel .mochy-surface,
+.mochy-panel .mochy-track-row,
+.mochy-panel .mochy-filter-capsule,
+.mochy-panel .glass-input {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.mochy-surface {
+  background: var(--mochy-surface);
+  border: 1px solid var(--mochy-border-subtle);
+  border-radius: 10px;
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease, border-color 160ms ease;
+}
+
+.mochy-surface:hover {
+  background: var(--mochy-surface-hover);
+  border-color: var(--mochy-border-glass);
+}
+
+.mochy-filter-capsule {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mochy-text-secondary);
+  background: var(--mochy-surface);
+  border: 1px solid var(--mochy-border-subtle);
+  transition: transform 150ms var(--ease-spring), background-color 150ms ease, color 150ms ease;
+}
+
+.mochy-filter-capsule:hover {
+  background: var(--mochy-surface-hover);
+  color: var(--mochy-text);
+}
+
+.mochy-filter-capsule[data-active="true"] {
+  background: var(--mochy-pill-active);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--mochy-text);
+}
+
+.mochy-track-row {
+  height: 48px;
+  border-radius: 8px;
+  contain: layout style paint;
+  transition: background-color 140ms ease, transform 150ms var(--ease-spring);
+}
+
+.mochy-track-row:hover {
+  background: var(--mochy-surface-hover);
+}
+
+.mochy-track-row[data-active="true"] {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mochy-shelf {
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mochy-shelf > * {
+  scroll-snap-align: start;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3610,5 +3890,10 @@ input.studio-range::-moz-range-thumb {
   .aura-ambient-mesh-blob-a,
   .aura-ambient-mesh-blob-b {
     animation: none !important;
+  }
+  :root[data-liquid-press="1"] .ios-press:active,
+  :root[data-liquid-press="1"] .glass-btn:active,
+  :root[data-liquid-press="1"] .track-item-glass:active {
+    transform: none !important;
   }
 }

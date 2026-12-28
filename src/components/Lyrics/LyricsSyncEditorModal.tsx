@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
 import {
   Check,
   ChevronLeft,
@@ -19,11 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import '../../styles/mochyLiquidGlass.css';
+import { useMochyStore } from '../Mochy/mochyStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { getLyricTime } from '../../hooks/useLyricSync';
+import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import {
   buildCustomSyncTrackMeta,
   buildTapTargets,
@@ -48,7 +50,6 @@ import {
   type TapTarget,
 } from '../../services/lyrics/customSync';
 import type { EnhancedLyricsData } from '../../types/lyrics';
-import { IOS_EASE } from '../../motion/iosSprings';
 
 type EditorStage = 'text' | 'sync' | 'preview';
 
@@ -239,13 +240,27 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
   existingLyrics,
   onSaved,
 }) => {
-  const { isPlaying, duration, isSpotifyConnected } = usePlayerStore(
+  const { isPlaying, duration, isSpotifyConnected, effectiveTier } = usePlayerStore(
     useShallow((s) => ({
       isPlaying: s.isPlaying,
       duration: s.duration,
       isSpotifyConnected: s.isSpotifyConnected,
+      effectiveTier: s.effectiveTier,
     }))
   );
+
+  const { glassPreset, glassIntensity } = useMochyStore(
+    useShallow((s) => ({
+      glassPreset: s.glassPreset,
+      glassIntensity: s.glassIntensity,
+    }))
+  );
+
+  const coverThumb = currentTrack.coverUrl
+    ? optimizeThumbnailUrl(currentTrack.coverUrl, 96)
+    : currentTrack.youtubeId
+      ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/mqdefault.jpg`
+      : '';
 
   const { seek: engineSeek, togglePlayPause: engineTogglePlay } = useAudioPlayerActions();
   const { seek: spotifySeek, togglePlayPause: spotifyTogglePlay } = useSpotifyPlayer();
@@ -739,684 +754,733 @@ const LyricsSyncEditorDialog: React.FC<LyricsSyncEditorDialogProps> = ({
   const currentTarget = targets[cursor];
 
   return (
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Editor de letras sincronizadas"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.18, ease: IOS_EASE.out }}
-          className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-xl select-none pointer-events-auto"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".lrc,.txt,.json"
-            onChange={handleFileImport}
-            className="hidden"
-          />
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Creador y sincronizador de letras"
+      data-lg-preset={glassPreset}
+      data-lg-intensity={glassIntensity}
+      data-lg-tier={effectiveTier}
+      className="mochy-lg-root fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 select-none pointer-events-auto bg-transparent"
+    >
+      {/* Scrim oscuro con blur ligero */}
+      <button
+        type="button"
+        aria-label="Cerrar creador de letras"
+        onClick={onClose}
+        className="lg-scrim absolute inset-0 cursor-default"
+      />
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: IOS_EASE.out }}
-            className="w-full max-w-[880px] h-[min(86dvh,740px)] max-h-[90dvh] rounded-[28px] ios-glass-sheet border border-white/[0.14] flex flex-col overflow-hidden text-white font-sans shadow-[0_32px_90px_rgba(0,0,0,0.82)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* ── Cabecera limpia en una sola fila ── */}
-            <header className="px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0 flex-1">
-                <h2 className="font-aesthetic text-[17px] sm:text-[19px] text-white tracking-[-0.025em] leading-tight truncate">
-                  Creador de Letras
-                </h2>
-                <p className="font-editorial-serif italic text-[13px] text-white/65 truncate mt-0.5">
-                  {draft.title}
-                  {draft.artist ? ` — ${draft.artist}` : ''}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".lrc,.txt,.json"
+        onChange={handleFileImport}
+        className="hidden"
+      />
+
+      <div
+        className="lg-modal relative z-10 w-full max-w-[900px] h-[min(86dvh,740px)] max-h-[90dvh] rounded-[14px] flex flex-col overflow-hidden text-white font-sans"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* ── Cabecera limpia estilo Mochy Liquid Glass ── */}
+        <header className="px-[18px] sm:px-[22px] py-[13px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[12px] shrink-0">
+          <div className="min-w-0 flex items-center gap-[12px] flex-1">
+            <div className="lg-surface w-[40px] h-[40px] rounded-[8px] overflow-hidden shrink-0 flex items-center justify-center">
+              {coverThumb ? (
+                <img
+                  src={coverThumb}
+                  alt=""
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Music className="w-[16px] h-[16px] text-white/55" aria-hidden="true" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[16px] font-bold text-white tracking-[-0.015em] leading-tight truncate">
+                Creador de Letras
+              </h2>
+              <p className="text-[12px] text-white/62 truncate mt-[2px]">
+                {draft.title}
+                {draft.artist ? ` · ${draft.artist}` : ''}
+              </p>
+            </div>
+          </div>
+
+          {/* Acciones */}
+          <div className="flex items-center gap-[6px] shrink-0">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importar .lrc, .txt o .json"
+              aria-label="Importar archivo de letras"
+              className="lg-surface w-[30px] h-[30px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] flex items-center justify-center text-white/75 hover:text-white cursor-pointer transition-colors"
+            >
+              <Upload className="w-[14px] h-[14px]" />
+            </button>
+            <button
+              type="button"
+              onClick={handleExportLrc}
+              title="Exportar como archivo .LRC"
+              aria-label="Exportar como .LRC"
+              className="lg-surface w-[30px] h-[30px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] flex items-center justify-center text-white/75 hover:text-white cursor-pointer transition-colors"
+            >
+              <Download className="w-[14px] h-[14px]" />
+            </button>
+            {hasSavedCustom && (
+              <button
+                type="button"
+                onClick={handleDeleteSaved}
+                title="Eliminar letra personalizada"
+                aria-label="Eliminar letra personalizada"
+                className="w-[30px] h-[30px] rounded-[8px] bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/25 flex items-center justify-center text-rose-300 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-[14px] h-[14px]" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSave}
+              className="lg-play-pill h-[30px] px-[13px] rounded-full text-[12px] font-semibold flex items-center gap-[6px] cursor-pointer"
+            >
+              <Save className="w-[13px] h-[13px]" />
+              <span>Guardar</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar editor"
+              title="Cerrar (Esc)"
+              className="w-[30px] h-[30px] rounded-[8px] flex items-center justify-center text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] cursor-pointer transition-colors"
+            >
+              <X className="w-[16px] h-[16px]" />
+            </button>
+          </div>
+        </header>
+
+        {/* ── Navegación por pasos (Texto | Sincronizar | Vista previa) + Modo ── */}
+        <nav className="px-[18px] sm:px-[22px] py-[10px] border-b border-[var(--lg-border)] flex flex-wrap items-center justify-between gap-[10px] shrink-0">
+          <div className="lg-surface inline-flex items-center p-[3px] rounded-[9px]">
+            {(
+              [
+                { id: 'text', label: 'Texto' },
+                { id: 'sync', label: 'Sincronizar' },
+                { id: 'preview', label: 'Vista previa' },
+              ] as { id: EditorStage; label: string }[]
+            ).map((step) => (
+              <button
+                key={step.id}
+                type="button"
+                onClick={() => handleStageChange(step.id)}
+                className={`h-[26px] px-[12px] rounded-[7px] text-[12px] transition-colors cursor-pointer ${
+                  stage === step.id
+                    ? 'lg-pill-active text-white font-semibold'
+                    : 'text-white/68 hover:text-white font-medium'
+                }`}
+              >
+                {step.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-[8px] ml-auto">
+            {feedback && (
+              <span
+                className={`text-[11.5px] px-[10px] py-[3px] rounded-full border truncate max-w-[260px] ${
+                  feedback.kind === 'error'
+                    ? 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+                    : 'lg-surface text-white/90'
+                }`}
+              >
+                {feedback.text}
+              </span>
+            )}
+
+            {/* Modo: Bloque (línea) vs Karaoke (palabra) */}
+            <div className="lg-surface inline-flex items-center p-[3px] rounded-[9px] shrink-0">
+              {(['line', 'word'] as SyncMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => handleModeChange(m)}
+                  className={`h-[26px] px-[10px] rounded-[7px] text-[11.5px] transition-colors cursor-pointer ${
+                    draft.mode === m
+                      ? 'lg-pill-active text-white font-semibold'
+                      : 'text-white/68 hover:text-white font-medium'
+                  }`}
+                >
+                  {m === 'line' ? 'Bloque' : 'Karaoke'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </nav>
+
+        {/* ── Cuerpo del paso activo ── */}
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-[18px] sm:px-[22px] py-[16px]">
+          {stage === 'text' && (
+            <div className="flex-1 min-h-0 flex flex-col gap-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                <p className="text-[12px] text-white/65 leading-relaxed">
+                  Pega o escribe la letra (texto plano o{' '}
+                  <code className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[11px] text-white/90">
+                    .LRC
+                  </code>
+                  ). Usa{' '}
+                  <code className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[11px] text-white/90">
+                    #interlude
+                  </code>{' '}
+                  para pausas instrumentales.
                 </p>
-              </div>
-
-              {/* Acciones */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Importar .lrc, .txt o .json"
-                  aria-label="Importar archivo de letras"
-                  className="w-8 h-8 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportLrc}
-                  title="Exportar como archivo .LRC"
-                  aria-label="Exportar como .LRC"
-                  className="w-8 h-8 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
-                {hasSavedCustom && (
-                  <button
-                    type="button"
-                    onClick={handleDeleteSaved}
-                    title="Eliminar letra personalizada"
-                    aria-label="Eliminar letra personalizada"
-                    className="w-8 h-8 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/25 flex items-center justify-center text-rose-300 cursor-pointer transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  className="h-8 px-3.5 rounded-full ios-pill-active ios-press text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Guardar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Cerrar editor"
-                  title="Cerrar (Esc)"
-                  className="w-8 h-8 rounded-full ios-glass-tile ios-press flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </header>
-
-            {/* ── Navegación por pasos (1 · Texto | 2 · Sincronizar | 3 · Vista previa) + Modo ── */}
-            <nav className="px-4 sm:px-6 py-2.5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-              <div className="flex items-center p-0.5 rounded-full liquify-segment-track">
-                {(
-                  [
-                    { id: 'text', label: '1 · Texto' },
-                    { id: 'sync', label: '2 · Sincronizar' },
-                    { id: 'preview', label: '3 · Vista previa' },
-                  ] as { id: EditorStage; label: string }[]
-                ).map((step) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => handleStageChange(step.id)}
-                    className={`px-3 sm:px-3.5 py-1.5 rounded-full text-[11.5px] transition-colors cursor-pointer ${
-                      stage === step.id
-                        ? 'ios-pill-active font-bold'
-                        : 'text-white/65 hover:text-white font-medium'
-                    }`}
-                  >
-                    {step.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 ml-auto">
-                {feedback && (
-                  <span
-                    className={`text-[11px] px-2.5 py-1 rounded-full border truncate max-w-[260px] ${
-                      feedback.kind === 'error'
-                        ? 'bg-rose-500/15 border-rose-400/30 text-rose-200'
-                        : 'bg-white/[0.08] border-white/15 text-white/90'
-                    }`}
-                  >
-                    {feedback.text}
+                {hasPastedLrcTimestamps && (
+                  <span className="px-[10px] py-[2px] rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-medium text-emerald-200 shrink-0">
+                    Formato .LRC detectado
                   </span>
                 )}
+              </div>
 
-                {/* Modo: Bloque (línea) vs Karaoke (palabra) */}
-                <div className="flex items-center p-0.5 rounded-full liquify-segment-track shrink-0">
-                  {(['line', 'word'] as SyncMode[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => handleModeChange(m)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
-                        draft.mode === m
-                          ? 'ios-pill-active font-bold'
-                          : 'text-white/65 hover:text-white font-medium'
-                      }`}
-                    >
-                      {m === 'line' ? 'Bloque' : 'Karaoke'}
-                    </button>
-                  ))}
+              <textarea
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                spellCheck={false}
+                placeholder="Pega o escribe aquí la letra de la canción (también admite [00:12.40] marcas LRC)…"
+                className="lg-surface flex-1 min-h-[180px] w-full rounded-[12px] p-[16px] text-[14px] leading-relaxed text-white placeholder:text-white/38 focus:outline-none focus:border-[var(--lg-border-strong)] resize-none liquid-glass-scrollbar select-text"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-[10px] pt-[2px] shrink-0">
+                <label className="flex items-center gap-[8px] text-[12px] text-white/68 flex-1 min-w-[200px] max-w-[320px]">
+                  <span className="shrink-0 font-medium">Crédito</span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={draft.credit ?? ''}
+                    onChange={(e) =>
+                      setDraft((prev) => (prev ? { ...prev, credit: e.target.value } : prev))
+                    }
+                    onKeyDown={(e) => e.stopPropagation()}
+                    placeholder="Opcional (ej. tu nombre)"
+                    className="lg-surface flex-1 h-[32px] px-[12px] rounded-[8px] text-[12px] text-white placeholder:text-white/38 focus:outline-none focus:border-[var(--lg-border-strong)] select-text"
+                  />
+                </label>
+
+                <div className="flex items-center gap-[8px] flex-wrap">
+                  <span className="text-[11.5px] font-mono tabular-nums text-white/55">
+                    {textStats.lyricsCount} versos
+                    {textStats.interludesCount > 0 ? ` · ${textStats.interludesCount} interludios` : ''}
+                  </span>
+                  {rawText.trim().length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleCleanTextFormatting}
+                        title="Eliminar líneas vacías y espacios sobrantes"
+                        className="lg-surface h-[32px] px-[11px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] text-[11.5px] font-medium text-white/80 hover:text-white cursor-pointer transition-colors"
+                      >
+                        Compactar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearAllText}
+                        title="Vaciar todo el texto"
+                        className={`h-[32px] px-[11px] rounded-[8px] text-[11.5px] font-medium flex items-center gap-[5px] cursor-pointer transition-colors ${
+                          confirmClearRawText
+                            ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                            : 'lg-surface text-white/75 hover:text-rose-200 hover:bg-[var(--lg-surface-hover)]'
+                        }`}
+                      >
+                        <Trash2 className="w-[12.5px] h-[12.5px]" />
+                        <span>{confirmClearRawText ? '¿Confirmar?' : 'Limpiar'}</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={textStats.lyricsCount === 0}
+                    className="lg-surface h-[32px] px-[12px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Guardar letra
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStageChange('sync')}
+                    disabled={textStats.lyricsCount === 0}
+                    className="lg-play-pill h-[32px] px-[14px] rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Sincronizar →
+                  </button>
                 </div>
               </div>
-            </nav>
+            </div>
+          )}
 
-            {/* ── Cuerpo del paso activo ── */}
-            <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-4 sm:px-6 py-4">
-              {stage === 'text' && (
-                <div className="flex-1 min-h-0 flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[12px] text-white/65 leading-relaxed">
-                      Escribe o pega la letra (texto plano o formato <code className="px-1 py-0.5 rounded bg-white/[0.08] font-mono text-[11px]">.LRC</code> con tiempos). Usa{' '}
-                      <code className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-white/90 font-mono text-[11px]">
-                        #interlude
-                      </code>{' '}
-                      para pausas instrumentales.
-                    </p>
-                    {hasPastedLrcTimestamps && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-medium text-emerald-200 shrink-0">
-                        Formato .LRC detectado · se guardará sincronizado
-                      </span>
-                    )}
-                  </div>
-
-                  <textarea
-                    value={rawText}
-                    onChange={(e) => setRawText(e.target.value)}
-                    onKeyDown={(e) => e.stopPropagation()}
-                    spellCheck={false}
-                    placeholder="Pega o escribe aquí la letra de la canción (también admite [00:12.40] marcas LRC)…"
-                    className="flex-1 min-h-[180px] w-full rounded-2xl bg-white/[0.04] border border-white/[0.11] p-4 text-[14px] leading-relaxed text-white placeholder-white/35 focus:outline-none focus:border-white/35 focus:bg-white/[0.06] resize-none custom-scrollbar select-text"
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1 shrink-0">
-                    <label className="flex items-center gap-2 text-[12px] text-white/65 flex-1 min-w-[200px] max-w-[340px]">
-                      <span className="shrink-0">Crédito</span>
-                      <input
-                        type="text"
-                        maxLength={60}
-                        value={draft.credit ?? ''}
-                        onChange={(e) =>
-                          setDraft((prev) => (prev ? { ...prev, credit: e.target.value } : prev))
-                        }
-                        onKeyDown={(e) => e.stopPropagation()}
-                        placeholder="Opcional (ej. tu nombre)"
-                        className="flex-1 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.11] text-[12px] text-white placeholder-white/35 focus:outline-none focus:border-white/35 select-text"
-                      />
-                    </label>
-
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-[11.5px] font-mono tabular-nums text-white/55">
-                        {textStats.lyricsCount} versos
-                        {textStats.interludesCount > 0 ? ` · ${textStats.interludesCount} interludios` : ''}
-                      </span>
-                      {rawText.trim().length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleCleanTextFormatting}
-                            title="Eliminar líneas vacías y espacios sobrantes"
-                            className="h-9 px-3 rounded-full ios-glass-tile ios-press text-[11.5px] font-medium text-white/75 hover:text-white cursor-pointer"
-                          >
-                            Compactar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleClearAllText}
-                            title="Vaciar todo el texto"
-                            className={`h-9 px-3 rounded-full ios-press text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              confirmClearRawText
-                                ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
-                                : 'ios-glass-tile text-white/75 hover:text-rose-200'
-                            }`}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>{confirmClearRawText ? '¿Confirmar?' : 'Limpiar todo'}</span>
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleSave}
-                        disabled={textStats.lyricsCount === 0}
-                        className="h-9 px-3.5 rounded-full ios-glass-tile ios-press text-[12px] font-semibold text-white/90 hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        Guardar letra
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStageChange('sync')}
-                        disabled={textStats.lyricsCount === 0}
-                        className="h-9 px-4 rounded-full ios-pill-active ios-press text-[12px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        Sincronizar →
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {stage === 'sync' && (
-                <div className="flex-1 min-h-0 flex flex-col gap-3">
-                  {/* Barra Tap-to-Sync + Shift All */}
-                  <div className="p-2.5 rounded-2xl ios-glass-tile flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={handleTap}
-                        disabled={targets.length === 0}
-                        className="h-10 px-4 rounded-full ios-pill-active ios-press text-[12.5px] font-bold flex items-center gap-2 cursor-pointer disabled:opacity-40"
-                      >
-                        <span>Marcar tiempo</span>
-                        <kbd className="px-1.5 py-0.5 rounded-md bg-black/25 text-[10px] font-mono">
-                          Alt Der / Enter
-                        </kbd>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleUndo}
-                        title="Deshacer último tiempo (Backspace)"
-                        className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11.5px] font-medium text-white/80 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Deshacer</span>
-                      </button>
-
-                      {syncedCount > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleClearFromCursor}
-                            title="Limpiar tiempos desde el verso seleccionado hasta el final"
-                            className="h-9 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.13] text-[11.5px] font-medium text-white/78 hover:text-white cursor-pointer transition-colors"
-                          >
-                            Limpiar desde aquí
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={handleClearAllTimings}
-                            title="Borrar todos los tiempos sincronizados de una vez"
-                            className={`h-9 px-3 rounded-full text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              confirmClearAllTimings
-                                ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
-                                : 'bg-white/[0.06] hover:bg-rose-500/20 text-white/75 hover:text-rose-200'
-                            }`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{confirmClearAllTimings ? '¿Confirmar?' : 'Limpiar tiempos'}</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-0.5 p-0.5 rounded-full liquify-segment-track">
-                        <span className="text-[10.5px] text-white/55 px-2 hidden sm:inline">
-                          Mover todo
-                        </span>
-                        {[
-                          { d: -NUDGE_MS_LARGE, icon: ChevronsLeft, label: '−300 ms' },
-                          { d: -NUDGE_MS, icon: ChevronLeft, label: '−100 ms' },
-                          { d: NUDGE_MS, icon: ChevronRight, label: '+100 ms' },
-                          { d: NUDGE_MS_LARGE, icon: ChevronsRight, label: '+300 ms' },
-                        ].map(({ d, icon: Icon, label }) => (
-                          <button
-                            key={d}
-                            type="button"
-                            onClick={() => handleShiftAll(d)}
-                            title={`Desplazar todo ${label}`}
-                            aria-label={`Desplazar todo ${label}`}
-                            className="w-7 h-7 rounded-full hover:bg-white/15 text-white/75 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            <Icon className="w-3.5 h-3.5" />
-                          </button>
-                        ))}
-                      </div>
-
-                      <span className="px-2.5 py-1 rounded-full bg-white/[0.07] text-[11px] font-mono tabular-nums text-white/85">
-                        {syncedCount}/{targets.length}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Lista interactiva de líneas / palabras */}
-                  <div
-                    ref={syncListRef}
-                    className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-1"
+          {stage === 'sync' && (
+            <div className="flex-1 min-h-0 flex flex-col gap-[12px]">
+              {/* Barra Tap-to-Sync + Shift All en cristal */}
+              <div className="lg-surface p-[10px] rounded-[12px] flex flex-wrap items-center justify-between gap-[10px] shrink-0">
+                <div className="flex items-center gap-[8px] flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleTap}
+                    disabled={targets.length === 0}
+                    className="lg-play-pill h-[36px] px-[15px] rounded-full text-[12.5px] font-bold flex items-center gap-[8px] cursor-pointer disabled:opacity-40 active:scale-[0.97] transition-transform"
                   >
-                    {draft.lines.length === 0 ? (
-                      <div className="flex-1 flex flex-col items-center justify-center text-white/50 text-sm gap-2 py-12">
-                        <span>No hay versos todavía.</span>
-                        <button
-                          type="button"
-                          onClick={() => handleStageChange('text')}
-                          className="px-4 py-2 rounded-full ios-glass-tile text-xs font-semibold text-white cursor-pointer"
+                    <span>Marcar tiempo</span>
+                    <kbd className="px-[6px] py-[1px] rounded bg-black/15 text-[10px] font-mono">
+                      Enter / Alt
+                    </kbd>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    title="Deshacer último tiempo (Backspace)"
+                    className="lg-surface h-[34px] px-[11px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] text-[11.5px] font-medium text-white/85 hover:text-white flex items-center gap-[5px] cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-[13px] h-[13px]" />
+                    <span>Deshacer</span>
+                  </button>
+
+                  {syncedCount > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleClearFromCursor}
+                        title="Limpiar tiempos desde el verso seleccionado hasta el final"
+                        className="lg-surface h-[34px] px-[11px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] text-[11.5px] font-medium text-white/78 hover:text-white cursor-pointer transition-colors"
+                      >
+                        Limpiar desde aquí
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleClearAllTimings}
+                        title="Borrar todos los tiempos sincronizados de una vez"
+                        className={`h-[34px] px-[11px] rounded-[8px] text-[11.5px] font-medium flex items-center gap-[5px] cursor-pointer transition-colors ${
+                          confirmClearAllTimings
+                            ? 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                            : 'lg-surface hover:bg-rose-500/18 text-white/75 hover:text-rose-200'
+                        }`}
+                      >
+                        <Trash2 className="w-[13px] h-[13px]" />
+                        <span>{confirmClearAllTimings ? '¿Confirmar?' : 'Reiniciar'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-[8px]">
+                  <div className="lg-surface flex items-center gap-[2px] p-[2px] rounded-[8px]">
+                    <span className="text-[10.5px] text-white/55 px-[6px] hidden sm:inline">
+                      Desplazar
+                    </span>
+                    {[
+                      { d: -NUDGE_MS_LARGE, icon: ChevronsLeft, label: '−300 ms' },
+                      { d: -NUDGE_MS, icon: ChevronLeft, label: '−100 ms' },
+                      { d: NUDGE_MS, icon: ChevronRight, label: '+100 ms' },
+                      { d: NUDGE_MS_LARGE, icon: ChevronsRight, label: '+300 ms' },
+                    ].map(({ d, icon: Icon, label }) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleShiftAll(d)}
+                        title={`Desplazar todo ${label}`}
+                        aria-label={`Desplazar todo ${label}`}
+                        className="w-[26px] h-[26px] rounded-[6px] hover:bg-[var(--lg-surface-hover)] text-white/75 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Icon className="w-[13.5px] h-[13.5px]" />
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="lg-surface px-[10px] h-[28px] rounded-full flex items-center text-[11px] font-mono tabular-nums text-white/85">
+                    {syncedCount}/{targets.length}
+                  </span>
+                </div>
+              </div>
+
+              {/* Lista interactiva de líneas / palabras */}
+              <div
+                ref={syncListRef}
+                className="flex-1 min-h-0 overflow-y-auto liquid-glass-scrollbar flex flex-col gap-[5px] pr-[4px]"
+              >
+                {draft.lines.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-white/55 text-[13px] gap-[10px] py-12">
+                    <span>No hay versos todavía.</span>
+                    <button
+                      type="button"
+                      onClick={() => handleStageChange('text')}
+                      className="lg-surface h-[32px] px-[14px] rounded-full hover:bg-[var(--lg-surface-hover)] text-[12px] font-semibold text-white cursor-pointer"
+                    >
+                      Ir a Texto
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {draft.lines.map((line, lineIndex) => {
+                      const isInterlude = line.kind === 'interlude';
+                      const isCurrentLine =
+                        currentTarget &&
+                        currentTarget.kind !== 'end' &&
+                        currentTarget.lineIndex === lineIndex;
+
+                      return (
+                        <div
+                          key={lineIndex}
+                          data-sync-line={lineIndex}
+                          onClick={() => {
+                            const idx = targets.findIndex(
+                              (t) => t.kind !== 'end' && t.lineIndex === lineIndex
+                            );
+                            if (idx >= 0) setCursor(idx);
+                            if (line.start != null) {
+                              seekMs(Math.max(0, line.start - PREVIEW_LEAD_MS));
+                            }
+                          }}
+                          className={`group flex items-center gap-[10px] px-[12px] py-[9px] rounded-[10px] transition-colors cursor-pointer ${
+                            isCurrentLine
+                              ? 'lg-now-playing-card'
+                              : line.start != null
+                                ? 'lg-surface hover:bg-[var(--lg-surface-hover)]'
+                                : 'border border-transparent hover:bg-[var(--lg-surface-hover)]'
+                          }`}
                         >
-                          Ir al paso 1 · Texto
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        {draft.lines.map((line, lineIndex) => {
-                          const isInterlude = line.kind === 'interlude';
-                          const isCurrentLine =
-                            currentTarget &&
-                            currentTarget.kind !== 'end' &&
-                            currentTarget.lineIndex === lineIndex;
+                          <div className="w-[24px] text-center text-[11px] font-mono tabular-nums text-white/45 shrink-0 flex justify-center">
+                            {isInterlude ? <Music className="w-[13px] h-[13px]" /> : lineIndex + 1}
+                          </div>
 
-                          return (
-                            <div
-                              key={lineIndex}
-                              data-sync-line={lineIndex}
-                              onClick={() => {
-                                const idx = targets.findIndex(
-                                  (t) => t.kind !== 'end' && t.lineIndex === lineIndex
-                                );
-                                if (idx >= 0) setCursor(idx);
-                                if (line.start != null) {
-                                  seekMs(Math.max(0, line.start - PREVIEW_LEAD_MS));
-                                }
-                              }}
-                              className={`group flex items-center gap-2.5 px-3 py-2.5 rounded-2xl border transition-all cursor-pointer ${
-                                isCurrentLine
-                                  ? 'bg-white/[0.12] border-white/35'
-                                  : line.start != null
-                                    ? 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.07]'
-                                    : 'bg-white/[0.02] border-white/[0.04] hover:bg-white/[0.05]'
-                              }`}
-                            >
-                              <div className="w-6 text-center text-[11px] font-mono text-white/45 shrink-0 flex justify-center">
-                                {isInterlude ? <Music className="w-3.5 h-3.5" /> : lineIndex + 1}
-                              </div>
-
-                              <div className="flex-1 min-w-0">
-                                {isInterlude ? (
-                                  <span className="font-editorial-serif italic text-white/60 text-[14px]">
-                                    Interludio instrumental
-                                  </span>
-                                ) : draft.mode === 'word' ? (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {line.tokens.map((tok, tokIdx) => {
-                                      const isCurTok =
-                                        currentTarget?.kind === 'token' &&
-                                        currentTarget.lineIndex === lineIndex &&
-                                        currentTarget.tokenIndex === tokIdx;
-                                      return (
-                                        <button
-                                          key={tokIdx}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            const idx = targets.findIndex(
-                                              (t) =>
-                                                t.kind === 'token' &&
-                                                t.lineIndex === lineIndex &&
-                                                t.tokenIndex === tokIdx
-                                            );
-                                            if (idx >= 0) setCursor(idx);
-                                            if (tok.start != null) {
-                                              seekMs(Math.max(0, tok.start - WORD_PREVIEW_LEAD_MS));
-                                            }
-                                          }}
-                                          className={`px-2 py-0.5 rounded-lg text-[13px] transition-colors cursor-pointer ${
-                                            isCurTok
-                                              ? 'ios-pill-active font-bold'
-                                              : tok.start != null
-                                                ? 'bg-white/[0.12] text-white'
-                                                : 'bg-white/[0.05] text-white/65 hover:text-white'
-                                          }`}
-                                        >
-                                          {tok.text}
-                                        </button>
-                                      );
-                                    })}
+                          <div className="flex-1 min-w-0">
+                            {isInterlude ? (
+                              <span className="italic text-white/60 text-[13.5px]">
+                                Interludio instrumental
+                              </span>
+                            ) : draft.mode === 'word' ? (
+                              <div className="flex flex-wrap items-center gap-[5px]">
+                                {line.tokens.map((tok, tokIdx) => {
+                                  const isCurTok =
+                                    currentTarget?.kind === 'token' &&
+                                    currentTarget.lineIndex === lineIndex &&
+                                    currentTarget.tokenIndex === tokIdx;
+                                  return (
                                     <button
+                                      key={tokIdx}
                                       type="button"
-                                      title="Fin del verso"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         const idx = targets.findIndex(
-                                          (t) => t.kind === 'lineEnd' && t.lineIndex === lineIndex
+                                          (t) =>
+                                            t.kind === 'token' &&
+                                            t.lineIndex === lineIndex &&
+                                            t.tokenIndex === tokIdx
                                         );
                                         if (idx >= 0) setCursor(idx);
-                                        if (line.end != null) {
-                                          seekMs(Math.max(0, line.end - WORD_PREVIEW_LEAD_MS));
+                                        if (tok.start != null) {
+                                          seekMs(Math.max(0, tok.start - WORD_PREVIEW_LEAD_MS));
                                         }
                                       }}
-                                      className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                                        currentTarget?.kind === 'lineEnd' &&
-                                        currentTarget.lineIndex === lineIndex
-                                          ? 'ios-pill-active'
-                                          : line.end != null
-                                            ? 'bg-emerald-400/20 text-emerald-200'
-                                            : 'bg-white/[0.05] text-white/45 hover:text-white'
+                                      className={`px-[8px] py-[2px] rounded-[6px] text-[13px] transition-colors cursor-pointer ${
+                                        isCurTok
+                                          ? 'lg-play-pill font-bold'
+                                          : tok.start != null
+                                            ? 'lg-pill-active text-white'
+                                            : 'lg-surface text-white/68 hover:text-white'
                                       }`}
                                     >
-                                      <Flag className="w-3 h-3" />
+                                      {tok.text}
                                     </button>
-                                  </div>
-                                ) : (
-                                  <span
-                                    className={`text-[14px] leading-snug block truncate ${
-                                      isCurrentLine
-                                        ? 'text-white font-semibold'
-                                        : line.start != null
-                                          ? 'text-white/90'
-                                          : 'text-white/60'
-                                    }`}
-                                  >
-                                    {line.text}
-                                  </span>
-                                )}
-                              </div>
-
-                              <span className="font-mono tabular-nums text-[11.5px] text-white/65 shrink-0 w-[64px] text-right">
-                                {formatStampMs(line.start)}
-                              </span>
-
-                              <div
-                                className="flex items-center gap-0.5 shrink-0"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                                  );
+                                })}
                                 <button
                                   type="button"
-                                  onClick={() => handleNudgeLine(lineIndex, -NUDGE_MS)}
-                                  disabled={line.start == null}
-                                  title="−100 ms"
-                                  className="w-6 h-6 rounded-full hover:bg-white/15 text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
-                                >
-                                  <ChevronLeft className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleNudgeLine(lineIndex, NUDGE_MS)}
-                                  disabled={line.start == null}
-                                  title="+100 ms"
-                                  className="w-6 h-6 rounded-full hover:bg-white/15 text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
-                                >
-                                  <ChevronRight className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (line.start != null) seekMs(line.start);
+                                  title="Fin del verso"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const idx = targets.findIndex(
+                                      (t) => t.kind === 'lineEnd' && t.lineIndex === lineIndex
+                                    );
+                                    if (idx >= 0) setCursor(idx);
+                                    if (line.end != null) {
+                                      seekMs(Math.max(0, line.end - WORD_PREVIEW_LEAD_MS));
+                                    }
                                   }}
-                                  disabled={line.start == null}
-                                  title="Reproducir desde aquí"
-                                  className="w-6 h-6 rounded-full hover:bg-white/15 text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                                  className={`w-[24px] h-[24px] rounded-[6px] flex items-center justify-center transition-colors cursor-pointer ${
+                                    currentTarget?.kind === 'lineEnd' &&
+                                    currentTarget.lineIndex === lineIndex
+                                      ? 'lg-play-pill'
+                                      : line.end != null
+                                        ? 'bg-emerald-400/20 text-emerald-200'
+                                        : 'lg-surface text-white/48 hover:text-white'
+                                  }`}
                                 >
-                                  <Play className="w-3 h-3 fill-current" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleClearLine(lineIndex)}
-                                  disabled={line.start == null}
-                                  title="Limpiar marca"
-                                  className="w-6 h-6 rounded-full hover:bg-rose-500/20 text-white/50 hover:text-rose-200 disabled:opacity-25 flex items-center justify-center cursor-pointer"
-                                >
-                                  <Trash2 className="w-3 h-3" />
+                                  <Flag className="w-[11.5px] h-[11.5px]" />
                                 </button>
                               </div>
-                            </div>
-                          );
-                        })}
+                            ) : (
+                              <span
+                                className={`text-[13.5px] leading-snug block truncate ${
+                                  isCurrentLine
+                                    ? 'text-white font-semibold'
+                                    : line.start != null
+                                      ? 'text-white/90'
+                                      : 'text-white/58'
+                                }`}
+                              >
+                                {line.text}
+                              </span>
+                            )}
+                          </div>
 
-                        {/* Fila final opcional en modo bloque */}
-                        {draft.mode === 'line' && targets.some((t) => t.kind === 'end') && (
+                          <span className="font-mono tabular-nums text-[11.5px] text-white/68 shrink-0 w-[64px] text-right">
+                            {formatStampMs(line.start)}
+                          </span>
+
                           <div
-                            data-sync-end="true"
-                            onClick={() => {
-                              const idx = targets.findIndex((t) => t.kind === 'end');
-                              if (idx >= 0) setCursor(idx);
-                              if (draft.endMs != null) seekMs(draft.endMs);
-                            }}
-                            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-2xl border transition-all cursor-pointer ${
-                              currentTarget?.kind === 'end'
-                                ? 'bg-white/[0.12] border-white/35'
-                                : 'bg-white/[0.03] border-white/[0.06] hover:bg-white/[0.06]'
-                            }`}
+                            className="flex items-center gap-[2px] shrink-0"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="w-6 flex justify-center text-white/50">
-                              <Flag className="w-3.5 h-3.5" />
-                            </div>
-                            <span className="flex-1 font-editorial-serif italic text-[14px] text-white/70">
-                              Fin de la letra
-                            </span>
-                            <span className="font-mono tabular-nums text-[11.5px] text-white/65 w-[64px] text-right">
-                              {formatStampMs(draft.endMs)}
-                            </span>
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDraft((prev) => (prev ? { ...prev, endMs: null } : prev));
-                              }}
-                              disabled={draft.endMs == null}
-                              title="Limpiar fin"
-                              className="w-6 h-6 rounded-full hover:bg-rose-500/20 text-white/50 hover:text-rose-200 disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                              onClick={() => handleNudgeLine(lineIndex, -NUDGE_MS)}
+                              disabled={line.start == null}
+                              title="−100 ms"
+                              className="w-[24px] h-[24px] rounded-[6px] hover:bg-[var(--lg-pill-active)] text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <ChevronLeft className="w-[13px] h-[13px]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleNudgeLine(lineIndex, NUDGE_MS)}
+                              disabled={line.start == null}
+                              title="+100 ms"
+                              className="w-[24px] h-[24px] rounded-[6px] hover:bg-[var(--lg-pill-active)] text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronRight className="w-[13px] h-[13px]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (line.start != null) seekMs(line.start);
+                              }}
+                              disabled={line.start == null}
+                              title="Reproducir desde aquí"
+                              className="w-[24px] h-[24px] rounded-[6px] hover:bg-[var(--lg-pill-active)] text-white/65 hover:text-white disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                            >
+                              <Play className="w-[11.5px] h-[11.5px] fill-current" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleClearLine(lineIndex)}
+                              disabled={line.start == null}
+                              title="Limpiar marca"
+                              className="w-[24px] h-[24px] rounded-[6px] hover:bg-rose-500/20 text-white/50 hover:text-rose-200 disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-[11.5px] h-[11.5px]" />
                             </button>
                           </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
+                        </div>
+                      );
+                    })}
 
-              {stage === 'preview' && (
-                <div className="flex-1 min-h-0 flex flex-col gap-2.5">
-                  {!isDraftFullySynced(draft) && (
-                    <div className="px-3.5 py-2 rounded-2xl bg-amber-500/12 border border-amber-400/25 text-amber-100 text-[12px] flex items-center justify-between gap-2 shrink-0">
-                      <span>
-                        Aún faltan marcas de tiempo ({syncedCount}/{targets.length}). La vista previa muestra solo lo sincronizado.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleStageChange('sync')}
-                        className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                    {/* Fila final opcional en modo bloque */}
+                    {draft.mode === 'line' && targets.some((t) => t.kind === 'end') && (
+                      <div
+                        data-sync-end="true"
+                        onClick={() => {
+                          const idx = targets.findIndex((t) => t.kind === 'end');
+                          if (idx >= 0) setCursor(idx);
+                          if (draft.endMs != null) seekMs(draft.endMs);
+                        }}
+                        className={`flex items-center gap-[10px] px-[12px] py-[9px] rounded-[10px] transition-colors cursor-pointer ${
+                          currentTarget?.kind === 'end'
+                            ? 'lg-now-playing-card'
+                            : 'lg-surface hover:bg-[var(--lg-surface-hover)]'
+                        }`}
                       >
-                        Seguir sincronizando
-                      </button>
-                    </div>
-                  )}
+                        <div className="w-[24px] flex justify-center text-white/50">
+                          <Flag className="w-[13px] h-[13px]" />
+                        </div>
+                        <span className="flex-1 text-[13px] font-medium text-white/70">
+                          Fin de la letra
+                        </span>
+                        <span className="font-mono tabular-nums text-[11.5px] text-white/68 w-[64px] text-right">
+                          {formatStampMs(draft.endMs)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDraft((prev) => (prev ? { ...prev, endMs: null } : prev));
+                          }}
+                          disabled={draft.endMs == null}
+                          title="Limpiar fin"
+                          className="w-[24px] h-[24px] rounded-[6px] hover:bg-rose-500/20 text-white/50 hover:text-rose-200 disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-[11.5px] h-[11.5px]" />
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
 
-                  <div
-                    ref={previewListRef}
-                    className="flex-1 min-h-0 overflow-y-auto custom-scrollbar rounded-2xl bg-black/35 border border-white/[0.07] px-5 py-14 flex flex-col items-center gap-4 text-center"
+          {stage === 'preview' && (
+            <div className="flex-1 min-h-0 flex flex-col gap-[10px]">
+              {!isDraftFullySynced(draft) && (
+                <div className="px-[14px] py-[9px] rounded-[10px] bg-amber-500/12 border border-amber-400/25 text-amber-100 text-[12px] flex items-center justify-between gap-[10px] shrink-0">
+                  <span>
+                    Faltan marcas de tiempo ({syncedCount}/{targets.length}). La vista previa muestra solo lo sincronizado.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleStageChange('sync')}
+                    className="lg-surface h-[26px] px-[10px] rounded-full hover:bg-[var(--lg-surface-hover)] text-white text-[11px] font-semibold cursor-pointer shrink-0"
                   >
-                    {!previewLyrics || previewLyrics.lines.length === 0 ? (
-                      <span className="text-white/50 text-sm">Sin versos para previsualizar.</span>
-                    ) : (
-                      previewLyrics.lines.map((line, idx) => {
-                        const isActive = idx === activePreviewIndex;
-                        const isPast = activePreviewIndex >= 0 && idx < activePreviewIndex;
-                        const nowSec = liveMs / 1000;
-                        return (
-                          <button
-                            key={line.id}
-                            data-preview-line={idx}
-                            type="button"
-                            onClick={() => {
-                              if (previewLyrics.synced) seekMs(Math.round(line.time * 1000));
-                            }}
-                            className={`max-w-2xl px-4 py-1.5 rounded-2xl transition-all duration-300 cursor-pointer ${
-                              isActive
-                                ? 'text-white scale-[1.03]'
-                                : isPast
-                                  ? 'text-white/35 hover:text-white/65'
-                                  : 'text-white/50 hover:text-white/80'
-                            }`}
-                          >
-                            <span className="font-aesthetic text-xl sm:text-2xl leading-snug tracking-[-0.02em] block">
-                              {line.words && line.words.length > 0
-                                ? line.words.map((w, wi) => {
-                                    const sung = isActive && nowSec >= w.startTime;
-                                    return (
-                                      <span
-                                        key={wi}
-                                        className={`inline-block mr-1.5 transition-opacity duration-150 ${
-                                          isActive
-                                            ? sung
-                                              ? 'text-white opacity-100'
-                                              : 'text-white/40'
-                                            : ''
-                                        }`}
-                                      >
-                                        {w.text}
-                                      </span>
-                                    );
-                                  })
-                                : line.text}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
-                    {draft.credit?.trim() && (
-                      <p className="pt-6 text-[11.5px] font-editorial-serif italic text-white/45 flex items-center gap-1.5">
-                        <Check className="w-3 h-3" />
-                        <span>Sincronizado por {draft.credit.trim()}</span>
-                      </p>
-                    )}
-                  </div>
+                    Seguir sincronizando
+                  </button>
                 </div>
               )}
-            </div>
-
-            {/* ── Barra de transporte integrada (Play/Pausa + Seek fluido) ── */}
-            <footer className="px-4 sm:px-6 py-3 border-t border-white/[0.08] bg-black/25 flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={togglePlayback}
-                aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                title="Reproducir / Pausar (Espacio)"
-                className="w-9 h-9 rounded-full ios-pill-active ios-press flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current translate-x-0.5" />
-                )}
-              </button>
-
-              <span className="text-[11.5px] font-mono tabular-nums text-white/75 w-11 text-right shrink-0">
-                {formatClockMs(liveMs)}
-              </span>
 
               <div
-                role="slider"
-                aria-label="Posición de reproducción"
-                aria-valuemin={0}
-                aria-valuemax={Math.round(totalDurMs / 1000)}
-                aria-valuenow={Math.round(liveMs / 1000)}
-                tabIndex={0}
-                onClick={handleScrubClick}
-                className="flex-1 h-6 flex items-center cursor-pointer group"
+                ref={previewListRef}
+                style={{
+                  WebkitMaskImage:
+                    previewLyrics && previewLyrics.lines.length > 0
+                      ? 'linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%)'
+                      : undefined,
+                  maskImage:
+                    previewLyrics && previewLyrics.lines.length > 0
+                      ? 'linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%)'
+                      : undefined,
+                }}
+                className="lg-surface flex-1 min-h-0 overflow-y-auto liquid-glass-scrollbar rounded-[12px] px-[24px] py-[44px] flex flex-col items-center gap-[16px] text-center"
               >
-                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden group-hover:h-2 transition-all">
-                  <div
-                    className="h-full bg-white rounded-full origin-left"
-                    style={{ width: `${(progressRatio * 100).toFixed(2)}%` }}
-                  />
-                </div>
+                {!previewLyrics || previewLyrics.lines.length === 0 ? (
+                  <span className="text-white/55 text-[13.5px]">Sin versos para previsualizar.</span>
+                ) : (
+                  previewLyrics.lines.map((line, idx) => {
+                    const isActive = idx === activePreviewIndex;
+                    const isPast = activePreviewIndex >= 0 && idx < activePreviewIndex;
+                    const dist = activePreviewIndex >= 0 ? Math.abs(idx - activePreviewIndex) : 0;
+                    const blurPx =
+                      !previewLyrics.synced || isActive || activePreviewIndex < 0
+                        ? 0
+                        : dist <= 2
+                          ? 1.15
+                          : 2.2;
+                    const nowSec = liveMs / 1000;
+                    return (
+                      <button
+                        key={line.id}
+                        data-preview-line={idx}
+                        type="button"
+                        onClick={() => {
+                          if (previewLyrics.synced) seekMs(Math.round(line.time * 1000));
+                        }}
+                        style={{ filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none' }}
+                        className={`max-w-2xl px-[12px] py-[4px] rounded-[10px] transition-[transform,opacity,filter,color] duration-300 cursor-pointer hover:!blur-none ${
+                          isActive
+                            ? 'text-white font-bold text-[22px] sm:text-[25px] tracking-[-0.02em] scale-[1.03]'
+                            : isPast
+                              ? 'text-white/40 font-semibold text-[18px] sm:text-[20px] hover:text-white/75'
+                              : 'text-white/65 font-semibold text-[19px] sm:text-[21px] hover:text-white/90'
+                        }`}
+                      >
+                        <span className="leading-snug block">
+                          {line.words && line.words.length > 0
+                            ? line.words.map((w, wi) => {
+                                const sung = isActive && nowSec >= w.startTime;
+                                return (
+                                  <span
+                                    key={wi}
+                                    className={`inline-block mr-1.5 transition-opacity duration-150 ${
+                                      isActive
+                                        ? sung
+                                          ? 'text-white opacity-100'
+                                          : 'text-white/40'
+                                        : ''
+                                    }`}
+                                  >
+                                    {w.text}
+                                  </span>
+                                );
+                              })
+                            : line.text}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+                {draft.credit?.trim() && (
+                  <p className="pt-[18px] text-[11.5px] text-white/48 flex items-center gap-[5px]">
+                    <Check className="w-[12px] h-[12px]" />
+                    <span>Sincronizado por {draft.credit.trim()}</span>
+                  </p>
+                )}
               </div>
+            </div>
+          )}
+        </div>
 
-              <span className="text-[11.5px] font-mono tabular-nums text-white/50 w-11 shrink-0">
-                {formatClockMs(totalDurMs)}
-              </span>
-            </footer>
-          </motion.div>
-        </motion.div>
+        {/* ── Barra de transporte integrada estilo Mochy ── */}
+        <footer className="px-[18px] sm:px-[22px] py-[12px] border-t border-[var(--lg-border)] flex items-center gap-[10px] shrink-0">
+          <button
+            type="button"
+            onClick={togglePlayback}
+            aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+            title="Reproducir / Pausar (Espacio)"
+            className="lg-play-pill w-[34px] h-[34px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.94] transition-transform"
+          >
+            {isPlaying ? (
+              <Pause className="w-[15px] h-[15px] fill-current" />
+            ) : (
+              <Play className="w-[15px] h-[15px] fill-current translate-x-[0.5px]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => seekMs(Math.max(0, liveMs - 3000))}
+            title="Retroceder 3 segundos"
+            aria-label="Retroceder 3 segundos"
+            className="lg-surface h-[28px] px-[8px] rounded-[7px] hover:bg-[var(--lg-surface-hover)] text-[11px] font-mono font-semibold text-white/80 hover:text-white cursor-pointer shrink-0 transition-colors"
+          >
+            −3s
+          </button>
+
+          <span className="text-[11px] font-mono tabular-nums text-white/68 min-w-[36px] text-right shrink-0">
+            {formatClockMs(liveMs)}
+          </span>
+
+          <div
+            role="slider"
+            aria-label="Posición de reproducción"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(totalDurMs / 1000)}
+            aria-valuenow={Math.round(liveMs / 1000)}
+            tabIndex={0}
+            onClick={handleScrubClick}
+            className="flex-1 h-[18px] flex items-center cursor-pointer group"
+          >
+            <div className="w-full h-[3.5px] group-hover:h-[5px] rounded-full bg-white/[0.16] overflow-hidden transition-[height] duration-150">
+              <div
+                className="h-full bg-white/[0.94] rounded-full origin-left"
+                style={{ width: `${(progressRatio * 100).toFixed(2)}%` }}
+              />
+            </div>
+          </div>
+
+          <span className="text-[11px] font-mono tabular-nums text-white/48 min-w-[36px] shrink-0">
+            {formatClockMs(totalDurMs)}
+          </span>
+        </footer>
+      </div>
+    </div>
   );
 };
 

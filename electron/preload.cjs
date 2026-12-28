@@ -76,5 +76,7 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   },
   diagnostics: {
     getWidevineStatus: () => ipcRenderer.invoke('aura:get-widevine-status'),
+    getMemoryStats: () => ipcRenderer.invoke('aura:get-memory-stats'),
+    trimMemory: () => ipcRenderer.invoke('aura:trim-memory'),
   },
 });

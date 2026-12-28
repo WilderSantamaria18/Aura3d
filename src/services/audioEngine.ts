@@ -659,10 +659,10 @@ export class AudioEngine {
    * useVisualizer reads from, so the 3D visualizer reacts to the audio.
    */
   /**
-   * Por encima de este tamaño comprimido no se decodifica a memoria: un MP3 de 20 MB (~20 min)
-   * ocupa cientos de MB como PCM Float32 y puede tumbar la pestaña. Se reproduce en streaming.
+   * Por encima de este tamaño comprimido (8 MB ≈ ~80 MB PCM Float32) no se decodifica a memoria RAM:
+   * se reproduce en streaming directo por <audio> manteniendo el consumo de RAM al mínimo.
    */
-  public static readonly MAX_DECODE_BYTES = 20 * 1024 * 1024;
+  public static readonly MAX_DECODE_BYTES = 8 * 1024 * 1024;
 
   /**
    * Carga un archivo local: decodificado en memoria (permite seek exacto y bucles) si es pequeño,
@@ -731,6 +731,10 @@ export class AudioEngine {
 
     console.log(`[AudioEngine] Loaded buffer: "${fileName}", duration=${decoded.duration.toFixed(2)}s`);
     return decoded.duration;
+  }
+
+  public clearCachedAudioBuffers(): void {
+    this.reverbBuffers.clear();
   }
 
   public getLoudnessNormMode(): LoudnessNormMode {

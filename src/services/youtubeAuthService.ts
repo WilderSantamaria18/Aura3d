@@ -17,6 +17,36 @@ function getBackendUrl(): string {
   return resolveBackendBaseUrl();
 }
 
+const YT_AVATAR_HOSTS = new Set([
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+  'lh3.googleusercontent.com',
+  'lh4.googleusercontent.com',
+  'lh5.googleusercontent.com',
+  'lh6.googleusercontent.com',
+]);
+
+/**
+ * Normaliza la URL del avatar de YouTube (`//...` -> `https://...`, tamaño `s256`) y la enruta
+ * por `/api/youtube/avatar` para evitar bloqueos de hotlink/429/CORS de Google en Web y Electron.
+ */
+export function resolveYouTubeAvatarUrl(rawUrl?: string | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  let clean = rawUrl.trim();
+  if (!clean) return '';
+  if (clean.startsWith('//')) clean = `https:${clean}`;
+  if (!/^https?:\/\//i.test(clean)) return '';
+  try {
+    const u = new URL(clean);
+    if (YT_AVATAR_HOSTS.has(u.hostname.toLowerCase())) {
+      return `${getBackendUrl()}/api/youtube/avatar?u=${encodeURIComponent(clean)}`;
+    }
+    return clean;
+  } catch {
+    return '';
+  }
+}
+
 let inFlightTokenPromise: Promise<string | null> | null = null;
 
 async function ensureAuthToken(forceRefresh = false): Promise<string | null> {
@@ -178,7 +208,8 @@ export const youtubeAuthService = {
     if (!force && inFlightStatus) return inFlightStatus;
     inFlightStatus = (async () => {
       try {
-        const res = await authedFetch('/api/youtube/auth/status');
+        const path = force ? '/api/youtube/auth/status?force=1' : '/api/youtube/auth/status';
+        const res = await authedFetch(path);
         if (!res.ok) {
           setCachedStatusAndNotify(DEFAULT_YT_STATUS);
           return DEFAULT_YT_STATUS;

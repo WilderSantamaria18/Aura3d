@@ -320,9 +320,19 @@ const LinerListeningNowGrid: React.FC<{
  * (`/api/music/home-catalog`: Álbumes de estudio, Top Songs, Artistas reales y Playlists guardadas).
  * Cero mixes basura de YouTube.
  */
-export const LinerExploreView: React.FC = React.memo(() => {
+export const LinerExploreView: React.FC<{ surface?: 'liner' | 'liquid' }> = React.memo(({ surface = 'liner' }) => {
+  const isLiquidSurface = surface === 'liquid';
   const isSpotifyHubOpen = useAestheticStore((s) => s.isSpotifyHubOpen);
   const setSpotifyHubOpen = useAestheticStore((s) => s.setSpotifyHubOpen);
+
+  useEffect(() => {
+    if (!isLiquidSurface || !isSpotifyHubOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSpotifyHubOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isLiquidSurface, isSpotifyHubOpen, setSpotifyHubOpen]);
 
   const {
     activeMusicPlatform,
@@ -1303,10 +1313,15 @@ export const LinerExploreView: React.FC = React.memo(() => {
 
   return (
     <section
-      aria-label="Inicio y Catálogo Liner"
-      className="liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[58] rounded-[14px] bg-[#0a0a0a] overflow-y-auto overflow-x-hidden text-white select-none pointer-events-auto"
+      role={isLiquidSurface ? 'dialog' : undefined}
+      aria-label={isLiquidSurface ? 'Catálogo Liquid Glass' : 'Inicio y Catálogo Liner'}
+      className={
+        isLiquidSurface
+          ? 'liner-page-enter liner-main-view ios-glass-sheet aura-liquid-surface fixed top-[68px] left-[12px] right-[12px] bottom-[96px] z-[64] rounded-[26px] overflow-y-auto overflow-x-hidden liquid-glass-scrollbar text-white select-none pointer-events-auto'
+          : 'liner-page-enter liner-main-view liner-chrome-surface fixed top-[6px] left-[68px] right-[6px] bottom-[78px] z-[58] rounded-[14px] bg-[#0a0a0a] overflow-y-auto overflow-x-hidden text-white select-none pointer-events-auto'
+      }
     >
-      <LinerCoverBackdrop variant="surface" />
+      {!isLiquidSurface && <LinerCoverBackdrop variant="surface" />}
       {/* MyWaveBackdrop 1:1 de Liner */}
       <div
         aria-hidden="true"

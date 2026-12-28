@@ -23,7 +23,13 @@ const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'no
 /** Caché en memoria compartida entre montajes (cambio de visualizador/preset) para TODOS los proveedores
  *  (AMLL, BetterLyrics, KuGou, NetEase, YouTube Captions, Local, LRCLIB). Evita pérdidas y recargas al cambiar escena. */
 const RESOLVED_LYRICS_CACHE = new Map<string, { data: EnhancedLyricsData; source: string }>();
-const MAX_RESOLVED_CACHE = 60;
+const MAX_RESOLVED_CACHE = 20;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('aura:purge-memory-caches', () => {
+    RESOLVED_LYRICS_CACHE.clear();
+  });
+}
 
 function writeResolvedLyricsCache(key: string, data: EnhancedLyricsData, source: string): void {
   if (!key || !data || data.lines.length === 0) return;

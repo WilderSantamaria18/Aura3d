@@ -158,10 +158,10 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'CYCLE_VISUALIZER': {
-          const modes = ['blob', 'lyrics_stage', 'liquid_glass'] as const;
+          const modes = ['blob', 'liquid_glass'] as const;
           const currentIdx = modes.indexOf(visualizerMode as (typeof modes)[number]);
           const nextMode = modes[(currentIdx + 1) % modes.length];
-          if (nextMode !== 'lyrics_stage') lastNonLyricsModeRef.current = nextMode;
+          lastNonLyricsModeRef.current = nextMode;
           setVisualizerMode(nextMode);
           break;
         }
@@ -183,14 +183,7 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'TOGGLE_LYRICS':
-          if (visualizerMode === 'lyrics_stage') {
-            setVisualizerMode(lastNonLyricsModeRef.current || 'blob');
-          } else {
-            if (visualizerMode === 'blob' || visualizerMode === 'liquid_glass') {
-              lastNonLyricsModeRef.current = visualizerMode;
-            }
-            setVisualizerMode('lyrics_stage');
-          }
+          state.setLyricsOpen(!state.isLyricsOpen);
           break;
 
         case 'OPEN_COMMAND_PALETTE':

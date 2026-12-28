@@ -369,9 +369,7 @@ const VideoTheaterContent: React.FC = () => {
         document.body
       )}
 
-      {/* Capa 3 (z-90): marco y controles, por ENCIMA del portal de vídeo z-85. El
-          centro es transparente y no captura el puntero, por lo que YouTube sigue siendo
-          interactivo; sólo header y transportes usan pointer-events. */}
+      {/* Capa 3 (z-90): marco, escudo de bloqueo YouTube (igual que Liner) y controles propios */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -389,7 +387,7 @@ const VideoTheaterContent: React.FC = () => {
             isCroppedSquare ? 'w-[min(86vw,580px,76dvh)]' : 'w-[min(94vw,1040px)]'
           }`}
         >
-          {/* YouTube Video Slot */}
+          {/* YouTube Video Slot (botones nativos de YouTube bloqueados igual que en Liner) */}
           <div
             data-youtube-host="cinema"
             className={`relative w-full pointer-events-none ${
@@ -398,14 +396,21 @@ const VideoTheaterContent: React.FC = () => {
           >
             <GlobalYouTubePlayer
               showVideoInPlayer={isVideoTheaterOpen}
-              interactive={true}
-              showFullscreenButton={!controlsVisible}
+              interactive={false}
+              showFullscreenButton={false}
               className="absolute inset-0 w-full h-full pointer-events-none"
               borderRadius="24px"
               /* El modal vive en z-[80]: el portal debe quedar por encima o el vídeo se vería
                  detrás del fondo negro con blur (era el fallo del Modo Cine). */
               zIndex={85}
               cropScaleX={isCroppedSquare ? pillarbox.cropScaleX : 1}
+            />
+            {/* Escudo transparente que bloquea cualquier hover o botón nativo de YouTube */}
+            <div
+              aria-hidden="true"
+              onClick={togglePlay}
+              onDoubleClick={() => void toggleYouTubeVideoFullscreen()}
+              className="absolute inset-0 z-20 pointer-events-auto cursor-default"
             />
           </div>
 

@@ -568,11 +568,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setVisualizerMode: (visualizerMode) => {
     const raw = visualizerMode as string;
     const safeMode =
-      raw === 'lyrics_stage' || raw === 'synthwave'
-        ? 'lyrics_stage'
-        : raw === 'liquid_glass' || raw === 'terrain'
-          ? 'liquid_glass'
-          : 'blob';
+      raw === 'liquid_glass' || raw === 'terrain' || raw === 'lyrics_stage' || raw === 'synthwave'
+        ? 'liquid_glass'
+        : 'blob';
     StorageService.saveVisualizerMode(safeMode);
     const state = get();
     const activeShape = safeMode === 'blob' ? state.blobShape : state.sphereShape;
@@ -587,7 +585,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       waveEffectIntensity: activeWaveIntensity,
       bassBoomThreshold: activeBoomThreshold,
       bassBoomIntensity: activeBoomIntensity,
-      ...(safeMode === 'lyrics_stage' ? { isLyricsOpen: false } : {}),
     });
   },
 

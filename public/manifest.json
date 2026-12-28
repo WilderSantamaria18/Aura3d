@@ -1,20 +1,25 @@
 {
-  "name": "Aura3D — 3D Music Visualizer & Player",
-  "short_name": "Aura3D",
-  "description": "Visualizador de música 3D interactivo con Web Audio DSP, control gestual VR y ecualizador de estudio.",
+  "name": "Auralis Studio — Liquid Glass Music Player",
+  "short_name": "Auralis",
+  "description": "Reproductor de música Liquid Glass con Spotify Connect, YouTube Music y letras sincronizadas.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070709",
-  "theme_color": "#070709",
+  "background_color": "#050608",
+  "theme_color": "#050608",
   "orientation": "any",
   "icons": [
     {
-      "src": "/favicon.svg",
-      "sizes": "192x192 512x512",
-      "type": "image/svg+xml",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ],
   "categories": ["music", "entertainment", "graphics"]
 }
-

@@ -13,6 +13,7 @@ import { extractDominantColor } from '../../services/colorExtractor';
 import { IOS_SPRING, IOS_EASE } from '../../motion/iosSprings';
 import { CoverFlowKawarpBackdrop } from '../Player/CoverFlowKawarpBackdrop';
 import { ensureLiquidGlassFilter } from '../../utils/liquidGlassFilter';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 
 type RGB = [number, number, number];
 
@@ -100,9 +101,20 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
     setHeartBurstKey((k) => k + 1);
   }, [currentTrack]);
   const coverFailed = Boolean(currentTrack?.coverUrl && failedCoverUrl === currentTrack.coverUrl);
-  const glassFilterUrl = 'url(#aura-liquid-stage-glass)';
+  const [glassProfile, setGlassProfile] = useState(() => glassAppearanceService.get().profile);
 
   useEffect(() => {
+    return glassAppearanceService.subscribe(() => {
+      setGlassProfile(glassAppearanceService.get().profile);
+    });
+  }, []);
+
+  // Solo inyectar el filtro SVG de refracción en perfil Calidad (en Equilibrado/Optimizado usa blur GPU puro)
+  const useSvgRefraction = glassProfile === 'quality';
+  const glassFilterUrl = useSvgRefraction ? 'url(#aura-liquid-stage-glass)' : null;
+
+  useEffect(() => {
+    if (!useSvgRefraction) return;
     ensureLiquidGlassFilter({
       filterId: 'aura-liquid-stage-glass',
       width: 320,
@@ -112,7 +124,7 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
       distortionScale: -36,
       blur: 10,
     });
-  }, []);
+  }, [useSvgRefraction]);
 
   const handleCoverSwipe = useCallback(
     (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
@@ -226,15 +238,27 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
 
+    let tiltRaf = 0;
+    let pendingNx = 0;
+    let pendingNy = 0;
+    const applyTilt = () => {
+      tiltRaf = 0;
+      card.style.transform = `perspective(1000px) rotateY(${(pendingNx * 5.5).toFixed(2)}deg) rotateX(${(-pendingNy * 5.5).toFixed(2)}deg)`;
+      card.style.setProperty('--sheen-x', `${(50 + pendingNx * 28).toFixed(1)}%`);
+      card.style.setProperty('--sheen-y', `${(22 + pendingNy * 24).toFixed(1)}%`);
+    };
+
     const onMove = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
-      card.style.transform = `perspective(1000px) rotateY(${(nx * 5.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg)`;
-      card.style.setProperty('--sheen-x', `${(50 + nx * 28).toFixed(1)}%`);
-      card.style.setProperty('--sheen-y', `${(22 + ny * 24).toFixed(1)}%`);
+      pendingNx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      pendingNy = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(applyTilt);
     };
     const onLeave = () => {
+      if (tiltRaf) {
+        cancelAnimationFrame(tiltRaf);
+        tiltRaf = 0;
+      }
       card.style.transform = 'perspective(1000px) rotateY(0deg) rotateX(0deg)';
       card.style.setProperty('--sheen-x', '34%');
       card.style.setProperty('--sheen-y', '18%');
@@ -243,6 +267,7 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
     el.addEventListener('pointermove', onMove, { passive: true });
     el.addEventListener('pointerleave', onLeave, { passive: true });
     return () => {
+      if (tiltRaf) cancelAnimationFrame(tiltRaf);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerleave', onLeave);
     };
@@ -285,12 +310,15 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let currentProfile = glassAppearanceService.get().profile;
+    const getMaxDpr = () =>
+      currentProfile === 'performance' ? 1 : currentProfile === 'balanced' ? 1.5 : 2;
+    let dpr = Math.min(window.devicePixelRatio || 1, getMaxDpr());
 
     const resize = () => {
       width = canvas.clientWidth || window.innerWidth;
       height = canvas.clientHeight || window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, getMaxDpr());
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -299,16 +327,43 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
+    const unsubGlass = glassAppearanceService.subscribe(() => {
+      const nextProf = glassAppearanceService.get().profile;
+      if (nextProf !== currentProfile) {
+        currentProfile = nextProf;
+        resize();
+      }
+    });
 
     let rafId = 0;
     let lastTime = performance.now();
+    let lastDrawAt = 0;
 
     const frame = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(frame);
+
+      const cfg = liveRef.current;
+      // Frame pacing adaptativo (inspirado en Mochy LookEffects): 24 FPS en pausa,
+      // 30 FPS en perfil Optimizado, 60+ FPS en Equilibrado/Calidad.
+      const minFrameMs = reducedMotion
+        ? 66
+        : !cfg.isPlaying
+          ? 42
+          : currentProfile === 'performance'
+            ? 33
+            : 0;
+      if (minFrameMs > 0 && now - lastDrawAt < minFrameMs) {
+        return;
+      }
+      lastDrawAt = now;
+
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      const cfg = liveRef.current;
       phase += dt * (reducedMotion ? 0.15 : 0.85 * cfg.flowSpeed);
 
       // Suavizado cromático camaleón al cambiar de canción
@@ -632,6 +687,12 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
         const maxBarH = Math.min(height * 0.24, 150);
         const baselineY = cy + baseCoverRadius * 0.12;
 
+        const barGrad = ctx.createLinearGradient(0, baselineY - maxBarH, 0, baselineY + maxBarH * 0.45);
+        barGrad.addColorStop(0, `rgba(255, 255, 255, ${0.72 * gi})`);
+        barGrad.addColorStop(0.45, rgba(curPrimary, 0.56 * gi));
+        barGrad.addColorStop(1, rgba(curSecondary, 0.06 * gi));
+        ctx.fillStyle = barGrad;
+
         for (let i = 0; i < barCount; i++) {
           const mirror = Math.abs((i / (barCount - 1)) * 2 - 1);
           const binIdx = Math.min(BINS - 1, Math.floor(mirror * (BINS * 0.6)));
@@ -639,12 +700,6 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
           const h = Math.max(6, (0.14 + level * 1.1) * maxBarH * (1 - mirror * 0.32));
           const x = startX + i * stepX + (stepX - barW) * 0.5;
 
-          const barGrad = ctx.createLinearGradient(x, baselineY - h, x, baselineY + h * 0.45);
-          barGrad.addColorStop(0, `rgba(255, 255, 255, ${0.72 * gi})`);
-          barGrad.addColorStop(0.45, rgba(curPrimary, 0.56 * gi));
-          barGrad.addColorStop(1, rgba(curSecondary, 0.06 * gi));
-
-          ctx.fillStyle = barGrad;
           ctx.beginPath();
           if (typeof ctx.roundRect === 'function') {
             ctx.roundRect(x, baselineY - h, barW, h * 1.45, barW * 0.5);
@@ -793,6 +848,13 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
         const barW = Math.max(3, stepX * 0.46);
         const maxH = Math.min(height * 0.24, 175);
 
+        const bGrad = ctx.createLinearGradient(0, cy - maxH, 0, cy + maxH);
+        bGrad.addColorStop(0, `rgba(255, 255, 255, ${0.78 * gi})`);
+        bGrad.addColorStop(0.45, rgba(curPrimary, 0.48 * gi));
+        bGrad.addColorStop(0.55, rgba(curSecondary, 0.42 * gi));
+        bGrad.addColorStop(1, `rgba(255, 255, 255, ${0.28 * gi})`);
+        ctx.fillStyle = bGrad;
+
         for (let i = 0; i < barCount; i++) {
           const norm = Math.abs((i / (barCount - 1)) * 2 - 1);
           const binIdx = Math.min(BINS - 1, Math.floor(norm * (BINS * 0.7)));
@@ -800,13 +862,6 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
           const h = Math.max(6, (0.08 + val * 0.92) * maxH * (1 - norm * 0.32));
           const x = startX + i * stepX + (stepX - barW) * 0.5;
 
-          const bGrad = ctx.createLinearGradient(x, cy - h, x, cy + h);
-          bGrad.addColorStop(0, `rgba(255, 255, 255, ${0.78 * gi})`);
-          bGrad.addColorStop(0.45, rgba(curPrimary, 0.48 * gi));
-          bGrad.addColorStop(0.55, rgba(curSecondary, 0.42 * gi));
-          bGrad.addColorStop(1, `rgba(255, 255, 255, ${0.28 * gi})`);
-
-          ctx.fillStyle = bGrad;
           ctx.beginPath();
           ctx.roundRect(x, cy - h, barW, h * 2, barW * 0.5);
           ctx.fill();
@@ -815,9 +870,27 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
       }
     };
 
-    rafId = requestAnimationFrame(frame);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastTime = performance.now();
+        lastDrawAt = 0;
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(frame);
+    }
     return () => {
-      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubGlass();
+      if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
       releaseCanvasMemory(canvas);
     };
@@ -878,8 +951,16 @@ export const LiquidGlassVisualizer: React.FC<{ isActive?: boolean }> = ({ isActi
             width: coverCardSize,
             height: coverCardSize,
             willChange: 'transform',
-            backdropFilter: glassFilterUrl ? `${glassFilterUrl} blur(14px)` : undefined,
-            WebkitBackdropFilter: glassFilterUrl ? `${glassFilterUrl} blur(14px)` : undefined,
+            backdropFilter: glassFilterUrl
+              ? `${glassFilterUrl} blur(14px)`
+              : glassProfile === 'performance'
+                ? 'blur(10px) saturate(140%)'
+                : 'blur(16px) saturate(165%)',
+            WebkitBackdropFilter: glassFilterUrl
+              ? `${glassFilterUrl} blur(14px)`
+              : glassProfile === 'performance'
+                ? 'blur(10px) saturate(140%)'
+                : 'blur(16px) saturate(165%)',
             boxShadow: 'var(--glass-shadow-lg), var(--liquify-bevel)',
           }}
         >

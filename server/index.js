@@ -7428,106 +7428,181 @@ function buildSapisidHashHeader(cookieHeader, origin = 'https://music.youtube.co
   return `SAPISIDHASH ${ts}_${hash}`;
 }
 
+function normalizeYtAvatarUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let url = raw.trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (!/^https?:\/\//i.test(url)) return '';
+  // Mejorar resolución de miniaturas diminutas de Google/YouTube (=s32 / =s48 / =s88 -> =s256)
+  url = url.replace(/=s\d+-c-k-c0x[0-9a-f]+-no-rj/i, '=s256-c-k-c0x00ffffff-no-rj');
+  url = url.replace(/=s\d+-c$/i, '=s256-c');
+  return url;
+}
+
+function extractAccountHeaderFromMenu(root) {
+  const stack = [root];
+  const seen = new Set();
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object' || seen.has(node)) continue;
+    seen.add(node);
+    const header =
+      node.activeAccountHeaderRenderer ||
+      node.googleAccountHeaderRenderer ||
+      (node.accountName && node.accountPhoto ? node : null);
+    if (header && typeof header === 'object') {
+      const name =
+        header?.accountName?.runs?.[0]?.text ||
+        header?.accountName?.simpleText ||
+        header?.name?.runs?.[0]?.text ||
+        header?.name?.simpleText ||
+        '';
+      const thumbs =
+        header?.accountPhoto?.thumbnails ||
+        header?.channelPhoto?.thumbnails ||
+        header?.avatar?.thumbnails ||
+        [];
+      const rawPic = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
+      const picture = normalizeYtAvatarUrl(rawPic);
+      if (name || picture) return { name, picture };
+    }
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) stack.push(node[i]);
+    } else {
+      for (const k of Object.keys(node)) stack.push(node[k]);
+    }
+  }
+  return { name: '', picture: '' };
+}
+
 async function fetchYouTubeAccountInfoWithCookie(cookie, visitorData = '', dataSyncId = '') {
-  const origin = 'https://music.youtube.com';
-  const authHeader = buildSapisidHashHeader(cookie, origin);
-  if (!authHeader) return null;
-  const headers = {
-    'Content-Type': 'application/json',
-    Cookie: cookie,
-    Authorization: authHeader,
-    Origin: origin,
-    Referer: `${origin}/`,
-    'X-Origin': origin,
-    'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {}),
-    ...(dataSyncId ? { 'X-Goog-PageId': String(dataSyncId).split('||')[0] } : {}),
-  };
-  const r = await fetchWithTimeout(
-    'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+  const endpoints = [
     {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        context: {
-          client: {
-            clientName: 'WEB_REMIX',
-            clientVersion: '1.20250401.01.00',
-            hl: 'es',
-            gl: 'US',
-            ...(visitorData ? { visitorData } : {}),
-          },
-        },
-      }),
+      origin: 'https://music.youtube.com',
+      url: 'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      client: {
+        clientName: 'WEB_REMIX',
+        clientVersion: '1.20250401.01.00',
+        hl: 'es',
+        gl: 'US',
+      },
     },
-    6000
-  );
-  if (!r.ok) return null;
-  const data = await r.json().catch(() => null);
-  const header =
-    data?.actions?.[0]?.openPopupAction?.popup?.multiPageMenuRenderer?.header?.activeAccountHeaderRenderer;
-  const name =
-    header?.accountName?.runs?.[0]?.text ||
-    header?.accountName?.simpleText ||
-    '';
-  const thumbs = header?.accountPhoto?.thumbnails || [];
-  const picture = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
-  return { name: name || 'Cuenta YouTube Music', picture };
+    {
+      origin: 'https://www.youtube.com',
+      url: 'https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      client: {
+        clientName: 'WEB',
+        clientVersion: '2.20250401.01.00',
+        hl: 'es',
+        gl: 'US',
+      },
+    },
+  ];
+
+  let bestName = '';
+  let bestPicture = '';
+
+  for (const ep of endpoints) {
+    const authHeader = buildSapisidHashHeader(cookie, ep.origin);
+    if (!authHeader) continue;
+    const headers = {
+      'Content-Type': 'application/json',
+      Cookie: cookie,
+      Authorization: authHeader,
+      Origin: ep.origin,
+      Referer: `${ep.origin}/`,
+      'X-Origin': ep.origin,
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+      ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {}),
+      ...(dataSyncId ? { 'X-Goog-PageId': String(dataSyncId).split('||')[0] } : {}),
+    };
+    try {
+      const r = await fetchWithTimeout(
+        ep.url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            context: {
+              client: {
+                ...ep.client,
+                ...(visitorData ? { visitorData } : {}),
+              },
+            },
+          }),
+        },
+        6000
+      );
+      if (!r.ok) continue;
+      const data = await r.json().catch(() => null);
+      const extracted = extractAccountHeaderFromMenu(data);
+      if (extracted.name && !bestName) bestName = extracted.name;
+      if (extracted.picture && !bestPicture) bestPicture = extracted.picture;
+      if (bestName && bestPicture) break;
+    } catch {
+      /* intentar siguiente endpoint */
+    }
+  }
+
+  if (!bestName && !bestPicture) return null;
+  return { name: bestName || 'Cuenta YouTube Music', picture: bestPicture };
 }
 
 function isPlaceholderYtUser(user) {
   if (!user || !user.name) return true;
   const n = String(user.name).trim().toLowerCase();
   if (!n || n === 'cuenta youtube' || n === 'cuenta youtube music' || n === 'conectado') return true;
-  return !user.picture;
+  return !normalizeYtAvatarUrl(user.picture);
 }
 
 async function fetchYouTubeAccountInfoWithBearer(accessToken) {
   if (!accessToken) return null;
-  // 1. InnerTube WEB_REMIX account_menu (funciona con tokens TV/YouTube sin requerir Data API v3)
-  try {
-    const r = await fetchWithTimeout(
-      'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-          Origin: 'https://music.youtube.com',
-          Referer: 'https://music.youtube.com/',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: 'WEB_REMIX',
-              clientVersion: '1.20250401.01.00',
-              hl: 'es',
-              gl: 'US',
-            },
+  let bestName = '';
+  let bestPicture = '';
+
+  // 1. InnerTube WEB_REMIX + WEB account_menu (funciona con tokens TV/YouTube sin requerir Data API v3)
+  const menuTargets = [
+    {
+      url: 'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      origin: 'https://music.youtube.com',
+      client: { clientName: 'WEB_REMIX', clientVersion: '1.20250401.01.00', hl: 'es', gl: 'US' },
+    },
+    {
+      url: 'https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      origin: 'https://www.youtube.com',
+      client: { clientName: 'WEB', clientVersion: '2.20250401.01.00', hl: 'es', gl: 'US' },
+    },
+  ];
+  for (const target of menuTargets) {
+    try {
+      const r = await fetchWithTimeout(
+        target.url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+            Origin: target.origin,
+            Referer: `${target.origin}/`,
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
           },
-        }),
-      },
-      5000
-    );
-    if (r.ok) {
-      const data = await r.json().catch(() => null);
-      const header =
-        data?.actions?.[0]?.openPopupAction?.popup?.multiPageMenuRenderer?.header?.activeAccountHeaderRenderer;
-      const name =
-        header?.accountName?.runs?.[0]?.text ||
-        header?.accountName?.simpleText ||
-        '';
-      const thumbs = header?.accountPhoto?.thumbnails || [];
-      const picture = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
-      if (name || picture) {
-        return { name: name || 'Cuenta YouTube', picture };
+          body: JSON.stringify({ context: { client: target.client } }),
+        },
+        5000
+      );
+      if (r.ok) {
+        const data = await r.json().catch(() => null);
+        const extracted = extractAccountHeaderFromMenu(data);
+        if (extracted.name && !bestName) bestName = extracted.name;
+        if (extracted.picture && !bestPicture) bestPicture = extracted.picture;
+        if (bestName && bestPicture) return { name: bestName, picture: bestPicture };
       }
+    } catch {
+      /* intentar siguiente proveedor de perfil */
     }
-  } catch {
-    /* intentar siguiente proveedor de perfil */
   }
 
   // 2. Google OAuth2 UserInfo
@@ -7539,9 +7614,10 @@ async function fetchYouTubeAccountInfoWithBearer(accessToken) {
     );
     if (uRes.ok) {
       const uData = await uRes.json().catch(() => null);
-      if (uData?.name || uData?.picture) {
-        return { name: String(uData.name || 'Cuenta YouTube'), picture: String(uData.picture || '') };
-      }
+      if (uData?.name && !bestName) bestName = String(uData.name);
+      const normPic = normalizeYtAvatarUrl(uData?.picture || '');
+      if (normPic && !bestPicture) bestPicture = normPic;
+      if (bestName && bestPicture) return { name: bestName, picture: bestPicture };
     }
   } catch {
     /* intentar Data API v3 */
@@ -7557,15 +7633,18 @@ async function fetchYouTubeAccountInfoWithBearer(accessToken) {
     if (chRes.ok) {
       const chData = await chRes.json().catch(() => null);
       const sn = chData?.items?.[0]?.snippet;
-      if (sn?.title || sn?.thumbnails) {
-        return {
-          name: sn.title || 'Cuenta YouTube',
-          picture: sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '',
-        };
-      }
+      if (sn?.title && !bestName) bestName = String(sn.title);
+      const rawThumb =
+        sn?.thumbnails?.high?.url || sn?.thumbnails?.medium?.url || sn?.thumbnails?.default?.url || '';
+      const normPic = normalizeYtAvatarUrl(rawThumb);
+      if (normPic && !bestPicture) bestPicture = normPic;
     }
   } catch {
-    /* usar perfil por defecto */
+    /* usar mejor perfil recolectado */
+  }
+
+  if (bestName || bestPicture) {
+    return { name: bestName || 'Cuenta YouTube', picture: bestPicture };
   }
   return null;
 }
@@ -7835,17 +7914,83 @@ app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
 });
 
 const ytProfileRefreshAttemptAt = new Map();
+const ytAvatarCache = new Map();
+const YT_AVATAR_ALLOWED_HOSTS = new Set([
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+  'lh3.googleusercontent.com',
+  'lh4.googleusercontent.com',
+  'lh5.googleusercontent.com',
+  'lh6.googleusercontent.com',
+]);
+
+// Proxy ligero y acotado solo para avatares oficiales de Google/YouTube (evita 403/429/hotlink en Web y Electron)
+app.get('/api/youtube/avatar', async (req, res) => {
+  try {
+    const raw = normalizeYtAvatarUrl(String(req.query.u || ''));
+    if (!raw) return res.status(400).end();
+    const parsed = new URL(raw);
+    if (!YT_AVATAR_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return res.status(403).end();
+    }
+
+    const hit = ytAvatarCache.get(raw);
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) {
+      res.setHeader('Content-Type', hit.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      return res.send(hit.buffer);
+    }
+
+    const imgRes = await fetchWithTimeout(
+      raw,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        },
+      },
+      6000
+    );
+    if (!imgRes.ok) return res.status(502).end();
+    const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+    if (!contentType.startsWith('image/')) return res.status(415).end();
+    const arr = await imgRes.arrayBuffer();
+    const buffer = Buffer.from(arr);
+
+    if (ytAvatarCache.size >= 16) {
+      const oldest = ytAvatarCache.keys().next().value;
+      if (oldest) ytAvatarCache.delete(oldest);
+    }
+    ytAvatarCache.set(raw, { buffer, contentType, at: Date.now() });
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    return res.send(buffer);
+  } catch {
+    return res.status(502).end();
+  }
+});
 
 app.get('/api/youtube/auth/status', authMiddleware, async (req, res) => {
   const userId = req.user.userId || req.user.id;
   const key = resolveYoutubeUserKey(userId);
   const rec = key ? youtubeTokenStore[key] : null;
   const connected = Boolean(rec && (rec.accessToken || rec.cookie));
+  const forceRefresh = req.query.force === '1' || req.query.force === 'true';
+
+  if (connected && rec?.user?.picture) {
+    const normalizedExisting = normalizeYtAvatarUrl(rec.user.picture);
+    if (normalizedExisting && normalizedExisting !== rec.user.picture) {
+      rec.user.picture = normalizedExisting;
+      persistYoutubeTokens();
+    }
+  }
 
   // Auto-enriquecer sesiones ya guardadas que todavía tenían «Cuenta YouTube» o sin foto de perfil
-  if (connected && rec && key && isPlaceholderYtUser(rec.user)) {
+  if (connected && rec && key && (forceRefresh || isPlaceholderYtUser(rec.user))) {
     const lastTry = ytProfileRefreshAttemptAt.get(key) || 0;
-    if (Date.now() - lastTry > 5 * 60 * 1000) {
+    if (forceRefresh || Date.now() - lastTry > 5 * 60 * 1000) {
       ytProfileRefreshAttemptAt.set(key, Date.now());
       try {
         let enriched = null;
@@ -7860,7 +8005,7 @@ app.get('/api/youtube/auth/status', authMiddleware, async (req, res) => {
         if (enriched && (enriched.picture || !isPlaceholderYtUser(enriched))) {
           rec.user = {
             name: enriched.name || rec.user?.name || 'Cuenta YouTube',
-            picture: enriched.picture || rec.user?.picture || '',
+            picture: normalizeYtAvatarUrl(enriched.picture || rec.user?.picture || ''),
           };
           rec.updatedAt = Date.now();
           persistYoutubeTokens();

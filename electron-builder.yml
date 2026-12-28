@@ -17,6 +17,8 @@ files:
   - public/worklets/**/*
   - public/icon-192.png
   - public/icon-512.png
+  - public/brand-logo.png
+  - public/favicon.png
   - package.json
   - "!dist/**/*.map"
   - "!server/data/**"

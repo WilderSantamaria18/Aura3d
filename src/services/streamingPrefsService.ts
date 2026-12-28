@@ -132,8 +132,9 @@ function save(next: StreamingPrefs) {
 }
 
 export const streamingPrefsService = {
+  // Referencia estable para `useSyncExternalStore` (solo se reemplaza al llamar `save()`)
   get(): StreamingPrefs {
-    return { ...current };
+    return current;
   },
 
   setQualityMode(qualityMode: StreamingQualityMode): StreamingPrefs {

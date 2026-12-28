@@ -104,11 +104,17 @@ if (process.platform === 'win32') {
 
 app.setAsDefaultProtocolClient(PROTOCOL);
 
-// Optimizaciones Chromium para WebGL 2 + Liquid Glass + tope estricto de RAM (384 MB V8) + Windows SMTC
+// Optimizaciones Chromium para WebGL 2 + Liquid Glass + perfil mínimo de RAM + Windows SMTC
 // Nota: no usamos `enable-zero-copy` porque rompe el decodificador de video HTML5 en varias GPUs Windows.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=192');
+app.commandLine.appendSwitch('disk-cache-size', '26214400');
+app.commandLine.appendSwitch('renderer-process-limit', '2');
+app.commandLine.appendSwitch(
+  'disable-features',
+  'Autofill,Translate,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints'
+);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 
@@ -478,6 +484,7 @@ function showMiniIsland(forcePreview = false) {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: false,
         backgroundThrottling: false,
       },
     });
@@ -506,7 +513,7 @@ function hideMiniIsland() {
   if (miniIslandWindow && !miniIslandWindow.isDestroyed() && miniIslandWindow.isVisible()) {
     miniIslandWindow.hide();
   }
-  // Fase 19: destruir la segunda ventana Chromium tras 15 s oculta (libera ~45-75 MB de RAM)
+  // Destruir la segunda ventana Chromium tras 6 s oculta (libera ~45-75 MB de RAM rápido)
   cancelMiniIslandDestroy();
   if (miniIslandWindow && !miniIslandWindow.isDestroyed()) {
     miniIslandDestroyTimer = setTimeout(() => {
@@ -514,7 +521,7 @@ function hideMiniIsland() {
       if (miniIslandWindow && !miniIslandWindow.isDestroyed() && !miniIslandWindow.isVisible()) {
         destroyMiniIsland();
       }
-    }, 15000);
+    }, 6000);
     miniIslandDestroyTimer.unref?.();
   }
 }
@@ -880,6 +887,7 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
       plugins: true, // Requerido por Castlabs Widevine CDM (Spotify Web Playback SDK)
       backgroundThrottling: false, // Mantiene el audio fluido cuando está minimizada en bandeja
       additionalArguments: [
@@ -948,6 +956,9 @@ function createMainWindow() {
       idleMemoryTrimTimer = null;
       try {
         clearCoverCache();
+        if (typeof session.defaultSession?.clearCodeCaches === 'function') {
+          void session.defaultSession.clearCodeCaches({}).catch(() => {});
+        }
         // No purgar la caché HTTP del navegador mientras hay música reproduciéndose activamente
         // para que las portadas de la cola (i.scdn.co / ytimg) no se pierdan al restaurar.
         if (!playbackState?.isPlaying) {
@@ -956,7 +967,7 @@ function createMainWindow() {
       } catch {
         /* ignorar */
       }
-    }, 60000);
+    }, 20000);
     idleMemoryTrimTimer.unref?.();
   };
 
@@ -1438,6 +1449,51 @@ function registerIpcHandlers() {
       return { available: false, components: null };
     } catch (err) {
       return { available: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('aura:get-memory-stats', async (ev) => {
+    assertTrustedSender(ev, 'aura:get-memory-stats');
+    try {
+      const metrics = app.getAppMetrics();
+      let totalWorkingSetKb = 0;
+      let rendererKb = 0;
+      let gpuKb = 0;
+      let browserKb = 0;
+      for (const m of metrics) {
+        const kb = Number(m?.memory?.workingSetSize || 0);
+        totalWorkingSetKb += kb;
+        if (m.type === 'Tab' || m.type === 'Renderer') rendererKb += kb;
+        else if (m.type === 'GPU') gpuKb += kb;
+        else if (m.type === 'Browser') browserKb += kb;
+      }
+      return {
+        totalMb: Math.round(totalWorkingSetKb / 1024),
+        rendererMb: Math.round(rendererKb / 1024),
+        gpuMb: Math.round(gpuKb / 1024),
+        mainMb: Math.round(browserKb / 1024),
+        processCount: metrics.length,
+      };
+    } catch {
+      const rssMb = Math.round((process.memoryUsage().rss || 0) / (1024 * 1024));
+      return { totalMb: rssMb, rendererMb: 0, gpuMb: 0, mainMb: rssMb, processCount: 1 };
+    }
+  });
+
+  ipcMain.handle('aura:trim-memory', async (ev) => {
+    assertTrustedSender(ev, 'aura:trim-memory');
+    try {
+      clearCoverCache();
+      if (typeof session.defaultSession?.clearCodeCaches === 'function') {
+        await session.defaultSession.clearCodeCaches({});
+      }
+      await session.defaultSession?.clearCache?.();
+      if (typeof global.gc === 'function') {
+        global.gc();
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
     }
   });
 }

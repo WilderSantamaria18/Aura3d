@@ -81,11 +81,11 @@ export const LiquidPlaybackDock: React.FC<LiquidPlaybackDockProps> = React.memo(
             onMouseLeave={() => setIsDockHovered(false)}
             className="aura-dock aura-dock-capsule w-[min(96vw,740px)] max-w-full px-2.5 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1 pointer-events-auto ios-glass-chrome liquify-refract rounded-[24px] group/capsule select-none relative overflow-visible"
             style={{
-              borderTopColor: 'rgba(255, 255, 255, 0.28)',
-              borderRightColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',
-              borderBottomColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',
-              borderLeftColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.16)',
-              boxShadow: `0 22px 54px -16px rgba(0, 0, 0, 0.84), 0 0 24px ${
+              borderTopColor: 'var(--optical-rim-top, rgba(255, 255, 255, 0.28))',
+              borderRightColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.12)',
+              borderBottomColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.12)',
+              borderLeftColor: isLucid ? lucidTheme.borderColor : 'rgba(255, 255, 255, 0.12)',
+              boxShadow: `0 22px 54px -16px rgba(0, 0, 0, 0.84), 0 0 18px ${
                 isLucid ? lucidTheme.glow : palette.glow
               }, var(--liquify-shadow)`,
             }}

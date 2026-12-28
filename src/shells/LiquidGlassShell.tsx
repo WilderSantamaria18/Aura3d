@@ -1,15 +1,21 @@
-import React, { Suspense, lazy } from 'react';
-import { motion, MotionConfig } from 'framer-motion';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import '../styles/liquidLyrics.css';
-import { usePlayerStore } from '../stores/playerStore';
-import { useAestheticStore } from '../stores/aestheticStore';
-import { WebGLContextHandler } from '../components/3D/WebGLContextHandler';
-import { AmbientGlowLayer } from '../components/Effects/AmbientGlowLayer';
-import { CausticsOverlay } from '../components/Effects/CausticsOverlay';
-import { LivingAlbumBackdrop } from '../components/Effects/LivingAlbumBackdrop';
-import { LiquifyGlassFilterHost } from '../components/Effects/LiquifyGlassFilterHost';
+import '../styles/mochyLiquidGlass.css';
 import { TrackActionSheet } from '../components/UI/TrackActionSheet';
+import { MochySidebarRail } from '../components/Mochy/MochySidebarRail';
+import { MochyBottomBar } from '../components/Mochy/MochyBottomBar';
+import { MochyHomePage } from '../components/Mochy/MochyHomePage';
+import { MochyLibraryPage } from '../components/Mochy/MochyLibraryPage';
+import { MochyCollectionView } from '../components/Mochy/MochyCollectionView';
+import { MochySearchPage } from '../components/Mochy/MochySearchPage';
+import { MochyArtistPage } from '../components/Mochy/MochyArtistPage';
+import { MochyRightPane } from '../components/Mochy/MochyRightPane';
+import { MochyFullPlayer } from '../components/Mochy/MochyFullPlayer';
+import { MochySettingsModal } from '../components/Mochy/MochySettingsModal';
+import { MochyProfileModal } from '../components/Mochy/MochyProfileModal';
+import { useMochyStore, type MochyGlassPreset } from '../components/Mochy/mochyStore';
+import { usePlayerStore } from '../stores/playerStore';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function safeLazy<T extends React.ComponentType<any>>(
@@ -30,30 +36,10 @@ function safeLazy<T extends React.ComponentType<any>>(
   });
 }
 
-const HeaderBar = safeLazy(() => import('../components/UI/HeaderBar'), 'HeaderBar');
-const MiniPlayer = safeLazy(() => import('../components/Player/MiniPlayer'), 'MiniPlayer');
-const LiquidPlaybackDock = safeLazy(() => import('../components/Player/LiquidPlaybackDock'), 'LiquidPlaybackDock');
-const AtmosphereBackground = safeLazy(() => import('../components/Visualizers/AtmosphereBackground'), 'AtmosphereBackground');
-const CanvasBackdropLayer = safeLazy(() => import('../components/Player/CanvasBackdropLayer'), 'CanvasBackdropLayer');
-const RainbowBlobVisualizer = safeLazy(() => import('../components/Visualizers/RainbowBlobVisualizer'), 'RainbowBlobVisualizer');
-const LiquidLyricsStageVisualizer = safeLazy(() => import('../components/Visualizers/LiquidLyricsStageVisualizer'), 'LiquidLyricsStageVisualizer');
-const LiquidGlassVisualizer = safeLazy(() => import('../components/Visualizers/LiquidGlassVisualizer'), 'LiquidGlassVisualizer');
-const VisualizerPanel = safeLazy(() => import('../components/UI/VisualizerPanel'), 'VisualizerPanel');
-const SpotifyHubModal = safeLazy(() => import('../components/UI/SpotifyHubModal'), 'SpotifyHubModal');
-const CollectionModal = safeLazy(() => import('../components/UI/CollectionModal'), 'CollectionModal');
-const PlaylistSidebar = safeLazy(() => import('../components/UI/PlaylistSidebar'), 'PlaylistSidebar');
-const LyricsOverlay = safeLazy(() => import('../components/Lyrics/LyricsOverlay'), 'LyricsOverlay');
-const UserProfileModal = safeLazy(() => import('../components/UI/UserProfileModal'), 'UserProfileModal');
-const SessionStatsModal = safeLazy(() => import('../components/UI/SessionStatsModal'), 'SessionStatsModal');
-const RgbGlitchOverlay = safeLazy(() => import('../components/Visualizers/RgbGlitchOverlay'), 'RgbGlitchOverlay');
-const RetroCrtOverlay = safeLazy(() => import('../components/UI/RetroCrtOverlay'), 'RetroCrtOverlay');
-const AmbientGlow = safeLazy(() => import('../components/UI/AmbientGlow'), 'AmbientGlow');
-const Ambilight360Layer = safeLazy(() => import('../components/Effects/Ambilight360Layer'), 'Ambilight360Layer');
-const VideoTheaterModal = safeLazy(() => import('../components/Player/VideoTheaterModal'), 'VideoTheaterModal');
-const StudioCoverFlowModal = safeLazy(() => import('../components/Player/StudioCoverFlowModal'), 'StudioCoverFlowModal');
-const FloatingLyricsStrip = safeLazy(() => import('../components/Lyrics/FloatingLyricsStrip'), 'FloatingLyricsStrip');
-const NextSongGlassCard = safeLazy(() => import('../components/Player/NextSongGlassCard'), 'NextSongGlassCard');
-const StandbyClockOverlay = safeLazy(() => import('../components/Player/StandbyClockOverlay'), 'StandbyClockOverlay');
+const LyricsSyncEditorModal = safeLazy(
+  () => import('../components/Lyrics/LyricsSyncEditorModal'),
+  'LyricsSyncEditorModal'
+);
 
 export interface LiquidGlassShellProps {
   hasStarted: boolean;
@@ -69,197 +55,210 @@ export interface LiquidGlassShellProps {
   setIsDockHovered: (hovered: boolean) => void;
 }
 
+const PRESET_TINTS: Record<MochyGlassPreset, { primary: string; secondary: string }> = {
+  obsidian: { primary: '82, 114, 174', secondary: '116, 86, 168' },
+  sapphire: { primary: '56, 130, 246', secondary: '34, 211, 238' },
+  mercury: { primary: '168, 178, 196', secondary: '114, 126, 148' },
+  solid: { primary: '0, 0, 0', secondary: '0, 0, 0' },
+};
+
+function parseCssColorToRgbTuple(color?: string | null): string | null {
+  if (!color) return null;
+  const trimmed = color.trim();
+  const hexMatch = /^#([0-9a-f]{6})$/i.exec(trimmed);
+  if (hexMatch) {
+    const n = parseInt(hexMatch[1], 16);
+    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  }
+  const rgbMatch = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(trimmed);
+  if (rgbMatch) {
+    return `${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}`;
+  }
+  return null;
+}
+
 /**
- * LiquidGlassShell — Entorno Liquid Glass 3D completamente aislado de Liner.
- * Desmonta los visualizadores inactivos (sin mantener canvas ocultos consumiendo VRAM)
- * y monta sus modales de catálogo/colección/búsqueda solo cuando están abiertos.
+ * LiquidGlassShell — Base 1:1 de `ryukeicii/Mochy-Desktop` + Fase 2 Liquid Glass (Bloque 1 activo):
+ *   - Tokens `--lg-*` gobernados por `glassPreset`, `glassIntensity` y `effectiveTier` (`high|medium|eco`)
+ *   - Lienzo ambiental reactivo de mínimo costo detrás del marco Bento
  */
 export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
-  ({
-    hasStarted,
-    shouldPauseGpuScene,
-    isPowerSuspended,
-    isVideoActive,
-    hasActiveBackdropEffect,
-    isSplitLyricsActive,
-    isFullscreenOverlayOpen,
-    shouldHideUI,
-    isZenGhostMode,
-    isDockHovered,
-    setIsDockHovered,
-  }) => {
+  ({ hasStarted, shouldPauseGpuScene, isPowerSuspended }) => {
     const {
-      visualizerMode,
-      isLyricsOpen,
-      isSidebarOpen,
-      isKaraokeFullscreen,
-      isVideoTheaterOpen,
-      isMiniPlayerOpen,
-    } = usePlayerStore(
+      tab,
+      collectionRoute,
+      artistRoute,
+      lyricsEditorOpen,
+      setLyricsEditorOpen,
+      fullPlayerOpen,
+      glassPreset,
+      glassIntensity,
+      ambientCoverTint,
+    } = useMochyStore(
       useShallow((s) => ({
-        visualizerMode: s.visualizerMode,
-        isLyricsOpen: s.isLyricsOpen,
-        isSidebarOpen: s.isSidebarOpen,
-        isKaraokeFullscreen: s.isKaraokeFullscreen,
-        isVideoTheaterOpen: s.isVideoTheaterOpen,
-        isMiniPlayerOpen: s.isMiniPlayerOpen,
+        tab: s.tab,
+        collectionRoute: s.collectionRoute,
+        artistRoute: s.artistRoute,
+        lyricsEditorOpen: s.lyricsEditorOpen,
+        setLyricsEditorOpen: s.setLyricsEditorOpen,
+        fullPlayerOpen: s.fullPlayerOpen,
+        glassPreset: s.glassPreset,
+        glassIntensity: s.glassIntensity,
+        ambientCoverTint: s.ambientCoverTint,
       }))
     );
 
-    const { isCoverFlowOpen, isSpotifyHubOpen, isCollectionOpen } = useAestheticStore(
+    const { effectiveTier, currentCoverUrl, dominantColors } = usePlayerStore(
       useShallow((s) => ({
-        isCoverFlowOpen: s.isCoverFlowOpen,
-        isSpotifyHubOpen: s.isSpotifyHubOpen,
-        isCollectionOpen: s.isCollectionOpen,
+        effectiveTier: s.effectiveTier,
+        currentCoverUrl: s.currentTrack?.coverUrl || '',
+        dominantColors: s.dominantColors,
       }))
     );
+
+    const [coverRgb, setCoverRgb] = useState<{ primary: string; secondary: string } | null>(null);
+    const [tabHidden, setTabHidden] = useState(
+      () => typeof document !== 'undefined' && document.hidden
+    );
+
+    useEffect(() => {
+      const onVis = () => setTabHidden(document.hidden);
+      document.addEventListener('visibilitychange', onVis);
+      return () => document.removeEventListener('visibilitychange', onVis);
+    }, []);
+
+    // Extracción ultra-ligera (canvas 4x4) de tinte reactivo de portada para el lienzo ambiental
+    useEffect(() => {
+      if (!ambientCoverTint || glassPreset === 'solid' || !currentCoverUrl) {
+        setCoverRgb(null);
+        return;
+      }
+
+      const p = parseCssColorToRgbTuple(dominantColors?.primary);
+      const s = parseCssColorToRgbTuple(dominantColors?.secondary);
+      if (p && s) {
+        setCoverRgb({ primary: p, secondary: s });
+        return;
+      }
+
+      let cancelled = false;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => {
+        if (cancelled) return;
+        try {
+          const c = document.createElement('canvas');
+          c.width = 4;
+          c.height = 4;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, 4, 4);
+          const d = ctx.getImageData(0, 0, 4, 4).data;
+          // Tomar dos regiones distintas de la portada (esquina superior-izquierda y centro-inferior)
+          const boost = (idx: number) => {
+            const r = d[idx] / 255;
+            const g = d[idx + 1] / 255;
+            const b = d[idx + 2] / 255;
+            const avg = (r + g + b) / 3;
+            const nr = Math.round(Math.min(1, Math.max(0.12, avg + (r - avg) * 1.45)) * 255);
+            const ng = Math.round(Math.min(1, Math.max(0.12, avg + (g - avg) * 1.45)) * 255);
+            const nb = Math.round(Math.min(1, Math.max(0.12, avg + (b - avg) * 1.45)) * 255);
+            return `${nr}, ${ng}, ${nb}`;
+          };
+          setCoverRgb({ primary: boost(0), secondary: boost(10 * 4) });
+        } catch {
+          setCoverRgb(null);
+        }
+      };
+      img.onerror = () => {
+        if (!cancelled) setCoverRgb(null);
+      };
+      img.src = currentCoverUrl;
+      return () => {
+        cancelled = true;
+      };
+    }, [ambientCoverTint, glassPreset, currentCoverUrl, dominantColors?.primary, dominantColors?.secondary]);
+
+    const tintStyle = useMemo(() => {
+      const base = PRESET_TINTS[glassPreset];
+      const chosen = ambientCoverTint && coverRgb ? coverRgb : base;
+      return {
+        '--lg-tint-primary': chosen.primary,
+        '--lg-tint-secondary': chosen.secondary,
+      } as React.CSSProperties;
+    }, [glassPreset, ambientCoverTint, coverRgb]);
+
+    if (!hasStarted) return null;
+
+    const pauseAmbient = tabHidden || fullPlayerOpen || shouldPauseGpuScene || isPowerSuspended;
 
     return (
-      <MotionConfig reducedMotion="user">
-        {/* 0. Capas de vidrio líquido y atmósferas reactivas */}
-        <LiquifyGlassFilterHost />
-        {!shouldPauseGpuScene && <LivingAlbumBackdrop />}
-        {hasStarted && !shouldPauseGpuScene && (
-          <Suspense fallback={null}>
-            <AtmosphereBackground />
-            <CanvasBackdropLayer />
-          </Suspense>
-        )}
-
-        {hasActiveBackdropEffect && <AmbientGlowLayer />}
-        {hasActiveBackdropEffect && <CausticsOverlay />}
-
-        {/* 1. Visualizador activo (solo se monta el visualizador actual: 0 canvas ocultos en VRAM) */}
+      <>
         <div
-          className={`aura-visualizer-stage fixed inset-y-0 left-0 h-full min-h-[55dvh] z-10 pointer-events-none transition-[opacity,width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
-            isSplitLyricsActive ? 'w-full lg:w-[58%]' : 'w-full'
-          } ${hasStarted ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+          data-lg-preset={glassPreset}
+          data-lg-intensity={glassIntensity}
+          data-lg-tier={effectiveTier}
+          data-lg-paused={pauseAmbient ? 'true' : 'false'}
+          style={tintStyle}
+          className="mochy-lg-root fixed inset-0 z-30 p-[8px] flex flex-col gap-[8px] overflow-hidden text-white font-sans"
         >
-          {hasStarted && !shouldPauseGpuScene && (
-            <Suspense fallback={<div className="w-full h-full" />}>
-              {visualizerMode === 'lyrics_stage' ? (
-                <div className="w-full h-full pointer-events-auto">
-                  <LiquidLyricsStageVisualizer isActive />
-                </div>
-              ) : visualizerMode === 'liquid_glass' ? (
-                <div className="w-full h-full pointer-events-auto">
-                  <LiquidGlassVisualizer isActive />
-                </div>
+          {/* Fase 2 Bloque 1: Lienzo ambiental reactivo detrás del marco Bento */}
+          <div aria-hidden="true" className="lg-ambient-canvas">
+            <div className="lg-ambient-orb lg-ambient-orb-a" />
+            <div className="lg-ambient-orb lg-ambient-orb-b" />
+          </div>
+
+          {/* Fila superior Bento: Rail Izquierdo + Página Central + Panel Derecho (328px) */}
+          <div className="relative z-10 flex-1 min-h-0 w-full flex gap-[8px] overflow-hidden">
+            <MochySidebarRail />
+
+            {/* Panel Central Liquid Glass (`.lg-panel`, radio 12px exacto de Mochy) */}
+            <main className="lg-panel flex-1 min-w-0 h-full rounded-[12px] overflow-y-auto liquid-glass-scrollbar">
+              {artistRoute ? (
+                <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
+              ) : collectionRoute ? (
+                <MochyCollectionView route={collectionRoute} />
+              ) : tab === 'home' ? (
+                <MochyHomePage />
+              ) : tab === 'search' ? (
+                <MochySearchPage />
+              ) : tab === 'library' ? (
+                <MochyLibraryPage key="library" initialFilter="all" />
               ) : (
-                <div className="w-full h-full pointer-events-auto">
-                  <RainbowBlobVisualizer />
-                </div>
+                <MochyLibraryPage key="local" initialFilter="local" />
               )}
-            </Suspense>
-          )}
+            </main>
+
+            {/* Panel Derecho Dual (`RIGHT_PANE_W: 328px` — Cola + Letras 1:1) */}
+            <MochyRightPane />
+          </div>
+
+          {/* Barra Inferior Fija (`68px`) */}
+          <div className="relative z-10 shrink-0 w-full">
+            <MochyBottomBar />
+          </div>
         </div>
 
-        {/* 2. Panel de personalización del visualizador + Post-procesado óptico */}
-        {hasStarted && visualizerMode !== 'blob' && (
-          <Suspense fallback={null}>
-            <VisualizerPanel />
-          </Suspense>
-        )}
+        {/* Reproductor Completo (`player.rs` + `player_square.rs` + `ambient.agsl`/`warp.agsl`) */}
+        <MochyFullPlayer />
 
-        {hasStarted && !shouldPauseGpuScene && !isVideoActive && (
-          <Suspense fallback={null}>
-            <RgbGlitchOverlay />
-            <RetroCrtOverlay />
-            <AmbientGlow />
-          </Suspense>
-        )}
+        {/* Modal de Ajustes (`shell/settings.rs`) */}
+        <MochySettingsModal />
 
-        {hasStarted && !isPowerSuspended && (
-          <Suspense fallback={null}>
-            <Ambilight360Layer />
-          </Suspense>
-        )}
+        {/* Modal de Perfil Liquid Glass (con avatar YouTube/Spotify proxied) */}
+        <MochyProfileModal />
 
-        {/* 3. Barra superior Liquid Glass */}
-        {hasStarted && !isFullscreenOverlayOpen && (
-          <motion.div
-            className="aura-header-shell fixed top-0 left-0 right-0 z-[62] pointer-events-none"
-            initial={false}
-            animate={shouldHideUI ? { opacity: 0, y: '-100%' } : { opacity: 1, y: 0 }}
-            transition={{ duration: 0.48, ease: [0.2, 0.8, 0.2, 1] }}
-            style={{ pointerEvents: 'none' }}
-          >
-            <Suspense fallback={null}>
-              <HeaderBar />
-            </Suspense>
-          </motion.div>
-        )}
-
-        {/* 4. Dock de reproducción Liquid Glass + Tarjeta Siguiente */}
-        {hasStarted && !isFullscreenOverlayOpen && (
-          <Suspense fallback={null}>
-            <LiquidPlaybackDock
-              shouldHideUI={shouldHideUI}
-              isZenGhostMode={isZenGhostMode}
-              isDockHovered={isDockHovered}
-              setIsDockHovered={setIsDockHovered}
-            />
-            <NextSongGlassCard shouldHideUI={shouldHideUI} />
-          </Suspense>
-        )}
-
-        {/* 5. Menú contextual + Paneles y Modales condicionales (0 RAM cuando están cerrados) */}
         <TrackActionSheet />
-        {((isLyricsOpen && visualizerMode !== 'lyrics_stage') || isKaraokeFullscreen) && (
-          <Suspense fallback={null}>
-            <LyricsOverlay />
-          </Suspense>
-        )}
-        {isVideoTheaterOpen && (
-          <Suspense fallback={null}>
-            <VideoTheaterModal />
-          </Suspense>
-        )}
-        {isSidebarOpen && (
-          <Suspense fallback={null}>
-            <PlaylistSidebar />
-          </Suspense>
-        )}
-
-        {hasStarted && (
-          <>
-            {isMiniPlayerOpen && (
-              <Suspense fallback={null}>
-                <MiniPlayer />
-              </Suspense>
-            )}
-            {isCoverFlowOpen && (
-              <Suspense fallback={null}>
-                <StudioCoverFlowModal />
-              </Suspense>
-            )}
-            {isSpotifyHubOpen && (
-              <Suspense fallback={null}>
-                <SpotifyHubModal />
-              </Suspense>
-            )}
-            {isCollectionOpen && (
-              <Suspense fallback={null}>
-                <CollectionModal />
-              </Suspense>
-            )}
-            <Suspense fallback={null}>
-              <FloatingLyricsStrip />
-              <StandbyClockOverlay
-                isZenActive={shouldHideUI}
-                onExit={() => usePlayerStore.getState().setIsUiIdle(false)}
-              />
-            </Suspense>
-          </>
-        )}
-
         <Suspense fallback={null}>
-          <UserProfileModal />
-          <SessionStatsModal />
+          {lyricsEditorOpen && (
+            <LyricsSyncEditorModal
+              isOpen={lyricsEditorOpen}
+              onClose={() => setLyricsEditorOpen(false)}
+            />
+          )}
         </Suspense>
-
-        <WebGLContextHandler />
-      </MotionConfig>
+      </>
     );
   }
 );

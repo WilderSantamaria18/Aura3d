@@ -19,7 +19,14 @@ export interface YouTubeSearchResult {
 
 export const ytSearchCache = new Map<string, YouTubeSearchResult[]>();
 const ytMixCache = new Map<string, Track[]>();
-const MAX_YT_CACHE_ENTRIES = 40;
+const MAX_YT_CACHE_ENTRIES = 16;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('aura:purge-memory-caches', () => {
+    ytSearchCache.clear();
+    ytMixCache.clear();
+  });
+}
 
 export function setBoundedMapEntry<V>(map: Map<string, V>, key: string, value: V): void {
   if (map.has(key)) map.delete(key);
@@ -156,11 +163,7 @@ export const fetchRelatedTracks = async (
 
   const finalTracks = Array.from(tracksMap.values()).slice(0, 50);
   if (finalTracks.length > 0) {
-    if (ytMixCache.size >= 40) {
-      const oldest = ytMixCache.keys().next().value;
-      if (oldest !== undefined) ytMixCache.delete(oldest);
-    }
-    ytMixCache.set(cacheKey, finalTracks);
+    setBoundedMapEntry(ytMixCache, cacheKey, finalTracks);
   }
   return finalTracks;
 };

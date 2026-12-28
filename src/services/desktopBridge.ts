@@ -118,6 +118,17 @@ export interface AuraDesktopApi {
   cover?: {
     fetchDataUrl: (url: string) => Promise<string | null>;
   };
+  diagnostics?: {
+    getWidevineStatus?: () => Promise<{ available: boolean; components?: unknown; error?: string }>;
+    getMemoryStats?: () => Promise<{
+      totalMb: number;
+      rendererMb: number;
+      gpuMb: number;
+      mainMb: number;
+      processCount: number;
+    }>;
+    trimMemory?: () => Promise<{ ok: boolean; error?: string }>;
+  };
 }
 
 declare global {

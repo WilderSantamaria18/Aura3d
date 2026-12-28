@@ -357,10 +357,8 @@ export class StorageService {
   public static getVisualizerMode(): VisualizerMode {
     try {
       const val = localStorage.getItem(STORAGE_KEYS.VISUALIZER_MODE);
-      if (val === 'terrain') return 'liquid_glass';
-      if (val === 'synthwave') return 'lyrics_stage';
-      if (val === 'blob' || val === 'lyrics_stage' || val === 'liquid_glass') {
-        return val;
+      if (val === 'terrain' || val === 'synthwave' || val === 'lyrics_stage' || val === 'liquid_glass') {
+        return 'liquid_glass';
       }
       return 'blob';
     } catch {
@@ -370,7 +368,7 @@ export class StorageService {
 
   public static saveVisualizerMode(mode: VisualizerMode): void {
     try {
-      const safe = mode === 'lyrics_stage' || mode === 'liquid_glass' ? mode : 'blob';
+      const safe = mode === 'liquid_glass' || mode === 'lyrics_stage' ? 'liquid_glass' : 'blob';
       localStorage.setItem(STORAGE_KEYS.VISUALIZER_MODE, safe);
     } catch (e) {
       console.warn('Failed to save visualizer mode to LocalStorage', e);

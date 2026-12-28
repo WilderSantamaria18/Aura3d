@@ -507,12 +507,12 @@ export const MiniPlayer: React.FC = () => {
 
             {/* Selector de fuente coherente con el servicio activo (YouTube o Spotify + Por letra) */}
             <div className="px-4 pt-3 pb-2.5 flex flex-col gap-2.5 shrink-0">
-              <div className="grid grid-cols-2 gap-1 p-1 liquify-segment-track liner-segmented rounded-full">
+              <div className="optical-pill-tabs grid grid-cols-2 gap-1">
                 {primarySearchPlatform === 'youtube' ? (
                   <button
                     type="button"
                     onClick={() => setSearchSource('youtube')}
-                    className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    className={`ios-press h-7 rounded-full text-[11px] font-semibold transition-[transform,background-color,color] duration-150 cursor-pointer flex items-center justify-center gap-1 ${
                       searchSource === 'youtube' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                     }`}
                   >
@@ -523,7 +523,7 @@ export const MiniPlayer: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSearchSource('spotify')}
-                    className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                    className={`ios-press h-7 rounded-full text-[11px] font-semibold transition-[transform,background-color,color] duration-150 cursor-pointer flex items-center justify-center gap-1 ${
                       searchSource === 'spotify' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                     }`}
                   >
@@ -534,7 +534,7 @@ export const MiniPlayer: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSearchSource('lyrics')}
-                  className={`h-7 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`ios-press h-7 rounded-full text-[11px] font-semibold transition-[transform,background-color,color] duration-150 cursor-pointer flex items-center justify-center gap-1 ${
                     searchSource === 'lyrics' ? 'ios-pill-active' : 'text-white/65 hover:text-white'
                   }`}
                 >
@@ -542,13 +542,19 @@ export const MiniPlayer: React.FC = () => {
                 </button>
               </div>
 
-              <div className="relative flex items-center">
-                <Search className="absolute left-3.5 w-3.5 h-3.5 text-white/45 pointer-events-none" />
+              <div className="glass-input relative flex items-center h-10 px-3">
+                <Search className="w-3.5 h-3.5 text-white/50 pointer-events-none shrink-0 mr-2" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      e.stopPropagation();
+                      setSearchQuery('');
+                    }
+                  }}
                   placeholder={
                     searchSource === 'spotify'
                       ? 'Buscar canción o artista en Spotify…'
@@ -556,20 +562,20 @@ export const MiniPlayer: React.FC = () => {
                         ? 'Escribe una frase que recuerdes de la letra…'
                         : 'Canción, artista o playlist en YouTube…'
                   }
-                  className="w-full pl-9 pr-8 py-2.5 rounded-full liquify-card text-[13px] text-white placeholder-white/45 focus:outline-none focus:ring-1 focus:ring-white/35 transition-all"
+                  className="w-full bg-transparent text-[13px] text-white placeholder:text-white/45 focus:outline-none"
                 />
                 {(searchSource === 'spotify'
                   ? isSearchingSpotify
                   : searchSource === 'lyrics'
                     ? isSearchingLyrics
                     : isSearching) ? (
-                  <Loader2 className="absolute right-3.5 w-3.5 h-3.5 text-white/80 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 text-white/80 animate-spin shrink-0 ml-2" />
                 ) : searchQuery ? (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Limpiar búsqueda"
-                    className="absolute right-3 text-white/45 hover:text-white cursor-pointer"
+                    className="ios-press text-white/50 hover:text-white cursor-pointer shrink-0 ml-2"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>

@@ -15,6 +15,7 @@ import {
   Maximize,
   Minimize,
   Moon,
+  Palette,
   RotateCcw,
   ScanLine,
   SlidersHorizontal,
@@ -31,6 +32,8 @@ import { useAestheticStore, type EdgeLightMode } from '../../stores/aestheticSto
 import {
   glassAppearanceService,
   GLASS_MATERIAL_PRESETS,
+  GLASS_BUTTON_STYLES,
+  GLASS_CORNER_STYLES,
   notifyGlassMotionActivity,
   profileToPerformanceTier,
   type GlassMaterialPreset,
@@ -790,6 +793,91 @@ const IOSControlCenterContent: React.FC<IOSControlCenterProps> = ({
                     />
                   </div>
                 </div>
+
+                {/* A1. Personalización Liquid (inspirada en Mochy-Music: Botones, Esquinas, Tinte y Pulso Táctil) */}
+                {glassSettings.uiStyle !== 'liner' && (
+                  <div className="liquify-card rounded-[20px] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-aesthetic text-[13.5px] text-white leading-tight">
+                        Personalización Liquid
+                      </span>
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-white/50">
+                        Botones · Esquinas
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-white/70 block">
+                        Estilo de botones
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {GLASS_BUTTON_STYLES.map((opt) => {
+                          const selected = glassSettings.buttonStyle === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => glassAppearanceService.update({ buttonStyle: opt.id })}
+                              aria-pressed={selected}
+                              title={opt.desc}
+                              className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold border transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press text-left truncate ${
+                                selected
+                                  ? 'ios-pill-active border-transparent'
+                                  : 'ios-glass-tile text-white/80 hover:text-white border-white/[0.08]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-white/70 block">
+                        Geometría de esquinas
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {GLASS_CORNER_STYLES.map((opt) => {
+                          const selected = glassSettings.cornerStyle === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => glassAppearanceService.update({ cornerStyle: opt.id })}
+                              aria-pressed={selected}
+                              title={opt.desc}
+                              className={`h-8 px-2 rounded-full text-[11px] font-semibold border transition-[transform,background-color,border-color,color] duration-150 cursor-pointer ios-press truncate ${
+                                selected
+                                  ? 'ios-pill-active border-transparent'
+                                  : 'ios-glass-tile text-white/80 hover:text-white border-white/[0.08]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="pt-1 border-t border-white/[0.08] divide-y divide-white/[0.08]">
+                      <AppleSwitchRow
+                        icon={<Palette className="w-4 h-4" />}
+                        title="Tinte de Portada"
+                        description="Tiñe botones activos, buscadores y foco con la carátula"
+                        checked={glassSettings.coverTint}
+                        onToggle={() => glassAppearanceService.update({ coverTint: !glassSettings.coverTint })}
+                      />
+                      <AppleSwitchRow
+                        icon={<Zap className="w-4 h-4" />}
+                        title="Respuesta Táctil Líquida"
+                        description="Compresión física elástica GPU al pulsar controles e ítems"
+                        checked={glassSettings.liquidPress}
+                        onToggle={() => glassAppearanceService.update({ liquidPress: !glassSettings.liquidPress })}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* A2. Personalización de Escena y Presets del visualizador activo */}
                 {activeVizSchema && activeVizSchema.presets.length > 0 && (

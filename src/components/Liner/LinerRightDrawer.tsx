@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Heart,
   ListMusic,
@@ -39,10 +39,20 @@ function fmtDur(sec?: number): string {
  *
  * Reemplaza completamente `PlaylistSidebar` cuando `uiStyle === 'liner'`.
  */
-export const LinerRightDrawer: React.FC = React.memo(() => {
+export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = React.memo(({ surface = 'liner' }) => {
+  const isLiquidSurface = surface === 'liquid';
   const [tab, setTab] = useState<LinerDrawerTab>('queue');
   const [filter, setFilter] = useState('');
   const [loadingSimilar, setLoadingSimilar] = useState(false);
+
+  useEffect(() => {
+    if (!isLiquidSurface) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') usePlayerStore.getState().setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isLiquidSurface]);
 
   const pinnedIds = useSyncExternalStore(
     (cb) => pinnedPlaylistService.subscribe(cb),
@@ -216,10 +226,22 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
   };
 
   return (
-    <aside
-      aria-label="Cola de reproducción Liner"
-      className="liner-drawer-enter liner-chrome-surface fixed top-[6px] right-[6px] bottom-[78px] w-[min(440px,calc(100vw-68px))] z-[60] rounded-[14px] bg-[#0a0a0a] flex flex-col overflow-hidden select-none pointer-events-auto text-white"
-    >
+    <>
+      {isLiquidSurface && (
+        <div
+          aria-hidden="true"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-[63] bg-black/30 pointer-events-auto"
+        />
+      )}
+      <aside
+        aria-label={isLiquidSurface ? 'Cola de reproducción Liquid Glass' : 'Cola de reproducción Liner'}
+        className={
+          isLiquidSurface
+            ? 'liner-drawer-enter ios-glass-sheet aura-liquid-surface fixed top-[68px] right-[12px] bottom-[96px] w-[min(420px,calc(100vw-24px))] z-[65] rounded-[24px] flex flex-col overflow-hidden select-none pointer-events-auto text-white'
+            : 'liner-drawer-enter liner-chrome-surface fixed top-[6px] right-[6px] bottom-[78px] w-[min(440px,calc(100vw-68px))] z-[60] rounded-[14px] bg-[#0a0a0a] flex flex-col overflow-hidden select-none pointer-events-auto text-white'
+        }
+      >
       {/* Cabecera exacta RightDrawerHeader.tsx */}
       <div className="shrink-0 flex items-center gap-[10px] px-[14px] pt-[12px] pb-[8px]">
         <div className="min-w-0 flex-1">
@@ -520,7 +542,8 @@ export const LinerRightDrawer: React.FC = React.memo(() => {
             </div>
           ))}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 });
 

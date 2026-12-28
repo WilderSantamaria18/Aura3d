@@ -6,7 +6,7 @@ const IOSControlCenter = lazy(() =>
 );
 import { triggerPlatformSwitch } from './PlatformSwitchOverlay';
 import {
-  AlignLeft,
+  Home,
   ListMusic,
   Maximize,
   Minimize,
@@ -20,6 +20,7 @@ import {
   Palette,
   Users,
   FolderHeart,
+  Search,
 } from 'lucide-react';
 import { jamRoomService } from '../../services/jamRoomService';
 
@@ -35,7 +36,6 @@ import { useShallow } from 'zustand/react/shallow';
 
 const VISUALIZERS = [
   { id: 'blob', name: 'Rainbow Void', shortName: 'Void', icon: Sparkles, desc: 'Núcleo líquido orgánico reactivo' },
-  { id: 'lyrics_stage', name: 'Letras Líquidas', shortName: 'Letras', icon: AlignLeft, desc: 'Escenario editorial de letras sincronizadas' },
   { id: 'liquid_glass', name: 'Cristal Líquido', shortName: 'Cristal', icon: Droplets, desc: 'Escenario Liquid Glass para Spotify y YouTube' },
 ] as const;
 
@@ -75,6 +75,7 @@ export const HeaderBar: React.FC = React.memo(() => {
     setLyricsOpen,
     isSidebarOpen,
     setSidebarOpen,
+    isMiniPlayerOpen,
     setMiniPlayerOpen,
     queue,
     isSpotifyConnected,
@@ -91,6 +92,7 @@ export const HeaderBar: React.FC = React.memo(() => {
       setLyricsOpen: s.setLyricsOpen,
       isSidebarOpen: s.isSidebarOpen,
       setSidebarOpen: s.setSidebarOpen,
+      isMiniPlayerOpen: s.isMiniPlayerOpen,
       setMiniPlayerOpen: s.setMiniPlayerOpen,
       queue: s.queue,
       isSpotifyConnected: s.isSpotifyConnected,
@@ -298,7 +300,7 @@ export const HeaderBar: React.FC = React.memo(() => {
               <span className="hidden md:inline">Colección</span>
             </button>
 
-            {/* Catálogo: Álbumes (carrusel), Playlists Spotify, Artistas, Novedades y Moods */}
+            {/* Inicio (Home con ícono de casita estilo Mochy-Desktop) */}
             <button
               type="button"
               onClick={() => {
@@ -313,12 +315,34 @@ export const HeaderBar: React.FC = React.memo(() => {
                 }
               }}
               aria-pressed={isSpotifyHubOpen}
-              aria-label="Abrir catálogo de Álbumes y Playlists"
-              title="Álbumes en carrusel, Playlists y Buscador de Artistas"
+              aria-label="Abrir Inicio (Home)"
+              title="Inicio — Selección rápida, Playlists y Álbumes"
               className={navPillClass(isSpotifyHubOpen, 'md')}
             >
-              <Disc3 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Catálogo</span>
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Inicio</span>
+            </button>
+
+            {/* Buscador Spotlight Pro */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isMiniPlayerOpen;
+                setMiniPlayerOpen(next);
+                if (next) {
+                  setSidebarOpen(false);
+                  setCollectionOpen(false);
+                  setSpotifyHubOpen(false);
+                  setActiveMenu(null);
+                }
+              }}
+              aria-pressed={isMiniPlayerOpen}
+              aria-label="Abrir buscador Spotlight"
+              title="Buscar canciones, artistas o letras"
+              className={navPillClass(isMiniPlayerOpen, 'lg')}
+            >
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Buscar</span>
             </button>
           </nav>
         </div>
