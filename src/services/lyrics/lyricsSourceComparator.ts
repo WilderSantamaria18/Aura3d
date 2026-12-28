@@ -1,13 +1,26 @@
 /**
  * lyricsSourceComparator — Ranking de calidad de letras, auto-upgrade a 30 días y
- * comparador paralelo de fuentes por canción (inspirado en Square LyricsLibrary.kt).
+ * escáner paralelo de los 11 proveedores de Mochy-Desktop en una sola petición `/api/lyrics/scan`.
  */
 
 import type { EnhancedLyricsData } from '../../types/lyrics';
 import { parseEnhancedLRC, plainTextToLines } from './lyricsParsing';
 import { stripEditionNoise, extractAllArtists } from '../../utils/musicMetadata';
+import { resolveBackendBaseUrl } from '../desktopBridge';
 
-export type ComparableLyricsProvider = 'amll' | 'betterlyrics' | 'lossless' | 'netease' | 'kugou';
+export type ComparableLyricsProvider =
+  | 'amll'
+  | 'betterlyrics'
+  | 'unison'
+  | 'lyricsplus'
+  | 'simpmusic'
+  | 'lrcred'
+  | 'lrclib'
+  | 'deezer'
+  | 'netease'
+  | 'qqmusic'
+  | 'kugou'
+  | 'lossless';
 
 export interface LyricsSourceCandidate {
   provider: ComparableLyricsProvider;
@@ -21,13 +34,20 @@ export interface LyricsSourceCandidate {
 const PROVIDER_LABELS: Record<ComparableLyricsProvider, string> = {
   amll: 'AMLL TTML',
   betterlyrics: 'BetterLyrics',
-  lossless: 'Lossless.wtf',
+  unison: 'Unison',
+  lyricsplus: 'YouLyPlus',
+  simpmusic: 'SimpMusic',
+  lrcred: 'LrcRed',
+  lrclib: 'LRCLIB',
+  deezer: 'Deezer',
   netease: 'NetEase',
+  qqmusic: 'QQMusic',
   kugou: 'KuGou KRC',
+  lossless: 'Lossless',
 };
 
 const TRACK_PROVIDER_KEY = 'aura3d_lyrics_provider_by_track_v1';
-const UPGRADE_STALE_MS = 30 * 24 * 60 * 60 * 1000; // 30 días (como Square LyricsLibrary)
+const UPGRADE_STALE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** 2 = palabra×palabra · 1 = sincronizada por línea · 0 = texto plano · -1 = vacía. */
 export function rankLyricsQuality(data?: EnhancedLyricsData | null): number {
@@ -71,9 +91,8 @@ export function saveLyricsProviderForTrack(trackKey: string, provider: string): 
     } else {
       map[trackKey] = provider;
     }
-    // Limitar a 80 canciones recordadas
     const keys = Object.keys(map);
-    while (keys.length > 80) {
+    while (keys.length > 64) {
       const oldest = keys.shift();
       if (oldest) delete map[oldest];
     }
@@ -90,78 +109,71 @@ export async function probeAllLyricsSources(
     album?: string;
     duration?: number;
     spotifyId?: string;
+    videoId?: string;
   },
   signal?: AbortSignal
 ): Promise<LyricsSourceCandidate[]> {
   const cleanTitle = stripEditionNoise(input.title) || input.title;
   const primaryArtist = extractAllArtists(input.artist)[1] || input.artist || '';
-  if (!cleanTitle && !input.spotifyId) return [];
+  if (!cleanTitle && !input.spotifyId && !input.videoId) return [];
 
-  const backendUrl =
-    (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
-    (typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:4000`
-      : 'http://localhost:4000');
+  const backendUrl = resolveBackendBaseUrl();
+  const params = new URLSearchParams({
+    title: cleanTitle,
+    artist: primaryArtist,
+  });
+  if (input.album) params.set('album', input.album);
+  if (input.duration && input.duration > 10) params.set('duration', String(Math.round(input.duration)));
+  if (input.spotifyId) params.set('spotifyId', input.spotifyId);
+  if (input.videoId) params.set('videoId', input.videoId);
 
-  const providers: ComparableLyricsProvider[] = [
-    ...(input.spotifyId ? (['amll'] as const) : []),
-    'betterlyrics',
-    'lossless',
-    'netease',
-    'kugou',
-  ];
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), 5800);
 
-  const results = await Promise.all(
-    providers.map(async (provider): Promise<LyricsSourceCandidate | null> => {
-      const ctrl = new AbortController();
-      const onAbort = () => ctrl.abort();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      const timer = setTimeout(() => ctrl.abort(), 4500);
-      try {
-        const params = new URLSearchParams({
-          title: cleanTitle,
-          artist: primaryArtist,
-          provider,
-        });
-        if (input.album) params.set('album', input.album);
-        if (input.duration && input.duration > 10) params.set('duration', String(Math.round(input.duration)));
-        if (input.spotifyId) params.set('spotifyId', input.spotifyId);
+  try {
+    const res = await fetch(`${backendUrl}/api/lyrics/scan?${params.toString()}`, {
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as {
+      candidates?: Array<{
+        provider: ComparableLyricsProvider;
+        label?: string;
+        syncedLyrics?: string | null;
+        plainLyrics?: string | null;
+      }>;
+    };
 
-        const res = await fetch(`${backendUrl}/api/lyrics/lossless?${params.toString()}`, {
-          signal: ctrl.signal,
-        });
-        if (!res.ok) return null;
-        const payload = (await res.json()) as {
-          syncedLyrics?: string | null;
-          plainLyrics?: string | null;
-        };
-        let parsed: EnhancedLyricsData | null = null;
-        if (payload.syncedLyrics) {
-          parsed = { ...parseEnhancedLRC(payload.syncedLyrics), source: 'api' };
-        } else if (payload.plainLyrics) {
-          parsed = { ...plainTextToLines(payload.plainLyrics), source: 'api' };
-        }
-        const rank = rankLyricsQuality(parsed);
-        if (!parsed || rank < 0) return null;
-        return {
-          provider,
-          label: PROVIDER_LABELS[provider],
-          qualityLabel:
-            rank === 2 ? 'Palabra × Palabra' : rank === 1 ? 'Sincronizada' : 'Texto plano',
-          rank,
-          lineCount: parsed.lines.length,
-          data: parsed,
-        };
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
+    const rawList = Array.isArray(payload.candidates) ? payload.candidates : [];
+    const parsedList: LyricsSourceCandidate[] = [];
+
+    for (const item of rawList) {
+      let parsed: EnhancedLyricsData | null = null;
+      if (item.syncedLyrics) {
+        parsed = { ...parseEnhancedLRC(item.syncedLyrics), source: 'api' };
+      } else if (item.plainLyrics) {
+        parsed = { ...plainTextToLines(item.plainLyrics), source: 'api' };
       }
-    })
-  );
+      const rank = rankLyricsQuality(parsed);
+      if (!parsed || rank < 0) continue;
+      parsedList.push({
+        provider: item.provider,
+        label: item.label || PROVIDER_LABELS[item.provider] || item.provider,
+        qualityLabel:
+          rank === 2 ? 'Palabra × Palabra' : rank === 1 ? 'Sincronizada' : 'Texto plano',
+        rank,
+        lineCount: parsed.lines.length,
+        data: parsed,
+      });
+    }
 
-  return results
-    .filter((item): item is LyricsSourceCandidate => Boolean(item))
-    .sort((a, b) => b.rank - a.rank || b.lineCount - a.lineCount);
+    return parsedList.sort((a, b) => b.rank - a.rank || b.lineCount - a.lineCount);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }

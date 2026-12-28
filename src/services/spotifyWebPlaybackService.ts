@@ -100,6 +100,7 @@ let lastFailureReason: string | null = null;
 let hasSilencedCompetingForSdk = false;
 let rapidTrackChanges: number[] = [];
 let rapidLoopBreakerUntil = 0;
+let userSkipGraceUntil = 0;
 let recentPlaybackErrors: number[] = [];
 let sdkDisabledForSession = false;
 let sdkDeviceTransferredOnServer = false;
@@ -254,8 +255,9 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
 
   if (trackChanged && sdkTrackUri) {
     // Cortacircuitos reforzado: si el SDK salta >= 3 pistas en < 3 s sin decodificar audio
-    // (posición < 1.5 s), pausar Y desconectar el SDK roto de esta sesión para cortar cualquier bucle infinito.
-    if ((s.position || 0) < 1500 && !s.paused) {
+    // (posición < 1.5 s) SIN acción reciente del usuario (`userSkipGraceUntil`), pausar Y desconectar
+    // el SDK roto de esta sesión para cortar cualquier bucle infinito autónomo.
+    if ((s.position || 0) < 1500 && !s.paused && nowTs > userSkipGraceUntil) {
       rapidTrackChanges = [...rapidTrackChanges.filter((t) => nowTs - t < 3000), nowTs];
       if (rapidTrackChanges.length >= 3) {
         rapidTrackChanges = [];
@@ -777,6 +779,7 @@ export const spotifyWebPlaybackService = {
     if (!playerInstance?.nextTrack || usePlayerStore.getState().spotifyConnectMode === 'remote') {
       return false;
     }
+    this.markUserSkipIntent();
     try {
       if (typeof playerInstance.getCurrentState === 'function') {
         const currentState = await playerInstance.getCurrentState();
@@ -799,6 +802,7 @@ export const spotifyWebPlaybackService = {
     if (!playerInstance?.previousTrack || usePlayerStore.getState().spotifyConnectMode === 'remote') {
       return false;
     }
+    this.markUserSkipIntent();
     try {
       if (typeof playerInstance.getCurrentState === 'function') {
         const currentState = await playerInstance.getCurrentState();
@@ -813,6 +817,29 @@ export const spotifyWebPlaybackService = {
     } catch {
       return false;
     }
+  },
+
+  /** Re-sincroniza instantáneamente el estado, reloj y cola del SDK (útil al volver de segundo plano). */
+  async syncNow(): Promise<boolean> {
+    if (!playerInstance || typeof playerInstance.getCurrentState !== 'function') {
+      return false;
+    }
+    try {
+      const s = await playerInstance.getCurrentState();
+      if (!s) return false;
+      handleSdkStateSnapshot(s, true);
+      if (!s.paused) startStatePoll();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /** Registra un salto explícito del usuario para que retroceder/avanzar rápido jamás dispare el cortacircuitos. */
+  markUserSkipIntent(graceMs = 5000): void {
+    userSkipGraceUntil = Date.now() + graceMs;
+    rapidTrackChanges = [];
+    rapidLoopBreakerUntil = 0;
   },
 
   async seek(positionMs: number): Promise<boolean> {

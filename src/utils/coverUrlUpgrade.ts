@@ -107,3 +107,21 @@ export function getFallbackCoverUrl(failedSrc?: string | null, youtubeId?: strin
   }
   return null;
 }
+
+/**
+ * Detecta miniaturas 4:3 de YouTube (`hqdefault.jpg` 480×360, `sddefault.jpg` 640×480, `0.jpg`, `default.jpg`)
+ * que contienen franjas negras horizontales arriba y abajo (~12.5 % cada una) para recortarlas limpiamente.
+ */
+export function isLetterboxedYouTubeCover(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return /^https:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\/vi\/[a-zA-Z0-9_-]{11}\/(?:hqdefault|sddefault|0|default)\.jpg(?:\?.*)?$/i.test(
+    url.trim()
+  );
+}
+
+/**
+ * YouTube devuelve una imagen gris de exactamente 120×90 cuando `maxresdefault.jpg` no existe.
+ */
+export function isYouTubePlaceholderDimensions(naturalWidth: number, naturalHeight: number): boolean {
+  return naturalWidth === 120 && naturalHeight === 90;
+}

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   Disc3,
@@ -17,6 +17,10 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
+import {
+  youtubeAuthService,
+  type YouTubePlaylistSummary,
+} from '../../services/youtubeAuthService';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import type { Track } from '../../types/audio';
 
@@ -65,7 +69,26 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
     const [creating, setCreating] = useState(false);
     const [newName, setNewName] = useState('');
+    const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+      if (isSpotifyMode) {
+        setYtPlaylists([]);
+        return;
+      }
+      let alive = true;
+      void youtubeAuthService
+        .getStatus()
+        .then((st) => (st.connected ? youtubeAuthService.getPlaylists() : []))
+        .then((list) => {
+          if (alive) setYtPlaylists(list || []);
+        })
+        .catch(() => undefined);
+      return () => {
+        alive = false;
+      };
+    }, [isSpotifyMode]);
 
     const likedTracks = useMemo(
       () => favorites.filter((t) => (isSpotifyMode ? t.sourceType === 'spotify' : t.sourceType !== 'spotify')),
@@ -358,6 +381,55 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
                 </div>
               </div>
             )}
+
+            {/* Playlists de YouTube Music conectadas cuando está en modo YouTube */}
+            {!isSpotifyMode &&
+              ytPlaylists.map((pl) => (
+                <div
+                  key={`yt-pl-${pl.id}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() =>
+                    openCollection({
+                      kind: 'youtube-playlist',
+                      id: pl.id,
+                      title: pl.title,
+                      coverUrl: pl.coverUrl,
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ')
+                      openCollection({
+                        kind: 'youtube-playlist',
+                        id: pl.id,
+                        title: pl.title,
+                        coverUrl: pl.coverUrl,
+                      });
+                  }}
+                  className="mochy-surface group w-[152px] p-[6px] flex flex-col gap-[8px] active:scale-[0.97] cursor-pointer"
+                >
+                  <div className="lg-surface relative w-[140px] h-[140px] rounded-[10px] overflow-hidden flex items-center justify-center">
+                    {pl.coverUrl ? (
+                      <img
+                        src={optimizeThumbnailUrl(pl.coverUrl, 280)}
+                        alt={pl.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ListMusic className="w-8 h-8 text-white/30" />
+                    )}
+                  </div>
+                  <div className="px-[2px] pb-[2px] min-w-0">
+                    <p className="text-[13px] font-semibold text-white truncate">{pl.title}</p>
+                    <p className="text-[11.5px] font-mono tabular-nums text-white/50">
+                      {pl.total > 0 ? `${pl.total} pistas` : 'YouTube Music'}
+                    </p>
+                  </div>
+                </div>
+              ))}
 
             {/* Playlists de Spotify cuando está en modo Spotify */}
             {isSpotifyMode &&

@@ -1,0 +1,799 @@
+/**
+ * canvasRoutes.js — Portadas Animadas / Canvas estilo Apple Music (`Mochy-Desktop/native/src/canvas.rs`).
+ *
+ * Cascada:
+ *   1. artwork.boidu.dev (API rápida de portadas animadas BetterLyrics/Boidu)
+ *   2. Apple Music Web Catalog API (`amp-api.music.apple.com` -> `editorialVideo.motionDetailSquare` / `motionSquareVideo1x1`)
+ *
+ * Para playlists HLS (`.m3u8`) de Apple Music, resuelve la variante H.264 (`avc1`) de mejor balance
+ * calidad/RAM y, si es fMP4 segmentado, la sirve vía `/api/music/canvas/stream` como `video/mp4`
+ * progresivo nativo para Chromium/Electron sin necesitar `hls.js` en el cliente.
+ */
+
+import express from 'express';
+
+const router = express.Router();
+
+const MAX_CANVAS_CACHE = 48;
+const HIT_TTL_MS = 24 * 60 * 60 * 1000;
+const MISS_TTL_MS = 10 * 60 * 1000;
+
+const MAX_STREAM_BUFFER_CACHE = 4;
+const MAX_SINGLE_VIDEO_BYTES = 16 * 1024 * 1024; // 16 MB tope para fallback multi-segmento
+
+const ALLOWED_MEDIA_HOST_SUFFIXES = [
+  '.apple.com',
+  '.mzstatic.com',
+  '.boidu.dev',
+  '.monochrome.tf',
+  '.tidal.com',
+  '.koiiverse.cloud',
+];
+
+// Token público del reproductor web de Apple Music (mismo fallback de `Mochy-Desktop/native/src/canvas.rs`)
+const FALLBACK_APPLE_TOKEN =
+  'eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiIsImtpZCI6IldlYlBsYXlLaWQifQ.eyJpc3MiOiJBTVBXZWJQbGF5IiwiaWF0IjoxNzkwODk0NTM2LCJleHAiOjE3OTY5NDI1MzYsInJvb3RfaHR0cHNfb3JpZ2luIjpbImFwcGxlLmNvbSJdfQ.VPhwMsGxew0uPgpC1HvhCyQmaWNI5AmJsCxSRT3NFlbF79Gtfdg2O1r-QZv6Gbj7lzYtCSxsmcVDbWA9ujHsHA';
+
+const TIDAL_INSTANCES = [
+  'https://eu-central.monochrome.tf/',
+  'https://us-west.monochrome.tf/',
+  'https://arran.monochrome.tf/',
+  'https://api.monochrome.tf/',
+];
+
+/** @type {Map<string, { payload: any, expiresAt: number }>} */
+const canvasCache = new Map();
+/** @type {Map<string, { buffer: Buffer, contentType: string, expiresAt: number }>} */
+const streamBufferCache = new Map();
+
+let cachedAppleToken = '';
+let appleTokenExpiresAt = 0;
+
+function isAllowedMediaUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    return ALLOWED_MEDIA_HOST_SUFFIXES.some(
+      (suffix) => host === suffix.slice(1) || host.endsWith(suffix)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cleanMetadataText(value) {
+  if (!value) return '';
+  return String(value)
+    .replace(/\s*[\(\[]\s*(official|video|audio|lyric|lyrics|visualizer|hd|4k|hq|mv|m\/v|remaster(?:ed)?|explicit|clean|deluxe|radio edit|version|live|feat\.?[^\)\]]*|ft\.?[^\)\]]*)[^\)\]]*[\)\]]/gi, '')
+    .replace(/\s*(feat\.|ft\.|with)\s+.+$/i, '')
+    .replace(/\s+-\s+(topic|vevo|official)$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeTokens(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+function tokenOverlapScore(expected, candidate) {
+  const a = new Set(normalizeTokens(expected));
+  const b = new Set(normalizeTokens(candidate));
+  if (a.size === 0 || b.size === 0) return 0;
+  let hits = 0;
+  for (const tok of a) {
+    if (b.has(tok)) hits += 1;
+  }
+  return hits / a.size;
+}
+
+function setBoundedCache(map, key, value, maxSize) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+    else break;
+  }
+}
+
+export function pruneCanvasCaches() {
+  const now = Date.now();
+  for (const [k, v] of canvasCache.entries()) {
+    if (v.expiresAt <= now) canvasCache.delete(k);
+  }
+  for (const [k, v] of streamBufferCache.entries()) {
+    if (v.expiresAt <= now) streamBufferCache.delete(k);
+  }
+}
+
+/**
+ * Obtiene y cachea el JWT público del reproductor web de Apple Music (`music.apple.com`).
+ * Escanea todos los `<script>` del HTML (priorizando `index*.js`) y valida `iss === "AMPWebPlay"`
+ * en el payload base64url, exactamente como `Mochy-Desktop/native/src/canvas.rs`.
+ */
+async function getAppleMusicWebToken(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedAppleToken && now < appleTokenExpiresAt) {
+    return cachedAppleToken;
+  }
+  try {
+    const browseRes = await fetchWithTimeout(
+      'https://music.apple.com/us/browse',
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      },
+      7000
+    );
+    if (browseRes.ok) {
+      const html = await browseRes.text();
+      const rawScripts = [...html.matchAll(/(?:src|href)=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)].map(
+        (m) => m[1]
+      );
+      const uniqueScripts = [...new Set(rawScripts)].sort(
+        (a, b) => (b.includes('index') ? 1 : 0) - (a.includes('index') ? 1 : 0)
+      );
+
+      let fallbackJwt = '';
+      for (const scriptPath of uniqueScripts.slice(0, 6)) {
+        const absUrl = /^https?:\/\//i.test(scriptPath)
+          ? scriptPath
+          : `https://music.apple.com${scriptPath.startsWith('/') ? '' : '/'}${scriptPath}`;
+        const jsRes = await fetchWithTimeout(
+          absUrl,
+          {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+            },
+          },
+          8000
+        );
+        if (!jsRes.ok) continue;
+        const js = await jsRes.text();
+        for (const m of js.matchAll(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g)) {
+          const tok = m[0];
+          if (tok.length < 80) continue;
+          try {
+            const payload = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString('utf8'));
+            const expMs = typeof payload?.exp === 'number' ? payload.exp * 1000 : now + 6 * 3600 * 1000;
+            if (expMs <= now + 60_000) continue;
+            if (payload?.iss === 'AMPWebPlay') {
+              cachedAppleToken = tok;
+              appleTokenExpiresAt = Math.min(expMs - 60_000, now + 6 * 60 * 60 * 1000);
+              return cachedAppleToken;
+            }
+            if (!fallbackJwt && payload?.root_https_origin) {
+              fallbackJwt = tok;
+            }
+          } catch {
+            /* ignorar coincidencias no-JWT */
+          }
+        }
+        if (fallbackJwt) {
+          cachedAppleToken = fallbackJwt;
+          appleTokenExpiresAt = now + 6 * 60 * 60 * 1000;
+          return cachedAppleToken;
+        }
+      }
+    }
+  } catch {
+    /* fallback silencioso */
+  }
+  return FALLBACK_APPLE_TOKEN;
+}
+
+/**
+ * Proveedor Boidu (`Mochy-Desktop/native/src/canvas.rs::lookup_boidu_album`):
+ * Endpoint real: `https://artwork.boidu.dev/?s=<album|title>&a=<artist>` -> `{ animated, videoUrl }`.
+ */
+async function queryBoiduCanvas(title, artist, album) {
+  const candidates = [];
+  if (album) candidates.push(album);
+  if (title && title !== album) candidates.push(title);
+
+  for (const queryName of candidates) {
+    try {
+      const url = new URL('https://artwork.boidu.dev/');
+      url.searchParams.set('s', queryName);
+      if (artist) url.searchParams.set('a', artist);
+
+      const res = await fetchWithTimeout(
+        url.toString(),
+        {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          },
+        },
+        6000
+      );
+      if (!res.ok) continue;
+      const json = await res.json();
+      const candidate =
+        json?.animated ||
+        json?.videoUrl ||
+        json?.video ||
+        json?.animatedArtwork?.square ||
+        json?.animatedArtwork?.url ||
+        null;
+      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) {
+        return { rawUrl: candidate, source: 'boidu', aspectRatio: 'square' };
+      }
+    } catch {
+      /* continuar */
+    }
+  }
+  return null;
+}
+
+/**
+ * Proveedor Tidal / Monochrome (`Mochy-Desktop/native/src/canvas.rs::lookup_tidal`):
+ * Devuelve MP4 nativo `1280x1280.mp4` directo sin necesidad de remux HLS.
+ */
+async function queryTidalCanvas(title, artist, album) {
+  if (!title || !artist) return null;
+  const query = album ? `${artist} - ${title} - ${album}` : `${artist} - ${title}`;
+
+  const findItems = (v) => {
+    if (!v || typeof v !== 'object') return null;
+    if (Array.isArray(v.items)) return v.items;
+    if (v.tracks) {
+      const nested = findItems(v.tracks);
+      if (nested) return nested;
+    }
+    if (v.data) {
+      const nested = findItems(v.data);
+      if (nested) return nested;
+    }
+    return null;
+  };
+
+  for (const base of TIDAL_INSTANCES) {
+    try {
+      const url = `${base}search/?s=${encodeURIComponent(query)}`;
+      const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 5000);
+      if (!res.ok) continue;
+      const root = await res.json();
+      const items = findItems(root);
+      if (!Array.isArray(items)) continue;
+
+      for (const track of items.slice(0, 8)) {
+        const tTitle = track?.title || '';
+        if (tokenOverlapScore(title, tTitle) < 0.45) continue;
+        const tArtists = Array.isArray(track?.artists)
+          ? track.artists.map((a) => a?.name || '').join(' ')
+          : track?.artist?.name || '';
+        if (tokenOverlapScore(artist, tArtists) < 0.45) continue;
+        const vc = track?.album?.videoCover;
+        if (typeof vc === 'string') {
+          const parts = vc.split('-');
+          if (parts.length === 5) {
+            return {
+              rawUrl: `https://resources.tidal.com/videos/${parts[0]}/${parts[1]}/${parts[2]}/${parts[3]}/${parts[4]}/1280x1280.mp4`,
+              source: 'tidal',
+              aspectRatio: 'square',
+            };
+          }
+        }
+      }
+    } catch {
+      /* intentar siguiente instancia */
+    }
+  }
+  return null;
+}
+
+/**
+ * Proveedor Koiiverse (`Mochy-Desktop/native/src/canvas.rs::lookup_koiiverse`).
+ */
+async function queryKoiiverseCanvas(title, artist, album) {
+  if (!title || !artist) return null;
+  try {
+    const url = new URL('https://artwork-archivetune.koiiverse.cloud/');
+    url.searchParams.set('s', title);
+    url.searchParams.set('a', artist);
+    if (album) url.searchParams.set('al', album);
+    const res = await fetchWithTimeout(
+      url.toString(),
+      { headers: { Accept: 'application/json' } },
+      5500
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const candidate = json?.animated || json?.videoUrl || null;
+    if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) {
+      return { rawUrl: candidate, source: 'koiiverse', aspectRatio: 'square' };
+    }
+  } catch {
+    /* ignorar */
+  }
+  return null;
+}
+
+/**
+ * Proveedor 2: Apple Music Web Catalog API (`editorialVideo`).
+ */
+async function queryAppleMusicCanvas(title, artist, album) {
+  const token = await getAppleMusicWebToken();
+  if (!token) return null;
+
+  const queries = [];
+  if (album && artist) queries.push(`${album} ${artist}`);
+  if (title && artist) queries.push(`${title} ${artist}`);
+  else if (title) queries.push(title);
+
+  for (const term of queries) {
+    try {
+      const url = new URL('https://amp-api.music.apple.com/v1/catalog/us/search');
+      url.searchParams.set('term', term);
+      url.searchParams.set('types', 'albums,songs');
+      url.searchParams.set('limit', '8');
+      url.searchParams.set('extend', 'editorialVideo');
+      url.searchParams.set('include', 'albums');
+
+      const res = await fetchWithTimeout(
+        url.toString(),
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Origin: 'https://music.apple.com',
+            Referer: 'https://music.apple.com/',
+            Accept: 'application/json',
+          },
+        },
+        5500
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+
+      const albums = data?.results?.albums?.data || [];
+      const songs = data?.results?.songs?.data || [];
+
+      // Evaluar álbumes primero (suelen traer motionDetailSquare / motionSquareVideo1x1)
+      let best = null;
+      let bestScore = 0;
+
+      const evaluateItem = (item, isAlbum) => {
+        const attrs = item?.attributes;
+        const ev = attrs?.editorialVideo;
+        if (!ev) return;
+        const videoObj =
+          ev.motionDetailSquare ||
+          ev.motionSquareVideo1x1 ||
+          ev.motionArtwork ||
+          ev.motionDetailTall ||
+          null;
+        const videoUrl = videoObj?.video;
+        if (!videoUrl || typeof videoUrl !== 'string') return;
+
+        const artistScore = artist ? tokenOverlapScore(artist, attrs.artistName || '') : 0.6;
+        const nameScore = isAlbum && album
+          ? tokenOverlapScore(album, attrs.name || '')
+          : tokenOverlapScore(title, attrs.name || '');
+
+        // Evitar falsos positivos: exigir coincidencia clara de artista
+        if (artist && artistScore < 0.45) return;
+        const score = artistScore * 0.6 + nameScore * 0.4 + (ev.motionDetailSquare ? 0.15 : 0);
+        if (score > bestScore && score >= 0.5) {
+          bestScore = score;
+          best = {
+            rawUrl: videoUrl,
+            source: 'apple-music',
+            aspectRatio:
+              videoObj === ev.motionDetailTall && !ev.motionDetailSquare ? 'tall' : 'square',
+          };
+        }
+      };
+
+      for (const a of albums) evaluateItem(a, true);
+      for (const s of songs) evaluateItem(s, false);
+
+      // Si encontramos canción exacta sin editorialVideo propio, intentar lookup de su álbum (`fetch_apple_album_motion`)
+      if (best) return best;
+
+      const triedAlbums = new Set();
+      for (const s of songs.slice(0, 4)) {
+        const attrs = s?.attributes;
+        if (!attrs) continue;
+        if (artist && tokenOverlapScore(artist, attrs.artistName || '') < 0.45) continue;
+        if (title && tokenOverlapScore(title, attrs.name || '') < 0.4) continue;
+        const albumId = s?.relationships?.albums?.data?.[0]?.id;
+        if (!albumId || albumId.startsWith('pl.') || triedAlbums.has(albumId)) continue;
+        triedAlbums.add(albumId);
+        try {
+          const albRes = await fetchWithTimeout(
+            `https://amp-api.music.apple.com/v1/catalog/us/albums/${encodeURIComponent(albumId)}?extend=editorialVideo`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Origin: 'https://music.apple.com',
+                Referer: 'https://music.apple.com/',
+                Accept: 'application/json',
+              },
+            },
+            5000
+          );
+          if (!albRes.ok) continue;
+          const albJson = await albRes.json();
+          const ev = albJson?.data?.[0]?.attributes?.editorialVideo;
+          const videoObj =
+            ev?.motionDetailSquare ||
+            ev?.motionSquareVideo1x1 ||
+            ev?.motionArtwork ||
+            ev?.motionDetailTall ||
+            null;
+          if (typeof videoObj?.video === 'string' && /^https?:\/\//i.test(videoObj.video)) {
+            return {
+              rawUrl: videoObj.video,
+              source: 'apple-music',
+              aspectRatio:
+                videoObj === ev?.motionDetailTall && !ev?.motionDetailSquare ? 'tall' : 'square',
+            };
+          }
+        } catch {
+          /* continuar */
+        }
+      }
+    } catch {
+      /* continuar */
+    }
+  }
+  return null;
+}
+
+/**
+ * Selecciona la mejor variante H.264 (`avc1`) de un master `.m3u8` de Apple Music.
+ * Prioriza resolución 720–1080p en AVC1 para máxima compatibilidad en Chromium/Electron y baja RAM.
+ */
+async function pickBestHlsVariant(masterUrl) {
+  const res = await fetchWithTimeout(masterUrl, {}, 5500);
+  if (!res.ok) return null;
+  const text = await res.text();
+  if (!text.includes('#EXT-X-STREAM-INF')) {
+    return { variantUrl: masterUrl, variantText: text };
+  }
+
+  const lines = text.split(/\r?\n/);
+  const variants = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    const uri = (lines[i + 1] || '').trim();
+    if (!uri || uri.startsWith('#')) continue;
+
+    const codecsMatch = line.match(/CODECS="([^"]+)"/i);
+    const codecs = codecsMatch ? codecsMatch[1].toLowerCase() : '';
+    const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+    const width = resMatch ? Number(resMatch[1]) : 0;
+    const height = resMatch ? Number(resMatch[2]) : 0;
+    const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+    const bandwidth = bwMatch ? Number(bwMatch[1]) : 0;
+
+    const isAvc = codecs.includes('avc1') || (!codecs.includes('hvc1') && !codecs.includes('hev1'));
+    const isSquare = width > 0 && height > 0 && Math.abs(width - height) <= 32;
+
+    // Puntuación: preferir AVC1, cuadrado, idealmente ~720–1080px
+    let score = 0;
+    if (isAvc) score += 1000;
+    if (isSquare) score += 200;
+    if (width >= 600 && width <= 1120) score += 300;
+    else if (width > 1120 && width <= 1600) score += 150;
+    else if (width > 0) score += 50;
+    score += Math.min(100, bandwidth / 50000);
+
+    variants.push({
+      url: new URL(uri, masterUrl).toString(),
+      score,
+    });
+  }
+
+  if (variants.length === 0) return null;
+  variants.sort((a, b) => b.score - a.score);
+  const chosenUrl = variants[0].url;
+  const varRes = await fetchWithTimeout(chosenUrl, {}, 5500);
+  if (!varRes.ok) return null;
+  return { variantUrl: chosenUrl, variantText: await varRes.text() };
+}
+
+/**
+ * Resuelve la URL `.mp4` directa de un playlist HLS fMP4 de Apple Music cuando todos los
+ * byte-ranges apuntan al mismo archivo `.mp4` (caso estándar de Apple Music CDN con CORS `*`).
+ * Evita buffering en RAM del backend y reproduce instantáneamente en `<video src="...">`.
+ */
+async function resolveDirectMp4FromM3u8(m3u8Url) {
+  try {
+    const picked = await pickBestHlsVariant(m3u8Url);
+    if (!picked) return null;
+    const { variantUrl, variantText } = picked;
+    const lines = variantText.split(/\r?\n/);
+
+    let mapUri = null;
+    const segmentUris = new Set();
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith('#EXT-X-MAP:')) {
+        const uriMatch = line.match(/URI="([^"]+)"/i);
+        if (uriMatch) mapUri = new URL(uriMatch[1], variantUrl).toString();
+        continue;
+      }
+      if (line.startsWith('#')) continue;
+      segmentUris.add(new URL(line, variantUrl).toString());
+    }
+
+    if (
+      mapUri &&
+      /\.mp4(\?|$)/i.test(mapUri) &&
+      segmentUris.size === 1 &&
+      segmentUris.has(mapUri) &&
+      isAllowedMediaUrl(mapUri)
+    ) {
+      return mapUri;
+    }
+  } catch {
+    /* usar fallback proxy */
+  }
+  return null;
+}
+
+/**
+ * Empaqueta un playlist fMP4 corto de Apple Music en un único Buffer `video/mp4` nativo.
+ */
+async function buildMp4BufferFromM3u8(m3u8Url) {
+  const picked = await pickBestHlsVariant(m3u8Url);
+  if (!picked) return null;
+
+  const { variantUrl, variantText } = picked;
+  const lines = variantText.split(/\r?\n/);
+
+  let mapEntry = null;
+  const segments = [];
+  let pendingByteRange = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    if (line.startsWith('#EXT-X-MAP:')) {
+      const uriM = line.match(/URI="([^"]+)"/i);
+      const brM = line.match(/BYTERANGE="(\d+)(?:@(\d+))?"/i);
+      if (uriM) {
+        mapEntry = {
+          url: new URL(uriM[1], variantUrl).toString(),
+          byteRange: brM ? { length: Number(brM[1]), offset: Number(brM[2] || 0) } : null,
+        };
+      }
+      continue;
+    }
+
+    if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      const brM = line.match(/(\d+)(?:@(\d+))?/);
+      if (brM) {
+        pendingByteRange = {
+          length: Number(brM[1]),
+          offset: brM[2] !== undefined ? Number(brM[2]) : null,
+        };
+      }
+      continue;
+    }
+
+    if (!line.startsWith('#')) {
+      segments.push({
+        url: new URL(line, variantUrl).toString(),
+        byteRange: pendingByteRange,
+      });
+      pendingByteRange = null;
+    }
+  }
+
+  if (segments.length === 0) return null;
+
+  // Caso óptimo: todos los segmentos + MAP apuntan al MISMO archivo .mp4 por byteranges -> descargar el .mp4 completo una sola vez
+  const uniqueUrls = new Set([
+    ...(mapEntry ? [mapEntry.url] : []),
+    ...segments.map((s) => s.url),
+  ]);
+  if (uniqueUrls.size === 1) {
+    const singleUrl = [...uniqueUrls][0];
+    if (!isAllowedMediaUrl(singleUrl)) return null;
+    const singleRes = await fetchWithTimeout(singleUrl, {}, 8000);
+    if (!singleRes.ok) return null;
+    const arr = new Uint8Array(await singleRes.arrayBuffer());
+    if (arr.byteLength === 0 || arr.byteLength > MAX_SINGLE_VIDEO_BYTES) return null;
+    return Buffer.from(arr);
+  }
+
+  // Caso multi-segmento fMP4 (init + pocos .m4s/.mp4): descargar en orden (máximo 12 segmentos)
+  const itemsToFetch = [
+    ...(mapEntry ? [mapEntry] : []),
+    ...segments.slice(0, 12),
+  ];
+
+  const chunks = [];
+  let totalBytes = 0;
+
+  for (const item of itemsToFetch) {
+    if (!isAllowedMediaUrl(item.url)) return null;
+    const headers = {};
+    if (item.byteRange && item.byteRange.offset !== null) {
+      const end = item.byteRange.offset + item.byteRange.length - 1;
+      headers.Range = `bytes=${item.byteRange.offset}-${end}`;
+    }
+    const segRes = await fetchWithTimeout(item.url, { headers }, 6500);
+    if (!segRes.ok) return null;
+    const buf = Buffer.from(await segRes.arrayBuffer());
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_SINGLE_VIDEO_BYTES) return null;
+    chunks.push(buf);
+  }
+
+  if (chunks.length === 0) return null;
+  return Buffer.concat(chunks, totalBytes);
+}
+
+/**
+ * GET /api/music/canvas?title=...&artist=...&album=...
+ */
+router.get('/api/music/canvas', async (req, res) => {
+  const rawTitle = String(req.query.title || '').trim();
+  const rawArtist = String(req.query.artist || '').trim();
+  const rawAlbum = String(req.query.album || '').trim();
+
+  if (!rawTitle && !rawAlbum) {
+    return res.json({ videoUrl: null, streamType: 'none', source: 'none' });
+  }
+
+  const title = cleanMetadataText(rawTitle);
+  const artist = cleanMetadataText(rawArtist);
+  const album = cleanMetadataText(rawAlbum);
+  const cacheKey = `${artist.toLowerCase()}::${(album || title).toLowerCase()}`;
+
+  const cached = canvasCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.json(cached.payload);
+  }
+
+  try {
+    // Cascada exacta de `Mochy-Desktop/native/src/canvas.rs`:
+    // 1) Apple Music (editorialVideo + lookup de álbum)
+    // 2) Tidal / Monochrome (MP4 directo 1280x1280)
+    // 3) Boidu (`https://artwork.boidu.dev/?s=...&a=...`)
+    // 4) Koiiverse (`https://artwork-archivetune.koiiverse.cloud/?s=...&a=...`)
+    let found = await queryAppleMusicCanvas(title, artist, album);
+    if (!found) {
+      found = await queryTidalCanvas(title, artist, album);
+    }
+    if (!found) {
+      found = await queryBoiduCanvas(title, artist, album);
+    }
+    if (!found) {
+      found = await queryKoiiverseCanvas(title, artist, album);
+    }
+
+    if (!found || !found.rawUrl) {
+      const missPayload = { videoUrl: null, streamType: 'none', source: 'none' };
+      setBoundedCache(
+        canvasCache,
+        cacheKey,
+        { payload: missPayload, expiresAt: Date.now() + MISS_TTL_MS },
+        MAX_CANVAS_CACHE
+      );
+      return res.json(missPayload);
+    }
+
+    const isM3u8 = /\.m3u8(\?|$)/i.test(found.rawUrl);
+    let payload;
+    if (isM3u8) {
+      const directMp4 = await resolveDirectMp4FromM3u8(found.rawUrl);
+      payload = directMp4
+        ? {
+            videoUrl: directMp4,
+            streamType: 'mp4',
+            source: found.source,
+            aspectRatio: found.aspectRatio || 'square',
+          }
+        : {
+            videoUrl: `/api/music/canvas/stream?m3u8=${encodeURIComponent(found.rawUrl)}`,
+            streamType: 'proxy-mp4',
+            source: found.source,
+            aspectRatio: found.aspectRatio || 'square',
+          };
+    } else {
+      payload = {
+        videoUrl: found.rawUrl,
+        streamType: 'mp4',
+        source: found.source,
+        aspectRatio: found.aspectRatio || 'square',
+      };
+    }
+
+    setBoundedCache(
+      canvasCache,
+      cacheKey,
+      { payload, expiresAt: Date.now() + HIT_TTL_MS },
+      MAX_CANVAS_CACHE
+    );
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.json(payload);
+  } catch {
+    return res.json({ videoUrl: null, streamType: 'none', source: 'none' });
+  }
+});
+
+/**
+ * GET /api/music/canvas/stream?m3u8=<url>
+ * Convierte un loop fMP4 `.m3u8` de Apple Music en `video/mp4` con soporte Range para `<video loop>`.
+ */
+router.get('/api/music/canvas/stream', async (req, res) => {
+  const m3u8Url = String(req.query.m3u8 || '').trim();
+  if (!m3u8Url || !isAllowedMediaUrl(m3u8Url)) {
+    return res.status(400).end();
+  }
+
+  try {
+    let entry = streamBufferCache.get(m3u8Url);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      const buffer = await buildMp4BufferFromM3u8(m3u8Url);
+      if (!buffer || buffer.byteLength === 0) {
+        return res.status(404).end();
+      }
+      entry = {
+        buffer,
+        contentType: 'video/mp4',
+        expiresAt: Date.now() + 30 * 60 * 1000,
+      };
+      setBoundedCache(streamBufferCache, m3u8Url, entry, MAX_STREAM_BUFFER_CACHE);
+    }
+
+    const { buffer, contentType } = entry;
+    const total = buffer.byteLength;
+    const rangeHeader = req.headers.range;
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+
+    if (rangeHeader) {
+      const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+      if (match) {
+        const start = Math.min(Number(match[1]), total - 1);
+        const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+        const chunk = buffer.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(chunk.byteLength));
+        return res.end(chunk);
+      }
+    }
+
+    res.setHeader('Content-Length', String(total));
+    return res.end(buffer);
+  } catch {
+    return res.status(502).end();
+  }
+});
+
+export default router;

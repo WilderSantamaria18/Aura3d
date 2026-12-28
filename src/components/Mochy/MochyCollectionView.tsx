@@ -13,6 +13,7 @@ import { useMochyStore, type MochyCollectionRoute } from './mochyStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { spotifyFetch, useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { youtubeAuthService } from '../../services/youtubeAuthService';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import type { Track } from '../../types/audio';
 
@@ -61,21 +62,64 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
 
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
-  // Cargar pistas de Spotify Playlist / Album cuando la ruta es remota
+  // Cargar pistas remotas de Spotify (playlist/álbum) o YouTube Music (playlist de cuenta/pública)
   useEffect(() => {
-    if (route.kind !== 'spotify-playlist' && route.kind !== 'spotify-album') {
+    if (
+      route.kind !== 'spotify-playlist' &&
+      route.kind !== 'spotify-album' &&
+      route.kind !== 'youtube-playlist'
+    ) {
       setRemoteTracks([]);
       setLoading(false);
       return;
     }
+
+    const ctrl = new AbortController();
     let alive = true;
     setLoading(true);
+    setRemoteTracks([]);
+
+    if (route.kind === 'youtube-playlist') {
+      void youtubeAuthService
+        .getPlaylistTracks(route.id, ctrl.signal)
+        .then((list) => {
+          if (!alive) return;
+          const normalized: Track[] = (list || [])
+            .map((item, idx): Track | null => {
+              const ytId = String(item.youtubeId || item.id || '').replace(/^yt_/, '').trim();
+              if (!ytId) return null;
+              return {
+                id: item.id || `yt_${ytId}`,
+                youtubeId: ytId,
+                title: item.title || `Pista ${idx + 1}`,
+                artist: item.artist || 'YouTube Music',
+                album: item.album || route.title || '',
+                duration: Number(item.duration) || 0,
+                coverUrl: item.coverUrl || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+                sourceType: 'youtube',
+                addedAt: item.addedAt || Date.now(),
+              };
+            })
+            .filter((t): t is Track => Boolean(t));
+          setRemoteTracks(normalized);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+      return () => {
+        alive = false;
+        ctrl.abort();
+      };
+    }
+
     const endpoint =
       route.kind === 'spotify-playlist'
         ? `/playlists/${encodeURIComponent(route.id)}/tracks`
         : `/albums/${encodeURIComponent(route.id)}/tracks`;
-    void spotifyFetch(endpoint)
+    void spotifyFetch(endpoint, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!alive || !data) return;
@@ -105,8 +149,9 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
       });
     return () => {
       alive = false;
+      ctrl.abort();
     };
-  }, [route]);
+  }, [route, reloadNonce]);
 
   const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
@@ -239,8 +284,19 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
             <span>Cargando canciones...</span>
           </div>
         ) : tracks.length === 0 ? (
-          <div className="py-14 text-center text-[13.5px] text-white/48">
-            Esta colección aún no tiene canciones.
+          <div className="py-14 flex flex-col items-center gap-[10px] text-center text-[13.5px] text-white/55">
+            <span>Esta colección aún no tiene canciones visibles.</span>
+            {(route.kind === 'youtube-playlist' ||
+              route.kind === 'spotify-playlist' ||
+              route.kind === 'spotify-album') && (
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="lg-surface h-[30px] px-[14px] rounded-full hover:bg-[var(--lg-surface-hover)] text-[12px] font-semibold text-white cursor-pointer transition-colors"
+              >
+                Reintentar carga
+              </button>
+            )}
           </div>
         ) : (
           <div className="w-full pt-[4px]">

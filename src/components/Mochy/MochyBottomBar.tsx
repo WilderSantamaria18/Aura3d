@@ -4,6 +4,7 @@ import {
   Heart,
   ListMusic,
   Maximize2,
+  MonitorSpeaker,
   Music,
   Pause,
   PenLine,
@@ -18,12 +19,13 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
+import { MochySpotifyConnectMenu } from './MochySpotifyConnectMenu';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { resolveSpotifyCover, useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { formatClock, usePlaybackLoop } from '../../hooks/usePlaybackLoop';
-import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
+import { isLetterboxedYouTubeCover, optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -54,6 +56,9 @@ export const MochyBottomBar: React.FC = React.memo(() => {
     volume,
     isMuted,
     isSpotifyConnected,
+    spotifyConnectMode,
+    spotifyActiveDeviceId,
+    spotifyActiveDeviceName,
     playbackStatus,
     toggleShuffle,
     setRepeatMode,
@@ -70,6 +75,9 @@ export const MochyBottomBar: React.FC = React.memo(() => {
       volume: s.volume,
       isMuted: s.isMuted,
       isSpotifyConnected: s.isSpotifyConnected,
+      spotifyConnectMode: s.spotifyConnectMode,
+      spotifyActiveDeviceId: s.spotifyActiveDeviceId,
+      spotifyActiveDeviceName: s.spotifyActiveDeviceName,
       playbackStatus: s.playbackStatus,
       toggleShuffle: s.toggleShuffle,
       setRepeatMode: s.setRepeatMode,
@@ -91,7 +99,24 @@ export const MochyBottomBar: React.FC = React.memo(() => {
     seek: spotifySeek,
     setSpotifyShuffle,
     setSpotifyRepeat,
+    fetchSpotifyDevices,
+    transferToAuraStudio,
+    transferToDevice,
   } = useSpotifyActions();
+
+  const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const connectAnchorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!connectMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (connectAnchorRef.current && !connectAnchorRef.current.contains(e.target as Node)) {
+        setConnectMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [connectMenuOpen]);
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const hasSong = Boolean(currentTrack);
@@ -228,7 +253,9 @@ export const MochyBottomBar: React.FC = React.memo(() => {
                 decoding="async"
                 draggable={false}
                 onError={() => setCoverFailed(true)}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover ${
+                  isLetterboxedYouTubeCover(coverSrc) ? 'scale-[1.36]' : ''
+                }`}
               />
             ) : (
               <Music className="w-[16px] h-[16px] text-white/68" aria-hidden="true" />
@@ -385,8 +412,53 @@ export const MochyBottomBar: React.FC = React.memo(() => {
         </div>
       </div>
 
-      {/* 3. DERECHA (grow 3): Creador de letras, Letras, Cola, Volumen, Expandir */}
+      {/* 3. DERECHA (grow 3): Spotify Connect, Creador de letras, Letras, Cola, Volumen, Expandir */}
       <div className="flex-[3_3_0%] min-w-[120px] sm:min-w-[180px] flex items-center justify-end gap-[4px]">
+        {isSpotifyConnected && (
+          <div ref={connectAnchorRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setConnectMenuOpen((v) => !v)}
+              aria-expanded={connectMenuOpen}
+              aria-label="Dispositivos Spotify Connect"
+              title={
+                spotifyConnectMode === 'sdk'
+                  ? 'Spotify Connect: Aura Studio (clic para cambiar dispositivo)'
+                  : spotifyActiveDeviceName
+                    ? `Spotify Connect: ${spotifyActiveDeviceName} (clic para cambiar)`
+                    : 'Dispositivos Spotify Connect'
+              }
+              className={`relative w-[30px] h-[30px] rounded-[8px] shrink-0 flex items-center justify-center active:scale-[0.90] transition-[transform,background-color,color] duration-150 cursor-pointer ${
+                connectMenuOpen
+                  ? 'lg-pill-active text-white'
+                  : spotifyConnectMode === 'remote'
+                    ? 'text-[#1db954] hover:bg-[var(--lg-surface-hover)]'
+                    : 'text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)]'
+              }`}
+            >
+              <MonitorSpeaker className="w-[14px] h-[14px]" />
+              {spotifyConnectMode === 'sdk' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-[3px] right-[4px] w-[5px] h-[5px] rounded-full bg-[#1db954]"
+                />
+              )}
+            </button>
+
+            {connectMenuOpen && (
+              <MochySpotifyConnectMenu
+                connectMode={spotifyConnectMode}
+                activeDeviceId={spotifyActiveDeviceId}
+                activeDeviceName={spotifyActiveDeviceName}
+                fetchDevices={fetchSpotifyDevices}
+                onSelectAuraStudio={transferToAuraStudio}
+                onSelectDevice={transferToDevice}
+                onClose={() => setConnectMenuOpen(false)}
+              />
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           disabled={!hasSong}

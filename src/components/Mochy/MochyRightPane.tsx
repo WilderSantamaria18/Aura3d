@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlignLeft,
   ArrowDown,
   ArrowUp,
   ListMusic,
-  Loader2,
   Music,
   PenLine,
   Play,
@@ -13,16 +13,19 @@ import {
   Repeat1,
   Shuffle,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
+import { MochyIcon } from './MochyIcons';
+import { MochyLyricsStage } from './MochyLyricsStage';
+import { MochyLyricsSourceMenu } from './MochyLyricsSourceMenu';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { resolveSpotifyCover, useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { useLyrics } from '../../hooks/useLyrics';
+import { saveLyricsProviderForTrack } from '../../services/lyrics/lyricsSourceComparator';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import type { Track } from '../../types/audio';
 
@@ -468,14 +471,17 @@ MochyQueueTab.displayName = 'MochyQueueTab';
  */
 const MochyLyricsTab: React.FC = React.memo(() => {
   const setLyricsEditorOpen = useMochyStore((s) => s.setLyricsEditorOpen);
-  const { currentTrack, isSpotifyConnected, lyricsOffset, adjustLyricsOffset } = usePlayerStore(
-    useShallow((s) => ({
-      currentTrack: s.currentTrack,
-      isSpotifyConnected: s.isSpotifyConnected,
-      lyricsOffset: s.lyricsOffset,
-      adjustLyricsOffset: s.adjustLyricsOffset,
-    }))
-  );
+  const { currentTrack, isPlaying, isSpotifyConnected, lyricsOffset, adjustLyricsOffset, setLyricsOffset } =
+    usePlayerStore(
+      useShallow((s) => ({
+        currentTrack: s.currentTrack,
+        isPlaying: s.isPlaying,
+        isSpotifyConnected: s.isSpotifyConnected,
+        lyricsOffset: s.lyricsOffset,
+        adjustLyricsOffset: s.adjustLyricsOffset,
+        setLyricsOffset: s.setLyricsOffset,
+      }))
+    );
 
   const { seek: engineSeek } = useAudioPlayerActions();
   const { seek: spotifySeek } = useSpotifyActions();
@@ -487,32 +493,29 @@ const MochyLyricsTab: React.FC = React.memo(() => {
     isLoading,
     activeLineIndex,
     lyricsSource,
-    cycleLyricsProvider,
+    metadata,
+    probeSources,
+    selectLyricsCandidate,
     retry,
   } = useLyrics();
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const userScrolledUntilRef = useRef(0);
+  const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
+  const menuAnchorRef = useRef<HTMLDivElement>(null);
 
-  const handleUserScroll = () => {
-    userScrolledUntilRef.current = Date.now() + 4000;
-  };
-
-  // Auto-scroll centrado hacia la línea activa (respeta scroll manual del usuario 4s)
   useEffect(() => {
-    if (!lyricsData.synced || activeLineIndex < 0) return;
-    if (Date.now() < userScrolledUntilRef.current) return;
-    const el = lineRefs.current[activeLineIndex];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [activeLineIndex, lyricsData.synced]);
+    if (!sourceMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuAnchorRef.current && !menuAnchorRef.current.contains(e.target as Node)) {
+        setSourceMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [sourceMenuOpen]);
 
   const handleSeekToLine = useCallback(
     (timeSec: number) => {
       if (!lyricsData.synced || !Number.isFinite(timeSec)) return;
-      userScrolledUntilRef.current = 0;
       const target = Math.max(0, timeSec);
       if (spotifyActive) void spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
@@ -520,45 +523,39 @@ const MochyLyricsTab: React.FC = React.memo(() => {
     [lyricsData.synced, spotifyActive, spotifySeek, engineSeek]
   );
 
-  const lines = lyricsData.lines;
+  const handleResetAuto = useCallback(() => {
+    if (metadata?.cacheKey) {
+      saveLyricsProviderForTrack(metadata.cacheKey, 'auto');
+    }
+    retry();
+  }, [metadata, retry]);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Franja compacta de proveedor + offset + creador de letras */}
-      <div className="px-[14px] py-[8px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[6px] shrink-0">
+      {/* Franja compacta de proveedor (abre menú 11 proveedores) + creador de letras */}
+      <div
+        ref={menuAnchorRef}
+        className="relative px-[14px] py-[8px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[6px] shrink-0"
+      >
         <div className="flex items-center gap-[5px] min-w-0">
           <button
             type="button"
-            onClick={cycleLyricsProvider}
+            onClick={() => setSourceMenuOpen((v) => !v)}
             disabled={!currentTrack}
-            title="Cambiar fuente de letras"
-            className="lg-surface h-[25px] px-[9px] rounded-full text-[11px] font-medium text-white/85 hover:bg-[var(--lg-surface-hover)] hover:text-white truncate max-w-[110px] transition-colors cursor-pointer disabled:opacity-40"
+            title="Elegir proveedor de letras y offset"
+            className={`lg-surface h-[25px] px-[9px] rounded-full text-[11px] font-medium truncate max-w-[130px] transition-colors cursor-pointer disabled:opacity-40 ${
+              sourceMenuOpen
+                ? 'lg-pill-active text-white'
+                : 'text-white/85 hover:bg-[var(--lg-surface-hover)] hover:text-white'
+            }`}
           >
             {lyricsSource || 'Auto'}
           </button>
 
-          {lyricsData.synced && (
-            <div className="lg-surface flex items-center rounded-full h-[25px] px-[4px]">
-              <button
-                type="button"
-                onClick={() => adjustLyricsOffset(-0.2)}
-                aria-label="Retrasar letras 0.2s"
-                className="px-[5px] text-[11px] font-semibold text-white/68 hover:text-white cursor-pointer"
-              >
-                −
-              </button>
-              <span className="text-[10.5px] text-white/75 tabular-nums px-[2px]">
-                {lyricsOffset === 0 ? '0.0s' : `${lyricsOffset > 0 ? '+' : ''}${lyricsOffset.toFixed(1)}s`}
-              </span>
-              <button
-                type="button"
-                onClick={() => adjustLyricsOffset(0.2)}
-                aria-label="Adelantar letras 0.2s"
-                className="px-[5px] text-[11px] font-semibold text-white/68 hover:text-white cursor-pointer"
-              >
-                +
-              </button>
-            </div>
+          {lyricsData.synced && Math.abs(lyricsOffset) >= 0.05 && (
+            <span className="text-[10.5px] text-white/65 tabular-nums">
+              {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(1)}s` : `${lyricsOffset.toFixed(1)}s`}
+            </span>
           )}
         </div>
 
@@ -584,112 +581,38 @@ const MochyLyricsTab: React.FC = React.memo(() => {
             <span>Editar</span>
           </button>
         </div>
-      </div>
 
-      {/* Cuerpo de letras con máscara vertical edge_fade */}
-      <div
-        ref={containerRef}
-        onWheel={handleUserScroll}
-        onTouchMove={handleUserScroll}
-        style={{
-          WebkitMaskImage:
-            lines.length > 0
-              ? 'linear-gradient(to bottom, transparent 0%, #000 12%, #000 82%, transparent 100%)'
-              : undefined,
-          maskImage:
-            lines.length > 0
-              ? 'linear-gradient(to bottom, transparent 0%, #000 12%, #000 82%, transparent 100%)'
-              : undefined,
-        }}
-        className="flex-1 min-h-0 overflow-y-auto liquid-glass-scrollbar px-[18px] py-[28px]"
-      >
-        {!currentTrack ? (
-          <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center gap-[8px]">
-            <AlignLeft className="w-[24px] h-[24px] text-white/42" aria-hidden="true" />
-            <p className="text-[13px] font-semibold text-white/80">Sin canción activa</p>
-            <p className="text-[12px] text-white/55">
-              Las letras sincronizadas aparecerán aquí al reproducir.
-            </p>
-          </div>
-        ) : isLoading ? (
-          <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center gap-[10px]">
-            <Loader2 className="w-[20px] h-[20px] text-white/68 animate-spin" aria-hidden="true" />
-            <p className="text-[12.5px] text-white/68">Buscando letras sincronizadas…</p>
-          </div>
-        ) : lines.length === 0 ? (
-          <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center gap-[10px] px-3">
-            <AlignLeft className="w-[24px] h-[24px] text-white/42" aria-hidden="true" />
-            <p className="text-[13px] font-semibold text-white/85">
-              {status === 'error' ? 'No se pudieron cargar las letras' : 'Sin letras disponibles'}
-            </p>
-            <p className="text-[12px] text-white/55">
-              Puedes reintentar otra fuente o sincronizar la letra manualmente.
-            </p>
-            <div className="flex items-center gap-[8px] pt-[4px]">
-              <button
-                type="button"
-                onClick={retry}
-                className="lg-surface h-[30px] px-[12px] rounded-full text-[12px] font-medium text-white hover:bg-[var(--lg-surface-hover)] cursor-pointer transition-colors"
-              >
-                Reintentar
-              </button>
-              <button
-                type="button"
-                onClick={() => setLyricsEditorOpen(true)}
-                className="lg-play-pill h-[30px] px-[12px] rounded-full text-[12px] font-semibold cursor-pointer"
-              >
-                Crear letra
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-[14px] pb-[40%]">
-            {lines.map((line, index) => {
-              const isSynced = lyricsData.synced;
-              const isActive = isSynced && index === activeLineIndex;
-              const dist = isSynced && activeLineIndex >= 0 ? Math.abs(index - activeLineIndex) : 0;
-              const isPast = isSynced && activeLineIndex >= 0 && index < activeLineIndex;
-              const blurPx =
-                !isSynced || isActive || activeLineIndex < 0
-                  ? 0
-                  : dist <= 2
-                    ? 1.15
-                    : 2.4;
-              const staggerMs = isSynced && activeLineIndex >= 0 ? Math.min(dist, 5) * 55 : 0;
-              const text = line.text.trim();
-
-              return (
-                <button
-                  key={`${line.id}-${index}`}
-                  ref={(el) => {
-                    lineRefs.current[index] = el;
-                  }}
-                  type="button"
-                  disabled={!isSynced}
-                  onClick={() => handleSeekToLine(line.time)}
-                  style={{
-                    filter: blurPx > 0 ? `blur(${blurPx}px)` : 'none',
-                    transitionDelay: `${staggerMs}ms`,
-                  }}
-                  className={`block w-full text-left rounded-[8px] px-[6px] py-[3px] origin-left transition-[transform,opacity,filter,color] duration-300 ease-out ${
-                    isSynced ? 'cursor-pointer hover:!blur-none hover:opacity-95' : 'cursor-default'
-                  } ${
-                    isActive
-                      ? 'text-white font-bold text-[18px] leading-[1.35] tracking-[-0.015em] opacity-100 scale-[1.02]'
-                      : isPast
-                        ? 'text-white/45 font-semibold text-[15.5px] leading-[1.4] opacity-75'
-                        : isSynced
-                          ? 'text-white/68 font-semibold text-[16px] leading-[1.4] opacity-85'
-                          : 'text-white/85 font-medium text-[15px] leading-[1.55]'
-                  }`}
-                >
-                  {text || '•••'}
-                </button>
-              );
-            })}
-          </div>
+        {sourceMenuOpen && currentTrack && (
+          <MochyLyricsSourceMenu
+            currentSource={lyricsSource || 'Auto'}
+            lyricsOffset={lyricsOffset}
+            isSynced={lyricsData.synced}
+            trackKey={currentTrack.id}
+            probeSources={probeSources}
+            onSelectCandidate={selectLyricsCandidate}
+            onResetAuto={handleResetAuto}
+            onAdjustOffset={adjustLyricsOffset}
+            onResetOffset={() => setLyricsOffset(0)}
+            onRetry={retry}
+            onOpenEditor={() => setLyricsEditorOpen(true)}
+            onClose={() => setSourceMenuOpen(false)}
+            className="absolute top-[42px] left-[10px] right-[10px] !w-auto"
+          />
         )}
       </div>
+
+      <MochyLyricsStage
+        lyricsData={lyricsData}
+        status={status}
+        isLoading={isLoading}
+        activeLineIndex={activeLineIndex}
+        isPlaying={isPlaying}
+        hasTrack={Boolean(currentTrack)}
+        variant="pane"
+        onSeekToTime={handleSeekToLine}
+        onRetry={retry}
+        onOpenEditor={() => setLyricsEditorOpen(true)}
+      />
     </div>
   );
 });
@@ -697,98 +620,210 @@ MochyLyricsTab.displayName = 'MochyLyricsTab';
 
 /**
  * MochyRightPane — Réplica 1:1 de `ryukeicii/Mochy-Desktop/native/src/shell/pane.rs`:
- *  - Ancho fijo `328px` junto al contenido principal en escritorio (`lg:flex`)
- *  - Superpuesto con scrim `rgba(0,0,0,0.52)` en ventanas estrechas (`< lg`), cerrando con clic fuera o Escape
- *  - Cabecera unificada con selector `Cola | Letras` + cerrar `X`
+ *  - Apertura `360ms` / cierre `280ms` con curva iOS `[0.32, 0.72, 0, 1]`
+ *  - En escritorio (`>= 1024px`) expande suavemente `0 ↔ 328px` empujando el lienzo sin cortes
+ *  - En ventanas estrechas (`< 1024px`) desliza sobre el contenido con scrim oscuro animado (`rgba(0,0,0,0.52)`)
+ *  - Cabecera estilo cápsula con indicador deslizante `Cola | Letras` y botón circular `32×32px`
  */
+const PANE_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
+
 export const MochyRightPane: React.FC = React.memo(() => {
-  const { rightPane, setRightPane } = useMochyStore(
+  const { rightPane, setRightPane, animationsEnabled } = useMochyStore(
     useShallow((s) => ({
       rightPane: s.rightPane,
       setRightPane: s.setRightPane,
+      animationsEnabled: s.animationsEnabled,
     }))
   );
+
+  const activeTab: 'queue' | 'lyrics' = rightPane ?? 'queue';
+
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Cerrar con Escape en modo superpuesto (< 1024px)
   useEffect(() => {
     if (!rightPane) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && window.innerWidth < 1024) {
+      if (e.key === 'Escape' && !isDesktop) {
         setRightPane(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rightPane, setRightPane]);
+  }, [rightPane, isDesktop, setRightPane]);
 
-  if (!rightPane) return null;
+  const openDuration = animationsEnabled ? 0.36 : 0;
+  const closeDuration = animationsEnabled ? 0.28 : 0;
+  const tabSpring = animationsEnabled
+    ? { type: 'spring' as const, stiffness: 440, damping: 34, mass: 0.7 }
+    : { duration: 0 };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end p-[8px] pb-[84px] lg:static lg:inset-auto lg:z-auto lg:p-0 lg:h-full lg:shrink-0">
-      {/* Scrim oscuro con blur suave solo en ventanas estrechas (< lg) */}
-      <button
-        type="button"
-        aria-label="Cerrar panel derecho"
-        onClick={() => setRightPane(null)}
-        className="lg-scrim lg:hidden absolute inset-0 cursor-default"
-      />
-
-      <aside
-        aria-label={rightPane === 'queue' ? 'Cola de reproducción' : 'Letras sincronizadas'}
-        className="lg-panel relative z-10 w-[328px] max-w-[calc(100vw-16px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
-      >
-        {/* Cabecera exacta `pane.rs` en cristal óptico */}
-        <div className="px-[12px] py-[10px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[8px] shrink-0">
-          <div
-            role="tablist"
-            aria-label="Selector de panel derecho"
-            className="lg-surface inline-flex items-center p-[3px] rounded-[9px]"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={rightPane === 'queue'}
-              onClick={() => setRightPane('queue')}
-              className={`h-[26px] px-[12px] rounded-[7px] text-[12.5px] font-semibold flex items-center gap-[6px] transition-colors cursor-pointer ${
-                rightPane === 'queue'
-                  ? 'lg-pill-active text-white'
-                  : 'text-white/68 hover:text-white'
-              }`}
-            >
-              <ListMusic className="w-[13px] h-[13px]" />
-              <span>Cola</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={rightPane === 'lyrics'}
-              onClick={() => setRightPane('lyrics')}
-              className={`h-[26px] px-[12px] rounded-[7px] text-[12.5px] font-semibold flex items-center gap-[6px] transition-colors cursor-pointer ${
-                rightPane === 'lyrics'
-                  ? 'lg-pill-active text-white'
-                  : 'text-white/68 hover:text-white'
-              }`}
-            >
-              <AlignLeft className="w-[13px] h-[13px]" />
-              <span>Letras</span>
-            </button>
-          </div>
-
-          <button
+    <AnimatePresence initial={false}>
+      {rightPane && (
+        <motion.div
+          key="mochy-right-pane-wrap"
+          initial={
+            isDesktop
+              ? { width: 0, marginLeft: -8, opacity: 0 }
+              : { opacity: 0 }
+          }
+          animate={
+            isDesktop
+              ? {
+                  width: 328,
+                  marginLeft: 0,
+                  opacity: 1,
+                  transition: { duration: openDuration, ease: PANE_EASE },
+                }
+              : {
+                  opacity: 1,
+                  transition: { duration: openDuration, ease: PANE_EASE },
+                }
+          }
+          exit={
+            isDesktop
+              ? {
+                  width: 0,
+                  marginLeft: -8,
+                  opacity: 0,
+                  transition: { duration: closeDuration, ease: PANE_EASE },
+                }
+              : {
+                  opacity: 0,
+                  transition: { duration: closeDuration, ease: PANE_EASE },
+                }
+          }
+          className="fixed inset-0 z-40 flex justify-end p-[8px] pb-[84px] lg:static lg:inset-auto lg:z-auto lg:p-0 lg:h-full lg:shrink-0 lg:overflow-hidden"
+        >
+          {/* Scrim oscuro animado solo en ventanas estrechas (< lg) */}
+          <motion.button
             type="button"
-            onClick={() => setRightPane(null)}
             aria-label="Cerrar panel derecho"
-            className="w-[28px] h-[28px] rounded-[8px] flex items-center justify-center text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] transition-colors cursor-pointer"
-          >
-            <X className="w-[15px] h-[15px]" />
-          </button>
-        </div>
+            onClick={() => setRightPane(null)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: openDuration, ease: PANE_EASE } }}
+            exit={{ opacity: 0, transition: { duration: closeDuration, ease: PANE_EASE } }}
+            className="lg-scrim lg:hidden absolute inset-0 cursor-default"
+          />
 
-        {/* Contenido de pestaña activa (montado una sola vez) */}
-        {rightPane === 'queue' ? <MochyQueueTab /> : <MochyLyricsTab />}
-      </aside>
-    </div>
+          <motion.aside
+            aria-label={activeTab === 'queue' ? 'Cola de reproducción' : 'Letras sincronizadas'}
+            initial={{ x: 24, opacity: 0 }}
+            animate={{
+              x: 0,
+              opacity: 1,
+              transition: { duration: openDuration, ease: PANE_EASE },
+            }}
+            exit={{
+              x: 24,
+              opacity: 0,
+              transition: { duration: closeDuration, ease: PANE_EASE },
+            }}
+            className="lg-panel relative z-10 w-[328px] max-w-[calc(100vw-16px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
+          >
+            {/* Cabecera exacta `pane.rs` en cristal óptico */}
+            <div className="px-[12px] py-[10px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[8px] shrink-0">
+              <div
+                role="tablist"
+                aria-label="Selector de panel derecho"
+                className="lg-surface inline-flex items-center p-[3px] rounded-full"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'queue'}
+                  onClick={() => setRightPane('queue')}
+                  className={`relative h-[26px] px-[12px] rounded-full text-[12.5px] font-semibold flex items-center gap-[6px] active:scale-[0.94] transition-[transform,color] duration-150 cursor-pointer ${
+                    activeTab === 'queue'
+                      ? 'text-white'
+                      : 'text-white/68 hover:text-white'
+                  }`}
+                >
+                  {activeTab === 'queue' && (
+                    <motion.span
+                      layoutId="mochy-pane-tab-pill"
+                      transition={tabSpring}
+                      aria-hidden="true"
+                      className="lg-pill-active absolute inset-0 rounded-full pointer-events-none"
+                    />
+                  )}
+                  <ListMusic className="relative z-10 w-[13px] h-[13px]" />
+                  <span className="relative z-10">Cola</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'lyrics'}
+                  onClick={() => setRightPane('lyrics')}
+                  className={`relative h-[26px] px-[12px] rounded-full text-[12.5px] font-semibold flex items-center gap-[6px] active:scale-[0.94] transition-[transform,color] duration-150 cursor-pointer ${
+                    activeTab === 'lyrics'
+                      ? 'text-white'
+                      : 'text-white/68 hover:text-white'
+                  }`}
+                >
+                  {activeTab === 'lyrics' && (
+                    <motion.span
+                      layoutId="mochy-pane-tab-pill"
+                      transition={tabSpring}
+                      aria-hidden="true"
+                      className="lg-pill-active absolute inset-0 rounded-full pointer-events-none"
+                    />
+                  )}
+                  <AlignLeft className="relative z-10 w-[13px] h-[13px]" />
+                  <span className="relative z-10">Letras</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRightPane(null)}
+                aria-label="Cerrar panel derecho"
+                className="w-[32px] h-[32px] rounded-full flex items-center justify-center text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.92] transition-[transform,background-color,color] duration-150 cursor-pointer"
+              >
+                <MochyIcon name="close" size={14} />
+              </button>
+            </div>
+
+            {/* Transición suave entre Cola y Letras */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeTab}
+                initial={animationsEnabled ? { opacity: 0, x: activeTab === 'queue' ? -10 : 10 } : false}
+                animate={{
+                  opacity: 1,
+                  x: 0,
+                  transition: { duration: animationsEnabled ? 0.18 : 0, ease: PANE_EASE },
+                }}
+                exit={
+                  animationsEnabled
+                    ? {
+                        opacity: 0,
+                        x: activeTab === 'queue' ? 10 : -10,
+                        transition: { duration: 0.14, ease: PANE_EASE },
+                      }
+                    : undefined
+                }
+                className="flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                {activeTab === 'queue' ? <MochyQueueTab /> : <MochyLyricsTab />}
+              </motion.div>
+            </AnimatePresence>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 });
 

@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import ytdl from '@distube/ytdl-core';
 import wallpapersRouter from './routes/wallpapers.js';
 import lyricsRouter, { pruneLyricsCaches } from './routes/lyricsRoutes.js';
+import canvasRouter, { pruneCanvasCaches } from './routes/canvasRoutes.js';
 import { createJsonPerfMiddleware } from './middleware/perfMiddleware.js';
 
 const execFileAsync = promisify(execFile);
@@ -872,6 +873,8 @@ app.get(['/api/youtube/suggestions', '/youtube/suggestions'], async (req, res) =
 
 // ── Lyrics: AMLL TTML + BetterLyrics TTML + lossless.wtf + NetEase + Live Translation ──
 app.use(lyricsRouter);
+// ── Portadas Animadas / Canvas estilo Apple Music (`Mochy-Desktop/native/src/canvas.rs`) ──
+app.use(canvasRouter);
 
 // ── Descubrimiento real vía YouTube Music InnerTube WEB_REMIX (arquitectura Lelonio/Square) ──
 const ytDiscoverCache = new Map();
@@ -6479,10 +6482,22 @@ app.post('/api/spotify/transfer', authMiddleware, async (req, res) => {
   if (!deviceId) {
     return res.status(400).json({ error: 'device_id requerido' });
   }
-  const result = await spotifyApiRequest(userId, '/me/player', 'PUT', {
+  let result = await spotifyApiRequest(userId, '/me/player', 'PUT', {
     device_ids: [deviceId],
     play,
   });
+  // Spotify Connect suele tardar 500-1200 ms en propagar un device_id recién registrado por el SDK
+  if (result.status === 404) {
+    for (const delayMs of [650, 1100]) {
+      await new Promise((r) => setTimeout(r, delayMs));
+      result = await spotifyApiRequest(userId, '/me/player', 'PUT', {
+        device_ids: [deviceId],
+        play,
+      });
+      if (result.status >= 200 && result.status < 300) break;
+      if (result.status !== 404) break;
+    }
+  }
   if (result.status >= 200 && result.status < 300) {
     spotifyCurrentTrackCache.delete(userId);
     return res.json({ success: true, deviceId });
@@ -6494,6 +6509,13 @@ app.post('/api/spotify/transfer', authMiddleware, async (req, res) => {
       restricted: true,
       premiumRequired: /premium/i.test(String(reason)),
       reason,
+    });
+  }
+  if (result.status === 404) {
+    return res.json({
+      success: false,
+      pendingDevice: true,
+      reason: 'DEVICE_NOT_READY',
     });
   }
   return res.status(result.status || 500).json(result.data || { error: 'No se pudo transferir reproducción' });
@@ -9708,6 +9730,7 @@ setInterval(() => {
   pruneMap(ytDiscoverCache, 30 * 60 * 1000);
   pruneMap(ytInnerTubeStreamCache, 35 * 60 * 1000);
   pruneLyricsCaches();
+  pruneCanvasCaches();
 }, 10 * 60 * 1000).unref();
 
 // En modo app de escritorio Electron (o al abrir http://localhost:4000), servir el frontend compilado (dist/)

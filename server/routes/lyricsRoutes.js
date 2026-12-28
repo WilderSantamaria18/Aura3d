@@ -18,9 +18,16 @@ const losslessLyricsCache = new Map();
 const translateLyricsCache = new Map();
 
 const AMLL_BASE = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/spotify-lyrics';
+const UNISON_URL = 'https://unison.betterlyrics.org/lyrics';
 const LYRICSPLUS_URLS = [
+  'https://lyricsplus.binimum.org/v2/lyrics/get',
   'https://lyricsplus.prjktla.my.id/v2/lyrics/get',
   'https://lyricsplus.prjktla.workers.dev/v2/lyrics/get',
+];
+const LRCRED_BASE = 'https://lrc.red';
+const SIMPMUSIC_URLS = [
+  'https://api-lyrics.simpmusic.org/v1',
+  'https://musicfy-yt-music-server.onrender.com/v1',
 ];
 const LYRICA_URL = 'https://lyrica.vercel.app/api/lyrics';
 const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
@@ -29,6 +36,10 @@ const NETEASE_SEARCH_URL = 'https://music.163.com/api/search/pc';
 const NETEASE_LYRIC_URL = 'https://music.163.com/api/song/lyric';
 const NETEASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 const NETEASE_COOKIE = 'os=pc; NMTID=00OAVK3xqDG726ITU6jopU6jF2yMk0AAAGCO8l1BA;';
+const MOCHY_UA = 'Mochy (+https://github.com/realidkroo/Mochy-Music)';
+const MAX_LOSSLESS_CACHE = 48;
+
+let cachedDeezerJwt = { token: '', exp: 0 };
 
 export function parseTtmlTimestampToSec(raw) {
   if (!raw || typeof raw !== 'string') return 0;
@@ -685,19 +696,411 @@ async function fetchLyricsOvhBackend(title, artist, outerSignal) {
   }
 }
 
+/**
+ * Unison (BetterLyrics federado — portado de `Mochy-Desktop/core/src/lyrics/providers.rs`).
+ */
+async function fetchUnisonLyrics(title, artist, album, durationSec, outerSignal) {
+  if (!title) return null;
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3800);
+  try {
+    const params = new URLSearchParams({ song: title, artist });
+    if (album) params.set('album', album);
+    if (durationSec > 0) params.set('duration', String(durationSec));
+    const res = await fetch(`${UNISON_URL}?${params.toString()}`, {
+      headers: { Accept: 'application/json, text/plain', 'User-Agent': MOCHY_UA },
+      signal: localCtrl.signal,
+    });
+    if (!res.ok) return null;
+    const raw = await res.text();
+    if (!raw || !raw.trim()) return null;
+    if (raw.trim().startsWith('<')) {
+      const lrc = convertTtmlToEnhancedLrc(raw);
+      return lrc ? { syncedLyrics: lrc, plainLyrics: null, source: 'unison' } : null;
+    }
+    try {
+      const json = JSON.parse(raw);
+      if (typeof json?.ttml === 'string' && json.ttml.includes('<p')) {
+        const lrc = convertTtmlToEnhancedLrc(json.ttml);
+        if (lrc) return { syncedLyrics: lrc, plainLyrics: null, source: 'unison' };
+      }
+      if (typeof json?.syncedLyrics === 'string' && json.syncedLyrics.trim()) {
+        return { syncedLyrics: json.syncedLyrics.trim(), plainLyrics: null, source: 'unison' };
+      }
+      if (typeof json?.lrc === 'string' && json.lrc.trim()) {
+        return { syncedLyrics: json.lrc.trim(), plainLyrics: null, source: 'unison' };
+      }
+      const lp = convertLyricsPlusToLrc(json);
+      if (lp) return { syncedLyrics: lp, plainLyrics: null, source: 'unison' };
+    } catch {
+      if (/\[\d{1,2}:\d{2}/.test(raw)) {
+        return { syncedLyrics: raw.trim(), plainLyrics: null, source: 'unison' };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * SimpMusic Lyrics API (match exacto por `videoId` de YouTube o búsqueda por título/artista).
+ */
+async function fetchSimpMusicLyrics(title, artist, videoId, durationSec, outerSignal) {
+  const cleanVid = String(videoId || '').replace(/^yt_/, '').trim();
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3800);
+  try {
+    for (const base of SIMPMUSIC_URLS) {
+      if (localCtrl.signal.aborted) break;
+      const url = cleanVid
+        ? `${base}/${encodeURIComponent(cleanVid)}`
+        : `${base}/search?q=${encodeURIComponent(`${artist} ${title}`.trim())}`;
+      try {
+        const res = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': MOCHY_UA },
+          signal: localCtrl.signal,
+        });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const rows = Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json)
+            ? json
+            : json?.data
+              ? [json.data]
+              : [json];
+        for (const row of rows) {
+          if (!row) continue;
+          if (
+            !cleanVid &&
+            !isLrclibCandidateMatch(
+              {
+                trackName: row.songTitle || row.title || '',
+                artistName: row.artistName || row.artist || '',
+                duration: Number(row.durationSeconds || row.duration || 0),
+              },
+              title,
+              artist,
+              durationSec
+            )
+          ) {
+            continue;
+          }
+          const synced = typeof row.syncedLyrics === 'string' && row.syncedLyrics.trim() ? row.syncedLyrics.trim() : null;
+          const plain = typeof row.plainLyrics === 'string' && row.plainLyrics.trim() ? row.plainLyrics.trim() : null;
+          if (synced || plain) {
+            return { syncedLyrics: synced, plainLyrics: plain, source: 'simpmusic' };
+          }
+        }
+      } catch {
+        /* probar siguiente mirror */
+      }
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * LrcRed (`https://lrc.red` — portado de Mochy-Desktop `lrcred_lyrics`).
+ */
+async function fetchLrcRedLyrics(title, artist, album, durationSec, outerSignal) {
+  if (!title) return null;
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 3600);
+  try {
+    const params = new URLSearchParams({ title, artist });
+    if (album) params.set('album', album);
+    if (durationSec > 0) params.set('duration', String(durationSec));
+    const res = await fetch(`${LRCRED_BASE}/api/lyrics?${params.toString()}`, {
+      headers: { Accept: 'application/json, text/plain', 'User-Agent': MOCHY_UA },
+      signal: localCtrl.signal,
+    });
+    if (!res.ok) return null;
+    const raw = await res.text();
+    if (!raw.trim()) return null;
+    try {
+      const json = JSON.parse(raw);
+      const synced = typeof (json?.syncedLyrics || json?.lrc) === 'string' ? (json.syncedLyrics || json.lrc).trim() : null;
+      const plain = typeof (json?.plainLyrics || json?.plain) === 'string' ? (json.plainLyrics || json.plain).trim() : null;
+      if (synced || plain) return { syncedLyrics: synced, plainLyrics: plain, source: 'lrcred' };
+    } catch {
+      if (/\[\d{1,2}:\d{2}/.test(raw)) {
+        return { syncedLyrics: raw.trim(), plainLyrics: null, source: 'lrcred' };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * Deezer Lyrics vía JWT anónimo + GraphQL (`pipe.deezer.com/api`, portado de Mochy-Desktop).
+ */
+async function fetchDeezerLyrics(title, artist, durationSec, outerSignal) {
+  if (!title) return null;
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 4500);
+  try {
+    const q = artist ? `artist:"${artist}" track:"${title}"` : title;
+    const sRes = await fetch(
+      `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=5`,
+      { headers: { 'User-Agent': MOCHY_UA }, signal: localCtrl.signal }
+    );
+    if (!sRes.ok) return null;
+    const sData = await sRes.json();
+    const items = Array.isArray(sData?.data) ? sData.data : [];
+    const match = items.find((it) =>
+      isLrclibCandidateMatch(
+        {
+          trackName: it?.title || '',
+          artistName: it?.artist?.name || '',
+          duration: Number(it?.duration || 0),
+        },
+        title,
+        artist,
+        durationSec
+      )
+    );
+    if (!match?.id) return null;
+
+    if (!cachedDeezerJwt.token || Date.now() > cachedDeezerJwt.exp) {
+      const authRes = await fetch('https://auth.deezer.com/login/anonymous?jo=p&rto=c&i=c', {
+        headers: { 'User-Agent': MOCHY_UA },
+        signal: localCtrl.signal,
+      });
+      if (!authRes.ok) return null;
+      const authJson = await authRes.json();
+      if (!authJson?.jwt) return null;
+      cachedDeezerJwt = { token: String(authJson.jwt), exp: Date.now() + 25 * 60 * 1000 };
+    }
+
+    const gqlRes = await fetch('https://pipe.deezer.com/api', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cachedDeezerJwt.token}`,
+        'User-Agent': MOCHY_UA,
+      },
+      body: JSON.stringify({
+        operationName: 'SynchronizedTrackById',
+        variables: { trackId: String(match.id) },
+        query:
+          'query SynchronizedTrackById($trackId: String!) { track(trackId: $trackId) { lyrics { text synchronizedLines { lrcTimestamp line } } } }',
+      }),
+      signal: localCtrl.signal,
+    });
+    if (!gqlRes.ok) return null;
+    const gqlJson = await gqlRes.json();
+    const lyr = gqlJson?.data?.track?.lyrics;
+    const syncLines = Array.isArray(lyr?.synchronizedLines) ? lyr.synchronizedLines : [];
+    if (syncLines.length > 0) {
+      const lrc = syncLines
+        .filter((l) => l?.lrcTimestamp && typeof l?.line === 'string')
+        .map((l) => `${l.lrcTimestamp} ${l.line.trim()}`)
+        .join('\n');
+      if (lrc) return { syncedLyrics: lrc, plainLyrics: null, source: 'deezer' };
+    }
+    if (typeof lyr?.text === 'string' && lyr.text.trim()) {
+      return { syncedLyrics: null, plainLyrics: lyr.text.trim(), source: 'deezer' };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * QQMusic Lyrics (`u.y.qq.com/cgi-bin/musicu.fcg`, portado de Mochy-Desktop).
+ */
+async function fetchQqMusicLyrics(title, artist, durationSec, outerSignal) {
+  if (!title) return null;
+  const localCtrl = new AbortController();
+  const onOuterAbort = () => localCtrl.abort();
+  if (outerSignal?.aborted) return null;
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localCtrl.abort(), 4000);
+  try {
+    const searchRes = await fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Referer: 'https://y.qq.com/',
+        'User-Agent': NETEASE_UA,
+      },
+      body: JSON.stringify({
+        req: {
+          module: 'music.search.SearchCgiService',
+          method: 'DoSearchForQQMusicDesktop',
+          param: {
+            query: artist ? `${title} ${artist}` : title,
+            search_type: 0,
+            num_per_page: 5,
+            page_num: 1,
+          },
+        },
+      }),
+      signal: localCtrl.signal,
+    });
+    if (!searchRes.ok) return null;
+    const searchJson = await searchRes.json();
+    const list = searchJson?.req?.data?.body?.song?.list || [];
+    const match = list.find((s) => {
+      const singers = Array.isArray(s?.singer) ? s.singer.map((x) => x.name).join(', ') : '';
+      return isLrclibCandidateMatch(
+        { trackName: s?.name || s?.title || '', artistName: singers, duration: Number(s?.interval || 0) },
+        title,
+        artist,
+        durationSec
+      );
+    });
+    if (!match?.mid) return null;
+
+    const lyrRes = await fetch(
+      `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(match.mid)}&format=json&nobase64=0`,
+      {
+        headers: { Referer: 'https://y.qq.com/', 'User-Agent': NETEASE_UA },
+        signal: localCtrl.signal,
+      }
+    );
+    if (!lyrRes.ok) return null;
+    const lyrJson = await lyrRes.json();
+    if (!lyrJson?.lyric) return null;
+    const decoded = Buffer.from(String(lyrJson.lyric), 'base64').toString('utf8');
+    const cleaned = cleanNetEaseLrc(decoded);
+    return cleaned ? { syncedLyrics: cleaned, plainLyrics: null, source: 'qqmusic' } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+function scoreLyricsPayload(payload) {
+  if (!payload) return 0;
+  if (typeof payload.syncedLyrics === 'string' && payload.syncedLyrics.trim()) {
+    if (/<\d{1,2}:\d{2}/.test(payload.syncedLyrics)) return 3; // Word-synced
+    return 2; // Line-synced
+  }
+  if (typeof payload.plainLyrics === 'string' && payload.plainLyrics.trim()) return 1;
+  return 0;
+}
+
+const SCAN_PROVIDER_META = {
+  amll: 'AMLL TTML',
+  betterlyrics: 'BetterLyrics',
+  unison: 'Unison',
+  lyricsplus: 'YouLyPlus',
+  simpmusic: 'SimpMusic',
+  lrcred: 'LrcRed',
+  lrclib: 'LRCLIB',
+  deezer: 'Deezer',
+  netease: 'NetEase',
+  qqmusic: 'QQMusic',
+  kugou: 'KuGou',
+  lossless: 'Lossless',
+};
+
+router.get(['/api/lyrics/scan', '/lyrics/scan'], async (req, res) => {
+  const rawArtist = (req.query.artist || '').toString().trim();
+  const rawTitle = (req.query.title || '').toString().trim();
+  const rawAlbum = (req.query.album || '').toString().trim();
+  const rawSpotifyId = (req.query.spotifyId || '').toString().trim();
+  const rawVideoId = (req.query.videoId || '').toString().trim();
+  const durationNum = Number(req.query.duration);
+  const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
+
+  const { title, artist } = extractCleanTitleAndArtist(rawTitle, rawArtist);
+  if (!title && !rawSpotifyId && !rawVideoId) {
+    return res.json({ candidates: [] });
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5200);
+  try {
+    const tasks = [
+      rawSpotifyId
+        ? fetchAmllTtml(rawSpotifyId, ctrl.signal).then((r) => ({ id: 'amll', r }))
+        : Promise.resolve({ id: 'amll', r: null }),
+      fetchBetterLyrics(title, artist, rawAlbum, durationSec, ctrl.signal).then((r) => ({ id: 'betterlyrics', r })),
+      fetchUnisonLyrics(title, artist, rawAlbum, durationSec, ctrl.signal).then((r) => ({ id: 'unison', r })),
+      fetchLyricsPlusLyrics(title, artist, rawAlbum, durationSec, ctrl.signal).then((r) => ({ id: 'lyricsplus', r })),
+      fetchSimpMusicLyrics(title, artist, rawVideoId, durationSec, ctrl.signal).then((r) => ({ id: 'simpmusic', r })),
+      fetchLrcRedLyrics(title, artist, rawAlbum, durationSec, ctrl.signal).then((r) => ({ id: 'lrcred', r })),
+      fetchLrclibBackend(title, artist, durationSec, ctrl.signal).then((r) => ({ id: 'lrclib', r })),
+      fetchDeezerLyrics(title, artist, durationSec, ctrl.signal).then((r) => ({ id: 'deezer', r })),
+      fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal).then((r) => ({ id: 'netease', r })),
+      fetchQqMusicLyrics(title, artist, durationSec, ctrl.signal).then((r) => ({ id: 'qqmusic', r })),
+      fetchKuGouLyrics(title, artist, durationSec, ctrl.signal).then((r) => ({ id: 'kugou', r })),
+    ];
+
+    const settled = await Promise.all(tasks);
+    const candidates = settled
+      .map(({ id, r }) => {
+        const syncRank = scoreLyricsPayload(r);
+        if (!r || syncRank <= 0) return null;
+        const textSample = r.syncedLyrics || r.plainLyrics || '';
+        const lineCount = textSample.split(/\r?\n/).filter((l) => l.trim()).length;
+        return {
+          provider: id,
+          label: SCAN_PROVIDER_META[id] || id,
+          syncRank,
+          lineCount,
+          syncedLyrics: r.syncedLyrics || null,
+          plainLyrics: r.plainLyrics || null,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.syncRank - a.syncRank || b.lineCount - a.lineCount);
+
+    return res.json({ candidates });
+  } catch {
+    return res.json({ candidates: [] });
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
 router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
   const rawArtist = (req.query.artist || '').toString().trim();
   const rawTitle = (req.query.title || '').toString().trim();
   const rawAlbum = (req.query.album || '').toString().trim();
   const rawSpotifyId = (req.query.spotifyId || '').toString().trim();
+  const rawVideoId = (req.query.videoId || '').toString().trim();
   const rawProvider = (req.query.provider || 'auto').toString().trim().toLowerCase();
   const durationNum = Number(req.query.duration);
   const durationSec = Number.isFinite(durationNum) && durationNum > 10 ? Math.round(durationNum) : 0;
 
   const { title, artist } = extractCleanTitleAndArtist(rawTitle, rawArtist);
-  if (!title && !rawSpotifyId) return res.status(400).json({ error: 'title requerido' });
+  if (!title && !rawSpotifyId && !rawVideoId) return res.status(400).json({ error: 'title requerido' });
 
-  const key = `${rawProvider}::${rawSpotifyId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
+  const key = `${rawProvider}::${rawSpotifyId || rawVideoId || ''}::${artist.toLowerCase()}::${title.toLowerCase()}::${durationSec || 'any'}`;
   const cached = losslessLyricsCache.get(key);
   const cacheTtlMs = cached?.payload?.source === 'none' ? 2 * 60 * 1000 : 30 * 60 * 1000;
   if (cached && Date.now() - cached.ts < cacheTtlMs) {
@@ -711,13 +1114,16 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
       let payload = { syncedLyrics: null, plainLyrics: null, source: 'none' };
       const allow = (name) => rawProvider === 'auto' || rawProvider === name;
 
-      // Oleada 1 EN PARALELO (proveedores palabra-por-palabra / sílaba estilo Square + Liner)
+      // Oleada 1 EN PARALELO: proveedores palabra-por-palabra / TTML de Mochy-Desktop
       const wave1Tasks = [
         allow('amll') && rawSpotifyId
           ? fetchAmllTtml(rawSpotifyId, ctrl.signal)
           : Promise.resolve(null),
         allow('betterlyrics') && title
           ? fetchBetterLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
+          : Promise.resolve(null),
+        allow('unison') && title
+          ? fetchUnisonLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
           : Promise.resolve(null),
         allow('lyricsplus') && title
           ? fetchLyricsPlusLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
@@ -728,22 +1134,48 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
       ];
 
       const wave1Results = await Promise.all(wave1Tasks);
-      const wave1Best = wave1Results.find((r) => r && r.syncedLyrics);
+      const wave1Best = wave1Results
+        .filter((r) => r && r.syncedLyrics)
+        .sort((a, b) => scoreLyricsPayload(b) - scoreLyricsPayload(a))[0];
       if (wave1Best) {
         payload = wave1Best;
       }
 
-      // Oleada 2 EN PARALELO (respaldo masivo: lossless.wtf, NetEase, KuGou, LRCLIB y Lyrics.ovh)
-      if (!payload.syncedLyrics && title) {
+      // Oleada 2 EN PARALELO: SimpMusic, LrcRed, LRCLIB, Deezer, KuGou, NetEase, QQMusic, lossless.wtf
+      if (!payload.syncedLyrics && (title || rawVideoId)) {
         const wave2Tasks = [
-          allow('lossless') ? fetchLosslessWtf(title, artist, ctrl.signal) : Promise.resolve(null),
-          allow('netease') ? fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
-          allow('kugou') ? fetchKuGouLyrics(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
-          allow('lrclib') ? fetchLrclibBackend(title, artist, durationSec, ctrl.signal) : Promise.resolve(null),
-          rawProvider === 'auto' ? fetchLyricsOvhBackend(title, artist, ctrl.signal) : Promise.resolve(null),
+          allow('simpmusic')
+            ? fetchSimpMusicLyrics(title, artist, rawVideoId, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('lrcred') && title
+            ? fetchLrcRedLyrics(title, artist, rawAlbum, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('lrclib') && title
+            ? fetchLrclibBackend(title, artist, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('deezer') && title
+            ? fetchDeezerLyrics(title, artist, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('kugou') && title
+            ? fetchKuGouLyrics(title, artist, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('netease') && title
+            ? fetchNetEaseLyrics(title, artist, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('qqmusic') && title
+            ? fetchQqMusicLyrics(title, artist, durationSec, ctrl.signal)
+            : Promise.resolve(null),
+          allow('lossless') && title
+            ? fetchLosslessWtf(title, artist, ctrl.signal)
+            : Promise.resolve(null),
+          rawProvider === 'auto' && title
+            ? fetchLyricsOvhBackend(title, artist, ctrl.signal)
+            : Promise.resolve(null),
         ];
         const wave2Results = await Promise.all(wave2Tasks);
-        const syncedFallback = wave2Results.find((r) => r && r.syncedLyrics);
+        const syncedFallback = wave2Results
+          .filter((r) => r && r.syncedLyrics)
+          .sort((a, b) => scoreLyricsPayload(b) - scoreLyricsPayload(a))[0];
         const plainFallback = wave2Results.find((r) => r && r.plainLyrics);
         if (syncedFallback) {
           payload = syncedFallback;
@@ -752,7 +1184,7 @@ router.get(['/api/lyrics/lossless', '/lyrics/lossless'], async (req, res) => {
         }
       }
 
-      if (losslessLyricsCache.size >= 250) {
+      if (losslessLyricsCache.size >= MAX_LOSSLESS_CACHE) {
         const oldest = losslessLyricsCache.keys().next().value;
         if (oldest) losslessLyricsCache.delete(oldest);
       }

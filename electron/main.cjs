@@ -880,7 +880,8 @@ function createMainWindow() {
     minHeight: 640,
     backgroundColor: '#05070e',
     show: false,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    frame: process.platform === 'darwin',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -980,6 +981,14 @@ function createMainWindow() {
   mainWindow.on('hide', () => {
     sendToRenderer('aura:window-visibility', false);
     scheduleIdleMemoryTrim();
+  });
+  mainWindow.on('maximize', () => {
+    saveWindowState(mainWindow);
+    sendToRenderer('aura:window-maximized', true);
+  });
+  mainWindow.on('unmaximize', () => {
+    saveWindowState(mainWindow);
+    sendToRenderer('aura:window-maximized', false);
   });
   mainWindow.on('restore', () => {
     cancelIdleMemoryTrim();

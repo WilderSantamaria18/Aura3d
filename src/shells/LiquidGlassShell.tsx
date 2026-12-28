@@ -4,7 +4,6 @@ import '../styles/liquidLyrics.css';
 import '../styles/mochyLiquidGlass.css';
 import { TrackActionSheet } from '../components/UI/TrackActionSheet';
 import { MochySidebarRail } from '../components/Mochy/MochySidebarRail';
-import { MochyBottomBar } from '../components/Mochy/MochyBottomBar';
 import { MochyHomePage } from '../components/Mochy/MochyHomePage';
 import { MochyLibraryPage } from '../components/Mochy/MochyLibraryPage';
 import { MochyCollectionView } from '../components/Mochy/MochyCollectionView';
@@ -12,10 +11,19 @@ import { MochySearchPage } from '../components/Mochy/MochySearchPage';
 import { MochyArtistPage } from '../components/Mochy/MochyArtistPage';
 import { MochyRightPane } from '../components/Mochy/MochyRightPane';
 import { MochyFullPlayer } from '../components/Mochy/MochyFullPlayer';
+import { MochyTopMiniBar } from '../components/Mochy/MochyTopMiniBar';
+import { MochyWindowControls } from '../components/Mochy/MochyWindowControls';
 import { MochySettingsModal } from '../components/Mochy/MochySettingsModal';
 import { MochyProfileModal } from '../components/Mochy/MochyProfileModal';
-import { useMochyStore, type MochyGlassPreset } from '../components/Mochy/mochyStore';
+import {
+  useMochyStore,
+  applyMochyEqToAudioEngine,
+  type MochyGlassPreset,
+} from '../components/Mochy/mochyStore';
 import { usePlayerStore } from '../stores/playerStore';
+import { useAudioPlayerActions } from '../hooks/useAudioPlayer';
+import { useSpotifyActions } from '../hooks/useSpotifyPlayer';
+import { isSpotifyActiveSource } from '../utils/spotifyRouting';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function safeLazy<T extends React.ComponentType<any>>(
@@ -94,6 +102,18 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
       glassPreset,
       glassIntensity,
       ambientCoverTint,
+      pauseWhenMuted,
+      eqEnabled,
+      eqAutoPreamp,
+      eqPreampDb,
+      eqGains,
+      saveLastState,
+      keepShuffleOn,
+      coverRounding,
+      animatedAmbientBackdrop,
+      animationsEnabled,
+      blurEnabled,
+      backgroundRestriction,
     } = useMochyStore(
       useShallow((s) => ({
         tab: s.tab,
@@ -105,16 +125,142 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         glassPreset: s.glassPreset,
         glassIntensity: s.glassIntensity,
         ambientCoverTint: s.ambientCoverTint,
+        pauseWhenMuted: s.pauseWhenMuted,
+        eqEnabled: s.eqEnabled,
+        eqAutoPreamp: s.eqAutoPreamp,
+        eqPreampDb: s.eqPreampDb,
+        eqGains: s.eqGains,
+        saveLastState: s.saveLastState,
+        keepShuffleOn: s.keepShuffleOn,
+        coverRounding: s.coverRounding,
+        animatedAmbientBackdrop: s.animatedAmbientBackdrop,
+        animationsEnabled: s.animationsEnabled,
+        blurEnabled: s.blurEnabled,
+        backgroundRestriction: s.backgroundRestriction,
       }))
     );
 
-    const { effectiveTier, currentCoverUrl, dominantColors } = usePlayerStore(
+    const {
+      effectiveTier,
+      currentTrack,
+      dominantColors,
+      isMuted,
+      isPlaying,
+      isSpotifyConnected,
+      shuffleMode,
+      setShuffleMode,
+      setCurrentTime,
+    } = usePlayerStore(
       useShallow((s) => ({
         effectiveTier: s.effectiveTier,
-        currentCoverUrl: s.currentTrack?.coverUrl || '',
+        currentTrack: s.currentTrack,
         dominantColors: s.dominantColors,
+        isMuted: s.isMuted,
+        isPlaying: s.isPlaying,
+        isSpotifyConnected: s.isSpotifyConnected,
+        shuffleMode: s.shuffleMode,
+        setShuffleMode: s.setShuffleMode,
+        setCurrentTime: s.setCurrentTime,
       }))
     );
+    const currentCoverUrl = currentTrack?.coverUrl || '';
+
+    const { togglePlayPause } = useAudioPlayerActions();
+    const { togglePlayPause: spotifyToggle } = useSpotifyActions();
+    const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+
+    // Ecualizador de 6 bandas Mochy + Auto-Preamp aplicado en vivo sobre Web Audio
+    useEffect(() => {
+      applyMochyEqToAudioEngine({ eqEnabled, eqAutoPreamp, eqPreampDb, eqGains });
+    }, [eqEnabled, eqAutoPreamp, eqPreampDb, eqGains]);
+
+    // Mantener aleatorio activo entre sesiones (`keepShuffleOn`)
+    useEffect(() => {
+      if (!keepShuffleOn) return;
+      try {
+        const saved = localStorage.getItem('aura3d_mochy_keep_shuffle_mode');
+        if ((saved === 'on' || saved === 'smart') && usePlayerStore.getState().shuffleMode === 'off') {
+          setShuffleMode(saved);
+        }
+      } catch {
+        /* ignorar */
+      }
+    }, [keepShuffleOn, setShuffleMode]);
+
+    useEffect(() => {
+      try {
+        if (keepShuffleOn) {
+          localStorage.setItem('aura3d_mochy_keep_shuffle_mode', shuffleMode);
+        } else {
+          localStorage.removeItem('aura3d_mochy_keep_shuffle_mode');
+        }
+      } catch {
+        /* ignorar */
+      }
+    }, [keepShuffleOn, shuffleMode]);
+
+    // Guardar último estado de reproducción (`saveLastState`)
+    useEffect(() => {
+      if (!saveLastState) {
+        try {
+          localStorage.removeItem('aura3d_mochy_last_pos_v1');
+        } catch {
+          /* ignorar */
+        }
+        return;
+      }
+      try {
+        const raw = localStorage.getItem('aura3d_mochy_last_pos_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { trackId?: string; time?: number };
+          const cur = usePlayerStore.getState().currentTrack;
+          if (
+            cur &&
+            parsed.trackId === cur.id &&
+            typeof parsed.time === 'number' &&
+            parsed.time > 3 &&
+            usePlayerStore.getState().currentTime < 1
+          ) {
+            setCurrentTime(parsed.time);
+          }
+        }
+      } catch {
+        /* ignorar */
+      }
+    }, [saveLastState, setCurrentTime]);
+
+    useEffect(() => {
+      if (!saveLastState) return;
+      const persistNow = () => {
+        const st = usePlayerStore.getState();
+        if (!st.currentTrack?.id) return;
+        try {
+          localStorage.setItem(
+            'aura3d_mochy_last_pos_v1',
+            JSON.stringify({
+              trackId: st.currentTrack.id,
+              time: Math.floor(st.currentTime || 0),
+            })
+          );
+        } catch {
+          /* ignorar */
+        }
+      };
+      const timer = isPlaying ? window.setInterval(persistNow, 4000) : null;
+      window.addEventListener('beforeunload', persistNow);
+      return () => {
+        if (timer !== null) window.clearInterval(timer);
+        window.removeEventListener('beforeunload', persistNow);
+        persistNow();
+      };
+    }, [saveLastState, isPlaying, currentTrack?.id]);
+
+    // Pausar automáticamente al silenciar (opción de Audio Lab estilo Mochy)
+    useEffect(() => {
+      if (!pauseWhenMuted || !isMuted || !isPlaying) return;
+      if (spotifyActive) void spotifyToggle();
+      else togglePlayPause();
+    }, [pauseWhenMuted, isMuted, isPlaying, spotifyActive, spotifyToggle, togglePlayPause]);
 
     const [coverRgb, setCoverRgb] = useState<{ primary: string; secondary: string } | null>(null);
     const [tabHidden, setTabHidden] = useState(
@@ -183,15 +329,24 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
     const tintStyle = useMemo(() => {
       const base = PRESET_TINTS[glassPreset];
       const chosen = ambientCoverTint && coverRgb ? coverRgb : base;
+      const coverRadiusPx =
+        coverRounding === 'sharp' ? '6px' : coverRounding === 'soft' ? '18px' : '12px';
       return {
         '--lg-tint-primary': chosen.primary,
         '--lg-tint-secondary': chosen.secondary,
+        '--lg-cover-radius': coverRadiusPx,
       } as React.CSSProperties;
-    }, [glassPreset, ambientCoverTint, coverRgb]);
+    }, [glassPreset, ambientCoverTint, coverRgb, coverRounding]);
 
     if (!hasStarted) return null;
 
-    const pauseAmbient = tabHidden || fullPlayerOpen || shouldPauseGpuScene || isPowerSuspended;
+    const pauseAmbient =
+      !animatedAmbientBackdrop ||
+      !animationsEnabled ||
+      (backgroundRestriction && tabHidden) ||
+      fullPlayerOpen ||
+      shouldPauseGpuScene ||
+      isPowerSuspended;
 
     return (
       <>
@@ -199,6 +354,8 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
           data-lg-preset={glassPreset}
           data-lg-intensity={glassIntensity}
           data-lg-tier={effectiveTier}
+          data-lg-blur={blurEnabled ? 'true' : 'false'}
+          data-lg-animations={animationsEnabled ? 'true' : 'false'}
           data-lg-paused={pauseAmbient ? 'true' : 'false'}
           style={tintStyle}
           className="mochy-lg-root fixed inset-0 z-30 p-[8px] flex flex-col gap-[8px] overflow-hidden text-white font-sans"
@@ -214,34 +371,37 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
             <MochySidebarRail />
 
             {/* Panel Central Liquid Glass (`.lg-panel`, radio 12px exacto de Mochy) */}
-            <main className="lg-panel flex-1 min-w-0 h-full rounded-[12px] overflow-y-auto liquid-glass-scrollbar">
-              {artistRoute ? (
-                <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
-              ) : collectionRoute ? (
-                <MochyCollectionView route={collectionRoute} />
-              ) : tab === 'home' ? (
-                <MochyHomePage />
-              ) : tab === 'search' ? (
-                <MochySearchPage />
-              ) : tab === 'library' ? (
-                <MochyLibraryPage key="library" initialFilter="all" />
-              ) : (
-                <MochyLibraryPage key="local" initialFilter="local" />
-              )}
-            </main>
+            <div className="lg-panel relative flex-1 min-w-0 h-full rounded-[12px] overflow-hidden flex flex-col">
+              {/* Reproductor minimalista superior + difuminado progresivo al salir de Letras */}
+              <MochyTopMiniBar />
+
+              <main className="flex-1 min-h-0 w-full overflow-y-auto liquid-glass-scrollbar pt-[24px]">
+                {artistRoute ? (
+                  <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
+                ) : collectionRoute ? (
+                  <MochyCollectionView route={collectionRoute} />
+                ) : tab === 'home' ? (
+                  <MochyHomePage />
+                ) : tab === 'search' ? (
+                  <MochySearchPage />
+                ) : tab === 'library' ? (
+                  <MochyLibraryPage key="library" initialFilter="all" />
+                ) : (
+                  <MochyLibraryPage key="local" initialFilter="local" />
+                )}
+              </main>
+            </div>
 
             {/* Panel Derecho Dual (`RIGHT_PANE_W: 328px` — Cola + Letras 1:1) */}
             <MochyRightPane />
-          </div>
-
-          {/* Barra Inferior Fija (`68px`) */}
-          <div className="relative z-10 shrink-0 w-full">
-            <MochyBottomBar />
           </div>
         </div>
 
         {/* Reproductor Completo (`player.rs` + `player_square.rs` + `ambient.agsl`/`warp.agsl`) */}
         <MochyFullPlayer />
+
+        {/* Controles de ventana flotantes estilo Mochy (`window_controls.rs` para Electron Windows/Linux) */}
+        <MochyWindowControls />
 
         {/* Modal de Ajustes (`shell/settings.rs`) */}
         <MochySettingsModal />

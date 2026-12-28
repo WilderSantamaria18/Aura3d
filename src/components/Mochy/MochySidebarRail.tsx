@@ -1,24 +1,29 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Folder,
   Heart,
   Home,
+  Layers,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
   Settings,
+  Sparkles,
   User,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore, type MochyTab } from './mochyStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
 import {
   resolveYouTubeAvatarUrl,
   youtubeAuthService,
   type YouTubeAuthStatus,
+  type YouTubePlaylistSummary,
 } from '../../services/youtubeAuthService';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 
@@ -42,6 +47,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
     sidebarExpanded: expanded,
     settingsOpen,
     collectionRoute,
+    animationsEnabled,
     setTab,
     toggleSidebar,
     setSettingsOpen,
@@ -52,6 +58,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
       sidebarExpanded: s.sidebarExpanded,
       settingsOpen: s.settingsOpen,
       collectionRoute: s.collectionRoute,
+      animationsEnabled: s.animationsEnabled,
       setTab: s.setTab,
       toggleSidebar: s.toggleSidebar,
       setSettingsOpen: s.setSettingsOpen,
@@ -79,14 +86,39 @@ export const MochySidebarRail: React.FC = React.memo(() => {
 
   const { spotifyPlaylists, spotifyProfileName, spotifyProfileImage } = useSpotifyPlayer();
   const [ytStatus, setYtStatus] = useState<YouTubeAuthStatus>(() => youtubeAuthService.getCachedStatus());
+  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     void youtubeAuthService.getStatus().then(setYtStatus).catch(() => undefined);
-    return youtubeAuthService.subscribe(() => setYtStatus(youtubeAuthService.getCachedStatus()));
+    const unsub = youtubeAuthService.subscribe(() => setYtStatus(youtubeAuthService.getCachedStatus()));
+    const onOauth = () => void youtubeAuthService.getStatus(true).then(setYtStatus).catch(() => undefined);
+    window.addEventListener('aura:oauth-completed', onOauth);
+    return () => {
+      unsub();
+      window.removeEventListener('aura:oauth-completed', onOauth);
+    };
   }, []);
 
   const isSpotifyMode = activeMusicPlatform === 'spotify' && isSpotifyConnected;
+
+  useEffect(() => {
+    if (isSpotifyMode || !ytStatus.connected) {
+      setYtPlaylists([]);
+      return;
+    }
+    let alive = true;
+    void youtubeAuthService
+      .getPlaylists()
+      .then((list) => {
+        if (alive) setYtPlaylists(list || []);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [isSpotifyMode, ytStatus.connected]);
+
   const profileName = isSpotifyMode
     ? spotifyProfileName || 'Spotify'
     : ytStatus.connected && ytStatus.user?.name
@@ -110,13 +142,22 @@ export const MochySidebarRail: React.FC = React.memo(() => {
         kind: 'spotify-playlist' as const,
         uri: p.uri,
       }))
-    : playlists.map((p) => ({
-        id: p.id,
-        name: p.name,
-        art: p.tracks[0]?.coverUrl || '',
-        kind: 'local-playlist' as const,
-        uri: undefined,
-      }));
+    : [
+        ...ytPlaylists.map((p) => ({
+          id: p.id,
+          name: p.title,
+          art: p.coverUrl || '',
+          kind: 'youtube-playlist' as const,
+          uri: undefined,
+        })),
+        ...playlists.map((p) => ({
+          id: p.id,
+          name: p.name,
+          art: p.tracks[0]?.coverUrl || '',
+          kind: 'local-playlist' as const,
+          uri: undefined,
+        })),
+      ];
 
   const handleQuickNewPlaylist = () => {
     const name = `Lista ${playlists.length + 1}`;
@@ -124,23 +165,37 @@ export const MochySidebarRail: React.FC = React.memo(() => {
     setTab('library');
   };
 
+  const labelTransitionClass = animationsEnabled
+    ? expanded
+      ? 'opacity-100 translate-x-0 transition-[opacity,transform] duration-[190ms] delay-[60ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+      : 'opacity-0 -translate-x-[6px] pointer-events-none transition-[opacity,transform] duration-[110ms] ease-out'
+    : expanded
+      ? 'opacity-100'
+      : 'opacity-0 pointer-events-none';
+
+  const pillSpring = animationsEnabled
+    ? { type: 'spring' as const, stiffness: 430, damping: 34, mass: 0.7 }
+    : { duration: 0 };
+
   return (
     <aside
       aria-label="Navegación principal Mochy"
       style={{ width: expanded ? 216 : 60 }}
-      className="lg-panel shrink-0 h-full rounded-[12px] pt-[12px] pb-[10px] px-[8px] flex flex-col overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] select-none"
+      className={`lg-panel shrink-0 h-full rounded-[12px] pt-[12px] pb-[10px] px-[8px] flex flex-col overflow-hidden select-none ${
+        animationsEnabled
+          ? 'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+          : ''
+      }`}
     >
-      {/* 1. Cabecera: Logo + Botón colapsar (exacto rail.rs) */}
+      {/* 1. Cabecera: Logo + Botón colapsar (exacto rail.rs con anclaje sin saltos) */}
       <div
         className={`w-full shrink-0 flex ${
-          expanded ? 'flex-row items-center justify-between' : 'flex-col items-center gap-[6px]'
+          expanded
+            ? 'flex-row items-center justify-between'
+            : 'flex-col items-center gap-[6px]'
         }`}
       >
-        <div
-          className={`h-[32px] flex items-center justify-center gap-[9px] ${
-            expanded ? 'px-[4px]' : 'px-0'
-          }`}
-        >
+        <div className="h-[32px] min-w-0 flex items-center gap-[9px] pl-[9px]">
           <img
             src="/brand-logo.png"
             alt="Auralis"
@@ -148,13 +203,14 @@ export const MochySidebarRail: React.FC = React.memo(() => {
             height={26}
             decoding="async"
             draggable={false}
-            className="w-[26px] h-[26px] rounded-[7px] object-cover shrink-0"
+            className="w-[26px] h-[26px] rounded-[7px] object-cover shrink-0 transition-transform duration-200 hover:scale-[1.06]"
           />
-          {expanded && (
-            <span className="text-[15px] font-bold tracking-[-0.015em] text-white truncate leading-none">
-              Auralis
-            </span>
-          )}
+          <span
+            aria-hidden={!expanded}
+            className={`text-[15px] font-bold tracking-[-0.015em] text-white whitespace-nowrap leading-none ${labelTransitionClass}`}
+          >
+            Auralis
+          </span>
         </div>
 
         <button
@@ -162,7 +218,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
           onClick={toggleSidebar}
           aria-label={expanded ? 'Contraer barra lateral' : 'Expandir barra lateral'}
           title={expanded ? 'Contraer barra lateral' : 'Expandir barra lateral'}
-          className="w-[32px] h-[32px] rounded-[8px] shrink-0 flex items-center justify-center text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.94] transition-[transform,background-color,color] duration-150 cursor-pointer"
+          className="w-[32px] h-[32px] rounded-[8px] shrink-0 flex items-center justify-center text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.92] transition-[transform,background-color,color] duration-150 cursor-pointer"
         >
           {expanded ? (
             <PanelLeftClose className="w-[16px] h-[16px]" />
@@ -174,7 +230,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
 
       <div className="w-full h-px bg-[var(--lg-border)] my-[10px] shrink-0" />
 
-      {/* 2. Navegación principal (Inicio, Buscar, Biblioteca, Local) */}
+      {/* 2. Navegación principal (Inicio, Buscar, Biblioteca, Local) con indicador activo deslizante */}
       <nav className="w-full flex flex-col gap-[4px] shrink-0" aria-label="Secciones">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const selected = tab === id && !collectionRoute;
@@ -185,20 +241,29 @@ export const MochySidebarRail: React.FC = React.memo(() => {
               onClick={() => setTab(id)}
               aria-current={selected ? 'page' : undefined}
               title={!expanded ? label : undefined}
-              className={`w-full h-[36px] rounded-[10px] flex items-center gap-[10px] shrink-0 active:scale-[0.96] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-                expanded ? 'px-[10px] justify-start' : 'px-0 justify-center'
-              } ${
+              className={`relative w-full h-[36px] rounded-[10px] flex items-center shrink-0 overflow-hidden active:scale-[0.94] transition-[transform,background-color,color] duration-150 cursor-pointer ${
                 selected
-                  ? 'lg-pill-active text-white'
+                  ? 'text-white'
                   : 'text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)]'
               }`}
             >
-              <span className="w-[20px] h-[20px] flex items-center justify-center shrink-0">
+              {selected && (
+                <motion.span
+                  layoutId="mochy-rail-active-pill"
+                  transition={pillSpring}
+                  aria-hidden="true"
+                  className="lg-pill-active absolute inset-0 rounded-[10px] pointer-events-none"
+                />
+              )}
+              <span className="relative z-10 w-[44px] h-[36px] flex items-center justify-center shrink-0">
                 <Icon className="w-[17px] h-[17px]" />
               </span>
-              {expanded && (
-                <span className="text-[13px] font-bold truncate leading-none">{label}</span>
-              )}
+              <span
+                aria-hidden={!expanded}
+                className={`relative z-10 text-[13px] font-bold whitespace-nowrap pr-[10px] leading-none ${labelTransitionClass}`}
+              >
+                {label}
+              </span>
             </button>
           );
         })}
@@ -215,20 +280,31 @@ export const MochySidebarRail: React.FC = React.memo(() => {
             openCollection({ kind: 'liked', id: 'liked', title: 'Me gusta' })
           }
           title={!expanded ? 'Me gusta' : undefined}
-          className={`w-full h-[42px] rounded-[10px] flex items-center gap-[10px] shrink-0 active:scale-[0.97] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-            expanded ? 'px-[5px] justify-start' : 'px-0 justify-center'
-          } ${
+          className={`relative w-full h-[42px] rounded-[10px] flex items-center shrink-0 overflow-hidden active:scale-[0.95] transition-[transform,background-color,color] duration-150 cursor-pointer ${
             collectionRoute?.kind === 'liked'
-              ? 'lg-pill-active text-white'
+              ? 'text-white'
               : 'text-white/75 hover:text-white hover:bg-[var(--lg-surface-hover)]'
           }`}
         >
-          <span className="w-[34px] h-[34px] rounded-[8px] shrink-0 bg-gradient-to-br from-rose-500/80 to-fuchsia-600/75 flex items-center justify-center">
-            <Heart className="w-[15px] h-[15px] text-white fill-white" />
-          </span>
-          {expanded && (
-            <span className="text-[13px] font-semibold truncate leading-tight">Me gusta</span>
+          {collectionRoute?.kind === 'liked' && (
+            <motion.span
+              layoutId="mochy-rail-collection-pill"
+              transition={pillSpring}
+              aria-hidden="true"
+              className="lg-pill-active absolute inset-0 rounded-[10px] pointer-events-none"
+            />
           )}
+          <span className="relative z-10 w-[44px] h-[42px] flex items-center justify-center shrink-0">
+            <span className="w-[34px] h-[34px] rounded-[8px] bg-gradient-to-br from-rose-500/80 to-fuchsia-600/75 flex items-center justify-center">
+              <Heart className="w-[15px] h-[15px] text-white fill-white" />
+            </span>
+          </span>
+          <span
+            aria-hidden={!expanded}
+            className={`relative z-10 text-[13px] font-semibold truncate pr-[10px] leading-tight ${labelTransitionClass}`}
+          >
+            Me gusta
+          </span>
         </button>
 
         {/* Playlists del entorno activo */}
@@ -248,33 +324,42 @@ export const MochySidebarRail: React.FC = React.memo(() => {
                 })
               }
               title={!expanded ? pl.name : undefined}
-              className={`w-full h-[42px] rounded-[10px] flex items-center gap-[10px] shrink-0 active:scale-[0.97] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-                expanded ? 'px-[5px] justify-start' : 'px-0 justify-center'
-              } ${
+              className={`relative w-full h-[42px] rounded-[10px] flex items-center shrink-0 overflow-hidden active:scale-[0.95] transition-[transform,background-color,color] duration-150 cursor-pointer ${
                 isOpen
-                  ? 'lg-pill-active text-white'
+                  ? 'text-white'
                   : 'text-white/72 hover:text-white hover:bg-[var(--lg-surface-hover)]'
               }`}
             >
-              <span className="lg-surface w-[34px] h-[34px] rounded-[8px] shrink-0 overflow-hidden flex items-center justify-center text-[12px] font-bold text-white/60">
-                {pl.art ? (
-                  <img
-                    src={optimizeThumbnailUrl(pl.art, 80)}
-                    alt={pl.name}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  pl.name.slice(0, 1).toUpperCase()
-                )}
-              </span>
-              {expanded && (
-                <span className="text-[13px] font-semibold truncate leading-tight text-left">
-                  {pl.name}
-                </span>
+              {isOpen && (
+                <motion.span
+                  layoutId="mochy-rail-collection-pill"
+                  transition={pillSpring}
+                  aria-hidden="true"
+                  className="lg-pill-active absolute inset-0 rounded-[10px] pointer-events-none"
+                />
               )}
+              <span className="relative z-10 w-[44px] h-[42px] flex items-center justify-center shrink-0">
+                <span className="lg-surface w-[34px] h-[34px] rounded-[8px] overflow-hidden flex items-center justify-center text-[12px] font-bold text-white/60">
+                  {pl.art ? (
+                    <img
+                      src={optimizeThumbnailUrl(pl.art, 80)}
+                      alt={pl.name}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    pl.name.slice(0, 1).toUpperCase()
+                  )}
+                </span>
+              </span>
+              <span
+                aria-hidden={!expanded}
+                className={`relative z-10 text-[13px] font-semibold truncate pr-[10px] leading-tight text-left ${labelTransitionClass}`}
+              >
+                {pl.name}
+              </span>
             </button>
           );
         })}
@@ -284,106 +369,168 @@ export const MochySidebarRail: React.FC = React.memo(() => {
           type="button"
           onClick={handleQuickNewPlaylist}
           title={!expanded ? 'Nueva playlist' : undefined}
-          className={`w-full h-[42px] rounded-[10px] flex items-center gap-[10px] shrink-0 text-white/60 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.97] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-            expanded ? 'px-[5px] justify-start' : 'px-0 justify-center'
-          }`}
+          className="w-full h-[42px] rounded-[10px] flex items-center shrink-0 overflow-hidden text-white/60 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.95] transition-[transform,background-color,color] duration-150 cursor-pointer"
         >
-          <span className="lg-surface w-[34px] h-[34px] rounded-[8px] shrink-0 flex items-center justify-center">
-            <Plus className="w-[15px] h-[15px]" />
+          <span className="w-[44px] h-[42px] flex items-center justify-center shrink-0">
+            <span className="lg-surface w-[34px] h-[34px] rounded-[8px] flex items-center justify-center">
+              <Plus className="w-[15px] h-[15px]" />
+            </span>
           </span>
-          {expanded && (
-            <span className="text-[13px] font-semibold truncate leading-tight">Nueva playlist</span>
-          )}
+          <span
+            aria-hidden={!expanded}
+            className={`text-[13px] font-semibold whitespace-nowrap pr-[10px] leading-tight ${labelTransitionClass}`}
+          >
+            Nueva playlist
+          </span>
         </button>
       </div>
 
       <div className="w-full h-px bg-[var(--lg-border)] my-[10px] shrink-0" />
 
-      {/* 4. Footer: Selector de fuente (Spotify / YouTube), Ajustes y Perfil (exacto rail.rs) */}
+      {/* 4. Footer: 2 iconos de apariencia (Liquid Glass / Liner), fuente (Spotify / YouTube), Ajustes y Perfil */}
       <div className="w-full flex flex-col gap-[4px] shrink-0">
         {expanded ? (
-          <div className="lg-surface grid grid-cols-2 gap-[4px] p-[3px] rounded-[10px] mb-[2px]">
-            <button
-              type="button"
-              onClick={() => switchMusicPlatform('youtube')}
-              className={`h-[26px] rounded-[7px] text-[11px] font-semibold transition-colors cursor-pointer ${
-                activeMusicPlatform === 'youtube'
-                  ? 'lg-pill-active text-white'
-                  : 'text-white/55 hover:text-white'
-              }`}
+          <>
+            <div
+              role="group"
+              aria-label="Cambiar apariencia de interfaz"
+              className="lg-surface grid grid-cols-2 gap-[4px] p-[3px] rounded-[10px] mb-[2px]"
             >
-              YouTube
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMusicPlatform('spotify')}
-              className={`h-[26px] rounded-[7px] text-[11px] font-semibold transition-colors cursor-pointer ${
-                activeMusicPlatform === 'spotify'
-                  ? 'lg-pill-active text-white'
-                  : 'text-white/55 hover:text-white'
-              }`}
-            >
-              Spotify
-            </button>
-          </div>
+              <button
+                type="button"
+                aria-pressed="true"
+                aria-label="Modo Liquid Glass"
+                title="Liquid Glass (activo)"
+                className="h-[28px] rounded-[7px] lg-pill-active text-white flex items-center justify-center cursor-default"
+              >
+                <Sparkles className="w-[14px] h-[14px]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => glassAppearanceService.update({ uiStyle: 'liner' })}
+                aria-pressed="false"
+                aria-label="Cambiar a Liner Minimal"
+                title="Cambiar a Liner Minimal"
+                className="h-[28px] rounded-[7px] text-white/60 hover:text-white hover:bg-white/[0.06] active:scale-[0.93] flex items-center justify-center transition-[transform,color,background-color] duration-150 cursor-pointer"
+              >
+                <Layers className="w-[14px] h-[14px]" />
+              </button>
+            </div>
+
+            <div className="lg-surface grid grid-cols-2 gap-[4px] p-[3px] rounded-[10px] mb-[2px]">
+              <button
+                type="button"
+                onClick={() => switchMusicPlatform('youtube')}
+                className={`h-[26px] rounded-[7px] text-[11px] font-semibold active:scale-[0.95] transition-[transform,color,background-color] duration-150 cursor-pointer ${
+                  activeMusicPlatform === 'youtube'
+                    ? 'lg-pill-active text-white'
+                    : 'text-white/55 hover:text-white'
+                }`}
+              >
+                YouTube
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMusicPlatform('spotify')}
+                className={`h-[26px] rounded-[7px] text-[11px] font-semibold active:scale-[0.95] transition-[transform,color,background-color] duration-150 cursor-pointer ${
+                  activeMusicPlatform === 'spotify'
+                    ? 'lg-pill-active text-white'
+                    : 'text-white/55 hover:text-white'
+                }`}
+              >
+                Spotify
+              </button>
+            </div>
+          </>
         ) : (
-          <button
-            type="button"
-            onClick={() =>
-              switchMusicPlatform(activeMusicPlatform === 'spotify' ? 'youtube' : 'spotify')
-            }
-            title={`Entorno activo: ${activeMusicPlatform === 'spotify' ? 'Spotify' : 'YouTube'} (clic para cambiar)`}
-            className="lg-surface w-full h-[32px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] flex items-center justify-center text-[10px] font-mono font-bold text-white/85 cursor-pointer mb-[2px] transition-colors"
-          >
-            {activeMusicPlatform === 'spotify' ? 'SP' : 'YT'}
-          </button>
+          <>
+            <div
+              role="group"
+              aria-label="Cambiar apariencia de interfaz"
+              className="lg-surface flex flex-col gap-[3px] p-[3px] rounded-[10px] mb-[2px]"
+            >
+              <button
+                type="button"
+                aria-pressed="true"
+                aria-label="Modo Liquid Glass"
+                title="Liquid Glass (activo)"
+                className="w-full h-[26px] rounded-[7px] lg-pill-active text-white flex items-center justify-center cursor-default"
+              >
+                <Sparkles className="w-[13.5px] h-[13.5px]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => glassAppearanceService.update({ uiStyle: 'liner' })}
+                aria-pressed="false"
+                aria-label="Cambiar a Liner Minimal"
+                title="Cambiar a Liner Minimal"
+                className="w-full h-[26px] rounded-[7px] text-white/60 hover:text-white hover:bg-white/[0.06] active:scale-[0.93] flex items-center justify-center transition-[transform,color,background-color] duration-150 cursor-pointer"
+              >
+                <Layers className="w-[13.5px] h-[13.5px]" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                switchMusicPlatform(activeMusicPlatform === 'spotify' ? 'youtube' : 'spotify')
+              }
+              title={`Entorno activo: ${activeMusicPlatform === 'spotify' ? 'Spotify' : 'YouTube'} (clic para cambiar)`}
+              className="lg-surface w-full h-[32px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] active:scale-[0.93] flex items-center justify-center text-[10px] font-mono font-bold text-white/85 cursor-pointer mb-[2px] transition-[transform,background-color,color] duration-150"
+            >
+              {activeMusicPlatform === 'spotify' ? 'SP' : 'YT'}
+            </button>
+          </>
         )}
 
         <button
           type="button"
           onClick={() => setSettingsOpen(!settingsOpen)}
           title={!expanded ? 'Ajustes' : undefined}
-          className={`w-full h-[36px] rounded-[10px] flex items-center gap-[10px] shrink-0 active:scale-[0.95] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-            expanded ? 'px-[10px] justify-start' : 'px-0 justify-center'
-          } ${
+          className={`w-full h-[36px] rounded-[10px] flex items-center shrink-0 overflow-hidden active:scale-[0.94] transition-[transform,background-color,color] duration-150 cursor-pointer ${
             settingsOpen
               ? 'lg-pill-active text-white'
               : 'text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)]'
           }`}
         >
-          <span className="w-[20px] h-[20px] flex items-center justify-center shrink-0">
+          <span className="w-[44px] h-[36px] flex items-center justify-center shrink-0">
             <Settings className="w-[16px] h-[16px]" />
           </span>
-          {expanded && <span className="text-[13px] font-semibold truncate">Ajustes</span>}
+          <span
+            aria-hidden={!expanded}
+            className={`text-[13px] font-semibold whitespace-nowrap pr-[10px] ${labelTransitionClass}`}
+          >
+            Ajustes
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setProfileModalOpen(true)}
           title={!expanded ? profileName : undefined}
-          className={`w-full h-[36px] rounded-[10px] flex items-center gap-[10px] shrink-0 text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.95] transition-[transform,background-color,color] duration-150 cursor-pointer ${
-            expanded ? 'px-[9px] justify-start' : 'px-0 justify-center'
-          }`}
+          className="w-full h-[36px] rounded-[10px] flex items-center shrink-0 overflow-hidden text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.94] transition-[transform,background-color,color] duration-150 cursor-pointer"
         >
-          <span className="lg-surface w-[26px] h-[26px] rounded-full shrink-0 overflow-hidden flex items-center justify-center">
-            {profileAvatar && !avatarFailed ? (
-              <img
-                src={profileAvatar}
-                alt={profileName}
-                decoding="async"
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <User className="w-[13px] h-[13px] text-white" />
-            )}
-          </span>
-          {expanded && (
-            <span className="text-[13px] font-semibold truncate leading-none text-left">
-              {profileName}
+          <span className="w-[44px] h-[36px] flex items-center justify-center shrink-0">
+            <span className="lg-surface w-[26px] h-[26px] rounded-full overflow-hidden flex items-center justify-center">
+              {profileAvatar && !avatarFailed ? (
+                <img
+                  src={profileAvatar}
+                  alt={profileName}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <User className="w-[13px] h-[13px] text-white" />
+              )}
             </span>
-          )}
+          </span>
+          <span
+            aria-hidden={!expanded}
+            className={`text-[13px] font-semibold truncate pr-[10px] leading-none text-left ${labelTransitionClass}`}
+          >
+            {profileName}
+          </span>
         </button>
       </div>
     </aside>

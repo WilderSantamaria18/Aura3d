@@ -1,10 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import type { MochyBackdropStyle } from './mochyStore';
+import {
+  getFallbackCoverUrl,
+  isLetterboxedYouTubeCover,
+  isYouTubePlaceholderDimensions,
+} from '../../utils/coverUrlUpgrade';
 
 interface MochyAmbientBackdropProps {
   coverUrl?: string;
   styleMode: MochyBackdropStyle;
   paused?: boolean;
+  calm?: boolean;
 }
 
 const VERT_SRC = `
@@ -68,7 +74,8 @@ void main() {
 }
 `;
 
-// Port 1:1 de `ryukeicii/Mochy-Desktop/native/shaders/warp.agsl`
+// Port 1:1 literal de `ryukeicii/Mochy-Desktop/native/src/shaders/warp.agsl`
+// (`WARP_ZOOM = 1.6`, `t = time * 0.5`, `warpOffset = sin/cos 0.05/0.04`, `WARP_SHADE = 0.22`)
 const FRAG_WARP = `
 precision mediump float;
 varying vec2 vUv;
@@ -76,15 +83,16 @@ uniform float uTime;
 uniform sampler2D uTex;
 
 void main() {
-  float t = uTime * 0.55;
-  vec2 uv = (vUv - 0.5) / 1.14 + 0.5;
-  uv.x += 0.05 * sin(uv.y * 3.2 + t * 0.85) + 0.02 * cos(uv.x * 2.4 - t * 0.6);
-  uv.y += 0.04 * cos(uv.x * 2.9 - t * 0.75) + 0.02 * sin(uv.y * 2.6 + t * 0.5);
-  uv = clamp(uv, 0.02, 0.98);
-
+  vec2 centre = vec2(0.5, 0.5);
+  vec2 p = centre + (vUv - centre) / 1.6;
+  float t = uTime * 0.5;
+  vec2 warpOffset = vec2(
+    sin(p.y * 3.0 + t) * 0.05 + cos(p.x * 2.0 - t * 0.6) * 0.04,
+    cos(p.x * 3.0 + t * 0.7) * 0.05 + sin(p.y * 2.5 + t * 0.9) * 0.04
+  );
+  vec2 uv = clamp(p + warpOffset, 0.01, 0.99);
   vec3 col = texture2D(uTex, vec2(uv.x, 1.0 - uv.y)).rgb;
-  col *= 0.56;
-  col *= 1.0 - 0.22 * smoothstep(0.55, 1.0, 1.0 - vUv.y);
+  col *= (1.0 - 0.22);
 
   float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
   gl_FragColor = vec4(clamp(col + dither, 0.0, 1.0), 1.0);
@@ -162,7 +170,7 @@ function compileProgram(
  *    y pausa automática en `document.hidden` o `prefers-reduced-motion`.
  */
 export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.memo(
-  ({ coverUrl = '', styleMode, paused = false }) => {
+  ({ coverUrl = '', styleMode, paused = false, calm = false }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const currentGridRef = useRef<Float32Array>(buildFallbackGrid(coverUrl || 'mochy'));
     const targetGridRef = useRef<Float32Array>(buildFallbackGrid(coverUrl || 'mochy'));
@@ -170,6 +178,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
     const texDirtyRef = useRef(true);
     const modeRef = useRef<MochyBackdropStyle>(styleMode);
     const pausedRef = useRef(paused);
+    const calmRef = useRef(calm);
 
     useEffect(() => {
       modeRef.current = styleMode;
@@ -178,6 +187,10 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
     useEffect(() => {
       pausedRef.current = paused;
     }, [paused]);
+
+    useEffect(() => {
+      calmRef.current = calm;
+    }, [calm]);
 
     // Extraer malla 4×4 + textura pre-difuminada 128×128 cuando cambia la portada
     useEffect(() => {
@@ -222,53 +235,81 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
 
       if (!coverUrl || typeof window === 'undefined') return;
 
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.referrerPolicy = 'no-referrer';
+      const loadCoverSample = (srcUrl: string) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
 
-      img.onload = () => {
-        if (cancelled) return;
-        try {
-          // 1. Muestrear malla 4×4 exacta para `ambient.agsl`
-          const sampleCanvas = document.createElement('canvas');
-          sampleCanvas.width = 4;
-          sampleCanvas.height = 4;
-          const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-          if (sCtx) {
-            sCtx.drawImage(img, 0, 0, 4, 4);
-            const data = sCtx.getImageData(0, 0, 4, 4).data;
-            const nextGrid = new Float32Array(48);
-            for (let i = 0; i < 16; i++) {
-              // Elevar ligeramente la saturación perceptual sin quemar luminancia
-              const r = data[i * 4] / 255;
-              const g = data[i * 4 + 1] / 255;
-              const b = data[i * 4 + 2] / 255;
-              const avg = (r + g + b) / 3;
-              nextGrid[i * 3] = Math.min(1, Math.max(0.04, avg + (r - avg) * 1.28));
-              nextGrid[i * 3 + 1] = Math.min(1, Math.max(0.04, avg + (g - avg) * 1.28));
-              nextGrid[i * 3 + 2] = Math.min(1, Math.max(0.04, avg + (b - avg) * 1.28));
-            }
-            targetGridRef.current = nextGrid;
-          }
-
-          // 2. Preparar textura suave 128×128 para `warp.agsl`
-          const wCanvas = ensureWarpCanvas();
-          if (wCanvas) {
-            const wCtx = wCanvas.getContext('2d');
-            if (wCtx) {
-              wCtx.clearRect(0, 0, 128, 128);
-              wCtx.filter = 'blur(8px) saturate(1.25)';
-              wCtx.drawImage(img, -10, -10, 148, 148);
-              wCtx.filter = 'none';
-              texDirtyRef.current = true;
+        img.onload = () => {
+          if (cancelled) return;
+          if (
+            srcUrl.includes('/maxresdefault.jpg') &&
+            isYouTubePlaceholderDimensions(img.naturalWidth, img.naturalHeight)
+          ) {
+            const next = getFallbackCoverUrl(srcUrl);
+            if (next && next !== srcUrl) {
+              loadCoverSample(next);
+              return;
             }
           }
-        } catch {
-          // Si el CDN bloquea CORS pixel read, mantenemos el fallback derivado determinísticamente
-        }
+          try {
+            // Recorte cuadrado central libre de franjas negras 4:3 de YouTube (`hqdefault`/`sddefault`)
+            const nw = img.naturalWidth || 1;
+            const nh = img.naturalHeight || 1;
+            const trimY = isLetterboxedYouTubeCover(srcUrl) ? Math.round(nh * 0.13) : 0;
+            const usableH = Math.max(1, nh - trimY * 2);
+            const cropSide = Math.min(nw, usableH);
+            const sx = Math.round((nw - cropSide) * 0.5);
+            const sy = Math.round(trimY + (usableH - cropSide) * 0.5);
+
+            // 1. Muestrear malla 4×4 exacta para `ambient.agsl`
+            const sampleCanvas = document.createElement('canvas');
+            sampleCanvas.width = 4;
+            sampleCanvas.height = 4;
+            const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+            if (sCtx) {
+              sCtx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, 4, 4);
+              const data = sCtx.getImageData(0, 0, 4, 4).data;
+              const nextGrid = new Float32Array(48);
+              for (let i = 0; i < 16; i++) {
+                const r = data[i * 4] / 255;
+                const g = data[i * 4 + 1] / 255;
+                const b = data[i * 4 + 2] / 255;
+                const avg = (r + g + b) / 3;
+                nextGrid[i * 3] = Math.min(1, Math.max(0.04, avg + (r - avg) * 1.28));
+                nextGrid[i * 3 + 1] = Math.min(1, Math.max(0.04, avg + (g - avg) * 1.28));
+                nextGrid[i * 3 + 2] = Math.min(1, Math.max(0.04, avg + (b - avg) * 1.28));
+              }
+              targetGridRef.current = nextGrid;
+            }
+
+            // 2. Preparar textura suave 128×128 (`soft`) para `warp.agsl` sin bordes negros
+            const wCanvas = ensureWarpCanvas();
+            if (wCanvas) {
+              const wCtx = wCanvas.getContext('2d');
+              if (wCtx) {
+                wCtx.clearRect(0, 0, 128, 128);
+                wCtx.filter = 'blur(12px) saturate(1.22)';
+                wCtx.drawImage(img, sx, sy, cropSide, cropSide, -14, -14, 156, 156);
+                wCtx.filter = 'none';
+                texDirtyRef.current = true;
+              }
+            }
+          } catch {
+            // Si el CDN bloquea CORS pixel read, mantenemos el fallback derivado determinísticamente
+          }
+        };
+
+        img.onerror = () => {
+          if (cancelled) return;
+          const next = getFallbackCoverUrl(srcUrl);
+          if (next && next !== srcUrl) loadCoverSample(next);
+        };
+
+        img.src = srcUrl;
       };
 
-      img.src = coverUrl;
+      loadCoverSample(coverUrl);
       return () => {
         cancelled = true;
       };
@@ -342,7 +383,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
         lastTs = ts;
 
         if (document.hidden || pausedRef.current) return;
-        if (!reducedMotion) elapsed += dt;
+        if (!reducedMotion && !calmRef.current) elapsed += dt;
 
         // Interpolar suavemente la malla 4×4 hacia los colores de la portada actual
         const cur = currentGridRef.current;
@@ -352,7 +393,7 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
           cur[i] += (tgt[i] - cur[i]) * blend;
         }
 
-        if (modeRef.current === 'warp') {
+        if (modeRef.current === 'warp' && !calmRef.current) {
           gl.useProgram(progWarp);
           gl.bindBuffer(gl.ARRAY_BUFFER, buf);
           gl.enableVertexAttribArray(locWarpPos);
@@ -401,9 +442,17 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
       <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-[#0a0a0c] pointer-events-none">
         <canvas
           ref={canvasRef}
-          className="w-full h-full object-cover opacity-95"
+          className={`w-full h-full object-cover transition-opacity duration-500 ${
+            calm ? 'opacity-65' : 'opacity-95'
+          }`}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/15 to-black/50" />
+        <div
+          className={`absolute inset-0 transition-colors duration-500 ${
+            calm
+              ? 'bg-gradient-to-b from-black/55 via-black/45 to-black/75'
+              : 'bg-gradient-to-b from-black/25 via-black/15 to-black/50'
+          }`}
+        />
       </div>
     );
   }

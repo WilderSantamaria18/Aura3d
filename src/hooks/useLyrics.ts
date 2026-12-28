@@ -138,7 +138,18 @@ export function hasResolvedLyricsInCache(cacheKey: string): boolean {
  *  música sin un bucle de 60 fps: setState solo ocurre cuando cambia el índice. */
 const ACTIVE_LINE_INTERVAL_MS = 60;
 
-export type LyricsProviderPreference = 'auto' | 'betterlyrics' | 'kugou' | 'netease' | 'lrclib';
+export type LyricsProviderPreference =
+  | 'auto'
+  | 'betterlyrics'
+  | 'unison'
+  | 'lyricsplus'
+  | 'simpmusic'
+  | 'lrcred'
+  | 'lrclib'
+  | 'deezer'
+  | 'netease'
+  | 'qqmusic'
+  | 'kugou';
 
 export interface UseLyricsResult {
   lyricsData: EnhancedLyricsData;
@@ -395,6 +406,9 @@ export const useLyrics = (): UseLyricsResult => {
             if (currentTrack?.spotifyUri?.startsWith('spotify:track:')) {
               llParams.set('spotifyId', currentTrack.spotifyUri.split(':')[2] || '');
             }
+            if (youtubeVideoId) {
+              llParams.set('videoId', youtubeVideoId);
+            }
             const llRes = await fetch(
               `${backendUrl}/api/lyrics/lossless?${llParams.toString()}`,
               { signal: controller.signal }
@@ -432,17 +446,27 @@ export const useLyrics = (): UseLyricsResult => {
                       ? 'AMLL'
                       : llData.source === 'betterlyrics-ttml'
                         ? 'BetterLyrics'
-                        : llData.source === 'lyricsplus'
-                          ? 'LyricsPlus'
-                          : llData.source === 'lyrica'
-                            ? 'Lyrica'
-                            : llData.source === 'kugou-krc'
-                              ? 'KuGou'
-                              : llData.source === 'netease-lrc'
-                                ? 'NetEase'
-                                : llData.source === 'lrclib'
-                                  ? 'LRCLIB'
-                                  : 'Lossless';
+                        : llData.source === 'unison'
+                          ? 'Unison'
+                          : llData.source === 'lyricsplus'
+                            ? 'YouLyPlus'
+                            : llData.source === 'simpmusic'
+                              ? 'SimpMusic'
+                              : llData.source === 'lrcred'
+                                ? 'LrcRed'
+                                : llData.source === 'deezer'
+                                  ? 'Deezer'
+                                  : llData.source === 'qqmusic'
+                                    ? 'QQMusic'
+                                    : llData.source === 'lyrica'
+                                      ? 'Lyrica'
+                                      : llData.source === 'kugou-krc'
+                                        ? 'KuGou'
+                                        : llData.source === 'netease-lrc'
+                                          ? 'NetEase'
+                                          : llData.source === 'lrclib'
+                                            ? 'LRCLIB'
+                                            : 'Lossless';
                   writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
                   setLyricsData(parsed);
                   setStatus('loaded');
@@ -541,7 +565,19 @@ export const useLyrics = (): UseLyricsResult => {
   }, [lookupKey, reloadToken, customSyncVersion, preferredProvider]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
 
   const cycleLyricsProvider = useCallback(() => {
-    const order: LyricsProviderPreference[] = ['auto', 'betterlyrics', 'kugou', 'netease', 'lrclib'];
+    const order: LyricsProviderPreference[] = [
+      'auto',
+      'betterlyrics',
+      'unison',
+      'lyricsplus',
+      'simpmusic',
+      'lrcred',
+      'lrclib',
+      'deezer',
+      'netease',
+      'qqmusic',
+      'kugou',
+    ];
     setPreferredProvider((prev) => {
       const next = order[(order.indexOf(prev) + 1) % order.length];
       if (metadata?.cacheKey) saveLyricsProviderForTrack(metadata.cacheKey, next);
@@ -556,9 +592,15 @@ export const useLyrics = (): UseLyricsResult => {
     const remembered = getSavedLyricsProviderForTrack(metadata.cacheKey);
     if (
       remembered === 'betterlyrics' ||
-      remembered === 'kugou' ||
+      remembered === 'unison' ||
+      remembered === 'lyricsplus' ||
+      remembered === 'simpmusic' ||
+      remembered === 'lrcred' ||
+      remembered === 'lrclib' ||
+      remembered === 'deezer' ||
       remembered === 'netease' ||
-      remembered === 'lrclib'
+      remembered === 'qqmusic' ||
+      remembered === 'kugou'
     ) {
       setPreferredProvider(remembered);
     } else {
@@ -578,8 +620,9 @@ export const useLyrics = (): UseLyricsResult => {
       album: metadata.album,
       duration: metadata.duration,
       spotifyId,
+      videoId: youtubeVideoId,
     });
-  }, [metadata, currentTrack?.spotifyUri, currentTrack?.title, currentTrack?.artist]);
+  }, [metadata, currentTrack?.spotifyUri, currentTrack?.title, currentTrack?.artist, youtubeVideoId]);
 
   const selectLyricsCandidate = useCallback(
     (candidate: LyricsSourceCandidate) => {

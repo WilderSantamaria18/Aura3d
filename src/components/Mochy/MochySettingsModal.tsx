@@ -12,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Waves,
@@ -20,15 +21,24 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import {
   useMochyStore,
+  MOCHY_EQ_LABELS,
+  MOCHY_EQ_PRESETS,
+  type MochyAppLanguage,
+  type MochyAudioQuality,
+  type MochyCoverRounding,
   type MochyGlassIntensity,
   type MochyGlassPreset,
 } from './mochyStore';
-import { usePlayerStore } from '../../stores/playerStore';
+import { usePlayerStore, type DjCrossfadeCurve } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import {
   streamingPrefsService,
   type StreamingQualityMode,
 } from '../../services/streamingPrefsService';
+import {
+  audioOutputDeviceService,
+  SYSTEM_DEFAULT_DEVICE_ID,
+} from '../../services/audioOutputDeviceService';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { youtubeAuthService } from '../../services/youtubeAuthService';
 import {
@@ -41,7 +51,14 @@ import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
 
-type SettingsSectionId = 'integrations' | 'playback' | 'player' | 'performance' | 'updates';
+type SettingsSectionId =
+  | 'integrations'
+  | 'audio-lab'
+  | 'playback'
+  | 'player'
+  | 'behavior'
+  | 'performance'
+  | 'updates';
 
 interface SectionMeta {
   id: SettingsSectionId;
@@ -60,18 +77,32 @@ const SECTIONS: readonly SectionMeta[] = [
     keywords: 'spotify youtube cuenta conectar sesion plataforma dispositivo',
   },
   {
+    id: 'audio-lab',
+    group: 'AUDIO',
+    label: 'Audio Lab',
+    description: 'Calidad de audio, ecualizador 6 bandas, crossfade, salida y DSP.',
+    keywords: 'audio lab calidad bitrate ecualizador eq 6 bandas preamp bass vocal crossfade gapless transicion curva salida auriculares altavoces dsp slowed nightcore velocidad lufs silenciar',
+  },
+  {
     id: 'playback',
     group: 'AUDIO',
     label: 'Reproducción',
-    description: 'Calidad de vídeo, normalización de volumen, radio infinita y sueño.',
-    keywords: 'calidad video 4k 1080 720 ahorro lufs volumen radio temporizador sueno',
+    description: 'Calidad de vídeo, normalización, último estado, aleatorio y sueño.',
+    keywords: 'calidad video 4k 1080 720 ahorro lufs volumen radio autoplay guardar ultimo estado recordar cola aleatorio shuffle silenciar temporizador sueno',
   },
   {
     id: 'player',
     group: 'APARIENCIA',
-    label: 'Reproductor',
-    description: 'Acabado Liquid Glass, diseño del reproductor completo, shader e interfaz.',
-    keywords: 'liquid glass cristal obsidiana zafiro mercurio solido intensidad tinte square edge ambient warp shader fondo barra lateral liner creador letras',
+    label: 'Now Playing y Apariencia',
+    description: 'Letras, Liquid Glass, redondeo de portadas, animaciones y desenfoque.',
+    keywords: 'now playing letras tamano texto blur distancia bloom resplandor liquid glass cristal obsidiana zafiro mercurio solido intensidad tinte redondeo portadas hero auto avance animaciones blur square edge ambient warp shader barra lateral liner',
+  },
+  {
+    id: 'behavior',
+    group: 'SISTEMA',
+    label: 'Comportamiento',
+    description: 'Filtro explícito, ahorro de datos, idioma y restricción en segundo plano.',
+    keywords: 'comportamiento behavior ocultar explicitas filtro ahorro datos bandwidth idioma lenguaje espanol ingles segundo plano ram bateria',
   },
   {
     id: 'performance',
@@ -118,10 +149,14 @@ const SectionIcon: React.FC<{ id: SettingsSectionId }> = ({ id }) => {
   switch (id) {
     case 'integrations':
       return <Link2 className="w-[14px] h-[14px]" />;
+    case 'audio-lab':
+      return <SlidersHorizontal className="w-[14px] h-[14px]" />;
     case 'playback':
       return <Play className="w-[14px] h-[14px]" />;
     case 'player':
       return <Palette className="w-[14px] h-[14px]" />;
+    case 'behavior':
+      return <Sparkles className="w-[14px] h-[14px]" />;
     case 'performance':
       return <Gauge className="w-[14px] h-[14px]" />;
     case 'updates':
@@ -145,6 +180,50 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     setGlassIntensity,
     ambientCoverTint,
     setAmbientCoverTint,
+    animatedCoversEnabled,
+    setAnimatedCoversEnabled,
+    pauseWhenMuted,
+    setPauseWhenMuted,
+    audioQuality,
+    setAudioQuality,
+    eqEnabled,
+    setEqEnabled,
+    eqAutoPreamp,
+    setEqAutoPreamp,
+    eqPreampDb,
+    setEqPreampDb,
+    eqPresetId,
+    eqGains,
+    setEqBandGain,
+    applyEqPreset,
+    saveLastState,
+    setSaveLastState,
+    keepShuffleOn,
+    setKeepShuffleOn,
+    lyricsTextScale,
+    setLyricsTextScale,
+    lyricsDistanceBlur,
+    setLyricsDistanceBlur,
+    lyricsHighQualityBloom,
+    setLyricsHighQualityBloom,
+    coverRounding,
+    setCoverRounding,
+    autoAdvanceHero,
+    setAutoAdvanceHero,
+    animatedAmbientBackdrop,
+    setAnimatedAmbientBackdrop,
+    animationsEnabled,
+    setAnimationsEnabled,
+    blurEnabled,
+    setBlurEnabled,
+    hideExplicitSongs,
+    setHideExplicitSongs,
+    dataSaver,
+    setDataSaver,
+    appLanguage,
+    setAppLanguage,
+    backgroundRestriction,
+    setBackgroundRestriction,
   } = useMochyStore(
     useShallow((s) => ({
       setSettingsOpen: s.setSettingsOpen,
@@ -161,6 +240,50 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       setGlassIntensity: s.setGlassIntensity,
       ambientCoverTint: s.ambientCoverTint,
       setAmbientCoverTint: s.setAmbientCoverTint,
+      animatedCoversEnabled: s.animatedCoversEnabled,
+      setAnimatedCoversEnabled: s.setAnimatedCoversEnabled,
+      pauseWhenMuted: s.pauseWhenMuted,
+      setPauseWhenMuted: s.setPauseWhenMuted,
+      audioQuality: s.audioQuality,
+      setAudioQuality: s.setAudioQuality,
+      eqEnabled: s.eqEnabled,
+      setEqEnabled: s.setEqEnabled,
+      eqAutoPreamp: s.eqAutoPreamp,
+      setEqAutoPreamp: s.setEqAutoPreamp,
+      eqPreampDb: s.eqPreampDb,
+      setEqPreampDb: s.setEqPreampDb,
+      eqPresetId: s.eqPresetId,
+      eqGains: s.eqGains,
+      setEqBandGain: s.setEqBandGain,
+      applyEqPreset: s.applyEqPreset,
+      saveLastState: s.saveLastState,
+      setSaveLastState: s.setSaveLastState,
+      keepShuffleOn: s.keepShuffleOn,
+      setKeepShuffleOn: s.setKeepShuffleOn,
+      lyricsTextScale: s.lyricsTextScale,
+      setLyricsTextScale: s.setLyricsTextScale,
+      lyricsDistanceBlur: s.lyricsDistanceBlur,
+      setLyricsDistanceBlur: s.setLyricsDistanceBlur,
+      lyricsHighQualityBloom: s.lyricsHighQualityBloom,
+      setLyricsHighQualityBloom: s.setLyricsHighQualityBloom,
+      coverRounding: s.coverRounding,
+      setCoverRounding: s.setCoverRounding,
+      autoAdvanceHero: s.autoAdvanceHero,
+      setAutoAdvanceHero: s.setAutoAdvanceHero,
+      animatedAmbientBackdrop: s.animatedAmbientBackdrop,
+      setAnimatedAmbientBackdrop: s.setAnimatedAmbientBackdrop,
+      animationsEnabled: s.animationsEnabled,
+      setAnimationsEnabled: s.setAnimationsEnabled,
+      blurEnabled: s.blurEnabled,
+      setBlurEnabled: s.setBlurEnabled,
+      hideExplicitSongs: s.hideExplicitSongs,
+      setHideExplicitSongs: s.setHideExplicitSongs,
+      dataSaver: s.dataSaver,
+      setDataSaver: s.setDataSaver,
+      appLanguage: s.appLanguage,
+      setAppLanguage: s.setAppLanguage,
+      backgroundRestriction: s.backgroundRestriction,
+      setBackgroundRestriction: s.setBackgroundRestriction,
     }))
   );
 
@@ -170,6 +293,14 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     isSpotifyConnected,
     spotifyConnectMode,
     spotifyActiveDeviceName,
+    isCrossfadeActive,
+    crossfadeDuration,
+    djCrossfadeCurve,
+    toggleCrossfade,
+    setCrossfadeDuration,
+    setDjCrossfadeCurve,
+    dspSpeedMode,
+    setDspSpeedMode,
     isLoudnessNormalizationActive,
     toggleLoudnessNormalization,
     isInfiniteRadioActive,
@@ -188,6 +319,14 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       isSpotifyConnected: s.isSpotifyConnected,
       spotifyConnectMode: s.spotifyConnectMode,
       spotifyActiveDeviceName: s.spotifyActiveDeviceName,
+      isCrossfadeActive: s.isCrossfadeActive,
+      crossfadeDuration: s.crossfadeDuration,
+      djCrossfadeCurve: s.djCrossfadeCurve,
+      toggleCrossfade: s.toggleCrossfade,
+      setCrossfadeDuration: s.setCrossfadeDuration,
+      setDjCrossfadeCurve: s.setDjCrossfadeCurve,
+      dspSpeedMode: s.dspSpeedMode,
+      setDspSpeedMode: s.setDspSpeedMode,
       isLoudnessNormalizationActive: s.isLoudnessNormalizationActive,
       toggleLoudnessNormalization: s.toggleLoudnessNormalization,
       isInfiniteRadioActive: s.isInfiniteRadioActive,
@@ -228,6 +367,12 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     () => appUpdaterService.getSnapshot()
   );
 
+  const audioOutput = useSyncExternalStore(
+    (cb) => audioOutputDeviceService.subscribe(cb),
+    () => audioOutputDeviceService.getSnapshot(),
+    () => audioOutputDeviceService.getSnapshot()
+  );
+
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('integrations');
   const [query, setQuery] = useState('');
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
@@ -265,6 +410,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
   useEffect(() => {
     if (activeSection === 'performance') {
       void refreshMemoryStats();
+    } else if (activeSection === 'audio-lab') {
+      void audioOutputDeviceService.refresh();
     }
   }, [activeSection]);
 
@@ -512,6 +659,326 @@ const MochySettingsDialog: React.FC = React.memo(() => {
               </>
             )}
 
+            {/* 1B. AUDIO LAB (Mochy `settings_prefs.rs` + `audio/mod.rs`) */}
+            {activeSection === 'audio-lab' && (
+              <>
+                <div className="lg-surface rounded-[10px] divide-y divide-[var(--lg-border)]">
+                  {/* Calidad de audio (Mochy Audio Quality) */}
+                  <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Calidad de audio</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Define el bitrate preferido para streaming y caché local.
+                      </p>
+                    </div>
+                    <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                      {(
+                        [
+                          { id: 'auto', label: 'Automática' },
+                          { id: 'high', label: 'Alta' },
+                          { id: 'low', label: 'Baja' },
+                        ] as Array<{ id: MochyAudioQuality; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setAudioQuality(opt.id);
+                            streamingPrefsService.setQualityMode(
+                              opt.id === 'high' ? 'high' : opt.id === 'low' ? 'saver' : 'medium'
+                            );
+                          }}
+                          className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                            audioQuality === opt.id
+                              ? 'lg-pill-active text-white'
+                              : 'text-white/68 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Ecualizador de 6 bandas estilo Mochy (`settings_prefs.rs`) */}
+                  <div className="px-[16px] py-[13px] space-y-[12px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">
+                          Ecualizador de 6 bandas
+                        </p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Curva biquad en tiempo real con Auto-Preamp anti-saturación.
+                        </p>
+                      </div>
+                      <MochySwitch
+                        checked={eqEnabled}
+                        onChange={setEqEnabled}
+                        ariaLabel="Activar ecualizador de 6 bandas"
+                      />
+                    </div>
+
+                    {eqEnabled && (
+                      <div className="space-y-[12px] pt-[2px]">
+                        {/* Presets */}
+                        <div className="flex items-center gap-[6px] flex-wrap">
+                          {MOCHY_EQ_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => applyEqPreset(preset.id)}
+                              className={`h-[26px] px-[10px] rounded-[7px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                eqPresetId === preset.id
+                                  ? 'lg-pill-active text-white'
+                                  : 'bg-white/[0.04] text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)]'
+                              }`}
+                            >
+                              {preset.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* 6 Bandas */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-[10px]">
+                          {MOCHY_EQ_LABELS.map((label, idx) => {
+                            const gain = eqGains[idx] ?? 0;
+                            return (
+                              <div
+                                key={label}
+                                className="rounded-[8px] bg-white/[0.03] border border-white/[0.06] px-[10px] py-[8px] space-y-[5px]"
+                              >
+                                <div className="flex items-center justify-between text-[11.5px]">
+                                  <span className="font-semibold text-white/82">{label} Hz</span>
+                                  <span className="tabular-nums text-white/62">
+                                    {gain > 0 ? `+${gain.toFixed(1)}` : gain.toFixed(1)} dB
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={-12}
+                                  max={12}
+                                  step={0.5}
+                                  value={gain}
+                                  onChange={(e) => setEqBandGain(idx, Number(e.target.value))}
+                                  aria-label={`Banda ${label} Hz`}
+                                  className="w-full accent-[#e4e4e7] cursor-pointer"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Auto-Preamp + Preamp manual */}
+                        <div className="flex flex-col gap-[8px] pt-[2px]">
+                          <div className="flex items-center justify-between gap-[10px]">
+                            <span className="text-[12px] text-white/75">
+                              Auto-Preamp (evita distorsión al subir bandas)
+                            </span>
+                            <MochySwitch
+                              checked={eqAutoPreamp}
+                              onChange={setEqAutoPreamp}
+                              ariaLabel="Activar Auto-Preamp"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-[10px]">
+                            <span className="text-[12px] text-white/60 shrink-0">Preamp</span>
+                            <input
+                              type="range"
+                              min={-12}
+                              max={12}
+                              step={0.5}
+                              value={eqPreampDb}
+                              onChange={(e) => setEqPreampDb(Number(e.target.value))}
+                              aria-label="Preamp manual en decibelios"
+                              className="flex-1 accent-[#e4e4e7] cursor-pointer"
+                            />
+                            <span className="text-[12px] font-semibold text-white/82 tabular-nums w-[62px] text-right">
+                              {eqPreampDb > 0 ? `+${eqPreampDb.toFixed(1)}` : eqPreampDb.toFixed(1)} dB
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Crossfade & Gapless */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Crossfade entre canciones</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Mezcla suavemente el final de una pista con la siguiente (0 s = Gapless).
+                        </p>
+                      </div>
+                      <MochySwitch
+                        checked={isCrossfadeActive && crossfadeDuration > 0}
+                        onChange={(next) => {
+                          if (next) {
+                            if (!isCrossfadeActive) toggleCrossfade();
+                            if (crossfadeDuration <= 0) setCrossfadeDuration(3);
+                          } else if (isCrossfadeActive) {
+                            toggleCrossfade();
+                          }
+                        }}
+                        ariaLabel="Activar crossfade entre canciones"
+                      />
+                    </div>
+
+                    {isCrossfadeActive && (
+                      <div className="pt-[2px] space-y-[8px]">
+                        <div className="flex items-center justify-between gap-[10px]">
+                          <input
+                            type="range"
+                            min={0}
+                            max={12}
+                            step={1}
+                            value={Math.min(12, Math.max(0, Math.round(crossfadeDuration)))}
+                            onChange={(e) => setCrossfadeDuration(Number(e.target.value))}
+                            aria-label="Duración de crossfade en segundos"
+                            className="flex-1 accent-[#e4e4e7] cursor-pointer"
+                          />
+                          <span className="text-[12px] font-semibold text-white/85 tabular-nums w-[68px] text-right">
+                            {crossfadeDuration <= 0 ? 'Gapless' : `${Math.round(crossfadeDuration)} s`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-[10px] flex-wrap">
+                          <span className="text-[12px] text-white/60">Curva de transición</span>
+                          <div className="lg-surface inline-flex p-[3px] rounded-[8px]">
+                            {(
+                              [
+                                { id: 'equal_power', label: 'Potencia' },
+                                { id: 'bass_swap', label: 'Bass Swap' },
+                                { id: 'smooth_linear', label: 'Suave' },
+                                { id: 'ambient', label: 'Ambient' },
+                              ] as Array<{ id: DjCrossfadeCurve; label: string }>
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setDjCrossfadeCurve(opt.id)}
+                                className={`h-[24px] px-[9px] rounded-[6px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                  djCrossfadeCurve === opt.id
+                                    ? 'lg-pill-active text-white'
+                                    : 'text-white/65 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Dispositivo de salida de audio (`setSinkId`) */}
+                  <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Dispositivo de salida</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        {audioOutput.supported
+                          ? 'Enruta el audio directo a auriculares, DAC USB o altavoces.'
+                          : 'Este navegador utiliza siempre la salida predeterminada del sistema.'}
+                      </p>
+                    </div>
+                    {audioOutput.supported && (
+                      <div className="flex items-center gap-[6px] shrink-0">
+                        <select
+                          aria-label="Dispositivo de salida de audio"
+                          value={audioOutput.selectedDeviceId}
+                          onChange={(e) => void audioOutputDeviceService.selectDevice(e.target.value)}
+                          className="lg-surface h-[30px] max-w-[210px] px-[10px] rounded-[8px] text-[12px] font-medium text-white bg-[#16171c] focus:outline-none cursor-pointer"
+                        >
+                          <option value={SYSTEM_DEFAULT_DEVICE_ID}>
+                            {audioOutput.defaultDeviceLabel
+                              ? `Sistema (${audioOutput.defaultDeviceLabel})`
+                              : 'Predeterminado del sistema'}
+                          </option>
+                          {audioOutput.devices.map((dev) => (
+                            <option key={dev.deviceId} value={dev.deviceId}>
+                              {dev.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void audioOutputDeviceService.refresh()}
+                          aria-label="Actualizar dispositivos de audio"
+                          title="Actualizar dispositivos"
+                          className="lg-surface w-[30px] h-[30px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
+                        >
+                          <RefreshCw className="w-[13px] h-[13px]" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Nivelación LUFS */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Nivelación inteligente (LUFS)</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Evita saltos bruscos de volumen entre pistas y álbumes.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={isLoudnessNormalizationActive}
+                      onChange={toggleLoudnessNormalization}
+                      ariaLabel="Nivelación inteligente LUFS"
+                    />
+                  </div>
+
+                  {/* Velocidad / Perfil DSP */}
+                  <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Velocidad y tono (DSP)</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Aplica perfiles instantáneos sobre el motor de audio local.
+                      </p>
+                    </div>
+                    <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                      {(
+                        [
+                          { id: 'normal', label: 'Normal' },
+                          { id: 'slowed', label: 'Slowed' },
+                          { id: 'nightcore', label: 'Nightcore' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDspSpeedMode(opt.id)}
+                          className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                            dspSpeedMode === opt.id
+                              ? 'lg-pill-active text-white'
+                              : 'text-white/68 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Pausar al silenciar */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Pausar al silenciar</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Detiene automáticamente la pista cuando activas el silencio.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={pauseWhenMuted}
+                      onChange={setPauseWhenMuted}
+                      ariaLabel="Pausar al silenciar"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* 2. REPRODUCCIÓN */}
             {activeSection === 'playback' && (
               <div className="lg-surface rounded-[10px] divide-y divide-[var(--lg-border)]">
@@ -574,6 +1041,51 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     checked={isInfiniteRadioActive}
                     onChange={toggleInfiniteRadio}
                     ariaLabel="Autoplay y radio infinita"
+                  />
+                </div>
+
+                {/* Guardar último estado */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Guardar último estado</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Recuerda la canción actual, la cola y el minuto exacto al reiniciar Aura.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={saveLastState}
+                    onChange={setSaveLastState}
+                    ariaLabel="Guardar último estado de reproducción"
+                  />
+                </div>
+
+                {/* Mantener aleatorio activo */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Mantener aleatorio activo</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Conserva el modo aleatorio encendido al abrir nuevas sesiones.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={keepShuffleOn}
+                    onChange={setKeepShuffleOn}
+                    ariaLabel="Mantener modo aleatorio activo"
+                  />
+                </div>
+
+                {/* Pausar al silenciar */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Pausar al silenciar</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Pausa la reproducción automáticamente cuando silencias el volumen.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={pauseWhenMuted}
+                    onChange={setPauseWhenMuted}
+                    ariaLabel="Pausar al silenciar"
                   />
                 </div>
 
@@ -766,6 +1278,168 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     </div>
                   </div>
 
+                  {/* Portadas animadas estilo Apple Music (`canvas.rs`) */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Portadas animadas (Apple Music Canvas)</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Muestra portadas en movimiento en el reproductor completo (se pausa en modo Eco).
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={animatedCoversEnabled}
+                      onChange={setAnimatedCoversEnabled}
+                      ariaLabel="Portadas animadas Apple Music"
+                    />
+                  </div>
+
+                  {/* Tamaño de texto de letras (`0.8x - 1.35x`) */}
+                  <div className="px-[16px] py-[13px] space-y-[8px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Tamaño de texto de letras</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Escala la tipografía del escenario y panel de letras (80% – 135%).
+                        </p>
+                      </div>
+                      <span className="text-[12px] font-semibold text-white/85 tabular-nums shrink-0">
+                        {Math.round(lyricsTextScale * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.8}
+                      max={1.35}
+                      step={0.05}
+                      value={lyricsTextScale}
+                      onChange={(e) => setLyricsTextScale(Number(e.target.value))}
+                      aria-label="Tamaño de texto de letras"
+                      className="w-full accent-[#e4e4e7] cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Difuminado por distancia (`Distance blur`) */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Difuminado por distancia</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Desenfoca suavemente las líneas pasadas y futuras para destacar el verso actual.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={lyricsDistanceBlur}
+                      onChange={setLyricsDistanceBlur}
+                      ariaLabel="Difuminado por distancia en letras"
+                    />
+                  </div>
+
+                  {/* Resplandor de alta calidad (`High quality bloom`) */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Resplandor de alta calidad (Bloom)</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Ilumina sílaba a sílaba con halo dinámico de reverberación luminosa.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={lyricsHighQualityBloom}
+                      onChange={setLyricsHighQualityBloom}
+                      ariaLabel="Resplandor de alta calidad en letras"
+                    />
+                  </div>
+
+                  {/* Redondeo de portadas (`Cover rounding`) */}
+                  <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Redondeo de portadas</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Ajusta el radio de esquina de las carátulas en Inicio y reproductor.
+                      </p>
+                    </div>
+                    <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                      {(
+                        [
+                          { id: 'sharp', label: 'Sutil' },
+                          { id: 'rounded', label: 'Clásico' },
+                          { id: 'soft', label: 'Suave' },
+                        ] as Array<{ id: MochyCoverRounding; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setCoverRounding(opt.id)}
+                          className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                            coverRounding === opt.id
+                              ? 'lg-pill-active text-white'
+                              : 'text-white/68 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Auto-avance del Hero en Inicio */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Auto-avance del Hero en Inicio</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Rota automáticamente las tarjetas destacadas de la portada cada 5.5 s.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={autoAdvanceHero}
+                      onChange={setAutoAdvanceHero}
+                      ariaLabel="Auto-avance del Hero en Inicio"
+                    />
+                  </div>
+
+                  {/* Fondo ambiental animado */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Fondo ambiental animado</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Anima los orbes cromáticos suaves detrás de los paneles Liquid Glass.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={animatedAmbientBackdrop}
+                      onChange={setAnimatedAmbientBackdrop}
+                      ariaLabel="Fondo ambiental animado"
+                    />
+                  </div>
+
+                  {/* Animaciones de interfaz (`Animations`) */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Animaciones y físicas</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Activa transiciones elásticas en paneles, cola, barra lateral y letras.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={animationsEnabled}
+                      onChange={setAnimationsEnabled}
+                      ariaLabel="Animaciones de interfaz"
+                    />
+                  </div>
+
+                  {/* Desenfoque de cristales (`Blur`) */}
+                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Desenfoque de cristales (Blur)</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        Desactívalo para obtener máxima fluidez en GPUs integradas o portátiles.
+                      </p>
+                    </div>
+                    <MochySwitch
+                      checked={blurEnabled}
+                      onChange={setBlurEnabled}
+                      ariaLabel="Desenfoque de cristales"
+                    />
+                  </div>
+
                   {/* Barra lateral expandida */}
                   <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
                     <div className="min-w-0">
@@ -840,6 +1514,95 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                   </div>
                 </div>
               </>
+            )}
+
+            {/* 3B. COMPORTAMIENTO (`App behaviour` de Mochy) */}
+            {activeSection === 'behavior' && (
+              <div className="lg-surface rounded-[10px] divide-y divide-[var(--lg-border)]">
+                {/* Ocultar canciones explícitas */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Ocultar canciones explícitas</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Filtra pistas etiquetadas como explícitas en recomendaciones y resultados.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={hideExplicitSongs}
+                    onChange={setHideExplicitSongs}
+                    ariaLabel="Ocultar canciones explícitas"
+                  />
+                </div>
+
+                {/* Ahorro de datos (`Data saver`) */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Ahorro de datos</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Reduce el bitrate de streaming y limita la precarga de portadas animadas.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={dataSaver}
+                    onChange={(next) => {
+                      setDataSaver(next);
+                      if (next) {
+                        setAudioQuality('low');
+                        streamingPrefsService.setQualityMode('saver');
+                      }
+                    }}
+                    ariaLabel="Activar ahorro de datos"
+                  />
+                </div>
+
+                {/* Idioma (`Language`) */}
+                <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">Idioma de la interfaz</p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Define el idioma preferido para etiquetas y metadatos del estudio.
+                    </p>
+                  </div>
+                  <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                    {(
+                      [
+                        { id: 'es', label: 'Español' },
+                        { id: 'en', label: 'English' },
+                      ] as Array<{ id: MochyAppLanguage; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAppLanguage(opt.id)}
+                        className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                          appLanguage === opt.id
+                            ? 'lg-pill-active text-white'
+                            : 'text-white/68 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Restricción en segundo plano (ahorro de RAM/GPU) */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">
+                      Restricción en segundo plano (RAM / Batería)
+                    </p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Detiene animaciones decorativas y shaders cuando minimizas o cambias de ventana.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={backgroundRestriction}
+                    onChange={setBackgroundRestriction}
+                    ariaLabel="Restricción en segundo plano"
+                  />
+                </div>
+              </div>
             )}
 
             {/* 4. RENDIMIENTO */}
