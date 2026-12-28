@@ -429,6 +429,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       role="dialog"
       aria-modal="true"
       aria-label="Reproductor completo Mochy"
+      tabIndex={-1}
       data-lg-preset={glassPreset}
       data-lg-intensity={glassIntensity}
       data-lg-tier={effectiveTier}
@@ -437,7 +438,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
         setNearInfo(false);
         setNearCorners(false);
       }}
-      className={`mochy-lg-root mochy-fp-enter fixed inset-0 z-[60] overflow-hidden text-white select-none bg-[#141416] ${
+      className={`mochy-lg-root mochy-fp-enter fixed inset-0 z-[60] isolate overflow-hidden outline-none focus:outline-none focus-visible:outline-none text-white select-none bg-[#141416] ${
         hideFullscreenIdleCursor ? 'cursor-none' : ''
       }`}
     >
@@ -604,7 +605,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
 
                 {/* Transporte `player_square.rs` (`margin-top 10px`, `opacity(controls_vis²)`, `offset(0, 10*(1-vis))`) */}
                 <div
-                  className={`mt-[10px] w-full transition-[opacity,transform] ${
+                  className={`mt-[10px] w-full mochy-fade-wrap will-change-[opacity,transform] transition-[opacity,transform] ${
                     showTransport
                       ? 'duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] opacity-100 translate-y-0 pointer-events-auto'
                       : 'duration-[480ms] ease-out opacity-0 translate-y-[10px] pointer-events-none'
@@ -694,7 +695,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
               </div>
 
               <div
-                className={`mt-[8px] w-full transition-[opacity,transform] ${
+                className={`mt-[8px] w-full mochy-fade-wrap will-change-[opacity,transform] transition-[opacity,transform] ${
                   showTransport
                     ? 'duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] opacity-100 translate-y-0 pointer-events-auto'
                     : 'duration-[480ms] ease-out opacity-0 translate-y-[68px] pointer-events-none'

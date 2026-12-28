@@ -468,6 +468,66 @@ function writeInfoCache(videoId, info) {
 const ytSearchCache = new Map();
 const ytDownloadQueue = new Map();
 
+/**
+ * yt-dlp resiliente: runtime JS explícito (Node), sin auto-actualización implícita y
+ * actualización controlada (con lock y cooldown) cuando el binario está obsoleto (HTTP 403).
+ */
+function ytDlpCommonArgs() {
+  const args = ['--no-update'];
+  if (process.execPath) args.push('--js-runtimes', `node:${process.execPath}`);
+  return args;
+}
+
+function ytDlpEnv(extra = {}) {
+  const env = { ...process.env, ...extra };
+  // Si el servidor corre dentro de Electron, process.execPath es electron.exe: actúa como Node.
+  if (process.versions?.electron) env.ELECTRON_RUN_AS_NODE = '1';
+  return env;
+}
+
+let ytDlpUpdatePromise = null;
+let ytDlpLastUpdateAt = 0;
+const YTDLP_UPDATE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+function maybeUpdateYtDlp(reason = '') {
+  if (ytDlpUpdatePromise) return ytDlpUpdatePromise;
+  if (!fs.existsSync(YTDLP_BIN)) return Promise.resolve(false);
+  if (Date.now() - ytDlpLastUpdateAt < YTDLP_UPDATE_COOLDOWN_MS) return Promise.resolve(false);
+  ytDlpLastUpdateAt = Date.now();
+  console.log(`[yt-dlp] Actualizando binario obsoleto (${reason || 'manual'})...`);
+  ytDlpUpdatePromise = execFileAsync(YTDLP_BIN, ['-U'], { timeout: 90000, env: ytDlpEnv() })
+    .then(({ stdout }) => {
+      console.log('[yt-dlp] update:', String(stdout || '').trim().split(/\r?\n/).pop());
+      return true;
+    })
+    .catch((err) => {
+      console.warn('[yt-dlp] No se pudo actualizar:', err?.message || err);
+      return false;
+    })
+    .finally(() => {
+      ytDlpUpdatePromise = null;
+    });
+  return ytDlpUpdatePromise;
+}
+
+/** Parsea un header Range (incluye `bytes=-N` y `bytes=N-`) contra un tamaño conocido. */
+function parseByteRange(rawRange, size) {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(String(rawRange || '').trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start;
+  let end;
+  if (m[1] === '') {
+    const suffix = Number.parseInt(m[2], 10);
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number.parseInt(m[1], 10);
+    end = m[2] === '' ? size - 1 : Math.min(Number.parseInt(m[2], 10), size - 1);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= size || start > end) return { invalid: true };
+  return { start, end };
+}
+
 /** Presupuesto total de una búsqueda: mejor responder rápido que esperar a yt-dlp. */
 const YT_SEARCH_BUDGET_MS = 9000;
 const YT_SEARCH_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -730,7 +790,7 @@ async function fetchPublicYouTubePlaylistTracks(playlistId) {
           '40',
           `https://www.youtube.com/playlist?list=${cleanId}`,
         ],
-        { timeout: 10000 }
+        { timeout: 10000, env: ytDlpEnv() }
       );
       for (const line of stdout.trim().split(/\r?\n/).filter(Boolean)) {
         try {
@@ -2343,7 +2403,7 @@ app.get(['/api/youtube/search', '/youtube/search'], async (req, res) => {
         const { stdout } = await execFileAsync(
           YTDLP_BIN,
           ['--dump-json', '--flat-playlist', '--no-playlist', `ytsearch8:${query}`],
-          { timeout: Math.min(8000, dlpBudgetMs) }
+          { timeout: Math.min(8000, dlpBudgetMs), env: ytDlpEnv() }
         );
         const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
         results = [];
@@ -3224,6 +3284,11 @@ function scoreVideoCodec(mimeType = '') {
 function buildChunkedRangeHeader(rawRange, contentLength = 0, chunkBytes = 1572864) {
   let start = 0;
   let end = -1;
+  const suffix = /^bytes=-(\d+)$/i.exec(typeof rawRange === 'string' ? rawRange.trim() : '');
+  if (suffix && contentLength > 0) {
+    start = Math.max(0, contentLength - Number.parseInt(suffix[1], 10));
+    end = contentLength - 1;
+  }
   if (typeof rawRange === 'string' && rawRange.trim()) {
     const m = /^bytes=(\d+)-(\d*)$/i.exec(rawRange.trim());
     if (m) {
@@ -3966,13 +4031,14 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
           /* ignorar */
         }
         downloadPromise = execFileAsync(YTDLP_BIN, [
+          ...ytDlpCommonArgs(),
           '-f', '251/250/249/bestaudio[ext=webm]/bestaudio[acodec^=opus]/140/ba',
           '--no-playlist',
           '--output', path.join(AUDIO_CACHE_DIR, `${videoId}.%(ext)s`),
           url
         ], {
           timeout: 60000,
-          env: { ...process.env, TEMP: ytTmpDir, TMP: ytTmpDir, TMPDIR: ytTmpDir },
+          env: ytDlpEnv({ TEMP: ytTmpDir, TMP: ytTmpDir, TMPDIR: ytTmpDir }),
         })
           .then(() => {
             ytDownloadQueue.delete(videoId);
@@ -3985,7 +4051,13 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         ytDownloadQueue.set(videoId, downloadPromise);
       }
 
-      cached = await downloadPromise;
+      try {
+        cached = await downloadPromise;
+      } catch (dlErr) {
+        const msg = String(dlErr?.stderr || dlErr?.message || '');
+        if (/403|Forbidden|JavaScript runtime|Sign in/i.test(msg)) void maybeUpdateYtDlp('HTTP 403');
+        return res.status(503).json({ error: 'Stream directo no disponible para este video' });
+      }
     }
 
     if (!cached) {
@@ -4004,11 +4076,15 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
 
     const range = req.headers.range;
     if (range) {
-      const parts = range.replace(/bytes=/, '').split('-');
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const parsedRange = parseByteRange(range, fileSize);
+      if (parsedRange?.invalid) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        return res.status(416).end();
+      }
+      const start = parsedRange ? parsedRange.start : 0;
+      const end = parsedRange ? parsedRange.end : fileSize - 1;
 
-      if (start >= fileSize || end >= fileSize) {
+      if (start >= fileSize || end >= fileSize || start > end) {
         res.setHeader('Content-Range', `bytes */${fileSize}`);
         return res.status(416).end();
       }
@@ -4017,6 +4093,8 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
       res.writeHead(206, {
         'Content-Range': `bytes ${start}-${end}/${fileSize}`,
         'Content-Length': chunksize,
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
         'Content-Type': contentType,
       });
 
@@ -7009,8 +7087,7 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     // usar el dispositivo Spotify Connect activo o disponible (PC, móvil, web).
     const targetDevice =
       auraDevice ||
-      otherDevices.find((d) => d.is_active) ||
-      otherDevices[0] ||
+      (excludedDeviceId ? otherDevices.find((d) => d.is_active) || otherDevices[0] : null) ||
       null;
 
     if (targetDevice?.id) {
@@ -7088,10 +7165,9 @@ async function executeSpotifySkipCommand(userId, direction, rawDeviceId) {
     const devices = Array.isArray(devicesRes.data?.devices) ? devicesRes.data.devices : [];
     const usable = devices.filter((d) => d && !d.is_restricted && d.id);
     const target =
-      usable.find((d) => d.is_active) ||
       (preferredDeviceId ? usable.find((d) => d.id === preferredDeviceId) : null) ||
       usable.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
-      usable[0] ||
+      (preferredDeviceId ? null : usable.find((d) => d.is_active)) ||
       null;
     if (target?.id) {
       if (!target.is_active) {

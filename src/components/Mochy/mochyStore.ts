@@ -119,6 +119,7 @@ interface PersistedGlassPrefs {
   customAccentHex: string;
   compactDensity: boolean;
   homeHiddenSections: string[];
+  playerLayout: MochyPlayerLayout;
 }
 
 function sanitizeEqGains(raw: unknown): MochyEqGains {
@@ -160,6 +161,7 @@ function loadGlassPrefs(): PersistedGlassPrefs {
     customAccentHex: '#e4e4e7',
     compactDensity: false,
     homeHiddenSections: [],
+    playerLayout: 'edge',
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -236,6 +238,7 @@ function loadGlassPrefs(): PersistedGlassPrefs {
       homeHiddenSections: Array.isArray(parsed.homeHiddenSections)
         ? parsed.homeHiddenSections.filter((x): x is string => typeof x === 'string')
         : [],
+      playerLayout: parsed.playerLayout === 'square' ? 'square' : 'edge',
     };
   } catch {
     return defaults;
@@ -282,6 +285,7 @@ function extractPersisted(s: MochyShellState): PersistedGlassPrefs {
     customAccentHex: s.customAccentHex,
     compactDensity: s.compactDensity,
     homeHiddenSections: s.homeHiddenSections,
+    playerLayout: s.playerLayout,
   };
 }
 
@@ -406,7 +410,7 @@ export const useMochyStore = create<MochyShellState>((set) => {
     remoteModalOpen: false,
     collectionRoute: null,
     artistRoute: null,
-    playerLayout: 'edge',
+    playerLayout: initialGlass.playerLayout,
     backdropStyle: 'warp',
     glassPreset: initialGlass.glassPreset,
     glassIntensity: initialGlass.glassIntensity,
@@ -456,7 +460,7 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setRemoteModalOpen: (remoteModalOpen) => set({ remoteModalOpen }),
     openCollection: (collectionRoute) => set({ collectionRoute, artistRoute: null }),
     openArtist: (artistRoute) => set({ artistRoute, collectionRoute: null }),
-    setPlayerLayout: (playerLayout) => set({ playerLayout }),
+    setPlayerLayout: (playerLayout) => updatePersisted({ playerLayout }),
     setBackdropStyle: (backdropStyle) => set({ backdropStyle }),
     setGlassPreset: (glassPreset) => updatePersisted({ glassPreset }),
     setGlassIntensity: (glassIntensity) => updatePersisted({ glassIntensity }),

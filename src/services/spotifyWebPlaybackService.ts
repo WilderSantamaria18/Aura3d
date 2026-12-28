@@ -603,6 +603,11 @@ export const spotifyWebPlaybackService = {
                 fallbackReason: null,
               });
               startStatePoll();
+              try {
+                void player.activateElement?.();
+              } catch {
+                /* ignorar */
+              }
               if (options?.onReadyTransfer) {
                 // Registrar como dispositivo activo sin forzar auto-play sobre otro dispositivo
                 void Promise.resolve(options.onReadyTransfer(deviceId, false)).catch(() => undefined);

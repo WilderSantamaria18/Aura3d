@@ -153,7 +153,12 @@ export const useMediaSession = () => {
       } else if (cmd === 'next') {
         if (sp) void sp.next();
         else void a?.playNext();
-      } else if (cmd === 'previous') {
+      } else if (cmd === 'previous' || cmd === 'prev') {
+        // Más de 3 s de reproducción: volver al inicio de la canción (comportamiento estándar)
+        if (st.currentTime > 3) {
+          seekTo(0);
+          return;
+        }
         if (sp) void sp.previous();
         else void a?.playPrevious();
       } else if (cmd === 'stop') {

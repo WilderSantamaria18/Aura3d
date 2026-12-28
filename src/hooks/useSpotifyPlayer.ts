@@ -1859,6 +1859,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       }
       lastPlayUriSig = dedupeSig;
       lastPlayUriAt = nowMs;
+      // Mantener el gesto del usuario: desbloquear el <audio> del SDK de forma síncrona (antes de cualquier await)
+      spotifyWebPlaybackService.activateAudioElement();
 
       const myGen = usePlayerStore.getState().nextPlaybackGen();
       transportNavSeq += 1;
@@ -2040,7 +2042,9 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             res = await sendPlay(buildPlayPayload());
           }
           // Último respaldo: si el SDK local no respondió ni tras re-transferir, intentar en otro dispositivo Spotify Connect disponible
-          if (!res.ok && (res.status === 404 || res.status === 403) && activeDeviceId) {
+          // Respaldo en otro dispositivo SOLO si el usuario eligió uno explícitamente (Spotify Connect).
+          // Nunca desviar el audio automáticamente a dispositivos externos.
+          if (!res.ok && (res.status === 404 || res.status === 403) && activeDeviceId && userSelectedRemoteDeviceId) {
             res = await spotifyFetch('/play', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },

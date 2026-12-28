@@ -375,7 +375,7 @@ export const MochyTopCornerBar: React.FC<{
   return (
     <div
       style={{ opacity: visible ? 1 : hiddenFull ? 0 : 0.28 }}
-      className={`fixed top-[24px] left-[24px] z-30 flex items-center gap-[10px] transition-opacity ${
+      className={`fixed top-[24px] left-[24px] z-30 isolate will-change-[opacity] mochy-fade-wrap flex items-center gap-[10px] transition-opacity ${
         visible ? 'duration-[240ms]' : 'duration-[450ms]'
       } ease-out hover:!opacity-100 focus-within:!opacity-100 ${
         hiddenFull ? 'pointer-events-none' : 'pointer-events-auto'
@@ -436,7 +436,7 @@ export const MochyBottomCornerStack: React.FC<{
     return (
       <div
         style={{ opacity: visible ? 1 : hiddenFull ? 0 : 0.28 }}
-        className={`fixed bottom-[24px] right-[24px] z-30 flex flex-col items-end justify-end gap-[10px] transition-opacity ${
+        className={`fixed bottom-[24px] right-[24px] z-30 isolate will-change-[opacity] mochy-fade-wrap flex flex-col items-end justify-end gap-[10px] transition-opacity ${
           visible ? 'duration-[240ms]' : 'duration-[450ms]'
         } ease-out hover:!opacity-100 focus-within:!opacity-100 ${
           hiddenFull ? 'pointer-events-none' : 'pointer-events-auto'

@@ -722,3 +722,15 @@
     opacity: 0.65;
   }
 }
+
+/* Overlay de controles del visualizador: sin backdrop-filter dentro de contenedores que hacen fade (evita el cuadro parpadeante sobre el canvas WebGL) */
+.mochy-fade-wrap .lg-stage-chip,
+.mochy-fade-wrap .lg-stage-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgba(16, 17, 22, 0.62);
+}
+.mochy-lg-root:focus,
+.mochy-lg-root:focus-visible {
+  outline: none;
+}
