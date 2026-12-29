@@ -19,10 +19,20 @@ export interface LyricWord {
   text: string;
   startTime: number; // segundos
   endTime: number;   // segundos
+  startMs?: number;  // milisegundos normalizados
+  endMs?: number;    // milisegundos normalizados
+  /** Indica si el token original terminaba con espacio (separador de palabra). */
+  hasTrailingSpace?: boolean;
+  /** Indica si continúa la misma palabra que el token anterior/siguiente. */
+  part?: boolean;
+  isSyllable?: boolean;
 }
 
 export interface EnhancedLyricLine extends LyricLine {
   words?: LyricWord[]; // undefined si no hay sync por palabra
+  endTime?: number;    // segundos normalizados
+  startMs?: number;    // milisegundos normalizados
+  endMs?: number;      // milisegundos normalizados
 }
 
 export interface EnhancedLyricsData extends LyricsData {

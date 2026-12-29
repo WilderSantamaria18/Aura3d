@@ -5,8 +5,13 @@
  * → siguiente paso) de un 503/429 (proveedor saturado → backoff, no multiplicar consultas).
  */
 import type { EnhancedLyricsData } from '../../types/lyrics';
-import type { LyricsQueryStep } from '../../utils/musicMetadata';
+import {
+  cleanLrclibQueryText,
+  isValidRealAlbumForLrclib,
+  type LyricsQueryStep,
+} from '../../utils/musicMetadata';
 import { parseEnhancedLRC, plainTextToLines } from './lyricsParsing';
+import { compareLyricsCandidates, scoreLyricsCandidate } from './lyricsCandidateScoring';
 
 export type LyricsOutcomeKind = 'ok' | 'not_found' | 'transient' | 'error';
 
@@ -37,7 +42,13 @@ export interface LyricsStepDeps {
 /** Tiempo máximo por petición HTTP de letras. */
 export const LYRICS_REQUEST_TIMEOUT_MS = 8000;
 
-const LRCLIB_STEP_IDS = new Set(['lrclib-exact', 'lrclib-simple', 'lrclib-search']);
+const LRCLIB_STEP_IDS = new Set([
+  'lrclib-exact',
+  'lrclib-simple',
+  'lrclib-search',
+  'lrclib-search-fields',
+  'lrclib-search-q',
+]);
 
 export function isLrclibStep(step: LyricsQueryStep): boolean {
   return LRCLIB_STEP_IDS.has(step.id);
@@ -64,6 +75,7 @@ interface LrclibRecord {
   duration?: number;
   artistName?: string;
   trackName?: string;
+  albumName?: string;
 }
 
 function hasLyrics(record: LrclibRecord | undefined | null): boolean {
@@ -79,7 +91,7 @@ function normalizeCompare(value: string): string {
     .trim();
 }
 
-/** Elige el registro más plausible de `/api/search` sin inventar coincidencias. */
+/** Elige el mejor registro válido de `/api/search` por coincidencia real (syncTier solo desempata). */
 export function pickBestLrclibRecord(
   records: LrclibRecord[],
   hints: LyricsMatchHints = {}
@@ -87,42 +99,146 @@ export function pickBestLrclibRecord(
   const usable = (records || []).filter((record) => hasLyrics(record));
   if (usable.length === 0) return undefined;
 
-  const titleKey = normalizeCompare(hints.title || '');
-  const artistKey = normalizeCompare(hints.artist || '');
-  const duration = hints.durationTrusted ? hints.duration : undefined;
+  const target = {
+    title: hints.title,
+    artist: hints.artist,
+    duration: hints.duration,
+  };
 
-  const scored = usable.map((record) => {
-    let score = 0;
-    if (record.syncedLyrics) score += 35;
-    if (duration && typeof record.duration === 'number') {
-      const diff = Math.abs(record.duration - duration);
-      if (diff <= 3) score += 45;
-      else if (diff <= 8) score += 28;
-      else if (diff <= 15) score += 10;
-      else if (diff <= 25) score -= 12;
-      else score -= 40;
+  const scored = usable
+    .map((record) => ({
+      record,
+      score: scoreLyricsCandidate(
+        {
+          title: record.trackName,
+          artist: record.artistName,
+          album: record.albumName,
+          duration: typeof record.duration === 'number' ? record.duration : undefined,
+          syncTier: record.syncedLyrics ? 2 : 1,
+        },
+        target
+      ),
+    }))
+    .filter((entry) => entry.score.valid);
+
+  if (scored.length === 0) return undefined;
+  scored.sort((a, b) => compareLyricsCandidates(b.score, a.score));
+  return scored[0]?.record;
+}
+
+/** Deduplicación de peticiones LRCLIB en vuelo indexada por `cleanArtist::cleanTitle::duration`. */
+export const inFlightLrclibRequests = new Map<
+  string,
+  Promise<{ data: EnhancedLyricsData; endpoint: string } | null>
+>();
+
+export function buildLrclibInFlightKey(
+  artist: string,
+  title: string,
+  duration?: number
+): string {
+  const normArtist = normalizeCompare(cleanLrclibQueryText(artist || ''));
+  const normTitle = normalizeCompare(cleanLrclibQueryText(title || ''));
+  const roundedDuration = duration && duration > 0 ? Math.round(duration) : 0;
+  return `${normArtist}::${normTitle}::${roundedDuration}`;
+}
+
+/**
+ * Cliente LRCLIB con cadena completa de fallbacks y deduplicación en vuelo:
+ * - Si falta `artist_name`: salta directo a `GET /api/search?q=${cleanTitle}` (evita 400).
+ * - Si `album_name` está vacío o es genérico: salta `/api/get` y va directo a `/api/search?track_name&artist_name`.
+ * - Si hay artista y álbum real: intenta `/api/get` → `/api/search?track_name&artist_name` → `/api/search?q=`.
+ */
+export async function fetchLrclibWithFallbacks(
+  meta: { title: string; artist: string; album?: string; duration?: number },
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ data: EnhancedLyricsData; endpoint: string } | null> {
+  const cleanTitle = cleanLrclibQueryText(meta.title) || meta.title.trim();
+  const cleanArtist = cleanLrclibQueryText(meta.artist) || (meta.artist || '').trim();
+  if (!cleanTitle) return null;
+
+  const primaryArtist =
+    cleanArtist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]?.trim() || cleanArtist;
+  const dedupeKey = buildLrclibInFlightKey(primaryArtist, cleanTitle, meta.duration);
+
+  const existing = inFlightLrclibRequests.get(dedupeKey);
+  if (existing) {
+    return existing;
+  }
+
+  const hints: LyricsMatchHints = {
+    title: cleanTitle,
+    artist: primaryArtist,
+    duration: meta.duration,
+    durationTrusted: Boolean(meta.duration && meta.duration > 0),
+  };
+
+  const task = (async (): Promise<{ data: EnhancedLyricsData; endpoint: string } | null> => {
+    // Regla 2: Sin artist_name -> jamás llamar /api/get ni /api/search?track_name&artist_name
+    if (!primaryArtist) {
+      const qOnlyUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(cleanTitle)}`;
+      const qOnlyRes = await executeLyricsStep(
+        { id: 'lrclib-search-q', label: 'LRCLIB · search q (sin artista)', url: qOnlyUrl },
+        { fetchImpl, signal, hints }
+      );
+      if (qOnlyRes.kind === 'ok' && qOnlyRes.data) {
+        return { data: qOnlyRes.data, endpoint: qOnlyUrl };
+      }
+      return null;
     }
-    if (titleKey && record.trackName) {
-      const recordTitle = normalizeCompare(record.trackName);
-      if (recordTitle === titleKey) score += 35;
-      else if (recordTitle.includes(titleKey) || titleKey.includes(recordTitle)) score += 18;
-      else score -= 35;
+
+    // Regla 1: Solo usar /api/get cuando hay un álbum real verificado (ni vacío ni genérico)
+    if (isValidRealAlbumForLrclib(meta.album)) {
+      const getParams = new URLSearchParams({
+        track_name: cleanTitle,
+        artist_name: primaryArtist,
+        album_name: String(meta.album).trim(),
+      });
+      if (meta.duration && meta.duration > 0) getParams.set('duration', String(Math.round(meta.duration)));
+      const getUrl = `https://lrclib.net/api/get?${getParams.toString()}`;
+      const getRes = await executeLyricsStep(
+        { id: 'lrclib-exact', label: 'LRCLIB · get', url: getUrl },
+        { fetchImpl, signal, hints }
+      );
+      if (getRes.kind === 'ok' && getRes.data) {
+        return { data: getRes.data, endpoint: getUrl };
+      }
     }
-    if (artistKey && record.artistName) {
-      const recordArtist = normalizeCompare(record.artistName);
-      if (recordArtist === artistKey) score += 35;
-      else if (recordArtist.includes(artistKey) || artistKey.includes(recordArtist)) score += 20;
-      else score -= 15;
+
+    // Fallback 1 (o entrada directa si no hay álbum real): /api/search?track_name=...&artist_name=...
+    const fieldsParams = new URLSearchParams({
+      track_name: cleanTitle,
+      artist_name: primaryArtist,
+    });
+    const fieldsUrl = `https://lrclib.net/api/search?${fieldsParams.toString()}`;
+    const fieldsRes = await executeLyricsStep(
+      { id: 'lrclib-search', label: 'LRCLIB · search fields', url: fieldsUrl },
+      { fetchImpl, signal, hints }
+    );
+    if (fieldsRes.kind === 'ok' && fieldsRes.data) {
+      return { data: fieldsRes.data, endpoint: fieldsUrl };
     }
-    return { record, score };
+
+    // Fallback 2: /api/search?q=${cleanTitle} ${cleanArtist}
+    const qUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${primaryArtist}`.trim())}`;
+    const qRes = await executeLyricsStep(
+      { id: 'lrclib-search-q', label: 'LRCLIB · search q', url: qUrl },
+      { fetchImpl, signal, hints }
+    );
+    if (qRes.kind === 'ok' && qRes.data) {
+      return { data: qRes.data, endpoint: qUrl };
+    }
+
+    return null;
+  })().finally(() => {
+    if (inFlightLrclibRequests.get(dedupeKey) === task) {
+      inFlightLrclibRequests.delete(dedupeKey);
+    }
   });
 
-  scored.sort((a, b) => b.score - a.score);
-  const best = scored[0];
-  if (!best) return undefined;
-  // Evita devolver letras de otra canción completamente distinta cuando hay pistas de título/duración
-  if (best.score < -15) return undefined;
-  return best.record;
+  inFlightLrclibRequests.set(dedupeKey, task);
+  return task;
 }
 
 function toEnhanced(record: LrclibRecord): EnhancedLyricsData | undefined {

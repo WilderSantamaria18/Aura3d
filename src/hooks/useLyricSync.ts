@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { EnhancedLyricLine } from '../types/lyrics';
-import { getPlaybackTime } from '../services/playbackClock';
+import { getLiveIframeMediaTime, getPlaybackTime } from '../services/playbackClock';
 import { subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
 import { usePlayerStore } from '../stores/playerStore';
@@ -62,7 +62,7 @@ export const LYRIC_LEAD_S = 0;
  */
 export const SPOTIFY_SYNC_COMPENSATION_S = 0.1;
 
-/** Tiempo efectivo de letra: reloj interpolado + offset del usuario − latencia de salida de la fuente */
+/** Tiempo efectivo de letra: lee directamente `currentTime` real del `<audio>` activo en rAF */
 export function getLyricTime(): number {
   const state = usePlayerStore.getState();
   const offset = state.lyricsOffset || 0;
@@ -73,6 +73,35 @@ export function getLyricTime(): number {
       Boolean(state.currentTrack?.spotifyUri) ||
       (state.activeMusicPlatform === 'spotify' && state.isSpotifyConnected) ||
       (state.isSpotifyConnected && !state.currentTrack));
+
+  // Lectura directa del elemento <audio> / AudioBuffer / YouTube IFrame activo en rAF
+  if (!isSpotifySource) {
+    const direct = audioEngine.getDirectMediaTime() as {
+      active: boolean;
+      playing: boolean;
+      time: number;
+      sourceKind?: 'buffer' | 'media' | 'none';
+    };
+    if (direct.active) {
+      // Solo restar outputLatency en WebAudio AudioBuffer; HTMLMediaElement.currentTime ya
+      // refleja el instante audible real (restar aquí duplicaba el retraso en YouTube/audio nativo).
+      const comp =
+        direct.playing && direct.sourceKind === 'buffer' ? -audioEngine.getOutputLatency() : 0;
+      return Math.max(0, direct.time + offset + LYRIC_LEAD_S + comp);
+    }
+    if (
+      (sourceType === 'youtube' ||
+        Boolean(state.isSpotifyYouTubeFallback) ||
+        Boolean(state.currentTrack?.youtubeId)) &&
+      Boolean(state.currentTrack?.isIframePlayback)
+    ) {
+      const liveYt = getLiveIframeMediaTime();
+      if (liveYt.active) {
+        return Math.max(0, liveYt.time + offset + LYRIC_LEAD_S);
+      }
+    }
+  }
+
   const isYouTubeSource =
     sourceType === 'youtube' ||
     Boolean(state.isSpotifyYouTubeFallback) ||
@@ -81,14 +110,11 @@ export function getLyricTime(): number {
 
   let sourceCompensation = 0;
   if (isSpotifySource) {
-    // En Spotify Web Playback SDK nativo ("Aura Studio") el audio sale localmente (latencia de salida local),
-    // mientras que en Spotify Connect remoto compensamos el pequeño buffer de red/dispositivo remoto (~200 ms).
     sourceCompensation =
       state.spotifyConnectMode === 'sdk'
         ? -audioEngine.getOutputLatency()
         : -SPOTIFY_SYNC_COMPENSATION_S;
   } else if (!isYouTubeSource) {
-    // Audio local / radio / demo pasa por Web Audio: compensar latencia real de salida (Bluetooth/WASAPI)
     sourceCompensation = -audioEngine.getOutputLatency();
   }
 
@@ -170,10 +196,16 @@ export function useLyricSync(
       raf = requestAnimationFrame(tick);
     };
 
+    const unsubResync = audioEngine.onClockResync(() => {
+      curLine = -2;
+      curWord = -2;
+    });
+
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       unsubReset();
+      unsubResync();
     };
     // progressTargets son refs estables
     // eslint-disable-next-line react-hooks/exhaustive-deps

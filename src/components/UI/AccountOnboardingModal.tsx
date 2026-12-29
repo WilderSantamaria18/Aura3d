@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { UserRound, Loader2, KeyRound, Copy, Check, ExternalLink } from 'lucide-react';
+import { UserRound, Loader2, KeyRound, Copy, Check, ExternalLink, Tv } from 'lucide-react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { youtubeAuthService, type YouTubeDeviceCodeSession } from '../../services/youtubeAuthService';
 import { getDesktopApi, isDesktopApp, resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { IOS_SPRING } from '../../motion/iosSprings';
+import { renderQrSvgDataUri } from '../../utils/qrCodeSvg';
 
 const ONBOARDING_STORAGE_KEY = 'aura3d_account_onboarding_v1';
 const SPOTIFY_CUSTOM_CLIENT_ID_KEY = 'aura3d_spotify_custom_client_id';
@@ -60,6 +61,10 @@ export const AccountOnboardingModal: React.FC = () => {
   const [copiedRedirect, setCopiedRedirect] = useState(false);
   const [ytDeviceSession, setYtDeviceSession] = useState<YouTubeDeviceCodeSession | null>(null);
   const [copiedYtCode, setCopiedYtCode] = useState(false);
+  const ytQrDataUri = useMemo(() => {
+    if (!ytDeviceSession) return '';
+    return renderQrSvgDataUri(ytDeviceSession.verificationUrl || 'https://www.google.com/device', 2);
+  }, [ytDeviceSession]);
   const isDesktop = isDesktopApp();
   const spotifyRedirectUri = (() => {
     if (isDesktop) return 'http://127.0.0.1:4000/api/spotify/callback';
@@ -125,11 +130,15 @@ export const AccountOnboardingModal: React.FC = () => {
 
     const tick = async () => {
       if (cancelled) return;
-      const poll = await youtubeAuthService.pollDeviceSignIn(ytDeviceSession.sessionId);
+      const poll = await youtubeAuthService.pollDeviceSignIn(
+        ytDeviceSession.sessionId,
+        ytDeviceSession.deviceCode
+      );
       if (cancelled) return;
       if (poll.status === 'granted') {
         markAccountOnboardingDone();
         switchMusicPlatform('youtube');
+        void youtubeAuthService.getPlaylists(true);
         setYtDeviceSession(null);
         setBusyProvider(null);
         setIsOpen(false);
@@ -291,20 +300,39 @@ export const AccountOnboardingModal: React.FC = () => {
               </div>
             )}
 
-            {/* Tarjeta de código de dispositivo YouTube (google.com/device) */}
+            {/* Tarjeta de código QR y dispositivo TV YouTube (google.com/device) */}
             {ytDeviceSession && (
               <div className="rounded-[14px] bg-white/[0.04] border border-white/[0.10] p-4 space-y-3 text-center">
-                <p className="text-[12px] text-white/70 leading-snug">
-                  Abre <span className="font-medium text-white">google.com/device</span> e ingresa este código:
+                <div className="flex items-center justify-center gap-1.5 text-[12px] font-medium text-white/85">
+                  <Tv className="w-3.5 h-3.5 text-[#ff3b5c]" />
+                  <span>Vincular YouTube como TV</span>
+                </div>
+                {ytQrDataUri && (
+                  <div className="flex justify-center">
+                    <div className="p-2 rounded-[12px] bg-white shadow-sm inline-block">
+                      <img
+                        src={ytQrDataUri}
+                        alt="Código QR para https://www.google.com/device"
+                        width={136}
+                        height={136}
+                        className="w-[136px] h-[136px] block"
+                      />
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11.5px] text-white/65 leading-snug">
+                  Escanea el QR o abre{' '}
+                  <span className="font-medium text-white">https://www.google.com/device</span>{' '}
+                  e ingresa este código:
                 </p>
                 <div className="flex items-center justify-center gap-2">
-                  <code className="text-[19px] font-mono font-semibold tracking-[0.16em] text-white bg-black/50 border border-white/[0.10] rounded-[10px] px-4 py-1.5 select-all">
+                  <code className="text-[22px] font-mono font-bold tracking-[0.18em] text-white bg-black/55 border border-white/[0.12] rounded-[10px] px-4 py-2 select-all">
                     {ytDeviceSession.userCode}
                   </code>
                   <button
                     type="button"
                     onClick={handleCopyYouTubeCode}
-                    className="h-9 px-3 rounded-[10px] bg-white/[0.07] hover:bg-white/[0.12] text-[11.5px] font-medium text-white/85 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="h-10 px-3 rounded-[10px] bg-white/[0.08] hover:bg-white/[0.14] text-[11.5px] font-medium text-white/90 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     title="Copiar código"
                   >
                     {copiedYtCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -328,9 +356,12 @@ export const AccountOnboardingModal: React.FC = () => {
                     Cancelar
                   </button>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 text-[11px] text-white/45">
+                <div className="flex items-center justify-center gap-1.5 text-[11px] text-white/50">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Esperando autorización de Google…</span>
+                  <span>
+                    Esperando autorización en vivo (consulta cada{' '}
+                    {Math.round((ytDeviceSession.intervalMs || 5000) / 1000)} s)…
+                  </span>
                 </div>
               </div>
             )}
@@ -358,12 +389,10 @@ export const AccountOnboardingModal: React.FC = () => {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium text-white leading-tight">
-                    YouTube Music
+                    Conectar como TV (Código / QR)
                   </div>
                   <div className="text-[11.5px] text-white/45 mt-0.5 truncate">
-                    {isDesktop
-                      ? 'Sincroniza tus listas y Me gusta'
-                      : 'Conectar con tu cuenta de Google'}
+                    YouTube Music vía google.com/device
                   </div>
                 </div>
               </button>

@@ -172,6 +172,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   queueIndex: initialYoutubeIndex,
   favorites: StorageService.getFavorites(),
   playlists: StorageService.getPlaylists(),
+  isPlaylistsHydrated: false,
 
   isPlaying: false,
   playbackStatus: 'idle',
@@ -1502,6 +1503,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
 
+  hydratePlaylists: async () => {
+    const persisted = await StorageService.hydratePlaylistsAsync();
+    const current = get().playlists;
+    if (persisted.length === 0 && current.length === 0) {
+      set({ isPlaylistsHydrated: true });
+      return;
+    }
+    const merged = new Map<string, Playlist>();
+    for (const pl of persisted) {
+      if (pl && pl.id) merged.set(pl.id, pl);
+    }
+    for (const pl of current) {
+      if (pl && pl.id) merged.set(pl.id, pl);
+    }
+    const result = Array.from(merged.values());
+    if (result.length !== current.length) {
+      StorageService.savePlaylists(result);
+    }
+    set({ playlists: result, isPlaylistsHydrated: true });
+  },
+
   createPlaylist: (name) => {
     const { playlists } = get();
     const newPlaylist: Playlist = {
@@ -2013,6 +2035,10 @@ if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', persistSessionSnapshot);
     window.addEventListener('beforeunload', persistSessionSnapshot);
   }
+}
+
+if (typeof window !== 'undefined') {
+  void usePlayerStore.getState().hydratePlaylists();
 }
 
 // Persistencia de la cola: siempre guarda únicamente la sesión de YouTube/Radio para no perderla al cambiar a Spotify

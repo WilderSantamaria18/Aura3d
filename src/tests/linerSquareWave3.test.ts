@@ -4,9 +4,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 vi.mock('../services/audioEngine', () => ({
+  DEFAULT_EQ_BANDS: [],
+  audioEngine: {
+    getDirectMediaTime: () => ({ active: false, playing: false, time: 0 }),
+    getOutputLatency: () => 0,
+    onClockResync: () => () => {},
+  },
   AudioEngine: {
     getInstance: () => ({
       setOutputDevice: vi.fn().mockResolvedValue(true),
+      getDirectMediaTime: () => ({ active: false, playing: false, time: 0 }),
+      getOutputLatency: () => 0,
+      onClockResync: () => () => {},
     }),
   },
 }));

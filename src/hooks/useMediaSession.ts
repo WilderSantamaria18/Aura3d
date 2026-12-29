@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { usePlayerStore } from '../stores/playerStore';
+import { usePlaybackClockStore } from '../stores/playbackClockStore';
+import { positionClock } from '../services/playbackClock';
 import { useAudioPlayerActions } from './useAudioPlayer';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../utils/spotifyRouting';
@@ -155,7 +157,12 @@ export const useMediaSession = () => {
         else void a?.playNext();
       } else if (cmd === 'previous' || cmd === 'prev') {
         // Más de 3 s de reproducción: volver al inicio de la canción (comportamiento estándar)
-        if (st.currentTime > 3) {
+        const liveSec = Math.max(
+          positionClock.nowSeconds(),
+          usePlaybackClockStore.getState().currentTime || 0,
+          st.currentTime || 0
+        );
+        if (liveSec > 3) {
           seekTo(0);
           return;
         }

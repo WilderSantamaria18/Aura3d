@@ -394,13 +394,15 @@
 
 /* Blur progresivo de Edge-to-Edge (`player.rs` dissolve_column), desactivado automáticamente en Eco */
 .mochy-edge-prog-blur {
-  -webkit-backdrop-filter: blur(28px);
-  backdrop-filter: blur(28px);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  /* sin backdrop-filter para evitar parpadeo GPU */
 }
 
 .mochy-edge-seam-blur {
-  -webkit-backdrop-filter: blur(22px);
-  backdrop-filter: blur(22px);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  /* sin backdrop-filter para evitar parpadeo GPU */
 }
 
 .mochy-lg-root[data-lg-tier='eco'] .mochy-edge-prog-blur,

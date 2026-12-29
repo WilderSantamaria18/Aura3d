@@ -19,12 +19,35 @@ import { createMochySearchRouter } from './routes/mochySearchRoutes.js';
 import { createRemoteControlController } from './routes/remoteControlRoutes.js';
 import { createJsonPerfMiddleware } from './middleware/perfMiddleware.js';
 import {
+  buildUpstreamRangeHeader,
+  fetchYouTubeStreamWithRotation,
+} from './routes/youtubeStreamProxy.js';
+import {
   supportedAudioMime,
-  patchFmp4Init,
   resolveYtDlpBinaryName,
 } from './utils/mochyStreamUtils.js';
+import {
+  normalizeSongSig,
+  normalizeArtistKey,
+  buildGenreDiscoveryTracks,
+  diversifyYouTubeRadioTracks,
+} from './utils/recommendationAlgorithm.js';
 
 const execFileAsync = promisify(execFile);
+
+// Manejadores globales anti-caída: evitan que un error asíncrono no capturado cierre :4000
+if (!globalThis.__auraProcessErrorHandlersInstalled) {
+  globalThis.__auraProcessErrorHandlersInstalled = true;
+  process.on('unhandledRejection', (reason) => {
+    console.error(
+      '[Auralis Backend] Unhandled Promise Rejection:',
+      reason instanceof Error ? reason.stack || reason.message : reason
+    );
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[Auralis Backend] Uncaught Exception:', err?.stack || err);
+  });
+}
 
 // Native .env support for Node.js 20.12+ / 24+
 if (typeof process.loadEnvFile === 'function') {
@@ -2622,10 +2645,34 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
     const videoId = (req.query.v || req.query.id || '').toString().trim();
     const artist = (req.query.artist || '').toString().trim();
     const title = (req.query.title || '').toString().trim();
+    const rawExcludeIds = String(req.query.excludeIds || '')
+      .split(',')
+      .map((s) => s.trim().replace(/^yt_/, ''))
+      .filter(Boolean)
+      .slice(0, 40);
+    const rawExcludeSigs = String(req.query.excludeSigs || '')
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 40);
 
     const cacheKey = `mix_v3_${videoId || artist + '_' + title}`.toLowerCase();
     if (ytSearchCache.has(cacheKey)) {
-      return res.json(ytSearchCache.get(cacheKey));
+      const cachedPayload = ytSearchCache.get(cacheKey);
+      if (rawExcludeIds.length > 0 || rawExcludeSigs.length > 0) {
+        const diversified = diversifyYouTubeRadioTracks({
+          tracks: cachedPayload.results || [],
+          seedVideoId: videoId,
+          seedTitle: title,
+          seedArtist: artist,
+          excludeIds: new Set(rawExcludeIds),
+          excludeSigs: new Set(rawExcludeSigs),
+          maxPerArtist: 2,
+          limit: 35,
+        });
+        return res.json({ ...cachedPayload, results: diversified });
+      }
+      return res.json(cachedPayload);
     }
 
     let results = [];
@@ -2734,6 +2781,19 @@ app.get(['/api/youtube/related', '/youtube/related'], async (req, res) => {
       mixId: isMix && videoId ? `RD${videoId}` : null,
     };
     ytSearchCache.set(cacheKey, payload);
+    if (rawExcludeIds.length > 0 || rawExcludeSigs.length > 0) {
+      const diversified = diversifyYouTubeRadioTracks({
+        tracks: finalResults,
+        seedVideoId: videoId,
+        seedTitle: title,
+        seedArtist: artist,
+        excludeIds: new Set(rawExcludeIds),
+        excludeSigs: new Set(rawExcludeSigs),
+        maxPerArtist: 2,
+        limit: 35,
+      });
+      return res.json({ ...payload, results: diversified });
+    }
     res.json(payload);
   } catch (err) {
     console.warn('[YouTube Related Error]', err.message);
@@ -3168,41 +3228,6 @@ const ytInnerTubeStreamCache = new Map(); // videoId -> { audio, videos, muxed, 
 const ytSkipSegmentsCache = new Map(); // sb:videoId -> { ts, segments }
 const YT_INNERTUBE_CLIENTS = [
   {
-    name: 'VISIONOS',
-    clientId: '101',
-    version: '1.04',
-    ua: 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)',
-    client: {
-      clientName: 'VISIONOS',
-      clientVersion: '1.04',
-      clientScreen: 'WATCH',
-      platform: 'MOBILE',
-      osName: 'visionOS',
-      osVersion: '26.6.0.23O770',
-      deviceMake: 'Apple',
-      deviceModel: 'RealityDevice17,1',
-      utcOffsetMinutes: 0,
-      hl: 'en',
-      gl: 'US',
-    },
-  },
-  {
-    name: 'IPADOS',
-    clientId: '5',
-    version: '21.03.3',
-    ua: 'com.google.ios.youtube/21.03.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)',
-    client: {
-      clientName: 'IOS',
-      clientVersion: '21.03.3',
-      deviceMake: 'Apple',
-      deviceModel: 'iPad7,6',
-      osName: 'iPadOS',
-      osVersion: '17.7.10.21H450',
-      hl: 'en',
-      gl: 'US',
-    },
-  },
-  {
     name: 'IOS',
     clientId: '5',
     version: '20.10.4',
@@ -3214,21 +3239,6 @@ const YT_INNERTUBE_CLIENTS = [
       deviceModel: 'iPhone16,2',
       osName: 'iPhone',
       osVersion: '18.3.2.22D82',
-      hl: 'es',
-      gl: 'US',
-    },
-  },
-  {
-    name: 'ANDROID',
-    clientId: '3',
-    version: '20.10.38',
-    ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-    client: {
-      clientName: 'ANDROID',
-      clientVersion: '20.10.38',
-      androidSdkVersion: 34,
-      osName: 'Android',
-      osVersion: '14',
       hl: 'es',
       gl: 'US',
     },
@@ -3251,17 +3261,28 @@ const YT_INNERTUBE_CLIENTS = [
     },
   },
   {
-    name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-    clientId: '85',
-    version: '2.0',
+    name: 'TVHTML5',
+    clientId: '7',
+    version: '7.20250101.00.00',
     ua: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
     client: {
-      clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-      clientVersion: '2.0',
+      clientName: 'TVHTML5',
+      clientVersion: '7.20250101.00.00',
       hl: 'es',
       gl: 'US',
     },
-    thirdParty: { embedUrl: 'https://www.youtube.com/' },
+  },
+  {
+    name: 'WEB_REMIX',
+    clientId: '67',
+    version: '1.20250101.01.00',
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    client: {
+      clientName: 'WEB_REMIX',
+      clientVersion: '1.20250101.01.00',
+      hl: 'es',
+      gl: 'US',
+    },
   },
 ];
 
@@ -3282,28 +3303,7 @@ function scoreVideoCodec(mimeType = '') {
  * a bloques de 1–2 MB. Chromium solicita automáticamente el siguiente bloque al reproducir.
  */
 function buildChunkedRangeHeader(rawRange, contentLength = 0, chunkBytes = 1572864) {
-  let start = 0;
-  let end = -1;
-  const suffix = /^bytes=-(\d+)$/i.exec(typeof rawRange === 'string' ? rawRange.trim() : '');
-  if (suffix && contentLength > 0) {
-    start = Math.max(0, contentLength - Number.parseInt(suffix[1], 10));
-    end = contentLength - 1;
-  }
-  if (typeof rawRange === 'string' && rawRange.trim()) {
-    const m = /^bytes=(\d+)-(\d*)$/i.exec(rawRange.trim());
-    if (m) {
-      start = Math.max(0, Number.parseInt(m[1], 10) || 0);
-      if (m[2]) end = Number.parseInt(m[2], 10);
-    }
-  }
-  const maxEnd = start + chunkBytes - 1;
-  let targetEnd = end >= start ? Math.min(end, maxEnd) : maxEnd;
-  if (contentLength > 0) {
-    if (start >= contentLength) start = Math.max(0, contentLength - 1);
-    targetEnd = Math.min(targetEnd, contentLength - 1);
-  }
-  if (targetEnd < start) targetEnd = start;
-  return `bytes=${start}-${targetEnd}`;
+  return buildUpstreamRangeHeader(rawRange, contentLength, chunkBytes);
 }
 
 function pickVideoStreamForQuality(entry, qualityMode = 'high', preferCodec = 'webm') {
@@ -3326,15 +3326,22 @@ function pickVideoStreamForQuality(entry, qualityMode = 'high', preferCodec = 'w
   return sorted[0] || entry?.muxed || null;
 }
 
-async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, accessToken = null) {
+async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, accessToken = null, excludeClients = null) {
+  const excluded = excludeClients instanceof Set ? excludeClients : new Set();
   const cached = ytInnerTubeStreamCache.get(videoId);
-  if (!forceRefresh && cached && Date.now() - cached.ts < 35 * 60 * 1000) {
+  if (
+    !forceRefresh &&
+    excluded.size === 0 &&
+    cached &&
+    Date.now() - cached.ts < 35 * 60 * 1000
+  ) {
     return cached;
   }
 
   let sawLoginRequired = false;
 
   for (const profile of YT_INNERTUBE_CLIENTS) {
+    if (excluded.has(profile.name)) continue;
     try {
       const headers = {
         'Content-Type': 'application/json',
@@ -3431,12 +3438,14 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
         .map((h) => `${h}p`);
 
       const entry = {
+        clientName: profile.name,
         audio: chosenAudio
           ? {
             url: chosenAudio.url,
             mimeType: chosenAudio.mimeType.split(';')[0].trim() || 'audio/webm',
             contentLength: Number(chosenAudio.contentLength || 0) || 0,
             ua: profile.ua,
+            clientName: profile.name,
           }
           : null,
         videos: videoFormats,
@@ -3470,11 +3479,12 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
   return null;
 }
 
-async function resolveInnerTubeAudioStream(videoId, forceRefresh = false) {
-  const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh);
+async function resolveInnerTubeAudioStream(videoId, forceRefresh = false, excludeClients = null) {
+  const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh, null, excludeClients);
   if (!media?.audio?.url) return null;
   return {
     ...media.audio,
+    clientName: media.clientName || media.audio.clientName || '',
     ts: media.ts,
   };
 }
@@ -3619,6 +3629,44 @@ async function fetchInnerTubeVideoDetails(videoId) {
     return null;
   }
 }
+
+const ytResolvedCoverCache = new Map(); // videoId -> { url, ts }
+const YT_COVER_CANDIDATE_NAMES = ['maxresdefault.jpg', 'hq720.jpg', 'sddefault.jpg', 'hqdefault.jpg'];
+
+app.get(['/api/youtube/cover-resolve', '/youtube/cover-resolve'], async (req, res) => {
+  const videoId = String(req.query.v || req.query.id || '').replace(/^yt_/, '').trim();
+  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    return res.status(400).json({ error: 'videoId inválido' });
+  }
+  const hit = ytResolvedCoverCache.get(videoId);
+  if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) {
+    return res.json({ videoId, url: hit.url, cached: true });
+  }
+  for (const name of YT_COVER_CANDIDATE_NAMES) {
+    const candidate = `https://i.ytimg.com/vi/${videoId}/${name}`;
+    try {
+      const r = await fetchWithTimeout(candidate, { method: 'HEAD' }, 1800);
+      if (r.ok) {
+        const len = Number(r.headers.get('content-length') || 0);
+        // YouTube devuelve placeholder gris 120×90 (~1097 bytes) cuando maxresdefault no existe
+        if (name === 'maxresdefault.jpg' && len > 0 && len < 2200) {
+          continue;
+        }
+        if (ytResolvedCoverCache.size >= 400) {
+          const oldest = ytResolvedCoverCache.keys().next().value;
+          if (oldest) ytResolvedCoverCache.delete(oldest);
+        }
+        ytResolvedCoverCache.set(videoId, { url: candidate, ts: Date.now() });
+        return res.json({ videoId, url: candidate, cached: false });
+      }
+    } catch {
+      /* probar siguiente resolución */
+    }
+  }
+  const fallback = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  ytResolvedCoverCache.set(videoId, { url: fallback, ts: Date.now() });
+  return res.json({ videoId, url: fallback, cached: false });
+});
 
 app.get(['/api/youtube/embeddable-mirror', '/youtube/embeddable-mirror'], async (req, res) => {
   const videoId = (req.query.v || req.query.id || '').toString().trim();
@@ -3852,71 +3900,81 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
   const qualityRaw = (req.query.q || 'high').toString().trim().toLowerCase();
   const qualityMode = qualityRaw === 'saver' || qualityRaw === 'medium' ? qualityRaw : 'high';
   const mode = (req.query.mode || 'video').toString().trim().toLowerCase();
-  const codecPref = (req.query.codec || 'webm').toString().trim().toLowerCase() === 'mp4' ? 'mp4' : 'webm';
+  const codecPref = (req.query.codec || 'mp4').toString().trim().toLowerCase() === 'webm' ? 'webm' : 'mp4';
+  const forceRefresh = req.query.refresh === '1';
+  if (forceRefresh) ytInnerTubeStreamCache.delete(videoId);
 
-  const tryProxy = async (forceRefresh) => {
-    const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh);
-    if (!media) return null;
-    const chosen =
-      mode === 'muxed'
-        ? media.muxed || pickVideoStreamForQuality(media, qualityMode, codecPref)
-        : pickVideoStreamForQuality(media, qualityMode, codecPref);
-    if (!chosen?.url) return null;
-
-    const upstreamCtrl = new AbortController();
-    const abortUpstream = () => upstreamCtrl.abort();
-    req.on('close', abortUpstream);
-    req.on('aborted', abortUpstream);
-    res.on('close', abortUpstream);
-    // Primer bloque rápido de 1 MB (arranque instantáneo al cambiar de canción), siguientes de 2.5 MB
-    const isInitialSlice = !req.headers.range || /^bytes=0-/i.test(String(req.headers.range));
-    const chunkSize = isInitialSlice ? 1048576 : 2621440;
-    const upstreamHeaders = {
-      'User-Agent': chosen.ua || media.ua,
-      Range: buildChunkedRangeHeader(req.headers.range, chosen.contentLength, chunkSize),
-    };
-    const upRes = await fetch(chosen.url, {
-      headers: upstreamHeaders,
-      signal: upstreamCtrl.signal,
-    });
-    return { chosen, upRes };
+  const upstreamCtrl = new AbortController();
+  let nodeStream = null;
+  const cleanupAbort = () => {
+    if (!upstreamCtrl.signal.aborted) upstreamCtrl.abort();
+    if (nodeStream && !nodeStream.destroyed) {
+      try {
+        nodeStream.destroy();
+      } catch {
+        /* ignorar */
+      }
+    }
   };
+  req.once('close', cleanupAbort);
+  res.once('close', cleanupAbort);
 
   try {
-    let attempt = await tryProxy(false);
-    if (attempt && (attempt.upRes.status === 403 || attempt.upRes.status === 410)) {
-      ytInnerTubeStreamCache.delete(videoId);
-      attempt = await tryProxy(true);
-    }
-    if (!attempt || (attempt.upRes.status !== 200 && attempt.upRes.status !== 206) || !attempt.upRes.body) {
-      return res.status(503).json({ error: 'Video stream directo no disponible' });
+    const isInitialSlice = !req.headers.range || /^bytes=0-/i.test(String(req.headers.range));
+    const chunkSize = isInitialSlice ? 1048576 : 2621440;
+
+    const result = await fetchYouTubeStreamWithRotation({
+      videoId,
+      expectedKind: 'video',
+      clientRange: req.headers.range,
+      forceRefresh,
+      chunkBytes: chunkSize,
+      signal: upstreamCtrl.signal,
+      invalidateCache: (id) => ytInnerTubeStreamCache.delete(id),
+      resolveStream: async (id, needRefresh, excluded) => {
+        const media = await resolveInnerTubeMediaStreams(id, needRefresh, null, excluded);
+        if (!media) return null;
+        const chosen =
+          mode === 'muxed'
+            ? media.muxed || pickVideoStreamForQuality(media, qualityMode, codecPref)
+            : pickVideoStreamForQuality(media, qualityMode, codecPref);
+        if (!chosen?.url) return null;
+        return {
+          ...chosen,
+          ua: chosen.ua || media.ua,
+          clientName: media.clientName || '',
+        };
+      },
+    });
+
+    if (result.aborted) return;
+    if (!result.ok || !result.body) {
+      if (!res.headersSent) {
+        return res.status(503).json({ error: 'Video stream directo no disponible' });
+      }
+      return;
     }
 
-    const { chosen, upRes } = attempt;
     const outHeaders = {
-      'Accept-Ranges': 'bytes',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Range, Accept',
-      'Content-Type': upRes.headers.get('content-type') || chosen.mimeType || 'video/mp4',
-      'X-Aura-Video-Height': String(chosen.height || 0),
+      ...result.headers,
+      'X-Aura-Video-Height': String(result.resolved?.height || 0),
     };
-    const cl = upRes.headers.get('content-length');
-    const cr = upRes.headers.get('content-range');
-    if (cl) outHeaders['Content-Length'] = cl;
-    if (cr) outHeaders['Content-Range'] = cr;
-    res.writeHead(upRes.status, outHeaders);
+    res.writeHead(result.status, outHeaders);
     const { Readable } = await import('node:stream');
-    const nodeStream = Readable.fromWeb(upRes.body);
-    req.on('close', () => nodeStream.destroy());
+    nodeStream = Readable.fromWeb(result.body);
     nodeStream.on('error', () => {
       if (!res.writableEnded) res.end();
     });
+    res.on('error', cleanupAbort);
     nodeStream.pipe(res);
   } catch (err) {
-    if (err?.name === 'AbortError') return;
+    if (err?.name === 'AbortError' || err?.code === 'ECONNRESET') return;
     if (!res.headersSent) {
       res.status(503).json({ error: 'Error al transmitir video directo' });
     }
+  } finally {
+    req.off('close', cleanupAbort);
+    res.off('close', cleanupAbort);
   }
 });
 
@@ -3934,83 +3992,63 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
       return res.status(400).json({ error: 'ID de video requerido y válido' });
     }
 
-    // 1. Caché local en disco si ya existe
-    let cached = findCachedAudioFile(videoId);
+    const forceRefresh = req.query.refresh === '1';
+    if (forceRefresh) {
+      ytInnerTubeStreamCache.delete(videoId);
+    }
 
-    // 2. Proxy directo InnerTube WebM/Opus (funciona en TODOS los videos incluidos VEVO/NOT_EMBEDDABLE sin yt-dlp)
+    // 1. Caché local en disco si ya existe (salvo cuando el cliente exige ?refresh=1)
+    let cached = forceRefresh ? null : findCachedAudioFile(videoId);
+
+    // 2. Proxy directo InnerTube con soporte estricto HTTP Range/206 y rotación ante 403/404/410/HTML
     if (!cached) {
-      const tryInnerTubeProxy = async (forceRefresh) => {
-        const info = await resolveInnerTubeAudioStream(videoId, forceRefresh);
-        if (!info?.url) return null;
-        const upstreamCtrl = new AbortController();
-        req.on('close', () => upstreamCtrl.abort());
-        const upstreamHeaders = {
-          'User-Agent': info.ua,
-          // googlevideo.com rechaza Range > 1 MB con HTTP 403 en streams IOS/ANDROID
-          Range: buildChunkedRangeHeader(req.headers.range, info.contentLength, 1048576),
-        };
-        const upRes = await fetch(info.url, {
-          headers: upstreamHeaders,
-          signal: upstreamCtrl.signal,
-        });
-        return { info, upRes };
+      const upstreamCtrl = new AbortController();
+      let nodeStream = null;
+      const cleanupAbort = () => {
+        if (!upstreamCtrl.signal.aborted) upstreamCtrl.abort();
+        if (nodeStream && !nodeStream.destroyed) {
+          try {
+            nodeStream.destroy();
+          } catch {
+            /* ignorar */
+          }
+        }
       };
+      req.once('close', cleanupAbort);
+      res.once('close', cleanupAbort);
 
       try {
-        let attempt = await tryInnerTubeProxy(false);
-        if (attempt && (attempt.upRes.status === 403 || attempt.upRes.status === 410)) {
-          ytInnerTubeStreamCache.delete(videoId);
-          attempt = await tryInnerTubeProxy(true);
-        }
-        if (attempt && (attempt.upRes.status === 200 || attempt.upRes.status === 206) && attempt.upRes.body) {
-          const { info, upRes } = attempt;
-          const outHeaders = {
-            'Accept-Ranges': 'bytes',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': 'Range, Accept',
-            'Content-Type': upRes.headers.get('content-type') || info.mimeType || 'audio/webm',
-          };
-          const cl = upRes.headers.get('content-length');
-          const cr = upRes.headers.get('content-range');
-          if (cl) outHeaders['Content-Length'] = cl;
-          if (cr) outHeaders['Content-Range'] = cr;
-          res.writeHead(upRes.status, outHeaders);
-          const { Readable, Transform } = await import('node:stream');
-          const nodeStream = Readable.fromWeb(upRes.body);
-          req.on('close', () => nodeStream.destroy());
+        const result = await fetchYouTubeStreamWithRotation({
+          videoId,
+          expectedKind: 'audio',
+          clientRange: req.headers.range,
+          forceRefresh,
+          // googlevideo.com rechaza Range > 1 MB con HTTP 403 en streams IOS/ANDROID
+          chunkBytes: 1048576,
+          signal: upstreamCtrl.signal,
+          invalidateCache: (id) => ytInnerTubeStreamCache.delete(id),
+          resolveStream: (id, needRefresh, excluded) =>
+            resolveInnerTubeAudioStream(id, needRefresh, excluded),
+        });
+
+        if (result.aborted) return;
+        if (result.ok && result.body) {
+          res.writeHead(result.status, result.headers);
+          const { Readable } = await import('node:stream');
+          nodeStream = Readable.fromWeb(result.body);
           nodeStream.on('error', () => {
             if (!res.writableEnded) res.end();
           });
-          const isInitialMp4Slice =
-            /audio\/mp4/i.test(String(outHeaders['Content-Type'] || '')) &&
-            (!req.headers.range || /^bytes=0-/i.test(String(req.headers.range)));
-          if (isInitialMp4Slice) {
-            let patchedFirst = false;
-            const fmp4Patcher = new Transform({
-              transform(chunk, _enc, cb) {
-                if (!patchedFirst) {
-                  patchedFirst = true;
-                  try {
-                    const mutable = Buffer.from(chunk);
-                    patchFmp4Init(mutable);
-                    cb(null, mutable);
-                    return;
-                  } catch {
-                    /* enviar chunk intacto */
-                  }
-                }
-                cb(null, chunk);
-              },
-            });
-            nodeStream.pipe(fmp4Patcher).pipe(res);
-          } else {
-            nodeStream.pipe(res);
-          }
+          res.on('error', cleanupAbort);
+          nodeStream.pipe(res);
           return;
         }
       } catch (proxyErr) {
-        if (proxyErr?.name === 'AbortError') return;
+        if (proxyErr?.name === 'AbortError' || proxyErr?.code === 'ECONNRESET') return;
         console.warn('[YouTube InnerTube Proxy] Fallback a yt-dlp:', proxyErr?.message || proxyErr);
+      } finally {
+        req.off('close', cleanupAbort);
+        res.off('close', cleanupAbort);
       }
     }
 
@@ -4831,6 +4869,31 @@ const spotifyAudioFeaturesCache = new Map(); // trackId -> { tempo, energy, danc
 const spotifyQueueCache = new Map();
 const spotifyPlaylistsCache = new Map();
 const spotifyPlaylistTracksCache = new Map();
+const spotifyRecentTrackCache = new Map(); // userId -> { timestamp, items } (TTL 60s)
+const spotifyTopArtistsCache = new Map(); // userId -> { timestamp, items } (TTL 5m)
+
+function setBoundedCacheEntry(map, key, value, maxSize = 50) {
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
+function pickHighestResImageServer(images) {
+  if (!Array.isArray(images) || images.length === 0) return '';
+  const valid = images.filter((img) => img && typeof img.url === 'string' && img.url.trim());
+  if (valid.length === 0) return '';
+  const hasDims = valid.some((img) => Number(img.width || 0) > 0 || Number(img.height || 0) > 0);
+  if (!hasDims) return valid[0].url.trim();
+  const best = [...valid].sort(
+    (a, b) =>
+      Math.max(Number(b.width || 0), Number(b.height || 0)) -
+      Math.max(Number(a.width || 0), Number(a.height || 0))
+  )[0];
+  return best.url.trim();
+}
 
 function normalizeSpotifyTrack(item) {
   if (!item || !item.uri) return null;
@@ -4840,8 +4903,8 @@ function normalizeSpotifyTrack(item) {
   const albumImages = Array.isArray(item.album?.images) ? item.album.images : [];
   const itemImages = Array.isArray(item.images) ? item.images : [];
   const coverUrl =
-    albumImages.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() ||
-    itemImages.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() ||
+    pickHighestResImageServer(albumImages) ||
+    pickHighestResImageServer(itemImages) ||
     (typeof item.coverUrl === 'string' ? item.coverUrl.trim() : '') ||
     '';
   return {
@@ -4853,6 +4916,7 @@ function normalizeSpotifyTrack(item) {
     duration: Math.round((item.duration_ms || 0) / 1000),
     coverUrl,
     sourceType: 'spotify',
+    ...(typeof item.popularity === 'number' ? { popularity: item.popularity } : {}),
   };
 }
 
@@ -4861,6 +4925,7 @@ function normalizeSpotifyTrack(item) {
  * Obtiene la pista actual en reproducción en Spotify con caché corta (soporta ?force=1)
  */
 app.get('/api/spotify/current', authMiddleware, async (req, res) => {
+  try {
   const userId = req.user.userId || req.user.id;
   const now = Date.now();
   const force = req.query.force === '1' || req.query.force === 'true';
@@ -4893,7 +4958,11 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   }
 
   if (result.status === 401) {
-    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    return res.status(401).json({ connected: false, error: 'Spotify no conectado o sesión expirada' });
+  }
+
+  if (result.status === 404) {
+    return res.status(200).json({ connected: true, isPlaying: false, error: null });
   }
 
   // Si Spotify responde 403 (scope faltante o restricción temporal), degradar sin error rojo en consola
@@ -4945,7 +5014,7 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
   const maxDurationMs = item.duration_ms || Number.MAX_SAFE_INTEGER;
   const syncedProgressMs = Math.min(maxDurationMs, Math.max(0, (progress_ms || 0) + spotifyHalfRttMs));
   const artistsStr = item.artists ? item.artists.map((a) => a.name).join(', ') : 'Spotify Artist';
-  const cover = item.album?.images?.[0]?.url || '';
+  const cover = pickHighestResImageServer(item.album?.images);
 
   // Leer características en caché sin bloquear el timestamp de reproducción con una segunda llamada HTTP
   const audioFeatures = item.id ? spotifyAudioFeaturesCache.get(item.id) : null;
@@ -4993,6 +5062,13 @@ app.get('/api/spotify/current', authMiddleware, async (req, res) => {
 
   spotifyCurrentTrackCache.set(userId, { status: 200, data: trackInfo, timestamp: capturedAt });
   res.json(trackInfo);
+  } catch (err) {
+    console.error('[Spotify Current] Error controlado:', err?.stack || err);
+    return res.status(200).json({
+      connected: false,
+      error: err?.message || 'Error consultando reproducción de Spotify',
+    });
+  }
 });
 
 /**
@@ -6134,15 +6210,78 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
         }));
     }
 
-    // 5) Ola 2 única paralela (con tope suave de 2.2 s): "Más como", Novedades/Podcasts fallback y playlists de contexto
-    const wantMoreLike = Boolean(topArtistName);
+    // 5) Ola 2 única paralela (con tope suave de 2.2 s): descubrimiento por género y artista afín
+    //    (evitando repetir canciones escuchadas recientemente en la cuenta).
+    const recentUris = new Set();
+    const recentSigs = new Set();
+    for (const entry of recentItems) {
+      const tr = normalizeSpotifyTrack(entry?.track);
+      if (tr?.spotifyUri) recentUris.add(tr.spotifyUri);
+      if (tr?.title) {
+        const sig = normalizeSongSig(tr.artist, tr.title);
+        if (sig) recentSigs.add(sig);
+      }
+    }
+
+    // Determinar géneros activos desde la pista actual (si coincide con topArtists) o los 3 artistas top
+    const activeTrackArtistNames = (
+      currentRes?.status === 200 && Array.isArray(currentRes.data?.item?.artists)
+        ? currentRes.data.item.artists.map((a) => String(a?.name || '').toLowerCase())
+        : []
+    );
+    const activeArtistMatch = topArtists.find((a) =>
+      activeTrackArtistNames.includes(String(a.name || '').toLowerCase())
+    );
+    const genreCandidates = [];
+    for (const srcArtist of [activeArtistMatch, ...topArtists.slice(0, 3)]) {
+      if (!srcArtist || !Array.isArray(srcArtist.genres)) continue;
+      for (const g of srcArtist.genres) {
+        const cleanG = String(g || '').trim();
+        if (cleanG && !genreCandidates.includes(cleanG)) genreCandidates.push(cleanG);
+      }
+    }
+    const primaryGenre = genreCandidates[0] || '';
+    const secondaryGenre = genreCandidates[1] || '';
+    const peerArtist =
+      topArtists.find(
+        (a, idx) =>
+          idx > 0 &&
+          a.name !== topArtistName &&
+          primaryGenre &&
+          Array.isArray(a.genres) &&
+          a.genres.some((g) => String(g || '').toLowerCase().includes(primaryGenre.toLowerCase()))
+      ) ||
+      topArtists.find((a) => a.name !== topArtistName) ||
+      null;
+    const tasteArtistKeys = new Set(topArtists.map((a) => normalizeArtistKey(a.name)).filter(Boolean));
+
+    const wantMoreLike = Boolean(primaryGenre || topArtistName || peerArtist?.name);
     const wantNewFallback = newReleases.length === 0;
     const wantPodcastFallback = podcasts.length < 4;
 
-    const [moreLikeRes, newFallbackRes, podFallbackRes, recentContextPlaylists] = await Promise.all([
-      wantMoreLike
+    const genreQuery = primaryGenre
+      ? `genre:"${primaryGenre}"`
+      : topArtistName;
+    const peerQuery = peerArtist?.name
+      ? `artist:"${peerArtist.name}"`
+      : secondaryGenre
+        ? `genre:"${secondaryGenre}"`
+        : '';
+
+    const [moreLikeRes, peerLikeRes, newFallbackRes, podFallbackRes, recentContextPlaylists] = await Promise.all([
+      wantMoreLike && genreQuery
         ? withHomeTimeout(
-          spotifyApiRequest(userId, `/search?q=${encodeURIComponent(topArtistName)}&type=track&limit=10`),
+          spotifyApiRequest(
+            userId,
+            `/search?q=${encodeURIComponent(genreQuery)}&type=track&limit=10&offset=${Math.random() < 0.5 ? 0 : 10}`
+          ),
+          2200,
+          null
+        )
+        : Promise.resolve(null),
+      peerQuery
+        ? withHomeTimeout(
+          spotifyApiRequest(userId, `/search?q=${encodeURIComponent(peerQuery)}&type=track&limit=10`),
           2200,
           null
         )
@@ -6171,17 +6310,56 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       ),
     ]);
 
-    const moreLikeTopArtist = [];
+    const discoveryCandidates = [];
     if (moreLikeRes?.status === 200 && Array.isArray(moreLikeRes.data?.tracks?.items)) {
-      const seen = new Set();
       for (const item of moreLikeRes.data.tracks.items) {
         const t = normalizeSpotifyTrack(item);
-        if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
-          seen.add(t.spotifyUri);
-          moreLikeTopArtist.push(t);
+        if (t?.spotifyUri) {
+          discoveryCandidates.push({
+            track: t,
+            sourceTag: primaryGenre ? 'genre' : 'seed_artist',
+          });
         }
       }
     }
+    if (peerLikeRes?.status === 200 && Array.isArray(peerLikeRes.data?.tracks?.items)) {
+      for (const item of peerLikeRes.data.tracks.items) {
+        const t = normalizeSpotifyTrack(item);
+        if (t?.spotifyUri) {
+          discoveryCandidates.push({
+            track: t,
+            sourceTag: peerArtist?.name ? 'taste_peer' : 'genre',
+          });
+        }
+      }
+    }
+
+    // Si la búsqueda `genre:"..."` devolvió 0 resultados, probar consulta abierta del género o artista
+    if (discoveryCandidates.length === 0 && (primaryGenre || topArtistName)) {
+      const qFallback = primaryGenre ? `${primaryGenre} hits` : topArtistName;
+      const fbRes = await withHomeTimeout(
+        spotifyApiRequest(userId, `/search?q=${encodeURIComponent(qFallback)}&type=track&limit=10`),
+        1800,
+        null
+      );
+      if (fbRes?.status === 200 && Array.isArray(fbRes.data?.tracks?.items)) {
+        for (const item of fbRes.data.tracks.items) {
+          const t = normalizeSpotifyTrack(item);
+          if (t?.spotifyUri) discoveryCandidates.push({ track: t, sourceTag: 'genre' });
+        }
+      }
+    }
+
+    const moreLikeTopArtist = buildGenreDiscoveryTracks({
+      candidates: discoveryCandidates,
+      seedArtist: topArtistName,
+      recentUris,
+      recentSigs,
+      tasteArtistKeys,
+      maxPerArtist: 2,
+      maxSeedArtist: 2,
+      limit: 12,
+    });
 
     if (wantNewFallback && newFallbackRes?.status === 200 && Array.isArray(newFallbackRes.data?.albums?.items)) {
       newReleases = newFallbackRes.data.albums.items.slice(0, 10).map((alb) => ({
@@ -6212,18 +6390,36 @@ app.get('/api/spotify/home-feed', authMiddleware, async (req, res) => {
       }
     }
 
-    // 6) Especialmente para ti (combinación deduplicada de tus favoritas + recientes + similares)
+    // 6) Especialmente para ti: descubrimiento fresco según tu género y gusto musical
+    //    (evitando devolver lo que ya escuchaste hace poco), con hasta 2-3 guardadas no recientes.
     const madeForYou = [];
     const seenForYou = new Set();
-    for (const raw of [
-      ...savedTrackItems.slice(0, 6).map((e) => normalizeSpotifyTrack(e?.track)),
-      ...recentItems.slice(0, 6).map((e) => normalizeSpotifyTrack(e?.track)),
-      ...moreLikeTopArtist.slice(0, 6),
-    ]) {
-      if (raw?.spotifyUri && !seenForYou.has(raw.spotifyUri)) {
-        seenForYou.add(raw.spotifyUri);
-        madeForYou.push(raw);
-        if (madeForYou.length >= 12) break;
+    const pushForYou = (tr) => {
+      if (!tr?.spotifyUri || seenForYou.has(tr.spotifyUri)) return;
+      seenForYou.add(tr.spotifyUri);
+      madeForYou.push(tr);
+    };
+
+    for (const tr of moreLikeTopArtist.slice(0, 10)) {
+      pushForYou(tr);
+      if (madeForYou.length >= 10) break;
+    }
+
+    const nonRecentSaved = savedTrackItems
+      .map((e) => normalizeSpotifyTrack(e?.track))
+      .filter((tr) => {
+        if (!tr?.spotifyUri || seenForYou.has(tr.spotifyUri)) return false;
+        const sig = normalizeSongSig(tr.artist, tr.title);
+        return !recentUris.has(tr.spotifyUri) && (!sig || !recentSigs.has(sig));
+      });
+    for (const tr of nonRecentSaved.slice(0, 3)) {
+      pushForYou(tr);
+      if (madeForYou.length >= 12) break;
+    }
+
+    if (madeForYou.length === 0) {
+      for (const e of savedTrackItems.slice(0, 12)) {
+        pushForYou(normalizeSpotifyTrack(e?.track));
       }
     }
 
@@ -6886,26 +7082,34 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
  * Lista los dispositivos Spotify Connect disponibles (Aura Studio, teléfono, PC, altavoces).
  */
 app.get('/api/spotify/devices', authMiddleware, async (req, res) => {
-  const userId = req.user.userId || req.user.id;
-  const result = await spotifyApiRequest(userId, '/me/player/devices');
-  if (result.status >= 200 && result.status < 300) {
-    const raw = Array.isArray(result.data?.devices) ? result.data.devices : [];
-    const devices = raw
-      .filter((d) => d && d.id)
-      .map((d) => ({
-        id: d.id,
-        name: d.name || 'Dispositivo Spotify',
-        type: d.type || 'Computer',
-        isActive: Boolean(d.is_active),
-        isRestricted: Boolean(d.is_restricted),
-        volumePercent: typeof d.volume_percent === 'number' ? d.volume_percent : null,
-      }));
-    return res.json({ devices });
+  try {
+    const userId = req.user.userId || req.user.id;
+    const result = await spotifyApiRequest(userId, '/me/player/devices');
+    if (result.status >= 200 && result.status < 300) {
+      const raw = Array.isArray(result.data?.devices) ? result.data.devices : [];
+      const devices = raw
+        .filter((d) => d && d.id)
+        .map((d) => ({
+          id: d.id,
+          name: d.name || 'Dispositivo Spotify',
+          type: d.type || 'Computer',
+          isActive: Boolean(d.is_active),
+          isRestricted: Boolean(d.is_restricted),
+          volumePercent: typeof d.volume_percent === 'number' ? d.volume_percent : null,
+        }));
+      return res.json({ devices });
+    }
+    if (result.status === 401) {
+      return res.status(401).json({ connected: false, devices: [], error: 'Spotify no conectado' });
+    }
+    if (result.status === 403 || result.status === 404) {
+      return res.json({ devices: [], restricted: true });
+    }
+    return res.status(result.status || 500).json(result.data || { error: 'No se pudieron obtener dispositivos' });
+  } catch (err) {
+    console.error('[Spotify Devices] Error controlado:', err?.stack || err);
+    return res.status(200).json({ connected: false, devices: [], error: err?.message || 'Error consultando dispositivos' });
   }
-  if (result.status === 403 || result.status === 404) {
-    return res.json({ devices: [], restricted: true });
-  }
-  return res.status(result.status || 500).json(result.data || { error: 'No se pudieron obtener dispositivos' });
 });
 
 /**
@@ -7080,7 +7284,8 @@ app.post('/api/spotify/play', authMiddleware, async (req, res) => {
     const auraDevice = excludedDeviceId
       ? null
       : preferredFound ||
-      usableDevices.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      usableDevices.find((d) => d.name === 'Auralis Studio') ||
+      usableDevices.find((d) => d.name === 'Aura Studio') ||
       null;
 
     // Priorizar el dispositivo local "Aura Studio" cuando esté sano; si fue excluido por fallo DRM,
@@ -7166,7 +7371,8 @@ async function executeSpotifySkipCommand(userId, direction, rawDeviceId) {
     const usable = devices.filter((d) => d && !d.is_restricted && d.id);
     const target =
       (preferredDeviceId ? usable.find((d) => d.id === preferredDeviceId) : null) ||
-      usable.find((d) => d.name === 'Aura Studio' || d.name === 'Auralis Studio') ||
+      usable.find((d) => d.name === 'Auralis Studio') ||
+      usable.find((d) => d.name === 'Aura Studio') ||
       (preferredDeviceId ? null : usable.find((d) => d.is_active)) ||
       null;
     if (target?.id) {
@@ -7224,100 +7430,305 @@ app.post('/api/spotify/previous', authMiddleware, async (req, res) => {
 
 /**
  * GET /api/spotify/next-candidates
- * Devuelve pistas reales de Spotify para continuar la reproducción si la cola está vacía o `skipping_next` está restringido.
+ * Algoritmo de descubrimiento por género y gustos musicales de la cuenta:
+ *  - Excluye la canción actual, la sesión activa (`excludeUris`) y el historial recién escuchado.
+ *  - Descubre pistas frescas del mismo género (`genre:"..."`) y artistas afines a tu gusto.
+ *  - Respeta estrictamente `limit=10` por llamada `/search` (Spotify Web API 2026 Dev Mode).
  */
 app.get('/api/spotify/next-candidates', authMiddleware, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const userId = req.user.userId || req.user.id;
   const excludeUri = String(req.query.excludeUri || '').trim();
+  const extraExcludeUris = String(req.query.excludeUris || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('spotify:track:'))
+    .slice(0, 40);
   let artist = String(req.query.artist || '').trim();
   const title = String(req.query.title || '').trim();
 
+  const withTimeout = (promise, ms, fallback) =>
+    Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
+
   try {
-    const seen = new Set(excludeUri ? [excludeUri] : []);
-    const candidates = [];
+    const now = Date.now();
+    const excludeUrisSet = new Set(extraExcludeUris);
+    if (excludeUri) excludeUrisSet.add(excludeUri);
 
-    const pushNormalized = (raw) => {
-      const t = normalizeSpotifyTrack(raw);
-      if (t && t.spotifyUri && !seen.has(t.spotifyUri)) {
-        seen.add(t.spotifyUri);
-        candidates.push(t);
-      }
-    };
-
-    // 1) Si no llegó el artista, leerlo desde /tracks/<id>
     const trackIdMatch = excludeUri.match(/^spotify:track:([a-zA-Z0-9]+)$/);
-    if (!artist && trackIdMatch) {
-      const trRes = await spotifyApiRequest(userId, `/tracks/${trackIdMatch[1]}`).catch(() => null);
-      if (trRes?.status === 200 && Array.isArray(trRes.data?.artists)) {
-        artist = trRes.data.artists.map((a) => a?.name).filter(Boolean).join(', ');
+
+    // ── Etapa 1: pista semilla + historial reciente (60s caché) + top artists (5m caché) ──
+    const cachedRecent = spotifyRecentTrackCache.get(userId);
+    const cachedTopArtists = spotifyTopArtistsCache.get(userId);
+
+    const [trackRes, recentRawRes, topArtistsRawRes] = await Promise.all([
+      trackIdMatch
+        ? withTimeout(spotifyApiRequest(userId, `/tracks/${trackIdMatch[1]}`), 2200, null)
+        : Promise.resolve(null),
+      cachedRecent && now - cachedRecent.timestamp < 60_000
+        ? Promise.resolve({ status: 200, data: { items: cachedRecent.items } })
+        : withTimeout(spotifyApiRequest(userId, '/me/player/recently-played?limit=50'), 2500, null),
+      cachedTopArtists && now - cachedTopArtists.timestamp < 5 * 60_000
+        ? Promise.resolve({ status: 200, data: { items: cachedTopArtists.items } })
+        : withTimeout(spotifyApiRequest(userId, '/me/top/artists?time_range=medium_term&limit=20'), 2500, null),
+    ]);
+
+    let primaryArtistId = '';
+    if (trackRes?.status === 200 && Array.isArray(trackRes.data?.artists)) {
+      primaryArtistId = String(trackRes.data.artists[0]?.id || '').trim();
+      if (!artist) {
+        artist = trackRes.data.artists.map((a) => a?.name).filter(Boolean).join(', ');
       }
     }
 
-    // 2) Spotify Web API 2026 limita `/search` a `limit=10` máximo (limit=20 devuelve 400 Invalid limit).
-    // Hacemos 2-3 consultas paralelas con `limit=10` (artista principal offset 0 y 10 + colaborador/título)
-    // para llenar la cola real de Spotify con ~18-20 canciones afines al instante.
+    const recentItems =
+      recentRawRes?.status === 200 && Array.isArray(recentRawRes.data?.items)
+        ? recentRawRes.data.items
+        : [];
+    if (!cachedRecent || now - cachedRecent.timestamp >= 60_000) {
+      if (recentItems.length > 0) {
+        setBoundedCacheEntry(spotifyRecentTrackCache, userId, { timestamp: now, items: recentItems });
+      }
+    }
+
+    const userTopArtists =
+      topArtistsRawRes?.status === 200 && Array.isArray(topArtistsRawRes.data?.items)
+        ? topArtistsRawRes.data.items
+        : [];
+    if (!cachedTopArtists || now - cachedTopArtists.timestamp >= 5 * 60_000) {
+      if (userTopArtists.length > 0) {
+        setBoundedCacheEntry(spotifyTopArtistsCache, userId, { timestamp: now, items: userTopArtists });
+      }
+    }
+
+    const recentUris = new Set();
+    const recentSigs = new Set();
+    for (const entry of recentItems) {
+      const tr = normalizeSpotifyTrack(entry?.track);
+      if (tr?.spotifyUri) recentUris.add(tr.spotifyUri);
+      if (tr?.title) {
+        const sig = normalizeSongSig(tr.artist, tr.title);
+        if (sig) recentSigs.add(sig);
+      }
+    }
+
     const artistParts = artist
       .split(/[,&·]/)
       .map((s) => s.trim())
       .filter(Boolean);
     const primaryArtistName = artistParts[0] || '';
     const secondaryArtistName = artistParts[1] || '';
+    const primaryArtistKey = normalizeArtistKey(primaryArtistName);
+    const tasteArtistKeys = new Set(
+      userTopArtists.map((a) => normalizeArtistKey(a?.name)).filter(Boolean)
+    );
 
-    const requests = [];
-    if (primaryArtistName) {
-      requests.push(
-        spotifyApiRequest(
-          userId,
-          `/search?q=${encodeURIComponent(primaryArtistName)}&type=track&limit=10&offset=0`
-        ).catch(() => null)
-      );
-      requests.push(
-        spotifyApiRequest(
-          userId,
-          `/search?q=${encodeURIComponent(primaryArtistName)}&type=track&limit=10&offset=10`
-        ).catch(() => null)
-      );
-    }
-    if (secondaryArtistName) {
-      requests.push(
-        spotifyApiRequest(
-          userId,
-          `/search?q=${encodeURIComponent(secondaryArtistName)}&type=track&limit=10&offset=0`
-        ).catch(() => null)
-      );
-    } else if (!primaryArtistName && title) {
-      requests.push(
-        spotifyApiRequest(
-          userId,
-          `/search?q=${encodeURIComponent(title)}&type=track&limit=10&offset=0`
-        ).catch(() => null)
-      );
+    // Resolver objeto del artista semilla + artistas relacionados (graceful si 403/404 en Dev Mode 2026)
+    const [seedArtistRes, relatedRes] = await Promise.all([
+      primaryArtistId
+        ? withTimeout(spotifyApiRequest(userId, `/artists/${primaryArtistId}`), 2000, null)
+        : primaryArtistName
+          ? withTimeout(
+            spotifyApiRequest(
+              userId,
+              `/search?q=${encodeURIComponent(primaryArtistName)}&type=artist&limit=5`
+            ),
+            2000,
+            null
+          )
+          : Promise.resolve(null),
+      primaryArtistId
+        ? withTimeout(
+          spotifyApiRequest(userId, `/artists/${primaryArtistId}/related-artists`),
+          1800,
+          null
+        )
+        : Promise.resolve(null),
+    ]);
+
+    let seedArtistObj = null;
+    if (seedArtistRes?.status === 200) {
+      if (Array.isArray(seedArtistRes.data?.artists?.items)) {
+        seedArtistObj =
+          seedArtistRes.data.artists.items.find(
+            (a) => normalizeArtistKey(a?.name) === primaryArtistKey
+          ) || seedArtistRes.data.artists.items[0] || null;
+      } else if (seedArtistRes.data?.id) {
+        seedArtistObj = seedArtistRes.data;
+      }
     }
 
-    const results = await Promise.all(requests);
-    for (const r of results) {
-      if (r?.status === 200 && Array.isArray(r.data?.tracks?.items)) {
-        for (const item of r.data.tracks.items) {
-          pushNormalized(item);
-          if (candidates.length >= 20) break;
+    const seedGenres = [];
+    const pushGenre = (g) => {
+      const clean = String(g || '').trim();
+      if (clean && !seedGenres.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        seedGenres.push(clean);
+      }
+    };
+    if (Array.isArray(seedArtistObj?.genres)) {
+      seedArtistObj.genres.forEach(pushGenre);
+    }
+    if (seedGenres.length === 0 && primaryArtistKey) {
+      const matchInTop = userTopArtists.find(
+        (a) => normalizeArtistKey(a?.name) === primaryArtistKey
+      );
+      if (Array.isArray(matchInTop?.genres)) {
+        matchInTop.genres.forEach(pushGenre);
+      }
+    }
+    if (seedGenres.length === 0) {
+      for (const topA of userTopArtists.slice(0, 3)) {
+        if (Array.isArray(topA?.genres)) {
+          topA.genres.forEach(pushGenre);
+        }
+        if (seedGenres.length >= 2) break;
+      }
+    }
+
+    // Artistas afines: primero coincidencia de gusto del usuario + género, luego related-artists
+    const tasteMatchingArtists = userTopArtists.filter((a) => {
+      const aKey = normalizeArtistKey(a?.name);
+      if (!aKey || aKey === primaryArtistKey) return false;
+      if (seedGenres.length === 0) return true;
+      const gList = Array.isArray(a?.genres) ? a.genres.map((g) => String(g || '').toLowerCase()) : [];
+      return seedGenres.some((sg) => {
+        const low = sg.toLowerCase();
+        return gList.some((ag) => ag === low || ag.includes(low) || low.includes(ag));
+      });
+    });
+
+    const relatedArtists =
+      relatedRes?.status === 200 && Array.isArray(relatedRes.data?.artists)
+        ? relatedRes.data.artists.filter((a) => normalizeArtistKey(a?.name) !== primaryArtistKey)
+        : [];
+
+    const peerArtists = [];
+    const seenPeers = new Set(primaryArtistKey ? [primaryArtistKey] : []);
+    const pushPeer = (a, tag) => {
+      const name = String(a?.name || '').trim();
+      const key = normalizeArtistKey(name);
+      if (!name || !key || seenPeers.has(key)) return;
+      seenPeers.add(key);
+      peerArtists.push({ name, tag });
+    };
+    tasteMatchingArtists.slice(0, 3).forEach((a) => pushPeer(a, 'taste_peer'));
+    relatedArtists.slice(0, 3).forEach((a) => pushPeer(a, 'related_artist'));
+
+    // Si hay pocos artistas pares y conocemos el género, buscar artistas populares del género
+    if (peerArtists.length < 3 && seedGenres[0]) {
+      const genreArtRes = await withTimeout(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(seedGenres[0])}&type=artist&limit=10`
+        ),
+        1800,
+        null
+      );
+      if (genreArtRes?.status === 200 && Array.isArray(genreArtRes.data?.artists?.items)) {
+        const sorted = [...genreArtRes.data.artists.items].sort(
+          (a, b) => Number(b?.popularity || 0) - Number(a?.popularity || 0)
+        );
+        for (const a of sorted) {
+          pushPeer(a, 'related_artist');
+          if (peerArtists.length >= 4) break;
         }
       }
     }
 
-    // Respaldo con limit=5 si el plan/mercado restringe a 5
-    if (candidates.length === 0 && (primaryArtistName || title)) {
-      const q = primaryArtistName || title;
-      const fallbackRes = await spotifyApiRequest(
-        userId,
-        `/search?q=${encodeURIComponent(q)}&type=track&limit=5`
-      ).catch(() => null);
-      if (fallbackRes?.status === 200 && Array.isArray(fallbackRes.data?.tracks?.items)) {
-        fallbackRes.data.tracks.items.forEach(pushNormalized);
+    // ── Etapa 2: consultas paralelas de descubrimiento (siempre limit=10) ──
+    const searchTasks = [];
+    const addSearchTask = (query, sourceTag, offset = 0) => {
+      if (!query || !query.trim()) return;
+      const offParam = offset > 0 ? `&offset=${offset}` : '';
+      searchTasks.push({
+        sourceTag,
+        promise: withTimeout(
+          spotifyApiRequest(
+            userId,
+            `/search?q=${encodeURIComponent(query)}&type=track&limit=10${offParam}`
+          ),
+          2200,
+          null
+        ),
+      });
+    };
+
+    if (seedGenres[0]) {
+      addSearchTask(`genre:"${seedGenres[0]}"`, 'genre', Math.random() < 0.5 ? 0 : 10);
+    }
+    if (seedGenres[1]) {
+      addSearchTask(`genre:"${seedGenres[1]}"`, 'genre', Math.random() < 0.5 ? 0 : 10);
+    }
+    for (const peer of peerArtists.slice(0, seedGenres.length >= 2 ? 2 : 3)) {
+      addSearchTask(`artist:"${peer.name}"`, peer.tag, 0);
+    }
+    if (secondaryArtistName) {
+      addSearchTask(`artist:"${secondaryArtistName}"`, 'collaborator', 0);
+    } else if (primaryArtistName) {
+      addSearchTask(`artist:"${primaryArtistName}"`, 'seed_artist', 0);
+    } else if (title) {
+      addSearchTask(title, 'genre', 0);
+    }
+
+    const searchResults = await Promise.all(searchTasks.map((t) => t.promise));
+    const candidates = [];
+    let genreHitCount = 0;
+
+    for (let i = 0; i < searchResults.length; i++) {
+      const r = searchResults[i];
+      const tag = searchTasks[i].sourceTag;
+      if (r?.status === 200 && Array.isArray(r.data?.tracks?.items)) {
+        for (const item of r.data.tracks.items) {
+          const t = normalizeSpotifyTrack(item);
+          if (t?.spotifyUri) {
+            candidates.push({ track: t, sourceTag: tag });
+            if (tag === 'genre') genreHitCount += 1;
+          }
+        }
       }
     }
 
-    return res.json({ tracks: candidates.slice(0, 20) });
+    // Respaldo si `genre:"..."` devolvió 0 pistas (géneros muy específicos o localizados)
+    if (genreHitCount === 0 && seedGenres[0]) {
+      const fbRes = await withTimeout(
+        spotifyApiRequest(
+          userId,
+          `/search?q=${encodeURIComponent(`${seedGenres[0]} hits`)}&type=track&limit=10`
+        ),
+        1800,
+        null
+      );
+      if (fbRes?.status === 200 && Array.isArray(fbRes.data?.tracks?.items)) {
+        for (const item of fbRes.data.tracks.items) {
+          const t = normalizeSpotifyTrack(item);
+          if (t?.spotifyUri) candidates.push({ track: t, sourceTag: 'genre' });
+        }
+      }
+    }
+
+    // ── Etapa 3: Ranking + exclusión de recientes + diversidad de artistas ──
+    const ranked = buildGenreDiscoveryTracks({
+      candidates,
+      seedUri: excludeUri,
+      seedTitle: title,
+      seedArtist: primaryArtistName || artist,
+      recentUris,
+      recentSigs,
+      excludeUris: excludeUrisSet,
+      tasteArtistKeys,
+      maxPerArtist: 2,
+      maxSeedArtist: 2,
+      limit: 20,
+    });
+
+    return res.json({
+      tracks: ranked,
+      genres: seedGenres.slice(0, 3),
+      source: 'genre-taste-algorithm',
+    });
   } catch (err) {
     return res.status(500).json({ tracks: [], error: String(err?.message || 'Error obteniendo candidatos') });
   }
@@ -7757,9 +8168,24 @@ const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 const GOOGLE_REDIRECT_URI =
   process.env.GOOGLE_REDIRECT_URI || 'http://127.0.0.1:4000/api/youtube/callback';
 const YOUTUBE_TOKENS_FILE = path.join(process.env.AURA_DATA_DIR || __dirname, 'youtube_tokens.json');
+const YOUTUBE_TOKENS_ENC_FILE = path.join(process.env.AURA_DATA_DIR || __dirname, 'youtube_tokens.enc');
 const youtubeAuthSessions = new Map(); // state -> { userId, frontendUrl, createdAt }
 let youtubeTokenStore = {};
 let cachedWorkerPublicConfig = null;
+
+function getSafeStorageBridge() {
+  const bridge = globalThis.__auraSafeStorage;
+  if (
+    bridge &&
+    typeof bridge.isEncryptionAvailable === 'function' &&
+    bridge.isEncryptionAvailable() &&
+    typeof bridge.encryptString === 'function' &&
+    typeof bridge.decryptString === 'function'
+  ) {
+    return bridge;
+  }
+  return null;
+}
 
 async function getWorkerPublicConfig() {
   if (cachedWorkerPublicConfig && Date.now() - cachedWorkerPublicConfig.ts < 10 * 60 * 1000) {
@@ -7776,19 +8202,50 @@ async function getWorkerPublicConfig() {
   }
 }
 
-try {
-  if (fs.existsSync(YOUTUBE_TOKENS_FILE)) {
-    youtubeTokenStore = JSON.parse(fs.readFileSync(YOUTUBE_TOKENS_FILE, 'utf8')) || {};
+function loadYoutubeTokensFromDisk() {
+  const safe = getSafeStorageBridge();
+  try {
+    if (safe && fs.existsSync(YOUTUBE_TOKENS_ENC_FILE)) {
+      const encBuf = fs.readFileSync(YOUTUBE_TOKENS_ENC_FILE);
+      const decrypted = safe.decryptString(encBuf);
+      return JSON.parse(decrypted) || {};
+    }
+    if (fs.existsSync(YOUTUBE_TOKENS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(YOUTUBE_TOKENS_FILE, 'utf8')) || {};
+      if (safe) {
+        try {
+          const enc = safe.encryptString(JSON.stringify(parsed));
+          fs.writeFileSync(YOUTUBE_TOKENS_ENC_FILE, enc);
+          fs.unlinkSync(YOUTUBE_TOKENS_FILE);
+        } catch {
+          /* mantener copia hasta el próximo guardado */
+        }
+      }
+      return parsed;
+    }
+  } catch {
+    /* degradar limpiamente a store vacío */
   }
-} catch {
-  youtubeTokenStore = {};
+  return {};
 }
 
+youtubeTokenStore = loadYoutubeTokensFromDisk();
+
 function persistYoutubeTokens() {
+  const payload = JSON.stringify(youtubeTokenStore, null, 2);
+  const safe = getSafeStorageBridge();
   try {
-    fs.writeFileSync(YOUTUBE_TOKENS_FILE, JSON.stringify(youtubeTokenStore, null, 2), 'utf8');
+    if (safe) {
+      const enc = safe.encryptString(payload);
+      fs.writeFileSync(YOUTUBE_TOKENS_ENC_FILE, enc);
+      if (fs.existsSync(YOUTUBE_TOKENS_FILE)) {
+        try { fs.unlinkSync(YOUTUBE_TOKENS_FILE); } catch { /* ignorar */ }
+      }
+      return;
+    }
+    fs.writeFileSync(YOUTUBE_TOKENS_FILE, payload, { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
-    console.warn('[YouTube OAuth] No se pudo guardar youtube_tokens.json:', err.message);
+    console.warn('[YouTube OAuth] No se pudo guardar tokens de YouTube:', err.message);
   }
 }
 
@@ -8281,7 +8738,7 @@ async function getYouTubeTvOauthClient() {
   return cachedYtTvClient;
 }
 
-app.post('/api/youtube/device/start', authMiddleware, async (req, res) => {
+async function handleYouTubeTvAuthStart(req, res) {
   const userId = req.user.userId || req.user.id;
   try {
     const client = await getYouTubeTvOauthClient();
@@ -8306,21 +8763,31 @@ app.post('/api/youtube/device/start', authMiddleware, async (req, res) => {
       });
     }
     const sessionId = crypto.randomBytes(16).toString('hex');
-    const expiresAt = Date.now() + Number(data.expires_in || 1800) * 1000;
-    const intervalMs = Math.max(3, Number(data.interval || 5)) * 1000;
-    const activationUrl = `${data.verification_url}?user_code=${encodeURIComponent(data.user_code)}`;
+    const expiresIn = Number(data.expires_in || 1800);
+    const expiresAt = Date.now() + expiresIn * 1000;
+    const intervalSec = Math.max(3, Number(data.interval || 5));
+    const intervalMs = intervalSec * 1000;
+    const verificationUrl = data.verification_url || 'https://www.google.com/device';
+    const activationUrl = `${verificationUrl}?user_code=${encodeURIComponent(data.user_code)}`;
     youtubeDeviceSessions.set(sessionId, {
       userId,
       deviceCode: data.device_code,
       clientId: client.clientId,
       clientSecret: client.clientSecret,
       expiresAt,
+      intervalSec,
       intervalMs,
+      lastPollAt: 0,
     });
     res.json({
+      device_code: data.device_code,
+      user_code: data.user_code,
+      verification_url: verificationUrl,
+      interval: intervalSec,
+      expires_in: expiresIn,
       sessionId,
       userCode: data.user_code,
-      verificationUrl: data.verification_url,
+      verificationUrl,
       activationUrl,
       expiresAt,
       intervalMs,
@@ -8331,19 +8798,41 @@ app.post('/api/youtube/device/start', authMiddleware, async (req, res) => {
       error: 'No se pudo iniciar el acceso por código con YouTube. Verifica tu conexión a internet.',
     });
   }
-});
+}
 
-app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
+async function handleYouTubeTvAuthPoll(req, res) {
   const userId = req.user.userId || req.user.id;
   const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
-  const sess = sessionId ? youtubeDeviceSessions.get(sessionId) : null;
+  const deviceCodeInput = typeof req.body?.device_code === 'string' ? req.body.device_code.trim() : '';
+  let resolvedSessionKey = sessionId;
+  let sess = sessionId ? youtubeDeviceSessions.get(sessionId) : null;
+  if (!sess && deviceCodeInput) {
+    for (const [key, value] of youtubeDeviceSessions.entries()) {
+      if (value.deviceCode === deviceCodeInput && value.userId === userId) {
+        resolvedSessionKey = key;
+        sess = value;
+        break;
+      }
+    }
+  }
   if (!sess || sess.userId !== userId) {
     return res.status(404).json({ status: 'expired', error: 'Sesión de código expirada.' });
   }
   if (Date.now() >= sess.expiresAt) {
-    youtubeDeviceSessions.delete(sessionId);
+    youtubeDeviceSessions.delete(resolvedSessionKey);
     return res.json({ status: 'expired', error: 'El código caducó. Genera uno nuevo.' });
   }
+
+  // Respetar el intervalo mínimo indicado por Google antes de volver a consultar
+  const now = Date.now();
+  if (sess.lastPollAt > 0 && now - sess.lastPollAt < sess.intervalMs - 300) {
+    return res.json({
+      status: 'pending',
+      interval: sess.intervalSec,
+      intervalMs: sess.intervalMs,
+    });
+  }
+  sess.lastPollAt = now;
 
   try {
     const tokenRes = await fetchWithTimeout(
@@ -8362,25 +8851,28 @@ app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
     );
     const body = await tokenRes.json().catch(() => ({}));
     if (body.error === 'authorization_pending') {
-      return res.json({ status: 'pending' });
+      return res.json({ status: 'pending', interval: sess.intervalSec, intervalMs: sess.intervalMs });
     }
     if (body.error === 'slow_down') {
-      sess.intervalMs = Math.min(15000, sess.intervalMs + 3000);
-      return res.json({ status: 'pending', intervalMs: sess.intervalMs });
+      sess.intervalSec = Math.min(20, (sess.intervalSec || 5) + 5);
+      sess.intervalMs = sess.intervalSec * 1000;
+      return res.json({ status: 'pending', interval: sess.intervalSec, intervalMs: sess.intervalMs });
     }
     if (!tokenRes.ok || !body.access_token) {
-      youtubeDeviceSessions.delete(sessionId);
+      youtubeDeviceSessions.delete(resolvedSessionKey);
       return res.json({ status: 'failed', error: body.error || 'Acceso rechazado por Google.' });
     }
 
-    youtubeDeviceSessions.delete(sessionId);
+    youtubeDeviceSessions.delete(resolvedSessionKey);
     const resolvedProfile = await fetchYouTubeAccountInfoWithBearer(body.access_token).catch(() => null);
     const user = resolvedProfile || { name: 'Cuenta YouTube', picture: '' };
+    const expiresIn = Number(body.expires_in || 3600);
+    const expiresAt = Date.now() + expiresIn * 1000;
 
     youtubeTokenStore[userId] = {
       accessToken: body.access_token,
       refreshToken: body.refresh_token || '',
-      expiresAt: Date.now() + Number(body.expires_in || 3600) * 1000,
+      expiresAt,
       clientId: sess.clientId,
       clientSecret: sess.clientSecret,
       authMode: 'tv-device',
@@ -8389,12 +8881,101 @@ app.post('/api/youtube/device/poll', authMiddleware, async (req, res) => {
     };
     persistYoutubeTokens();
     console.log(`[YouTube TV Device] Sesión iniciada correctamente para ${userId} (${user.name})`);
-    return res.json({ status: 'granted', connected: true, authMode: 'tv-device', user });
+    return res.json({
+      status: 'granted',
+      connected: true,
+      authMode: 'tv-device',
+      access_token: body.access_token,
+      refresh_token: body.refresh_token || '',
+      expires_in: expiresIn,
+      expiresAt,
+      user,
+    });
   } catch (err) {
     console.warn('[YouTube TV Device Poll]', err?.message || err);
-    return res.json({ status: 'pending' });
+    return res.json({ status: 'pending', interval: sess.intervalSec, intervalMs: sess.intervalMs });
   }
-});
+}
+
+async function handleYouTubeTvAuthRefresh(req, res) {
+  const userId = req.user.userId || req.user.id;
+  const key = resolveYoutubeUserKey(userId);
+  const rec = key ? youtubeTokenStore[key] : null;
+  const providedRefresh =
+    typeof req.body?.refresh_token === 'string' ? req.body.refresh_token.trim() : '';
+
+  try {
+    if (rec && rec.refreshToken) {
+      const token = await getValidYoutubeAccessToken(userId, true);
+      if (!token) {
+        return res.status(401).json({ ok: false, error: 'No se pudo renovar la sesión de YouTube.' });
+      }
+      const updated = youtubeTokenStore[key] || rec;
+      const expiresIn = Math.max(60, Math.round(((updated.expiresAt || Date.now() + 3600_000) - Date.now()) / 1000));
+      return res.json({
+        ok: true,
+        access_token: token,
+        expires_in: expiresIn,
+        expiresAt: updated.expiresAt || Date.now() + expiresIn * 1000,
+        user: updated.user || null,
+      });
+    }
+
+    if (providedRefresh) {
+      const client = await getYouTubeTvOauthClient();
+      const r = await fetchWithTimeout(
+        YT_TV_TOKEN_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'User-Agent': YT_TV_USER_AGENT },
+          body: JSON.stringify({
+            client_id: client.clientId,
+            client_secret: client.clientSecret,
+            refresh_token: providedRefresh,
+            grant_type: 'refresh_token',
+          }),
+        },
+        10000
+      );
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data?.access_token) {
+        return res.status(401).json({ ok: false, error: data.error || 'Refresh token inválido o revocado.' });
+      }
+      const expiresIn = Number(data.expires_in || 3600);
+      const expiresAt = Date.now() + expiresIn * 1000;
+      const resolvedProfile = await fetchYouTubeAccountInfoWithBearer(data.access_token).catch(() => null);
+      youtubeTokenStore[userId] = {
+        accessToken: data.access_token,
+        refreshToken: providedRefresh,
+        expiresAt,
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        authMode: 'tv-device',
+        user: resolvedProfile || { name: 'Cuenta YouTube', picture: '' },
+        updatedAt: Date.now(),
+      };
+      persistYoutubeTokens();
+      return res.json({
+        ok: true,
+        access_token: data.access_token,
+        expires_in: expiresIn,
+        expiresAt,
+        user: youtubeTokenStore[userId].user,
+      });
+    }
+
+    return res.status(401).json({ ok: false, error: 'No hay refresh_token de YouTube disponible.' });
+  } catch (err) {
+    console.warn('[YouTube TV Auth Refresh]', err?.message || err);
+    return res.status(502).json({ ok: false, error: 'Error renovando token de YouTube.' });
+  }
+}
+
+app.post('/api/youtube/tv-auth/start', authMiddleware, handleYouTubeTvAuthStart);
+app.post('/api/youtube/tv-auth/poll', authMiddleware, handleYouTubeTvAuthPoll);
+app.post('/api/youtube/tv-auth/refresh', authMiddleware, handleYouTubeTvAuthRefresh);
+app.post('/api/youtube/device/start', authMiddleware, handleYouTubeTvAuthStart);
+app.post('/api/youtube/device/poll', authMiddleware, handleYouTubeTvAuthPoll);
 
 const ytProfileRefreshAttemptAt = new Map();
 const ytAvatarCache = new Map();
@@ -8756,12 +9337,25 @@ function getInnertubeText(obj) {
   return '';
 }
 
+function upgradeCoverUrlServer(rawUrl) {
+  let url = String(rawUrl || '').trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (/^https:\/\/(?:lh3|yt3)\.googleusercontent\.com\//i.test(url)) {
+    return url.replace(/=(?:w\d+-h\d+|s\d+)[^?#]*/i, '=w1200-h1200-l90-rj');
+  }
+  const ytMatch = url.match(/^https:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\/vi\/([a-zA-Z0-9_-]{11})\//i);
+  if (ytMatch) {
+    return `https://i.ytimg.com/vi/${ytMatch[1]}/maxresdefault.jpg`;
+  }
+  return url;
+}
+
 function pickBestThumbnailUrl(thumbObj) {
   const arr = thumbObj?.thumbnails || (Array.isArray(thumbObj) ? thumbObj : []);
   if (!Array.isArray(arr) || arr.length === 0) return '';
   const best = arr[arr.length - 1] || arr[0];
-  const url = String(best?.url || '');
-  return url.startsWith('//') ? `https:${url}` : url;
+  return upgradeCoverUrlServer(best?.url || '');
 }
 
 function collectNodesByKey(root, targetKey, out = [], depth = 0) {
@@ -9210,6 +9804,98 @@ app.get('/api/youtube/playlists/search', async (req, res) => {
     return res.json(payload);
   } catch {
     return res.json({ items: [] });
+  }
+});
+
+app.get('/api/youtube/history', async (req, res) => {
+  const userId = getOptionalUserIdFromRequest(req);
+  const key = userId ? resolveYoutubeUserKey(userId) : null;
+  const rec = key ? youtubeTokenStore[key] : null;
+  if (!rec) {
+    return res.json({ connected: false, items: [] });
+  }
+
+  try {
+    let items = [];
+    if (rec.accessToken) {
+      const accessToken = await getValidYoutubeAccessToken(userId).catch(() => rec.accessToken);
+      if (accessToken) {
+        const browseIds = ['FEmusic_history', 'FEhistory'];
+        for (const browseId of browseIds) {
+          try {
+            const page = await postYouTubeTvBrowse({ browseId }, accessToken);
+            const tiles = parseTvTilesFromInnertube(page, 'video');
+            if (tiles.length > 0) {
+              const seen = new Set();
+              items = tiles
+                .filter((t) => {
+                  if (!t.id || seen.has(t.id)) return false;
+                  seen.add(t.id);
+                  return true;
+                })
+                .slice(0, 50)
+                .map((t) => ({
+                  id: `yt_${t.id}`,
+                  youtubeId: t.id,
+                  sourceType: 'youtube',
+                  title: t.title,
+                  artist: (t.subtitle || 'YouTube').replace(/\s*-\s*Topic$/i, '').trim(),
+                  coverUrl: upgradeCoverUrlServer(t.coverUrl || `https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg`),
+                  duration: t.durationSec || 0,
+                }));
+              break;
+            }
+          } catch {
+            /* intentar siguiente browseId */
+          }
+        }
+      }
+    } else if (rec.cookie) {
+      const origin = 'https://music.youtube.com';
+      const authHeader = buildSapisidHashHeader(rec.cookie, origin);
+      if (authHeader) {
+        const r = await fetchWithTimeout(
+          'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Cookie: rec.cookie,
+              Authorization: authHeader,
+              Origin: origin,
+              Referer: `${origin}/`,
+              'X-Origin': origin,
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              ...(rec.visitorData ? { 'X-Goog-Visitor-Id': rec.visitorData } : {}),
+            },
+            body: JSON.stringify({
+              browseId: 'FEmusic_history',
+              context: {
+                client: {
+                  clientName: 'WEB_REMIX',
+                  clientVersion: '1.20250401.01.00',
+                  hl: 'es',
+                  gl: 'US',
+                },
+              },
+            }),
+          },
+          8000
+        );
+        if (r.ok) {
+          const data = await r.json().catch(() => null);
+          const parsed = parseWebRemixPlaylistPage(data, 'FEmusic_history');
+          items = (parsed?.tracks || []).slice(0, 50).map((t) => ({
+            ...t,
+            coverUrl: upgradeCoverUrlServer(t.coverUrl),
+          }));
+        }
+      }
+    }
+    return res.json({ connected: true, items });
+  } catch (err) {
+    console.warn('[YouTube History]', err?.message || err);
+    return res.json({ connected: true, items: [] });
   }
 });
 
@@ -9671,11 +10357,31 @@ app.get('/api/youtube/radio', async (req, res) => {
   const title = String(req.query.title || '').trim();
   const artist = String(req.query.artist || '').trim();
   const limit = Math.min(25, Math.max(5, Number(req.query.limit) || 15));
+  const rawExcludeIds = String(req.query.excludeIds || '')
+    .split(',')
+    .map((s) => s.trim().replace(/^yt_/, ''))
+    .filter(Boolean)
+    .slice(0, 40);
+  const rawExcludeSigs = String(req.query.excludeSigs || '')
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 40);
 
-  const cacheKey = `${videoId || `${artist}::${title}`.toLowerCase()}::${limit}`;
+  const cacheKey = `${videoId || `${artist}::${title}`.toLowerCase()}::base`;
   const cached = ytRadioCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-    return res.json(cached.payload);
+    const filtered = diversifyYouTubeRadioTracks({
+      tracks: cached.payload.tracks || [],
+      seedVideoId: cached.payload.seedVideoId || videoId,
+      seedTitle: title,
+      seedArtist: artist,
+      excludeIds: new Set(rawExcludeIds),
+      excludeSigs: new Set(rawExcludeSigs),
+      maxPerArtist: 2,
+      limit,
+    });
+    return res.json({ ...cached.payload, tracks: filtered });
   }
 
   try {
@@ -9854,7 +10560,17 @@ app.get('/api/youtube/radio', async (req, res) => {
       }
       ytRadioCache.set(cacheKey, { ts: Date.now(), payload });
     }
-    res.json(payload);
+    const filtered = diversifyYouTubeRadioTracks({
+      tracks,
+      seedVideoId: videoId,
+      seedTitle: title,
+      seedArtist: artist,
+      excludeIds: new Set(rawExcludeIds),
+      excludeSigs: new Set(rawExcludeSigs),
+      maxPerArtist: 2,
+      limit,
+    });
+    res.json({ ...payload, tracks: filtered });
   } catch (err) {
     res.json({ tracks: [], source: 'error', detail: String(err?.message || '') });
   }
@@ -10228,11 +10944,37 @@ if (DIST_DIR && fs.existsSync(DIST_DIR)) {
   });
 }
 
+// Middleware global de errores de Express 5: evita caídas del proceso en cualquier ruta (incluido /api/spotify/*)
+app.use((err, req, res, _next) => {
+  console.error(
+    `[Auralis Backend] Error no capturado en ${req.method} ${req.originalUrl}:`,
+    err?.stack || err
+  );
+  if (res.headersSent) return;
+  if (req.originalUrl && req.originalUrl.startsWith('/api/spotify')) {
+    return res.status(200).json({
+      connected: false,
+      error: err?.message || 'Error interno en el servicio de Spotify',
+    });
+  }
+  return res.status(500).json({ error: err?.message || 'Error interno del servidor' });
+});
+
 // Exponer referencia al servidor HTTP para cierre limpio desde el proceso principal de Electron
 globalThis.__auraDesktopServer = server;
 
-// Start Server (dual-stack en Windows/macOS/Linux para responder tanto a http://localhost:<PORT> como a 127.0.0.1:<PORT>)
-server.listen(PORT, () => {
-  console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);
-  console.log(`[Auralis Backend] Socket.io listo para telemetría y métricas en tiempo real.`);
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.warn(`[Auralis Backend] El puerto ${PORT} ya está en uso. Reutiliza la instancia activa o define PORT.`);
+    return;
+  }
+  console.error('[Auralis Backend] HTTP server error:', err?.stack || err);
 });
+
+// Start Server (dual-stack en Windows/macOS/Linux para responder tanto a http://localhost:<PORT> como a 127.0.0.1:<PORT>)
+if (!server.listening) {
+  server.listen(PORT, () => {
+    console.log(`[Auralis Backend] Servidor seguro corriendo en http://localhost:${PORT}`);
+    console.log(`[Auralis Backend] Socket.io listo para telemetría y métricas en tiempo real.`);
+  });
+}

@@ -165,3 +165,37 @@ export function feedPlaybackClock(
     });
   }
 }
+
+export interface LiveIframeTimeSample {
+  active: boolean;
+  playing: boolean;
+  time: number;
+}
+
+type LiveIframeTimeProvider = () => LiveIframeTimeSample;
+
+let liveIframeTimeProvider: LiveIframeTimeProvider | null = null;
+
+/**
+ * Registra un lector directo de `currentTime` para reproductores embebidos (ej. YouTube IFrame)
+ * sin acoplamiento circular entre módulos.
+ */
+export function registerLiveTimeProvider(provider: LiveIframeTimeProvider | null): () => void {
+  liveIframeTimeProvider = provider;
+  return () => {
+    if (liveIframeTimeProvider === provider) {
+      liveIframeTimeProvider = null;
+    }
+  };
+}
+
+export function getLiveIframeMediaTime(): LiveIframeTimeSample {
+  if (!liveIframeTimeProvider) {
+    return { active: false, playing: false, time: 0 };
+  }
+  try {
+    return liveIframeTimeProvider();
+  } catch {
+    return { active: false, playing: false, time: 0 };
+  }
+}

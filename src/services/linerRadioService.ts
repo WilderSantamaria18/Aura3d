@@ -1,4 +1,5 @@
 import { resolveBackendBaseUrl } from './desktopBridge';
+import { playbackHistoryService } from './playbackHistoryService';
 import type { Track } from '../types/audio';
 
 interface RelatedApiItem {
@@ -71,6 +72,25 @@ function toYouTubeTrack(item: RelatedApiItem): Track | null {
  * (`/api/youtube/radio` → InnerTube `RDAMVM<videoId>`, réplica 1:1 de `catalogRadio` de Liner Desktop),
  * con respaldo a `/api/youtube/related` solo si la radio no devuelve pistas.
  */
+function getRecentYouTubeExclusions(): { ids: string[]; sigs: Set<string> } {
+  const ids: string[] = [];
+  const seenIds = new Set<string>();
+  const sigs = new Set<string>();
+  const history = playbackHistoryService.getAll();
+  for (let i = 0; i < history.length && ids.length < 25; i++) {
+    const tr = history[i]?.track;
+    if (!tr || tr.sourceType === 'spotify') continue;
+    const vid = (tr.youtubeId || (tr.id?.startsWith('yt_') ? tr.id.slice(3) : '')).trim();
+    if (vid && !seenIds.has(vid)) {
+      seenIds.add(vid);
+      ids.push(vid);
+    }
+    const sig = normalizeSongSignature(tr.artist || '', tr.title || '');
+    if (sig) sigs.add(sig);
+  }
+  return { ids, sigs };
+}
+
 export async function fetchSimilarTracksForSeed(
   seed: { youtubeId?: string; title?: string; artist?: string },
   signal?: AbortSignal
@@ -78,9 +98,20 @@ export async function fetchSimilarTracksForSeed(
   const key = buildSeedKey(seed);
   if (!key || key === 'q:::') return [];
 
+  const recentExcl = getRecentYouTubeExclusions();
+  const recentIdSet = new Set(recentExcl.ids);
+  const filterAgainstRecent = (list: Track[]) => {
+    const fresh = list.filter((t) => {
+      const vid = (t.youtubeId || '').replace(/^yt_/, '');
+      const sig = normalizeSongSignature(t.artist, t.title);
+      return (!vid || !recentIdSet.has(vid)) && (!sig || !recentExcl.sigs.has(sig));
+    });
+    return fresh.length >= 5 ? fresh : list;
+  };
+
   const cached = relatedCache.get(key);
   if (cached && Date.now() - cached.ts < RELATED_CACHE_TTL_MS) {
-    return cached.tracks;
+    return filterAgainstRecent(cached.tracks);
   }
 
   const base = resolveBackendBaseUrl();
@@ -88,6 +119,7 @@ export async function fetchSimilarTracksForSeed(
   if (seed.youtubeId) params.set('v', seed.youtubeId);
   if (seed.artist) params.set('artist', seed.artist);
   if (seed.title) params.set('title', seed.title);
+  if (recentExcl.ids.length > 0) params.set('excludeIds', recentExcl.ids.join(','));
 
   const seenIds = new Set<string>(seed.youtubeId ? [seed.youtubeId] : []);
   const seenSigs = new Set<string>(
@@ -132,7 +164,7 @@ export async function fetchSimilarTracksForSeed(
       }
       relatedCache.set(key, { ts: Date.now(), tracks });
     }
-    return tracks;
+    return filterAgainstRecent(tracks);
   } catch {
     return [];
   }

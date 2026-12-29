@@ -516,7 +516,8 @@ const MochyLyricsTab: React.FC = React.memo(() => {
   const handleSeekToLine = useCallback(
     (timeSec: number) => {
       if (!lyricsData.synced || !Number.isFinite(timeSec)) return;
-      const target = Math.max(0, timeSec);
+      const offset = usePlayerStore.getState().lyricsOffset || 0;
+      const target = Math.max(0, timeSec - offset);
       if (spotifyActive) void spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
     },

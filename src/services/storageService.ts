@@ -1,6 +1,7 @@
 import type { Playlist, Track, EqualizerBand, BlobCustomSettings, VisualizerShape, BlobShape, WaveEffectMode, VisualizerMode, LucidTheme } from '../types/audio';
 import { parsePersistedQueue, serializeQueue, type PersistedQueue } from '../utils/queuePersistence';
 import { DEFAULT_VOID_EFFECT, DEFAULT_VOID_FX_SETTINGS, migrateVoidEffectId } from '../config/visualPresets';
+import { asyncKvStore } from './asyncKvStore';
 
 const STORAGE_KEYS = {
   PLAYLISTS: 'auralis_playlists_v1',
@@ -260,7 +261,9 @@ export class StorageService {
   public static getPlaylists(): Playlist[] {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.PLAYLISTS);
-      return data ? JSON.parse(data) : [];
+      if (!data) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
@@ -272,6 +275,22 @@ export class StorageService {
     } catch (e) {
       console.warn('Failed to save playlists to LocalStorage', e);
     }
+    void asyncKvStore.set(STORAGE_KEYS.PLAYLISTS, playlists);
+  }
+
+  public static async hydratePlaylistsAsync(): Promise<Playlist[]> {
+    const fromLs = this.getPlaylists();
+    const fromIdb = await asyncKvStore.get<Playlist[]>(STORAGE_KEYS.PLAYLISTS);
+    const idbList = Array.isArray(fromIdb) ? fromIdb : [];
+    if (idbList.length === 0) return fromLs;
+    const merged = new Map<string, Playlist>();
+    for (const pl of idbList) {
+      if (pl && pl.id) merged.set(pl.id, pl);
+    }
+    for (const pl of fromLs) {
+      if (pl && pl.id) merged.set(pl.id, pl);
+    }
+    return Array.from(merged.values());
   }
 
   public static getFavorites(): Track[] {

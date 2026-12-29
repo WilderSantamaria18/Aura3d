@@ -9,8 +9,11 @@
  */
 import type { Track } from '../types/audio';
 import { getDesktopApi, resolveBackendBaseUrl } from './desktopBridge';
+import { asyncKvStore } from './asyncKvStore';
 
 const AUTH_TOKEN_KEY = 'aura3d_auth_token';
+const YT_PLAYLISTS_CACHE_KEY = 'aura3d_yt_playlists_cache_v1';
+const YT_SESSION_META_KEY = 'aura3d_yt_session_meta_v1';
 const STATUS_TTL_MS = 60_000;
 
 function getBackendUrl(): string {
@@ -103,6 +106,7 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
 
 export interface YouTubeDeviceCodeSession {
   sessionId: string;
+  deviceCode?: string;
   userCode: string;
   verificationUrl: string;
   activationUrl: string;
@@ -155,6 +159,89 @@ let cachedArtists: YouTubeArtistSummary[] | null = null;
 let cachedArtistsExpiresAt = 0;
 let artistsAuthDeniedUntil = 0;
 const statusListeners = new Set<(status: YouTubeAuthStatus) => void>();
+const playlistListeners = new Set<(playlists: YouTubePlaylistSummary[]) => void>();
+
+function readInitialCachedPlaylists(): YouTubePlaylistSummary[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(YT_PLAYLISTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+let cachedPlaylists: YouTubePlaylistSummary[] = readInitialCachedPlaylists();
+
+function persistPlaylistsCache(list: YouTubePlaylistSummary[]): void {
+  cachedPlaylists = list;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(YT_PLAYLISTS_CACHE_KEY, JSON.stringify(list));
+    } catch {
+      /* ignorar cuota */
+    }
+  }
+  void asyncKvStore.set(YT_PLAYLISTS_CACHE_KEY, list);
+  playlistListeners.forEach((fn) => {
+    try {
+      fn(list);
+    } catch {
+      /* noop */
+    }
+  });
+}
+
+function clearPlaylistsCache(): void {
+  cachedPlaylists = [];
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(YT_PLAYLISTS_CACHE_KEY);
+      localStorage.removeItem(YT_SESSION_META_KEY);
+    } catch {
+      /* ignorar */
+    }
+  }
+  void asyncKvStore.delete(YT_PLAYLISTS_CACHE_KEY);
+  try {
+    void getDesktopApi()?.vault?.delete?.('yt_tv_session');
+  } catch {
+    /* ignorar */
+  }
+  playlistListeners.forEach((fn) => {
+    try {
+      fn([]);
+    } catch {
+      /* noop */
+    }
+  });
+}
+
+async function persistSessionMeta(meta: {
+  connected: boolean;
+  authMode: 'tv-device' | 'innertube-cookie' | 'oauth' | null;
+  expiresAt?: number;
+  user?: { name: string; picture: string } | null;
+}): Promise<void> {
+  const serialized = JSON.stringify({ ...meta, updatedAt: Date.now() });
+  const desktop = getDesktopApi();
+  if (desktop?.vault?.set) {
+    try {
+      await desktop.vault.set('yt_tv_session', serialized);
+    } catch {
+      /* fallback a localStorage */
+    }
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(YT_SESSION_META_KEY, serialized);
+    } catch {
+      /* ignorar */
+    }
+  }
+}
 
 function setCachedStatusAndNotify(next: YouTubeAuthStatus): void {
   const prev = cachedStatus?.value;
@@ -182,6 +269,33 @@ function setCachedStatusAndNotify(next: YouTubeAuthStatus): void {
 export const youtubeAuthService = {
   getCachedStatus(): YouTubeAuthStatus {
     return cachedStatus?.value ?? DEFAULT_YT_STATUS;
+  },
+
+  getCachedPlaylists(): YouTubePlaylistSummary[] {
+    return cachedPlaylists;
+  },
+
+  subscribePlaylists(listener: (playlists: YouTubePlaylistSummary[]) => void): () => void {
+    playlistListeners.add(listener);
+    return () => {
+      playlistListeners.delete(listener);
+    };
+  },
+
+  async hydrateCachedPlaylists(): Promise<YouTubePlaylistSummary[]> {
+    if (cachedPlaylists.length > 0) return cachedPlaylists;
+    const fromIdb = await asyncKvStore.get<YouTubePlaylistSummary[]>(YT_PLAYLISTS_CACHE_KEY);
+    if (Array.isArray(fromIdb) && fromIdb.length > 0) {
+      cachedPlaylists = fromIdb;
+      playlistListeners.forEach((fn) => {
+        try {
+          fn(fromIdb);
+        } catch {
+          /* noop */
+        }
+      });
+    }
+    return cachedPlaylists;
   },
 
   subscribe(listener: (status: YouTubeAuthStatus) => void): () => void {
@@ -226,16 +340,60 @@ export const youtubeAuthService = {
     return inFlightStatus;
   },
 
+  async refreshTvAuth(): Promise<boolean> {
+    try {
+      const res = await authedFetch('/api/youtube/tv-auth/refresh', { method: 'POST' });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        access_token?: string;
+        expiresAt?: number;
+        user?: { name: string; picture: string } | null;
+      };
+      if (!data.ok && !data.access_token) return false;
+      const nextStatus: YouTubeAuthStatus = {
+        configured: true,
+        connected: true,
+        authMode: 'tv-device',
+        user: data.user ?? cachedStatus?.value?.user ?? null,
+      };
+      setCachedStatusAndNotify(nextStatus);
+      void persistSessionMeta({
+        connected: true,
+        authMode: 'tv-device',
+        expiresAt: data.expiresAt,
+        user: nextStatus.user,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async startDeviceSignIn(): Promise<
     { ok: true; session: YouTubeDeviceCodeSession } | { ok: false; error: string }
   > {
     cachedStatus = null;
     try {
-      const res = await authedFetch('/api/youtube/device/start', { method: 'POST' });
+      const res = await authedFetch('/api/youtube/tv-auth/start', { method: 'POST' });
       const data = (await res.json().catch(() => ({}))) as Partial<YouTubeDeviceCodeSession> & {
+        device_code?: string;
+        user_code?: string;
+        verification_url?: string;
+        interval?: number;
+        expires_in?: number;
         error?: string;
       };
-      if (!res.ok || !data.sessionId || !data.userCode || !data.activationUrl) {
+      const userCode = data.userCode || data.user_code || '';
+      const sessionId = data.sessionId || data.device_code || '';
+      const verificationUrl =
+        data.verificationUrl || data.verification_url || 'https://www.google.com/device';
+      const activationUrl =
+        data.activationUrl || `${verificationUrl}?user_code=${encodeURIComponent(userCode)}`;
+      const intervalMs = Number(
+        data.intervalMs || (data.interval ? data.interval * 1000 : 5000)
+      );
+      if (!res.ok || !sessionId || !userCode) {
         return {
           ok: false,
           error: data.error || 'No se pudo generar el código de acceso de YouTube.',
@@ -244,12 +402,15 @@ export const youtubeAuthService = {
       return {
         ok: true,
         session: {
-          sessionId: data.sessionId,
-          userCode: data.userCode,
-          verificationUrl: data.verificationUrl || 'https://www.google.com/device',
-          activationUrl: data.activationUrl,
-          expiresAt: Number(data.expiresAt || Date.now() + 1800_000),
-          intervalMs: Number(data.intervalMs || 5000),
+          sessionId,
+          deviceCode: data.device_code || sessionId,
+          userCode,
+          verificationUrl,
+          activationUrl,
+          expiresAt: Number(
+            data.expiresAt || Date.now() + Number(data.expires_in || 1800) * 1000
+          ),
+          intervalMs: Math.max(3000, intervalMs),
         },
       };
     } catch {
@@ -260,37 +421,53 @@ export const youtubeAuthService = {
     }
   },
 
-  async pollDeviceSignIn(sessionId: string): Promise<{
+  async pollDeviceSignIn(
+    sessionId: string,
+    deviceCode?: string
+  ): Promise<{
     status: 'pending' | 'granted' | 'expired' | 'failed';
     intervalMs?: number;
     user?: { name: string; picture: string };
     error?: string;
   }> {
     try {
-      const res = await authedFetch('/api/youtube/device/poll', {
+      const res = await authedFetch('/api/youtube/tv-auth/poll', {
         method: 'POST',
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, device_code: deviceCode || sessionId }),
       });
       const data = (await res.json().catch(() => ({ status: 'pending' }))) as {
         status?: 'pending' | 'granted' | 'expired' | 'failed';
+        interval?: number;
         intervalMs?: number;
+        expiresAt?: number;
         user?: { name: string; picture: string };
         error?: string;
       };
       if (data.status === 'granted') {
-        setCachedStatusAndNotify({
+        const nextStatus: YouTubeAuthStatus = {
           configured: true,
           connected: true,
           authMode: 'tv-device',
           user: data.user ?? null,
+        };
+        setCachedStatusAndNotify(nextStatus);
+        void persistSessionMeta({
+          connected: true,
+          authMode: 'tv-device',
+          expiresAt: data.expiresAt,
+          user: data.user ?? null,
         });
+        void this.getPlaylists(true);
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('aura:oauth-completed', { detail: { provider: 'youtube' } }));
+          window.dispatchEvent(
+            new CustomEvent('aura:oauth-completed', { detail: { provider: 'youtube' } })
+          );
         }
       }
       return {
         status: data.status || 'pending',
-        intervalMs: data.intervalMs,
+        intervalMs:
+          data.intervalMs || (data.interval ? data.interval * 1000 : undefined),
         user: data.user,
         error: data.error,
       };
@@ -373,6 +550,7 @@ export const youtubeAuthService = {
 
   async logout(): Promise<void> {
     this.clearMemoryCache();
+    clearPlaylistsCache();
     setCachedStatusAndNotify(DEFAULT_YT_STATUS);
     try {
       await getDesktopApi()?.auth?.clearYouTubeCookies?.();
@@ -386,12 +564,20 @@ export const youtubeAuthService = {
     }
   },
 
-  async getPlaylists(): Promise<YouTubePlaylistSummary[]> {
-    if (inFlightPlaylists) return inFlightPlaylists;
+  async getPlaylists(force = false): Promise<YouTubePlaylistSummary[]> {
+    if (!force && inFlightPlaylists) return inFlightPlaylists;
     inFlightPlaylists = (async () => {
       try {
-        const res = await authedFetch('/api/youtube/playlists');
-        if (!res.ok) return [];
+        let res = await authedFetch('/api/youtube/playlists');
+        if (res.status === 401) {
+          const refreshed = await this.refreshTvAuth();
+          if (refreshed) {
+            res = await authedFetch('/api/youtube/playlists');
+          }
+        }
+        if (!res.ok) {
+          return cachedPlaylists;
+        }
         const data = (await res.json()) as {
           items?: YouTubePlaylistSummary[];
           playlists?: YouTubePlaylistSummary[];
@@ -401,14 +587,30 @@ export const youtubeAuthService = {
           : Array.isArray(data.playlists)
             ? data.playlists
             : [];
-        return list;
+        if (list.length > 0 || cachedPlaylists.length === 0) {
+          persistPlaylistsCache(list);
+        }
+        return list.length > 0 ? list : cachedPlaylists;
       } catch {
-        return [];
+        return cachedPlaylists;
       } finally {
         inFlightPlaylists = null;
       }
     })();
     return inFlightPlaylists;
+  },
+
+  async getHistory(signal?: AbortSignal): Promise<Track[]> {
+    try {
+      const res = await authedFetch('/api/youtube/history', { signal });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { items?: Track[] };
+      return Array.isArray(data.items)
+        ? data.items.map((t) => ({ ...t, addedAt: t.addedAt || Date.now() }))
+        : [];
+    } catch {
+      return [];
+    }
   },
 
   async getPlaylistTracks(playlistId: string, signal?: AbortSignal): Promise<Track[]> {

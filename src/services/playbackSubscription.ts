@@ -51,7 +51,8 @@ export function ensureGlobalEngineSubscription() {
   audioEngine.onTimeUpdate((currentTime, duration) => {
     // Aislamiento estricto: mientras Spotify está activo, <audio> local nunca pisa reloj ni barra
     if (usePlayerStore.getState().activeMusicPlatform === 'spotify') return;
-    feedPlaybackClock(currentTime, usePlayerStore.getState().isPlaying, true);
+    const direct = audioEngine.getDirectMediaTime();
+    feedPlaybackClock(currentTime, direct.active ? direct.playing : false, true);
     usePlayerStore.setState({
       currentTime,
       duration: duration || usePlayerStore.getState().duration || 0,

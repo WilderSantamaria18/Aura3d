@@ -23,6 +23,7 @@ files:
   - "!dist/**/*.map"
   - "!server/data/**"
   - "!server/youtube_tokens.json"
+  - "!electron/bin/**"
   - "!.cache/**"
   - "!node_modules/@mediapipe/**"
   - "!node_modules/**/test/**"
@@ -46,6 +47,11 @@ publish:
   releaseType: release
 
 win:
+  extraResources:
+    - from: electron/bin
+      to: bin
+      filter:
+        - librespot.exe
   target:
     - target: nsis
       arch:
@@ -73,6 +79,11 @@ mac:
   icon: public/icon-512.png
 
 linux:
+  extraResources:
+    - from: electron/bin
+      to: bin
+      filter:
+        - librespot
   category: Audio;AudioVideo;Music
   maintainer: Wilder Santamaria <wilder@auralis.studio>
   desktop:

@@ -1320,33 +1320,35 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                     <div>
                       <div className="text-[14px] font-[500] text-white">Optimización de memoria y caché</div>
                       <div className="text-[12px] text-white/45 mt-0.5">
-                        Limpia el historial de búsquedas, caché de radio, letras, waveforms y memoria RAM temporal.
+                        Limpia caché temporal, portadas, letras y RAM sin borrar playlists, favoritos, historial ni sesiones.
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          searchHistoryService.clear();
                           clearLinerRadioCache();
                           void clearAppCache({ includeOfflineAudio: false }).then((res) => {
                             void youtubeAuthService.getStatus(true);
+                            if (res.freedBytes > 0) {
+                              setCacheNotice(`Caché limpiada (${formatBytes(res.freedBytes)} liberados)`);
+                              return;
+                            }
                             const parts: string[] = [];
                             if (res.clearedEntries > 0) parts.push(`${res.clearedEntries} entradas`);
                             if (res.clearedSwCaches > 0) parts.push(`${res.clearedSwCaches} cachés web`);
-                            if (res.freedOfflineBytes > 0) parts.push(formatBytes(res.freedOfflineBytes));
                             if (res.freedHeapMB > 0) parts.push(`-${res.freedHeapMB} MB RAM`);
                             setCacheNotice(
                               parts.length > 0
-                                ? `RAM y caché optimizadas (${parts.join(' · ')}).`
-                                : 'Memoria RAM y caché optimizadas al máximo.'
+                                ? `Caché limpiada (${parts.join(' · ')}). Playlists, historial y sesiones intactos.`
+                                : 'Caché limpiada y memoria optimizada (playlists, historial y sesiones intactos).'
                             );
                           });
                         }}
                         className="h-[34px] px-3.5 rounded-[8px] bg-white/[0.08] hover:bg-white/[0.14] text-[12.5px] font-[500] text-white inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Limpiar RAM y caché ahora</span>
+                        <span>Limpiar caché y optimizar</span>
                       </button>
                       <button
                         type="button"

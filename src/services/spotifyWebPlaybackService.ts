@@ -20,6 +20,7 @@ import { resetLyricsForTrack } from './lyrics/lyricsSyncBus';
 import { usePlayerStore } from '../stores/playerStore';
 import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { playbackController } from './playback/playbackController';
+import { pickHighestResSpotifyImage } from '../utils/coverUrlUpgrade';
 import type { Track } from '../types/audio';
 
 export interface SpotifySdkTrack {
@@ -28,7 +29,7 @@ export interface SpotifySdkTrack {
   name?: string;
   duration_ms?: number;
   artists?: Array<{ name?: string }>;
-  album?: { name?: string; images?: Array<{ url?: string }> };
+  album?: { name?: string; images?: Array<{ url?: string; width?: number; height?: number }> };
 }
 
 export interface SpotifySdkState {
@@ -104,6 +105,15 @@ let userSkipGraceUntil = 0;
 let recentPlaybackErrors: number[] = [];
 let sdkDisabledForSession = false;
 let sdkDeviceTransferredOnServer = false;
+const SDK_SEEK_GUARD_MS = 2000;
+let sdkSeekGuardTargetMs: number | null = null;
+let sdkSeekGuardUntil = 0;
+
+export function resetSdkSeekGuard(): void {
+  sdkSeekGuardTargetMs = null;
+  sdkSeekGuardUntil = 0;
+}
+
 let lastSdkQueueTracks: Track[] = [];
 let lastSdkQueueSig = '';
 const listeners = new Set<() => void>();
@@ -113,8 +123,7 @@ function mapSdkTrackToTrack(sdkTrack?: SpotifySdkTrack | null): Track | null {
   const uri = extractCanonicalTrackId(sdkTrack);
   if (!uri) return null;
   const imgs = Array.isArray(sdkTrack.album?.images) ? sdkTrack.album.images : [];
-  const bestImg =
-    imgs.find((img) => typeof img?.url === 'string' && img.url.trim())?.url?.trim() || '';
+  const bestImg = pickHighestResSpotifyImage(imgs);
   const artistNames =
     Array.isArray(sdkTrack.artists) && sdkTrack.artists.length > 0
       ? sdkTrack.artists.map((a) => a.name).filter(Boolean).join(', ')
@@ -254,6 +263,7 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   }
 
   if (trackChanged && sdkTrackUri) {
+    resetSdkSeekGuard();
     // Cortacircuitos reforzado: si el SDK salta >= 3 pistas en < 3 s sin decodificar audio
     // (posición < 1.5 s) SIN acción reciente del usuario (`userSkipGraceUntil`), pausar Y desconectar
     // el SDK roto de esta sesión para cortar cualquier bucle infinito autónomo.
@@ -292,7 +302,7 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     resetLyricsForTrack(sdkTrackUri);
     positionClock.sync(s.position || 0, !s.paused && !s.loading, 1, undefined, SPOTIFY_SDK_EXTRAPOLATION_MS);
 
-    const coverUrl = sdkTrack?.album?.images?.[0]?.url || '';
+    const coverUrl = pickHighestResSpotifyImage(sdkTrack?.album?.images);
     const artistNames =
       Array.isArray(sdkTrack?.artists) && sdkTrack.artists.length > 0
         ? sdkTrack.artists.map((a) => a.name).filter(Boolean).join(', ')
@@ -373,15 +383,28 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
     return;
   }
 
-  if (fromEvent && (s.paused || isLoading || trackChanged)) {
-    positionClock.sync(s.position || 0, isPlayingNow, 1, undefined, SPOTIFY_SDK_EXTRAPOLATION_MS);
-  } else {
-    positionClock.syncSmooth(s.position || 0, isPlayingNow, {
-      maxExtrapolationMs: SPOTIFY_SDK_EXTRAPOLATION_MS,
-    });
+  let ignoreStaleSdkPos = false;
+  if (sdkSeekGuardTargetMs !== null) {
+    const nowGuard = Date.now();
+    const arrived = Math.abs((s.position || 0) - sdkSeekGuardTargetMs) <= 1500;
+    if (arrived || nowGuard >= sdkSeekGuardUntil) {
+      resetSdkSeekGuard();
+    } else {
+      ignoreStaleSdkPos = true;
+    }
   }
-  if (isPlayingNow) {
-    lastSdkClockUpdateAt = Date.now();
+
+  if (!ignoreStaleSdkPos) {
+    if (fromEvent && (s.paused || isLoading || trackChanged)) {
+      positionClock.sync(s.position || 0, isPlayingNow, 1, undefined, SPOTIFY_SDK_EXTRAPOLATION_MS);
+    } else {
+      positionClock.syncSmooth(s.position || 0, isPlayingNow, {
+        maxExtrapolationMs: SPOTIFY_SDK_EXTRAPOLATION_MS,
+      });
+    }
+    if (isPlayingNow) {
+      lastSdkClockUpdateAt = Date.now();
+    }
   }
   playbackController.attachBackend('spotify-sdk', false);
   store.setSpotifyConnectStatus({
@@ -398,22 +421,25 @@ export function handleSdkStateSnapshot(s: SpotifySdkState | null, fromEvent: boo
   const durationSec = s.duration > 0 ? s.duration / 1000 : store.duration;
 
   // Actualizar reloj ligero de alta frecuencia sin provocar re-renders en toda la app
-  usePlaybackClockStore.getState().syncClock(posSec, durationSec);
+  if (!ignoreStaleSdkPos) {
+    usePlaybackClockStore.getState().syncClock(posSec, durationSec);
+  }
 
   // Sincronizar playerStore solo cuando cambia estado/pista o cada ~1.2 s (evita lag de React/Zustand)
   if (fromEvent || stateFlipped || trackChanged || now - lastStoreTimeSyncAt >= 1200) {
     lastStoreTimeSyncAt = now;
     const nextStatus = isLoading ? 'loading' : !s.paused ? 'playing' : 'idle';
+    const nextCurrentTime = ignoreStaleSdkPos ? store.currentTime : posSec;
     if (
       store.isPlaying !== !s.paused ||
       store.activePlaybackBackend !== 'spotify-sdk' ||
       store.isSpotifyYouTubeFallback ||
       store.playbackStatus !== nextStatus ||
       Math.abs(store.duration - durationSec) > 0.5 ||
-      Math.abs(store.currentTime - posSec) > 1.0
+      (!ignoreStaleSdkPos && Math.abs(store.currentTime - posSec) > 1.0)
     ) {
       usePlayerStore.setState({
-        currentTime: posSec,
+        currentTime: nextCurrentTime,
         duration: durationSec,
         isPlaying: !s.paused,
         activePlaybackBackend: 'spotify-sdk',
@@ -853,23 +879,30 @@ export const spotifyWebPlaybackService = {
     }
     try {
       // Verificar que el SDK realmente posea reproducción activa; si está en null (otro dispositivo
-      // de Spotify Connect activo), devolver false para enrutar el seek a `/api/spotify/seek`.
+      // de Spotify Connect activo) o bloquea seek, devolver false para enrutar el seek a `/api/spotify/seek`.
       if (typeof playerInstance.getCurrentState === 'function') {
         const currentState = await playerInstance.getCurrentState();
-        if (!currentState) return false;
+        if (!currentState || currentState.disallows?.seeking) return false;
       }
       const safeMs = Math.max(0, Math.round(positionMs));
-      await playerInstance.seek(safeMs);
+      const stNow = usePlayerStore.getState();
+      const durSec = stNow.duration || stNow.currentTrack?.duration || 0;
+      sdkSeekGuardTargetMs = safeMs;
+      sdkSeekGuardUntil = Date.now() + SDK_SEEK_GUARD_MS;
       lastSdkClockUpdateAt = Date.now();
       positionClock.sync(
         safeMs,
-        usePlayerStore.getState().isPlaying,
+        stNow.isPlaying,
         1,
         undefined,
         SPOTIFY_SDK_EXTRAPOLATION_MS
       );
+      usePlaybackClockStore.getState().syncClock(safeMs / 1000, durSec);
+      stNow.setCurrentTime(safeMs / 1000);
+      await playerInstance.seek(safeMs);
       return true;
     } catch {
+      resetSdkSeekGuard();
       return false;
     }
   },
@@ -907,6 +940,7 @@ export const spotifyWebPlaybackService = {
 
   disconnect(): void {
     disconnectExistingSdkPlayers();
+    resetSdkSeekGuard();
     deviceId = null;
     lastSdkTrackId = null;
     lastSdkContextUri = null;

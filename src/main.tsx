@@ -2,6 +2,17 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import {
+  checkAndCleanFrontendVersionCache,
+  getCurrentFrontendVersion,
+  installGlobalChunkRecoveryListeners,
+} from './services/appRecoveryService'
+
+// Instalar recuperación automática ante chunks obsoletos / HMR con guardia anti-bucle (15s)
+installGlobalChunkRecoveryListeners(import.meta.env.DEV)
+
+// Limpiar únicamente Cache API y cachés temporales en RAM al detectar cambio de versión
+void checkAndCleanFrontendVersionCache(getCurrentFrontendVersion())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

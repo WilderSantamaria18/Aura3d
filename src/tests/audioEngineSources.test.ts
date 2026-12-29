@@ -407,6 +407,26 @@ describe('audioEngine: cambio de fuente', () => {
       expect(load).not.toHaveBeenCalled();
     });
 
+    it('en streams proxy de YouTube, error código 4 reintenta 1 vez con ?refresh=1 antes de emitir error', async () => {
+      const { audioEngine } = await freshEngine();
+      await audioEngine.loadTrack('http://localhost:4000/api/youtube/stream?v=dQw4w9WgXcQ', true);
+      const audio = audioEngine.getActiveAudioElement() as unknown as FakeAudio;
+      const errors: string[] = [];
+      audioEngine.onError((m) => errors.push(m));
+      const load = vi.spyOn(audio, 'load');
+
+      audio.currentTime = 18;
+      fail(audio, 4);
+      expect(errors).toHaveLength(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(audio.src).toContain('refresh=1');
+
+      // Si el stream ya refrescado vuelve a fallar con código 4, ahora sí emite error (fallback a IFrame)
+      fail(audio, 4);
+      expect(errors).toHaveLength(1);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
     it('si la reproducción se recupera, el contador de reintentos se reinicia', async () => {
       const { audio, errors, load } = await setup();
       vi.useFakeTimers();

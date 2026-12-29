@@ -512,6 +512,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
         return;
       }
       if (tr.youtubeId) {
+        usePlayerStore.getState().setQueue([tr], 0);
         void loadYouTubeTrack(tr.youtubeId, {
           title: tr.title,
           artist: tr.artist,
@@ -522,6 +523,8 @@ export const MochyHomePage: React.FC = React.memo(() => {
       if (tr.sourceType === 'youtube') {
         const resolvedId = await resolveYouTubeIdForTrack(tr.title, tr.artist);
         if (resolvedId) {
+          const resolvedTrack = { ...tr, youtubeId: resolvedId, id: `yt_${resolvedId}` };
+          usePlayerStore.getState().setQueue([resolvedTrack], 0);
           void loadYouTubeTrack(resolvedId, {
             title: tr.title,
             artist: tr.artist,
@@ -835,14 +838,18 @@ export const MochyHomePage: React.FC = React.memo(() => {
     homeHiddenSections,
   ]);
 
-  // Pool rápido para el Hero + Ruleta Gacha
+  // Pool rápido para el Hero + Ruleta Gacha: priorizar descubrimientos frescos fuera del historial reciente
   const quickHeroTracks = useMemo<HomeFeedItem[]>(() => {
-    const fromHistory = historyTracks.slice(0, 10).map(trackToFeedItem);
+    const recentIds = new Set(
+      historyTracks.slice(0, 15).flatMap((t) => [t.id, t.youtubeId, t.spotifyUri].filter(Boolean) as string[])
+    );
     const fromFeed = arrangedRows
       .flatMap((r) => r.items)
-      .filter((i) => i.kind === 'song' || i.kind === 'video')
-      .slice(0, 10);
-    return [...fromHistory, ...fromFeed].slice(0, 12);
+      .filter((i) => (i.kind === 'song' || i.kind === 'video') && !recentIds.has(i.id) && !(i.youtubeId && recentIds.has(i.youtubeId)) && !(i.spotifyUri && recentIds.has(i.spotifyUri)))
+      .slice(0, 12);
+    if (fromFeed.length >= 6) return fromFeed;
+    const fromHistory = historyTracks.slice(0, 10).map(trackToFeedItem);
+    return [...fromFeed, ...fromHistory].slice(0, 12);
   }, [historyTracks, arrangedRows]);
 
   const gachaCovers = useMemo(

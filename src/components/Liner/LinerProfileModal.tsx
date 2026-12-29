@@ -15,7 +15,12 @@ import { usePlayerStore } from '../../stores/playerStore';
 import { useAestheticStore } from '../../stores/aestheticStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
-import { youtubeAuthService } from '../../services/youtubeAuthService';
+import { resolveYouTubeAvatarUrl, youtubeAuthService } from '../../services/youtubeAuthService';
+import {
+  getProfileAvatarInitial,
+  PROFILE_UPDATED_EVENT,
+  resolveProfileDisplayName,
+} from '../../utils/profileAvatar';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
@@ -161,16 +166,22 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
     activeMusicPlatform === 'spotify'
       ? spRealName || ytRealName || ytStatus.user?.name || ''
       : ytRealName || spRealName || ytStatus.user?.name || '';
+  const profileNameInput = {
+    customName: customName.trim(),
+    displayName: !userProfile?.isGuest ? userProfile?.username : null,
+    accountName: preferredAccountName,
+    fallbackEmail: userProfile?.email || null,
+  };
   const displayName =
-    customName.trim() ||
-    preferredAccountName ||
-    (!userProfile?.isGuest && userProfile?.username ? userProfile.username : null) ||
+    resolveProfileDisplayName(profileNameInput) ||
     (isSpotifyConnected ? 'Spotify' : 'Invitado');
+  const avatarInitial = getProfileAvatarInitial(profileNameInput);
   const handleSlug = `@${displayName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'auralis'}`;
+  const ytAvatar = resolveYouTubeAvatarUrl(ytStatus.user?.picture);
   const avatarPhoto =
     activeMusicPlatform === 'spotify'
-      ? spotifyProfileImage || ytStatus.user?.picture || ''
-      : ytStatus.user?.picture || spotifyProfileImage || '';
+      ? spotifyProfileImage || ytAvatar || ''
+      : ytAvatar || spotifyProfileImage || '';
 
   const handlePlayFromProfile = (t: Track) => {
     onClose();
@@ -211,7 +222,7 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
                 />
               ) : (
                 <span className="text-[22px] font-[700] text-white/90 uppercase">
-                  {displayName.slice(0, 1)}
+                  {avatarInitial || '·'}
                 </span>
               )}
               <span
@@ -231,6 +242,7 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
                     try {
                       if (cleaned) localStorage.setItem(CUSTOM_NAME_KEY, cleaned);
                       else localStorage.removeItem(CUSTOM_NAME_KEY);
+                      window.dispatchEvent(new CustomEvent(PROFILE_UPDATED_EVENT));
                     } catch {
                       /* noop */
                     }

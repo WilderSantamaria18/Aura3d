@@ -15,7 +15,7 @@ import { episodeProgressService } from "../../services/episodeProgressService";
 import { infiniteRadioService } from "../../services/infiniteRadioService";
 import { useAestheticStore } from "../../stores/aestheticStore";
 import { audioEngine } from "../../services/audioEngine";
-import { feedPlaybackClock, positionClock } from "../../services/playbackClock";
+import { feedPlaybackClock, positionClock, registerLiveTimeProvider } from "../../services/playbackClock";
 import { playbackController } from "../../services/playback/playbackController";
 import {
   youtubeSeekGuard,
@@ -638,6 +638,20 @@ function hidePortal() {
   }
 }
 
+/**
+ * Oculta inmediatamente el portal singleton de YouTube (`#aura-yt-singleton-portal`)
+ * sin detener el audio de fondo ni dejar un overlay negro `z-65` sobre Home/Collections.
+ */
+export function forceHideYouTubeVideoPortal(): void {
+  if (pendingHideTimer) {
+    clearTimeout(pendingHideTimer);
+    pendingHideTimer = null;
+  }
+  activeHolders.clear();
+  hidePortal();
+  useAestheticStore.getState().setYouTubeVideoVisible(false);
+}
+
 interface HolderEntry {
   left: number;
   top: number;
@@ -700,15 +714,119 @@ function applyTopHolder() {
 let ytPlayer: any = null;
 let ytPlayerReady = false;
 
-/** Verifica que `ytPlayer` esté listo Y su `<iframe>` siga conectado al DOM (evita spam de www-widgetapi.js). */
-function isYtPlayerAttached(): boolean {
-  if (!ytPlayer || !ytPlayerReady) return false;
+const ENDED_DEDUPE_WINDOW_MS = 1500;
+let lastEndedGuard: { videoId: string; at: number } | null = null;
+
+/** Guard por `videoId` + ventana de 1.5s para evitar que un mismo `ENDED` salte dos canciones. */
+export function shouldHandleYouTubeEnded(videoId: string, now = Date.now()): boolean {
+  const cleanId = String(videoId || "").replace(/^yt_/, "").trim();
+  if (!cleanId) return true;
+  if (
+    lastEndedGuard &&
+    lastEndedGuard.videoId === cleanId &&
+    now - lastEndedGuard.at < ENDED_DEDUPE_WINDOW_MS
+  ) {
+    return false;
+  }
+  lastEndedGuard = { videoId: cleanId, at: now };
+  return true;
+}
+
+export function resetYouTubeEndedGuard(): void {
+  lastEndedGuard = null;
+}
+
+/** Valida que el reproductor exista, esté listo (`onReady`) y su `<iframe>` siga conectado al DOM. */
+export function canInvokeYouTubePlayerApi(player: any, isReady: boolean): boolean {
+  if (!player || !isReady) return false;
   try {
-    const iframe = ytPlayer.getIframe?.() as HTMLIFrameElement | null;
+    const iframe = player.getIframe?.() as HTMLIFrameElement | null;
     return Boolean(iframe && iframe.isConnected);
   } catch {
     return false;
   }
+}
+
+/** Solo permite liberar el iframe por inactividad cuando no hay fallback IFrame ni carga/reproducción activa. */
+export function shouldAllowIdleReset(state: {
+  latestVideoId?: string;
+  isIframePlayback?: boolean;
+  isPlaying: boolean;
+  playbackStatus?: string;
+  sourceType?: string;
+}): boolean {
+  if (state.latestVideoId) return false;
+  if (state.isIframePlayback === true) return false;
+  if (state.sourceType === "youtube" && state.isPlaying) return false;
+  if (
+    state.playbackStatus === "loading" ||
+    state.playbackStatus === "retrying" ||
+    state.playbackStatus === "searching"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Cola de comandos diferidos cuando la API todavía se está montando/adjuntando al DOM. */
+export type PendingYouTubeCommand =
+  | { type: "load"; videoId: string; startSeconds?: number; play?: boolean }
+  | { type: "play" }
+  | { type: "pause" }
+  | { type: "seek"; seconds: number }
+  | { type: "volume"; volume: number; muted: boolean };
+
+let pendingCommands: PendingYouTubeCommand[] = [];
+
+function queuePendingYouTubeCommand(cmd: PendingYouTubeCommand): void {
+  if (cmd.type === "play" || cmd.type === "pause") {
+    pendingCommands = pendingCommands.filter((c) => c.type !== "play" && c.type !== "pause");
+  } else {
+    pendingCommands = pendingCommands.filter((c) => c.type !== cmd.type);
+  }
+  pendingCommands.push(cmd);
+}
+
+function flushPendingYouTubeCommands(player: any): void {
+  if (!canInvokeYouTubePlayerApi(player, ytPlayerReady) || pendingCommands.length === 0) return;
+  const queued = pendingCommands;
+  pendingCommands = [];
+  const order: Record<PendingYouTubeCommand["type"], number> = {
+    volume: 0,
+    load: 1,
+    seek: 2,
+    play: 3,
+    pause: 3,
+  };
+  queued.sort((a, b) => order[a.type] - order[b.type]);
+  for (const cmd of queued) {
+    try {
+      if (cmd.type === "volume") {
+        player.setVolume?.(cmd.muted ? 0 : Math.round(cmd.volume * 100));
+      } else if (cmd.type === "load") {
+        ytCurrentVideoId = cmd.videoId;
+        lastQuality = "";
+        if (cmd.startSeconds && cmd.startSeconds > 0) {
+          player.loadVideoById?.({ videoId: cmd.videoId, startSeconds: cmd.startSeconds });
+        } else {
+          player.loadVideoById?.(cmd.videoId);
+        }
+      } else if (cmd.type === "seek") {
+        player.seekTo?.(cmd.seconds, true);
+      } else if (cmd.type === "play") {
+        player.playVideo?.();
+      } else if (cmd.type === "pause") {
+        player.pauseVideo?.();
+      }
+    } catch {
+      /* ignorar si el iframe cambió durante el vaciado */
+    }
+  }
+}
+
+/** Verifica que `ytPlayer` esté listo Y su `<iframe>` siga conectado al DOM (evita spam de www-widgetapi.js). */
+function isYtPlayerAttached(): boolean {
+  return canInvokeYouTubePlayerApi(ytPlayer, ytPlayerReady);
 }
 
 // Sincronizar velocidad de reproducción de AudioEngine/LinerAudioFx con el iframe activo de YouTube
@@ -769,6 +887,8 @@ function resetPlayer(reason: string, switchToStandardHost = false) {
   ytCurrentVideoId = "";
   ytPlayerCreatedAt = 0;
   lastQuality = "";
+  lastPlacedKey = "";
+  lastPlacedVisualSize = null;
   if (switchToStandardHost && ytHost !== "https://www.youtube.com") {
     ytHost = "https://www.youtube.com";
   }
@@ -909,7 +1029,7 @@ function applyQuality(force = false, fromUserSettingChange = false) {
       const targetVideoId = ytCurrentVideoId;
       qualityFlushTimer = setTimeout(() => {
         qualityFlushTimer = null;
-        if (!ytPlayer || !ytPlayerReady || ytCurrentVideoId !== targetVideoId) return;
+        if (!isYtPlayerAttached() || ytCurrentVideoId !== targetVideoId) return;
         try {
           const currentQ = String(ytPlayer.getPlaybackQuality?.() || "");
           const currentRank = QUALITY_RANK[currentQ] ?? 0;
@@ -996,22 +1116,28 @@ function createOrUpdatePlayer(_handlers: {
     try {
       const mountEl = ensurePortalMount(true);
       ytPlayerCreatedAt = performance.now();
+      const safeOrigin =
+        typeof window !== "undefined" &&
+        window.location?.origin &&
+        window.location.origin !== "null"
+          ? window.location.origin
+          : undefined;
       ytPlayer = new window.YT.Player(mountEl, {
         videoId,
         host: ytHost,
         playerVars: {
           autoplay: 1,
-          controls: 1,
-          disablekb: 0,
+          controls: 0,
+          disablekb: 1,
           enablejsapi: 1,
-          fs: 1,
+          fs: 0,
           iv_load_policy: 3,
           modestbranding: 1,
           playsinline: 1,
           rel: 0,
           vq: streamingPrefsService.getSuggestedYouTubeQuality(true),
-          origin: typeof window !== "undefined" ? window.location.origin : undefined,
-          widget_referrer: typeof window !== "undefined" ? window.location.origin : undefined,
+          origin: safeOrigin,
+          widget_referrer: safeOrigin,
         },
         events: {
           onPlaybackQualityChange: () => {
@@ -1056,12 +1182,13 @@ function createOrUpdatePlayer(_handlers: {
               }
               return;
             }
-            // Si mientras cargaba se eligió otro video, se cambia ahora
+            // Si mientras cargaba se eligió otro video, se cambia ahora ANTES de vaciar seeks pendientes
             if (latest.videoId !== ytCurrentVideoId) {
               ytCurrentVideoId = latest.videoId;
               lastQuality = "";
               e.target.loadVideoById(latest.videoId);
             }
+            flushPendingYouTubeCommands(e.target);
             applyQuality();
             const readyDur = e.target.getDuration?.();
             if (readyDur && readyDur > 0) usePlayerStore.getState().setDuration(readyDur);
@@ -1155,20 +1282,37 @@ function createOrUpdatePlayer(_handlers: {
               }
             } else if (e.data === YTS.PAUSED) {
               if (!isCurrent || !latest.videoId) return;
-              // Un video cargándose o moviéndose de slot puede reportar PAUSED brevemente:
-              // reanudar de forma escalonada (hasta 4 intentos) si el usuario no pausó.
-              if (!latest.isPlaying) {
+              // Un video cargándose, moviéndose de slot o pausado por Chromium puede reportar PAUSED:
+              // respetar siempre pausa explícita del usuario y reanudar escalonadamente en caso contrario.
+              if (!latest.isPlaying || performance.now() < userPauseIntentUntil) {
                 usePlayerStore.getState().setIsPlaying(false);
-              } else if (pauseRecoveryAttempts < 2) {
-                const delays = [900, 2200];
-                const delay = delays[pauseRecoveryAttempts] ?? 2000;
+              } else if (pauseRecoveryAttempts < 6) {
+                const delays = [400, 900, 1500, 2200, 3000, 4000];
+                const delay = delays[pauseRecoveryAttempts] ?? 2200;
                 pauseRecoveryAttempts += 1;
                 setTimeout(playSafe, delay);
               }
             } else if (e.data === YTS.ENDED) {
-              if (!isCurrent) return;
-              notifyYouTubeEvent({ type: 'ended', videoId: eventVideoId });
-              liveHandlers.onEnded(eventVideoId);
+              const resolvedEventVid =
+                eventVideoId ||
+                (typeof e.target?.getVideoData === "function"
+                  ? String(e.target.getVideoData()?.video_id || "")
+                  : "") ||
+                latest.videoId ||
+                "";
+              const stNow = usePlayerStore.getState();
+              const storeTrack = stNow.currentTrack;
+              const storeVid =
+                storeTrack?.youtubeId ||
+                (storeTrack?.id?.startsWith("yt_") ? storeTrack.id.replace(/^yt_/, "") : "");
+              const isActiveFallback =
+                Boolean(resolvedEventVid) &&
+                (resolvedEventVid === latest.videoId ||
+                  (storeTrack?.isIframePlayback !== false && resolvedEventVid === storeVid));
+              if (!isActiveFallback) return;
+              if (!shouldHandleYouTubeEnded(resolvedEventVid)) return;
+              notifyYouTubeEvent({ type: "ended", videoId: resolvedEventVid });
+              liveHandlers.onEnded(resolvedEventVid);
             } else if (e.data === YTS.CUED || e.data === YTS.UNSTARTED) {
               if (isCurrent && latest.videoId && latest.isPlaying) setTimeout(playSafe, 300);
             }
@@ -1238,7 +1382,7 @@ function createOrUpdatePlayer(_handlers: {
       const stuckId = latest.videoId;
       if (stuckId) notifyYouTubeEvent({ type: 'error', videoId: stuckId, reason: 'PLAYER_ERROR' });
     }
-  } else if (ytPlayerReady && ytCurrentVideoId !== videoId) {
+  } else if (isYtPlayerAttached() && ytCurrentVideoId !== videoId) {
     try {
       ytCurrentVideoId = videoId;
       lastQuality = "";
@@ -1259,6 +1403,14 @@ function createOrUpdatePlayer(_handlers: {
     } catch {
       /* ignorar */
     }
+  } else if (ytPlayer && ytCurrentVideoId !== videoId) {
+    const startSec = consumePendingYouTubeStartSeek(videoId) ?? 0;
+    queuePendingYouTubeCommand({
+      type: "load",
+      videoId,
+      startSeconds: startSec > 0 ? startSec : undefined,
+      play: latest.isPlaying,
+    });
   }
 }
 
@@ -1292,7 +1444,7 @@ function ensureYtApi(handlers: {
    Gestiona el ciclo de vida de la YT.Player API. Se monta una vez en la app.
 ────────────────────────────────────────────────────────────── */
 export const GlobalYouTubeController: React.FC = () => {
-  const { playSavedTrack } = useAudioPlayerActions();
+  const { playSavedTrack, playTrack } = useAudioPlayerActions();
   const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -1325,12 +1477,24 @@ export const GlobalYouTubeController: React.FC = () => {
     latest.isPlaying = isPlaying;
   }, [isYT, videoId, isPlaying]);
 
-  /* ── Pista terminada → siguiente en la cola (con Radio Infinita) ── */
+  /* ── Pista terminada → siguiente en la cola (con Repeat One/All y Radio Infinita) ── */
   const handleEnded = useCallback(async (endedVideoId?: string) => {
-    // Un «ended» tardío de una pista que ya no suena no debe saltar de canción.
-    if (endedVideoId && latest.videoId && endedVideoId !== latest.videoId) return;
-    if (sleepTimerService.consumeEndOfTrack()) return;
     const store = usePlayerStore.getState();
+    const storeVid =
+      store.currentTrack?.youtubeId ||
+      (store.currentTrack?.id?.startsWith("yt_")
+        ? store.currentTrack.id.replace(/^yt_/, "")
+        : "");
+    // Un «ended» tardío de una pista que ya no suena no debe saltar de canción.
+    if (
+      endedVideoId &&
+      latest.videoId &&
+      endedVideoId !== latest.videoId &&
+      endedVideoId !== storeVid
+    ) {
+      return;
+    }
+    if (sleepTimerService.consumeEndOfTrack()) return;
     if (store.activeMusicPlatform === "spotify") {
       playbackController.reportEvent("youtube-iframe", {
         type: "ended",
@@ -1339,6 +1503,30 @@ export const GlobalYouTubeController: React.FC = () => {
       return;
     }
     if (store.activeMusicPlatform !== "youtube") return;
+
+    const replayCurrentVideo = () => {
+      positionClock.syncSeconds(0, true);
+      store.setCurrentTime(0);
+      store.setIsPlaying(true);
+      if (isYtPlayerAttached()) {
+        try {
+          ytPlayer.seekTo?.(0, true);
+          ytPlayer.playVideo?.();
+        } catch {
+          /* ignorar */
+        }
+      } else {
+        queuePendingYouTubeCommand({ type: "seek", seconds: 0 });
+        queuePendingYouTubeCommand({ type: "play" });
+      }
+    };
+
+    // Repetir 1: reiniciar la pista actual en vez de quedarse detenido en ENDED
+    if (store.repeatMode === "one" && store.currentTrack) {
+      replayCurrentVideo();
+      return;
+    }
+
     let next = store.nextTrack();
 
     if (!next && (store.isInfiniteRadioActive || infiniteRadioService.isEnabled()) && store.currentTrack) {
@@ -1386,18 +1574,30 @@ export const GlobalYouTubeController: React.FC = () => {
       }
     }
 
-    if (next) {
-      void playSavedTrack(next).catch((error) => {
-        console.error('[GlobalYouTubePlayer] No se pudo reproducir la siguiente pista:', error);
-      });
-    } else if (store.queue.length > 0) {
+    if (!next && store.repeatMode === "all" && store.queue.length > 0) {
       const first = store.queue[0];
-      usePlayerStore.setState({ queueIndex: 0 });
-      void playSavedTrack(first).catch((error) => {
-        console.error('[GlobalYouTubePlayer] No se pudo reiniciar la cola:', error);
-      });
+      usePlayerStore.setState({ queueIndex: 0, currentTrack: first });
+      next = first;
     }
-  }, [playSavedTrack]);
+
+    if (next) {
+      const nextVid =
+        next.youtubeId || (next.id?.startsWith("yt_") ? next.id.replace(/^yt_/, "") : "");
+      if (endedVideoId && nextVid && nextVid === endedVideoId) {
+        replayCurrentVideo();
+        return;
+      }
+      const canPlayDirect = Boolean(
+        next.youtubeId || next.id?.startsWith("yt_") || next.url || next.file
+      );
+      const runner = canPlayDirect ? playTrack(next) : playSavedTrack(next);
+      void runner.catch((error) => {
+        console.error("[GlobalYouTubePlayer] No se pudo reproducir la siguiente pista:", error);
+      });
+    } else {
+      usePlayerStore.setState({ isPlaying: false });
+    }
+  }, [playSavedTrack, playTrack]);
 
   const mirrorExcludeByTrackRef = useRef<Map<string, Set<string>>>(new Map());
 
@@ -1556,6 +1756,29 @@ export const GlobalYouTubeController: React.FC = () => {
     liveHandlers.onUnavailable = handleUnavailable;
   });
 
+  // Lector directo de `currentTime` en rAF para letras sincronizadas en modo YouTube IFrame
+  useEffect(() => {
+    return registerLiveTimeProvider(() => {
+      if (!isYtPlayerAttached() || !ytPlayerReady || typeof ytPlayer.getCurrentTime !== 'function') {
+        return { active: false, playing: false, time: 0 };
+      }
+      if (youtubeSeekGuard.getState().seekTarget !== null) {
+        return { active: false, playing: false, time: 0 };
+      }
+      try {
+        const st = ytPlayer.getPlayerState?.();
+        const YTS = window.YT?.PlayerState;
+        const t = ytPlayer.getCurrentTime();
+        if (typeof t === 'number' && Number.isFinite(t) && t >= 0) {
+          return { active: true, playing: st === YTS?.PLAYING, time: t };
+        }
+      } catch {
+        /* ignorar */
+      }
+      return { active: false, playing: false, time: 0 };
+    });
+  }, []);
+
   /* ── 1. Carga estrictamente bajo demanda: NO descargar www-widgetapi.js hasta necesitar IFrame ── */
   useEffect(() => {
     if (!isYT || !videoId) return;
@@ -1587,16 +1810,25 @@ export const GlobalYouTubeController: React.FC = () => {
       }
       hidePortal();
       audioEngine.setIframeMode(false);
-      // Liberar subproceso Chromium cross-origin de YouTube si lleva 15 s inactivo
+      // Liberar subproceso Chromium cross-origin de YouTube solo si realmente está inactivo
+      // (nunca mientras el modo fallback IFrame siga activo o haya pista cargando/reproduciendo).
       const idleDestroyTimer = window.setTimeout(() => {
-        if (!latest.videoId && (ytPlayer || document.getElementById(PORTAL_ID))) {
+        const stNow = usePlayerStore.getState();
+        const canReset = shouldAllowIdleReset({
+          latestVideoId: latest.videoId,
+          isIframePlayback: stNow.currentTrack?.isIframePlayback,
+          isPlaying: stNow.isPlaying,
+          playbackStatus: stNow.playbackStatus,
+          sourceType: stNow.currentTrack?.sourceType,
+        });
+        if (canReset && (ytPlayer || document.getElementById(PORTAL_ID))) {
           resetPlayer("iframe inactivo liberado para ahorrar RAM", false);
           document.getElementById(PORTAL_ID)?.remove();
         }
       }, 15_000);
       return () => window.clearTimeout(idleDestroyTimer);
     }
-    if (ytPlayer && ytPlayerReady) {
+    if (isYtPlayerAttached()) {
       try {
         ytPlayer.unMute?.();
         const stVol = usePlayerStore.getState();
@@ -1680,6 +1912,8 @@ export const GlobalYouTubeController: React.FC = () => {
         } catch {
           /* ignorar */
         }
+      } else if (ytPlayer) {
+        queuePendingYouTubeCommand({ type: "pause" });
       }
       return;
     }
@@ -1688,8 +1922,9 @@ export const GlobalYouTubeController: React.FC = () => {
     latest.isPlaying = true;
     userPauseIntentUntil = 0;
     positionClock.syncSeconds(positionClock.nowSeconds(), true);
-    if (!ytPlayer || !ytPlayerReady) {
-      if (videoId && window.YT?.Player) {
+    if (!isYtPlayerAttached()) {
+      queuePendingYouTubeCommand({ type: "play" });
+      if (videoId && window.YT?.Player && !ytPlayer) {
         createOrUpdatePlayer({ onEnded: liveHandlers.onEnded, onUnavailable: liveHandlers.onUnavailable });
       }
       return;
@@ -1716,7 +1951,11 @@ export const GlobalYouTubeController: React.FC = () => {
 
   /* ── 4. Volumen ─────────────────────────────────────────────── */
   useEffect(() => {
-    if (!isYtPlayerAttached() || !isYT) return;
+    if (!isYT) return;
+    if (!isYtPlayerAttached()) {
+      queuePendingYouTubeCommand({ type: "volume", volume, muted: isMuted });
+      return;
+    }
     try {
       ytPlayer.setVolume(isMuted ? 0 : Math.round(volume * 100));
     } catch {
@@ -1746,7 +1985,7 @@ export const GlobalYouTubeController: React.FC = () => {
       const knownDur = playerDur > 0 ? playerDur : storeDur > 0 ? storeDur : 0;
       const safeSec =
         knownDur > 0 ? Math.max(0, Math.min(knownDur - 0.25, sec)) : Math.max(0, sec);
-      const isReady = Boolean(ytPlayer && ytPlayerReady);
+      const isReady = isYtPlayerAttached();
 
       lastSeek = performance.now();
 
@@ -1757,6 +1996,7 @@ export const GlobalYouTubeController: React.FC = () => {
       const { shouldExecuteNow } = youtubeSeekGuard.requestSeek(safeSec, isReady);
       if (!shouldExecuteNow) {
         setPendingYouTubeStartSeek(targetId, safeSec);
+        queuePendingYouTubeCommand({ type: "seek", seconds: safeSec });
         return;
       }
 
@@ -1775,7 +2015,9 @@ export const GlobalYouTubeController: React.FC = () => {
           }
         } else {
           ytPlayer.seekTo?.(safeSec, true);
-          if (latest.isPlaying && st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {
+          if (st === YTS?.ENDED && latest.isPlaying) {
+            ytPlayer.playVideo?.();
+          } else if (latest.isPlaying && st !== YTS?.PLAYING && st !== YTS?.BUFFERING) {
             ytPlayer.playVideo?.();
           } else if (!latest.isPlaying) {
             // Mantener pausa tras adelantar/atrasar estando pausado
@@ -1824,7 +2066,10 @@ export const GlobalYouTubeController: React.FC = () => {
       latest.isPlaying = true;
       userPauseIntentUntil = 0;
       positionClock.syncSeconds(positionClock.nowSeconds(), true);
-      if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
+      if (!isYtPlayerAttached() || !latest.videoId) {
+        queuePendingYouTubeCommand({ type: "play" });
+        return;
+      }
       try {
         ytPlayer.playVideo?.();
       } catch {
@@ -1844,7 +2089,7 @@ export const GlobalYouTubeController: React.FC = () => {
   /* ── 5b. Recarga Forzada (evento manual o automático de desatasco) ── */
   useEffect(() => {
     const handleReload = () => {
-      if (!ytPlayer || !ytPlayerReady || !latest.videoId) return;
+      if (!isYtPlayerAttached() || !latest.videoId) return;
       try {
         const t = ytPlayer.getCurrentTime?.() || 0;
         lastQuality = "";
@@ -1891,7 +2136,7 @@ export const GlobalYouTubeController: React.FC = () => {
       } catch {
         /* ignorar */
       }
-      if (ytPlayer && ytPlayerReady) {
+      if (isYtPlayerAttached()) {
         try {
           ytPlayer.mute?.();
           ytPlayer.setVolume?.(0);
@@ -1906,7 +2151,7 @@ export const GlobalYouTubeController: React.FC = () => {
     };
     const handleDjCrossfaderGain = (e: Event) => {
       const factor = (e as CustomEvent<{ factor?: number }>).detail?.factor;
-      if (typeof factor !== "number" || !ytPlayer) return;
+      if (typeof factor !== "number" || !isYtPlayerAttached()) return;
       const base = Math.max(0, Math.min(1, usePlayerStore.getState().volume));
       const vol = Math.round(base * Math.max(0, Math.min(1, factor)) * 100);
       try {
@@ -2068,7 +2313,13 @@ export const GlobalYouTubeController: React.FC = () => {
             : undefined;
 
         // Recuperación silenciosa si el navegador pausó el vídeo visible sin acción del usuario
-        if (state === YTS?.PAUSED && latest.isPlaying && now - lastAdvance > 1800 && pauseRecoveryAttempts < 4) {
+        if (
+          state === YTS?.PAUSED &&
+          latest.isPlaying &&
+          performance.now() >= userPauseIntentUntil &&
+          now - lastAdvance > 1800 &&
+          pauseRecoveryAttempts < 6
+        ) {
           pauseRecoveryAttempts += 1;
           ytPlayer.playVideo?.();
         }
@@ -2185,7 +2436,7 @@ export const GlobalYouTubeController: React.FC = () => {
   /* ── 7. Al volver a la pestaña o recuperar la red, reanudar ─── */
   useEffect(() => {
     const resume = () => {
-      if (!latest.isPlaying || !ytPlayer || !ytPlayerReady) return;
+      if (!latest.isPlaying || !isYtPlayerAttached()) return;
       try {
         const st = ytPlayer.getPlayerState?.();
         if (st !== window.YT?.PlayerState?.PLAYING) ytPlayer.playVideo();
@@ -2259,6 +2510,8 @@ export interface GlobalYouTubePlayerProps {
   cropScaleX?: number;
   /** Muestra el botón flotante de pantalla completa sobre el portal (por defecto true). */
   showFullscreenButton?: boolean;
+  /** Cuando el visualizador está ejecutando su animación de salida, oculta el portal al instante. */
+  isExiting?: boolean;
 }
 
 export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
@@ -2269,6 +2522,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   zIndex = 51,
   cropScaleX = 1,
   showFullscreenButton = true,
+  isExiting = false,
 }) => {
   const slotRef = useRef<HTMLDivElement>(null);
   const reactInstanceId = React.useId();
@@ -2337,9 +2591,15 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */
   useEffect(() => {
     const holderId = instanceId.current;
-    if (!isYT || !showVideoInPlayer || isOccludedByOverlay) {
+    if (!isYT || !showVideoInPlayer || isOccludedByOverlay || isExiting) {
       if (activeHolders.delete(holderId)) {
-        applyTopHolder();
+        if (isExiting && activeHolders.size === 0) {
+          forceHideYouTubeVideoPortal();
+        } else {
+          applyTopHolder();
+        }
+      } else if (isExiting && activeHolders.size === 0) {
+        forceHideYouTubeVideoPortal();
       }
       return;
     }
@@ -2391,7 +2651,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
         applyTopHolder();
       }
     };
-  }, [isYT, showVideoInPlayer, isOccludedByOverlay, sync]);
+  }, [isYT, showVideoInPlayer, isOccludedByOverlay, isExiting, sync]);
 
   if (isNativeVideo && videoId) {
     if (!showVideoInPlayer || isOccludedByOverlay) return null;
@@ -2402,6 +2662,7 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
         borderRadius={borderRadius}
         cropScaleX={cropScaleX}
         showFullscreenButton={showFullscreenButton}
+        isExiting={isExiting}
       />
     );
   }

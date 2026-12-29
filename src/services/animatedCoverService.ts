@@ -1,18 +1,46 @@
 /**
- * animatedCoverService — Cliente ligero para portadas animadas estilo Apple Music
- * (`/api/music/canvas`), con caché acotada en RAM (`24` entradas) y purga automática.
+ * animatedCoverService — Cliente ligero para portadas animadas / Canvas
+ * (`/api/music/canvas`), con soporte Apple Music + Spotify Canvas en YouTube
+ * y regla estricta **solo Apple Music** dentro del entorno Spotify.
  */
 
 import { resolveBackendBaseUrl } from './desktopBridge';
 
+export type CanvasSourcePreference = 'auto' | 'apple-music' | 'spotify-canvas';
+export type CanvasPlatform = 'spotify' | 'youtube' | 'local';
+
 export interface AnimatedCoverResult {
   videoUrl: string | null;
   streamType: 'mp4' | 'proxy-mp4' | 'none';
-  source: 'boidu' | 'apple-music' | 'tidal' | 'koiiverse' | 'none';
+  source: 'boidu' | 'apple-music' | 'spotify-canvas' | 'tidal' | 'koiiverse' | 'none';
   aspectRatio?: 'square' | 'tall';
 }
 
-const MAX_CLIENT_CACHE = 24;
+const GENERIC_ALBUMS = new Set([
+  'musica',
+  'music',
+  'unknown',
+  'unknown album',
+  'single',
+  'youtube',
+  'youtube music',
+  'desconocido',
+  'album desconocido',
+]);
+
+function normalizeAlbumForKey(album?: string): string {
+  const raw = (album || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw || GENERIC_ALBUMS.has(raw)) return '';
+  return raw;
+}
+
+const MAX_CLIENT_CACHE = 32;
 const clientCache = new Map<string, AnimatedCoverResult>();
 
 if (typeof window !== 'undefined') {
@@ -21,8 +49,22 @@ if (typeof window !== 'undefined') {
   });
 }
 
-function makeCacheKey(title: string, artist: string, album?: string): string {
-  return `${artist.trim().toLowerCase()}::${(album || title).trim().toLowerCase()}`;
+function makeCacheKey(params: {
+  title: string;
+  artist: string;
+  album: string;
+  platform: CanvasPlatform;
+  preferredSource: CanvasSourcePreference;
+  spotifyId: string;
+  youtubeId: string;
+}): string {
+  const realAlbum = normalizeAlbumForKey(params.album);
+  const idPart = params.spotifyId
+    ? `sp:${params.spotifyId}`
+    : params.youtubeId
+      ? `yt:${params.youtubeId}`
+      : '';
+  return `${params.platform}::${params.preferredSource}::${idPart}::${params.artist.toLowerCase()}::${params.title.toLowerCase()}::${realAlbum}`;
 }
 
 function setBounded(key: string, value: AnimatedCoverResult): void {
@@ -36,18 +78,40 @@ function setBounded(key: string, value: AnimatedCoverResult): void {
 }
 
 export async function fetchAnimatedCover(
-  params: { title?: string; artist?: string; album?: string },
+  params: {
+    title?: string;
+    artist?: string;
+    album?: string;
+    platform?: CanvasPlatform;
+    preferredSource?: CanvasSourcePreference;
+    spotifyId?: string;
+    youtubeId?: string;
+  },
   signal?: AbortSignal
 ): Promise<AnimatedCoverResult> {
   const title = (params.title || '').trim();
   const artist = (params.artist || '').trim();
   const album = (params.album || '').trim();
+  const platform: CanvasPlatform = params.platform || 'youtube';
+  // En el entorno Spotify SIEMPRE usar solo Apple Music.
+  const preferredSource: CanvasSourcePreference =
+    platform === 'spotify' ? 'apple-music' : params.preferredSource || 'auto';
+  const spotifyId = (params.spotifyId || '').replace(/^spotify:track:/i, '').trim();
+  const youtubeId = (params.youtubeId || '').trim();
 
-  if (!title && !album) {
+  if (!title && !album && !spotifyId && !youtubeId) {
     return { videoUrl: null, streamType: 'none', source: 'none' };
   }
 
-  const key = makeCacheKey(title, artist, album);
+  const key = makeCacheKey({
+    title,
+    artist,
+    album,
+    platform,
+    preferredSource,
+    spotifyId,
+    youtubeId,
+  });
   const cached = clientCache.get(key);
   if (cached) return cached;
 
@@ -55,7 +119,11 @@ export async function fetchAnimatedCover(
   const qs = new URLSearchParams();
   if (title) qs.set('title', title);
   if (artist) qs.set('artist', artist);
-  if (album) qs.set('album', album);
+  if (normalizeAlbumForKey(album)) qs.set('album', album);
+  qs.set('platform', platform);
+  qs.set('preferredSource', preferredSource);
+  if (spotifyId) qs.set('spotifyId', spotifyId);
+  if (youtubeId) qs.set('youtubeId', youtubeId);
 
   try {
     const res = await fetch(`${base}/api/music/canvas?${qs.toString()}`, { signal });
@@ -76,6 +144,7 @@ export async function fetchAnimatedCover(
       source:
         raw.source === 'boidu' ||
         raw.source === 'apple-music' ||
+        raw.source === 'spotify-canvas' ||
         raw.source === 'tidal' ||
         raw.source === 'koiiverse'
           ? raw.source

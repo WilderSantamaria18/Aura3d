@@ -29,6 +29,34 @@ function subscribe(channel, cb) {
 const backendUrl = readArg('--aura-backend-url=', 'http://127.0.0.1:4000');
 const appVersion = readArg('--aura-app-version=', '1.0.0');
 
+const librespotApi = {
+  getStatus: () => ipcRenderer.invoke('aura:librespot-status'),
+  restart: () => ipcRenderer.invoke('aura:librespot-restart'),
+  onStatusChange: (cb) => subscribe('aura:librespot-status-changed', cb),
+};
+
+const clearAppCacheInvoke = () => {
+  try {
+    webFrame.clearCache();
+  } catch {
+    /* ignorar */
+  }
+  return ipcRenderer.invoke('aura:clear-app-cache');
+};
+
+const hardReloadInvoke = () => ipcRenderer.invoke('app:hard-reload');
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  isDesktop: true,
+  platform: process.platform,
+  librespot: librespotApi,
+  getLibrespotStatus: librespotApi.getStatus,
+  restartLibrespot: librespotApi.restart,
+  onLibrespotStatusChange: librespotApi.onStatusChange,
+  clearAppCache: clearAppCacheInvoke,
+  hardReload: hardReloadInvoke,
+});
+
 contextBridge.exposeInMainWorld('auraDesktop', {
   isDesktop: true,
   platform: process.platform,
@@ -83,6 +111,7 @@ contextBridge.exposeInMainWorld('auraDesktop', {
   cover: {
     fetchDataUrl: (url) => ipcRenderer.invoke('aura:cover-fetch', url),
   },
+  librespot: librespotApi,
   diagnostics: {
     getWidevineStatus: () => ipcRenderer.invoke('aura:get-widevine-status'),
     getMemoryStats: () => ipcRenderer.invoke('aura:get-memory-stats'),
@@ -94,5 +123,7 @@ contextBridge.exposeInMainWorld('auraDesktop', {
       }
       return ipcRenderer.invoke('aura:trim-memory');
     },
+    clearAppCache: clearAppCacheInvoke,
+    hardReload: hardReloadInvoke,
   },
 });

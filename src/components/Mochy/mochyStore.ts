@@ -8,6 +8,7 @@ export type MochyPlayerLayout = 'square' | 'edge';
 export type MochyBackdropStyle = 'ambient' | 'warp';
 export type MochyGlassPreset = 'obsidian' | 'sapphire' | 'mercury' | 'solid';
 export type MochyGlassIntensity = 'subtle' | 'balanced' | 'deep';
+export type MochyCanvasSource = 'auto' | 'apple-music' | 'spotify-canvas';
 export type MochyAudioQuality = 'auto' | 'high' | 'low';
 export type MochyCoverRounding = 'sharp' | 'rounded' | 'soft';
 export type MochyAppLanguage = 'es' | 'en';
@@ -94,6 +95,7 @@ interface PersistedGlassPrefs {
   glassIntensity: MochyGlassIntensity;
   ambientCoverTint: boolean;
   animatedCoversEnabled: boolean;
+  canvasSource: MochyCanvasSource;
   pauseWhenMuted: boolean;
   audioQuality: MochyAudioQuality;
   eqEnabled: boolean;
@@ -136,6 +138,7 @@ function loadGlassPrefs(): PersistedGlassPrefs {
     glassIntensity: 'balanced',
     ambientCoverTint: true,
     animatedCoversEnabled: true,
+    canvasSource: 'auto',
     pauseWhenMuted: false,
     audioQuality: 'auto',
     eqEnabled: false,
@@ -208,6 +211,10 @@ function loadGlassPrefs(): PersistedGlassPrefs {
       glassIntensity: intensity,
       ambientCoverTint: parsed.ambientCoverTint !== false,
       animatedCoversEnabled: parsed.animatedCoversEnabled !== false,
+      canvasSource:
+        parsed.canvasSource === 'apple-music' || parsed.canvasSource === 'spotify-canvas'
+          ? parsed.canvasSource
+          : 'auto',
       pauseWhenMuted: Boolean(parsed.pauseWhenMuted),
       audioQuality,
       eqEnabled: Boolean(parsed.eqEnabled),
@@ -260,6 +267,7 @@ function extractPersisted(s: MochyShellState): PersistedGlassPrefs {
     glassIntensity: s.glassIntensity,
     ambientCoverTint: s.ambientCoverTint,
     animatedCoversEnabled: s.animatedCoversEnabled,
+    canvasSource: s.canvasSource,
     pauseWhenMuted: s.pauseWhenMuted,
     audioQuality: s.audioQuality,
     eqEnabled: s.eqEnabled,
@@ -309,6 +317,7 @@ interface MochyShellState {
   glassIntensity: MochyGlassIntensity;
   ambientCoverTint: boolean;
   animatedCoversEnabled: boolean;
+  canvasSource: MochyCanvasSource;
   pauseWhenMuted: boolean;
   audioQuality: MochyAudioQuality;
   eqEnabled: boolean;
@@ -358,6 +367,7 @@ interface MochyShellState {
   setGlassIntensity: (intensity: MochyGlassIntensity) => void;
   setAmbientCoverTint: (enabled: boolean) => void;
   setAnimatedCoversEnabled: (enabled: boolean) => void;
+  setCanvasSource: (source: MochyCanvasSource) => void;
   setPauseWhenMuted: (enabled: boolean) => void;
   setAudioQuality: (quality: MochyAudioQuality) => void;
   setEqEnabled: (enabled: boolean) => void;
@@ -416,6 +426,7 @@ export const useMochyStore = create<MochyShellState>((set) => {
     glassIntensity: initialGlass.glassIntensity,
     ambientCoverTint: initialGlass.ambientCoverTint,
     animatedCoversEnabled: initialGlass.animatedCoversEnabled,
+    canvasSource: initialGlass.canvasSource,
     pauseWhenMuted: initialGlass.pauseWhenMuted,
     audioQuality: initialGlass.audioQuality,
     eqEnabled: initialGlass.eqEnabled,
@@ -466,6 +477,7 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setGlassIntensity: (glassIntensity) => updatePersisted({ glassIntensity }),
     setAmbientCoverTint: (ambientCoverTint) => updatePersisted({ ambientCoverTint }),
     setAnimatedCoversEnabled: (animatedCoversEnabled) => updatePersisted({ animatedCoversEnabled }),
+    setCanvasSource: (canvasSource) => updatePersisted({ canvasSource }),
     setPauseWhenMuted: (pauseWhenMuted) => updatePersisted({ pauseWhenMuted }),
     setAudioQuality: (audioQuality) => updatePersisted({ audioQuality }),
     setEqEnabled: (eqEnabled) => updatePersisted({ eqEnabled }),

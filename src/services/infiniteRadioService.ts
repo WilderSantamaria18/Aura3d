@@ -1,5 +1,6 @@
 import type { Track } from '../types/audio';
 import { resolveBackendBaseUrl } from './desktopBridge';
+import { playbackHistoryService } from './playbackHistoryService';
 import { usePlayerStore } from '../stores/playerStore';
 
 const STORAGE_KEY = 'aura3d_infinite_radio_v1';
@@ -101,6 +102,17 @@ export const infiniteRadioService = {
       existingIds.add(seedVid);
       existingIds.add(`yt_${seedVid}`);
     }
+    const recentExcludeIds: string[] = [];
+    for (const entry of playbackHistoryService.getAll().slice(0, 25)) {
+      const tr = entry?.track;
+      if (!tr || tr.sourceType === 'spotify') continue;
+      const vid = (tr.youtubeId || (tr.id?.startsWith('yt_') ? tr.id.slice(3) : '')).trim();
+      if (vid && !recentExcludeIds.includes(vid)) {
+        recentExcludeIds.push(vid);
+        existingIds.add(vid);
+        existingIds.add(`yt_${vid}`);
+      }
+    }
 
     // 1. Mix oficial de YouTube Music (RDAMVM<videoId> — 2 páginas estilo Square)
     try {
@@ -108,6 +120,7 @@ export const infiniteRadioService = {
       if (seedVid) qs.set('v', seedVid);
       if (seedTrack.title) qs.set('title', seedTrack.title);
       if (seedTrack.artist) qs.set('artist', seedTrack.artist);
+      if (recentExcludeIds.length > 0) qs.set('excludeIds', recentExcludeIds.join(','));
 
       const radioRes = await fetch(`${getBackendUrl()}/api/youtube/radio?${qs.toString()}`);
       if (radioRes.ok) {

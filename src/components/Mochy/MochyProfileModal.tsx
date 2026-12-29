@@ -24,13 +24,18 @@ import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { StorageService } from '../../services/storageService';
 import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
+import {
+  getProfileAvatarInitial,
+  resolveProfileDisplayName,
+} from '../../utils/profileAvatar';
 
 const AvatarCircle: React.FC<{
   src?: string;
   alt: string;
+  initial?: string;
   sizeClass?: string;
   fallbackIconClass?: string;
-}> = React.memo(({ src, alt, sizeClass = 'w-[36px] h-[36px]', fallbackIconClass = 'w-[16px] h-[16px]' }) => {
+}> = React.memo(({ src, alt, initial = '', sizeClass = 'w-[36px] h-[36px]', fallbackIconClass = 'w-[16px] h-[16px]' }) => {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -50,6 +55,8 @@ const AvatarCircle: React.FC<{
           onError={() => setFailed(true)}
           className="w-full h-full object-cover"
         />
+      ) : initial ? (
+        <span className="text-[20px] font-bold text-white/90 uppercase">{initial}</span>
       ) : (
         <User className={`${fallbackIconClass} text-white/75`} aria-hidden="true" />
       )}
@@ -201,13 +208,15 @@ const MochyProfileDialog: React.FC = React.memo(() => {
   const heroAvatar = isSpotifyActive
     ? spotifyProfileImage || ytAvatar
     : ytAvatar || spotifyProfileImage;
-  const heroName = isSpotifyActive
-    ? spotifyProfileName || 'Spotify'
-    : ytStatus.connected && ytStatus.user?.name
-      ? ytStatus.user.name
-      : userProfile && !userProfile.isGuest
-        ? userProfile.username
-        : 'Perfil Auralis';
+  const profileNameInput = {
+    displayName: userProfile && !userProfile.isGuest ? userProfile.username : null,
+    accountName: isSpotifyActive ? spotifyProfileName : ytStatus.user?.name,
+    fallbackEmail: userProfile?.email || null,
+  };
+  const heroName =
+    resolveProfileDisplayName(profileNameInput) ||
+    (isSpotifyActive ? 'Spotify' : 'Perfil Auralis');
+  const heroInitial = getProfileAvatarInitial(profileNameInput);
   const heroSubtitle = isSpotifyActive
     ? spotifyConnectMode === 'sdk'
       ? 'Spotify Connect · Aura Studio nativo'
@@ -250,6 +259,7 @@ const MochyProfileDialog: React.FC = React.memo(() => {
               <AvatarCircle
                 src={heroAvatar}
                 alt={heroName}
+                initial={heroInitial}
                 sizeClass="w-[64px] h-[64px] border border-white/15 shadow-[0_12px_28px_rgba(0,0,0,0.45)]"
                 fallbackIconClass="w-[26px] h-[26px]"
               />

@@ -8,6 +8,23 @@
 
 export type DesktopUpdateChannel = 'stable' | 'beta';
 
+export type LibrespotStatus = 'running' | 'stopped' | 'missing-binary';
+
+export interface LibrespotState {
+  status: LibrespotStatus;
+  deviceName: string;
+  binaryPath: string;
+  pid: number | null;
+  restartAttempts: number;
+  lastError: string | null;
+}
+
+export interface LibrespotBridge {
+  getStatus: () => Promise<LibrespotState>;
+  restart: () => Promise<LibrespotState>;
+  onStatusChange: (cb: (state: LibrespotState) => void) => () => void;
+}
+
 export type MiniIslandPreset = 'island' | 'compact' | 'editorial' | 'minimal' | 'caustic';
 export type MiniIslandPosition = 'top-center' | 'bottom-center' | 'bottom-right';
 
@@ -119,6 +136,7 @@ export interface AuraDesktopApi {
   cover?: {
     fetchDataUrl: (url: string) => Promise<string | null>;
   };
+  librespot?: LibrespotBridge;
   diagnostics?: {
     getWidevineStatus?: () => Promise<{ available: boolean; components?: unknown; error?: string }>;
     getMemoryStats?: () => Promise<{
@@ -129,13 +147,32 @@ export interface AuraDesktopApi {
       processCount: number;
     }>;
     trimMemory?: () => Promise<{ ok: boolean; error?: string }>;
+    clearAppCache?: () => Promise<{ ok: boolean; freedBytes: number; error?: string }>;
+    hardReload?: () => Promise<{ ok: boolean; error?: string }>;
   };
 }
 
 declare global {
   interface Window {
     auraDesktop?: AuraDesktopApi;
+    electronAPI?: {
+      isDesktop: true;
+      platform: string;
+      librespot?: LibrespotBridge;
+      getLibrespotStatus?: () => Promise<LibrespotState>;
+      restartLibrespot?: () => Promise<LibrespotState>;
+      onLibrespotStatusChange?: (cb: (state: LibrespotState) => void) => () => void;
+      clearAppCache?: () => Promise<{ ok: boolean; freedBytes: number; error?: string }>;
+      hardReload?: () => Promise<{ ok: boolean; error?: string }>;
+    };
   }
+}
+
+export function getLibrespotBridge(): LibrespotBridge | null {
+  if (typeof window === 'undefined') return null;
+  if (window.electronAPI?.librespot) return window.electronAPI.librespot;
+  if (window.auraDesktop?.librespot) return window.auraDesktop.librespot;
+  return null;
 }
 
 export function getDesktopApi(): AuraDesktopApi | null {

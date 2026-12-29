@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { resolveBackendBaseUrl } from './desktopBridge';
 import type { AdminUserRecord } from '../components/Admin/UserManagement';
 import type { AdminSessionRecord } from '../components/Admin/SessionAnalytics';
 import type { PerformanceStats } from '../components/Admin/PerformanceMonitor';
@@ -32,7 +33,11 @@ export interface AdminMetrics {
  * - en desarrollo, el servidor local del proyecto (localhost:4000).
  * En producción sin variable no se abre ninguna conexión ni se envía ningún dato.
  */
-const SERVER_URL: string = (import.meta.env.VITE_BACKEND_URL as string | undefined) || (import.meta.env.DEV ? 'http://localhost:4000' : '');
+const SERVER_URL: string =
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ||
+  (typeof window !== 'undefined' && (window.auraDesktop?.isDesktop || import.meta.env.DEV)
+    ? resolveBackendBaseUrl()
+    : '');
 const SERVER_ENABLED = SERVER_URL !== '';
 
 /** fetch al servidor; si no hay servidor configurado falla de inmediato (los llamadores ya tienen respaldo) */
@@ -98,15 +103,20 @@ class SocketService {
 
   private initSocket() {
     try {
+      let connectErrorCount = 0;
       this.socket = io(SERVER_URL, {
         autoConnect: true,
+        transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionAttempts: 5,
         reconnectionDelay: 3000,
+        reconnectionDelayMax: 60000,
+        randomizationFactor: 0.5,
         timeout: 5000,
       });
 
       this.socket.on('connect', () => {
+        connectErrorCount = 0;
         this.isConnected = true;
         this.startFpsReporter();
       });
@@ -117,6 +127,12 @@ class SocketService {
 
       this.socket.on('connect_error', () => {
         this.isConnected = false;
+        connectErrorCount += 1;
+        if (connectErrorCount === 1) {
+          console.warn(
+            `[SocketService] Backend no disponible en ${SERVER_URL}. Reintentando con backoff exponencial.`
+          );
+        }
       });
       // Sin servidor, tras agotar los reintentos se deja de insistir
       this.socket.io.on('reconnect_failed', () => {
@@ -158,6 +174,7 @@ class SocketService {
     score?: number;
     hasCamera?: boolean;
   }) {
+    if (!this.socket || !this.isConnected) return;
     this.batchedData = { ...this.batchedData, ...data };
 
     if (!this.batchTimer) {

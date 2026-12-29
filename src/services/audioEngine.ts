@@ -12,6 +12,7 @@ import {
 } from './loudnessNormalizationService';
 import { proceduralAudio } from '../config/demoTracks';
 import { computePerceptualReverbSend } from '../utils/dspTuning';
+import { positionClock } from './playbackClock';
 
 export const DEFAULT_EQ_BANDS: EqualizerBand[] = [
   { id: 0, frequency: 32, label: '32Hz', gain: 0, type: 'lowshelf' },
@@ -25,6 +26,25 @@ export const DEFAULT_EQ_BANDS: EqualizerBand[] = [
   { id: 8, frequency: 8000, label: '8kHz', gain: 0, type: 'peaking' },
   { id: 9, frequency: 16000, label: '16kHz', gain: 0, type: 'highshelf' },
 ];
+
+export function isYouTubeProxyStreamUrl(rawUrl: string): boolean {
+  return /\/(?:api\/)?youtube\/(?:stream|video-stream)\b/i.test(rawUrl || '');
+}
+
+export function buildRefreshStreamUrl(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(
+      rawUrl,
+      typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'
+    );
+    parsed.searchParams.set('refresh', '1');
+    return parsed.toString();
+  } catch {
+    const sep = rawUrl.includes('?') ? '&' : '?';
+    return `${rawUrl}${sep}refresh=1`;
+  }
+}
 
 export class AudioEngine {
   private static instance: AudioEngine | null = null;
@@ -161,19 +181,99 @@ export class AudioEngine {
     stateChange: ((isPlaying: boolean) => void)[];
     error: ((errorMsg: string) => void)[];
     captureEnd: ((kind: 'mic' | 'system') => void)[];
+    clockResync: ((timeSec: number, playing: boolean, reason: 'playing' | 'canplay' | 'seeked' | 'waiting') => void)[];
   } = {
     timeUpdate: [],
     ended: [],
     stateChange: [],
     error: [],
     captureEnd: [],
+    clockResync: [],
   };
 
   /** Evita que el pause() provocado por un cambio de fuente apague isPlaying en la UI */
   private ignoreNextElementPause = false;
+  /** Solo true una vez que el elemento <audio> realmente disparó `playing` (evita adelanto durante buffering) */
+  private nativePlayingActive = false;
+  /** Diferencia pausas pedidas por el usuario de pausas forzadas por Chromium */
+  private explicitPauseRequested = false;
+  private unexpectedPauseRecoveries = 0;
+  private lastUnexpectedPauseWindow = 0;
+  private gestureUnlockBound = false;
 
   /** Se incrementa en cada carga; permite descartar cargas viejas que terminan tarde */
   private loadToken = 0;
+
+  public onClockResync(
+    callback: (timeSec: number, playing: boolean, reason: 'playing' | 'canplay' | 'seeked' | 'waiting') => void
+  ): () => void {
+    this.listeners.clockResync.push(callback);
+    return () => {
+      this.listeners.clockResync = this.listeners.clockResync.filter((cb) => cb !== callback);
+    };
+  }
+
+  /** Lectura directa de alta precisión del elemento `<audio>` / AudioBuffer activo. */
+  public getDirectMediaTime(): {
+    active: boolean;
+    playing: boolean;
+    time: number;
+    sourceKind?: 'buffer' | 'media' | 'none';
+  } {
+    if (this.loadedAudioBuffer) {
+      return {
+        active: true,
+        playing: this.bufferIsPlaying,
+        time: this.getCurrentTime(),
+        sourceKind: 'buffer',
+      };
+    }
+    const activeEl = this.getActiveAudioElement();
+    const rawSrcAttr =
+      typeof activeEl.getAttribute === 'function'
+        ? activeEl.getAttribute('src')
+        : activeEl.src;
+    if (!this.isIframeMode && rawSrcAttr) {
+      const t = activeEl.currentTime;
+      return {
+        active: true,
+        playing:
+          !activeEl.paused &&
+          !activeEl.ended &&
+          (this.nativePlayingActive || activeEl.readyState >= 2),
+        time: Number.isFinite(t) && t >= 0 ? t : 0,
+        sourceKind: 'media',
+      };
+    }
+    return { active: false, playing: false, time: 0, sourceKind: 'none' };
+  }
+
+  private emitClockResync(
+    timeSec: number,
+    playing: boolean,
+    reason: 'playing' | 'canplay' | 'seeked' | 'waiting'
+  ): void {
+    const safeTime = Number.isFinite(timeSec) && timeSec >= 0 ? timeSec : 0;
+    positionClock.syncSeconds(safeTime, playing);
+    this.listeners.clockResync.forEach((cb) => cb(safeTime, playing, reason));
+  }
+
+  private bindGestureUnlockRecovery(): void {
+    if (this.gestureUnlockBound || typeof window === 'undefined') return;
+    this.gestureUnlockBound = true;
+    const onGesture = () => {
+      this.gestureUnlockBound = false;
+      if (this.audioContext?.state === 'suspended') {
+        void this.audioContext.resume().catch(() => undefined);
+      }
+      if (!this.explicitPauseRequested && !this.isIframeMode && this.audioElement.paused && this.audioElement.getAttribute('src')) {
+        void this.audioElement.play().catch(() => undefined);
+      }
+    };
+    window.addEventListener('pointerdown', onGesture, { once: true, capture: true });
+    window.addEventListener('keydown', onGesture, { once: true, capture: true });
+    window.addEventListener('touchstart', onGesture, { once: true, capture: true });
+  }
 
   /** Notifica cuando el mic o la captura de sistema se cierran desde el motor (cambio de fuente) */
   public onCaptureEnd(callback: (kind: 'mic' | 'system') => void): () => void {
@@ -195,6 +295,8 @@ export class AudioEngine {
   public releaseSources(opts: { keepMic?: boolean; keepSystem?: boolean } = {}): void {
     this.cancelPauseFade(true);
     this.loadToken++;
+    this.explicitPauseRequested = true;
+    this.nativePlayingActive = false;
     this.clearStreamRetry();
     this._stopProcedural();
     this.unloadBuffer();
@@ -239,6 +341,7 @@ export class AudioEngine {
   }
 
   private streamRetries = 0;
+  private youtubeCode4Refreshed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private suppressNextErrorNotification = false;
   /** Esperas antes de cada reintento de un stream caído (radio, YouTube proxy, URLs remotas) */
@@ -255,7 +358,32 @@ export class AudioEngine {
    */
   private scheduleStreamRetry(audio: HTMLAudioElement, code: number | undefined): boolean {
     const src = audio.getAttribute('src');
-    if (code !== 2 || !src || !/^https?:/i.test(src)) return false;
+    if (!src || !/^https?:/i.test(src)) return false;
+
+    // Recuperación automática (1 vez) ante MediaError code 4 / PIPELINE_ERROR_READ en YouTube:
+    // recarga el stream con `?refresh=1` preservando `currentTime` para forzar URL fresca de InnerTube.
+    if (code === 4 && isYouTubeProxyStreamUrl(src) && !this.youtubeCode4Refreshed) {
+      this.youtubeCode4Refreshed = true;
+      const resumeAt = audio.currentTime;
+      const refreshedUrl = buildRefreshStreamUrl(src);
+      if (resumeAt > 0.5) {
+        audio.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (Number.isFinite(audio.duration)) {
+              audio.currentTime = Math.min(resumeAt, audio.duration);
+            }
+          },
+          { once: true }
+        );
+      }
+      audio.src = refreshedUrl;
+      audio.load();
+      audio.play().catch(() => {});
+      return true;
+    }
+
+    if (code !== 2) return false;
     const delays = AudioEngine.STREAM_RETRY_DELAYS_MS;
     if (this.streamRetries >= delays.length) return false;
 
@@ -302,7 +430,9 @@ export class AudioEngine {
     });
 
     audio.addEventListener('ended', () => {
+      this.nativePlayingActive = false;
       if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, false, 'waiting');
         this.listeners.ended.forEach((cb) => cb());
       }
     });
@@ -315,9 +445,46 @@ export class AudioEngine {
     });
 
     audio.addEventListener('pause', () => {
+      this.nativePlayingActive = false;
+      this.emitClockResync(audio.currentTime || 0, false, 'waiting');
       if (this.ignoreNextElementPause) {
         this.ignoreNextElementPause = false;
         return;
+      }
+      // Si Chromium pausó el elemento inesperadamente (sin pausa explícita del usuario), reintentar
+      if (
+        !this.explicitPauseRequested &&
+        !this.loadedAudioBuffer &&
+        !this.isIframeMode &&
+        !audio.ended &&
+        audio.getAttribute('src') &&
+        usePlayerStore.getState().isPlaying
+      ) {
+        const now = Date.now();
+        if (now - this.lastUnexpectedPauseWindow > 15_000) {
+          this.unexpectedPauseRecoveries = 0;
+          this.lastUnexpectedPauseWindow = now;
+        }
+        if (this.unexpectedPauseRecoveries < 3) {
+          this.unexpectedPauseRecoveries += 1;
+          const token = this.loadToken;
+          setTimeout(() => {
+            if (token !== this.loadToken || this.explicitPauseRequested || !usePlayerStore.getState().isPlaying) {
+              return;
+            }
+            if (this.audioContext?.state === 'suspended') {
+              void this.audioContext.resume().catch(() => undefined);
+            }
+            void audio.play().catch((err) => {
+              if ((err as DOMException)?.name === 'NotAllowedError') {
+                this.bindGestureUnlockRecovery();
+              } else {
+                this.listeners.stateChange.forEach((cb) => cb(false));
+              }
+            });
+          }, 120);
+          return;
+        }
       }
       if (!this.loadedAudioBuffer) {
         this.listeners.stateChange.forEach((cb) => cb(false));
@@ -326,7 +493,39 @@ export class AudioEngine {
 
     audio.addEventListener('playing', () => {
       this.streamRetries = 0; // la conexión se recuperó (o nunca falló)
+      this.youtubeCode4Refreshed = false;
       this.suppressNextErrorNotification = false;
+      this.nativePlayingActive = true;
+      this.unexpectedPauseRecoveries = 0;
+      if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, true, 'playing');
+      }
+    });
+
+    audio.addEventListener('canplay', () => {
+      if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, !audio.paused && this.nativePlayingActive, 'canplay');
+      }
+    });
+
+    audio.addEventListener('seeked', () => {
+      if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, !audio.paused && this.nativePlayingActive, 'seeked');
+      }
+    });
+
+    audio.addEventListener('waiting', () => {
+      this.nativePlayingActive = false;
+      if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, false, 'waiting');
+      }
+    });
+
+    audio.addEventListener('stalled', () => {
+      this.nativePlayingActive = false;
+      if (!this.loadedAudioBuffer) {
+        this.emitClockResync(audio.currentTime || 0, false, 'waiting');
+      }
     });
 
     audio.addEventListener('error', () => {
@@ -377,6 +576,18 @@ export class AudioEngine {
         } catch {
           this.audioContext = new AudioContextClass();
         }
+        // Evita que Chromium congele el AudioContext mientras hay audio activo
+        this.audioContext.addEventListener('statechange', () => {
+          const ctx = this.audioContext;
+          if (
+            ctx &&
+            (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') &&
+            !this.explicitPauseRequested &&
+            (!this.audioElement.paused || this.bufferIsPlaying)
+          ) {
+            void ctx.resume().catch(() => undefined);
+          }
+        });
 
         // Master Analyser Node for FFT computation — ultra-low latency & zero temporal lag
         this.analyser = this.audioContext.createAnalyser();
@@ -1004,6 +1215,7 @@ export class AudioEngine {
     this.cancelPauseFade(true);
     const token = ++this.loadToken;
     this.streamRetries = 0;
+    this.youtubeCode4Refreshed = false;
     this.clearStreamRetry();
     this.suppressNextErrorNotification = Boolean(options?.silentError);
     await this.init();
@@ -1018,10 +1230,14 @@ export class AudioEngine {
     this.disableSystemCapture();
 
     // Cleanly reset current audio element
+    this.nativePlayingActive = false;
+    this.explicitPauseRequested = !playImmediately;
+    this.ignoreNextElementPause = !this.audioElement.paused;
     this.audioElement.pause();
     this.audioElement.currentTime = 0;
     this.audioElement.src = url;
     this.audioElement.load();
+    this.emitClockResync(0, false, 'waiting');
 
     if (playImmediately) {
       if (usePlayerStore.getState().isCrossfadeActive) {
@@ -1031,9 +1247,12 @@ export class AudioEngine {
         await this.audioElement.play();
       } catch (err) {
         const name = (err as DOMException)?.name;
-        if (name === 'NotAllowedError' || name === 'AbortError') {
-          // Autoplay bloqueado o carga reemplazada por otra más nueva: no es un fallo de la fuente
-          console.warn('Playback requires user gesture unlock / interrupted:', err);
+        if (name === 'NotAllowedError') {
+          this.bindGestureUnlockRecovery();
+          console.warn('Playback blocked by Chromium autoplay policy; armed gesture unlock:', err);
+        } else if (name === 'AbortError') {
+          // Carga reemplazada por otra más nueva: no es un fallo de la fuente
+          console.warn('Playback load interrupted:', err);
         } else {
           // Fuente inválida o sin soporte: propagar para que el llamador use su fallback (iframe)
           throw err;
@@ -1070,6 +1289,7 @@ export class AudioEngine {
   }
 
   public async play(): Promise<void> {
+    this.explicitPauseRequested = false;
     this.cancelIdleSuspend();
     this.cancelPauseFade(false);
     this.setLiveInputsEnabled(true);
@@ -1117,6 +1337,8 @@ export class AudioEngine {
   }
 
   public pause(): void {
+    this.explicitPauseRequested = true;
+    this.nativePlayingActive = false;
     this.clearStreamRetry(); // pausar cancela un reintento pendiente: no debe reanudar solo
     this.setLiveInputsEnabled(false);
     this._stopProcedural();
@@ -1163,6 +1385,7 @@ export class AudioEngine {
   }
 
   public async resume(): Promise<void> {
+    this.explicitPauseRequested = false;
     this.cancelPauseFade(true);
     this.setLiveInputsEnabled(true);
     if (this.audioContext?.state === 'suspended') {
@@ -1219,21 +1442,52 @@ export class AudioEngine {
     }
     const safeSec = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
     const dur = this.audioElement.duration;
-    if (Number.isFinite(dur) && dur > 0) {
-      this.audioElement.currentTime = Math.min(safeSec, dur);
-      return;
-    }
-    if (this.audioElement.seekable && this.audioElement.seekable.length > 0) {
-      const maxSeek = this.audioElement.seekable.end(this.audioElement.seekable.length - 1);
-      this.audioElement.currentTime = Number.isFinite(maxSeek) && maxSeek > 0 ? Math.min(safeSec, maxSeek) : safeSec;
-      return;
-    }
-    if (this.audioElement.readyState >= 1) {
+    const storeDur = usePlayerStore.getState().duration;
+    const hasFiniteDur = Number.isFinite(dur) && dur > 0;
+    const targetSec = hasFiniteDur
+      ? Math.min(safeSec, dur)
+      : Number.isFinite(storeDur) && storeDur > 0
+        ? Math.min(safeSec, storeDur)
+        : safeSec;
+    let applied = false;
+    let appliedSec = targetSec;
+
+    if (hasFiniteDur) {
+      this.audioElement.currentTime = targetSec;
+      applied = true;
+    } else if (safeSec === 0 || this.audioElement.readyState >= 1) {
+      // En streams chunked (duration: Infinity/NaN como /api/youtube/stream), intentar seek
+      // directo primero para no quedar atrapado dentro de un rango seekable inicial pequeño.
       try {
-        this.audioElement.currentTime = safeSec;
+        this.audioElement.currentTime = targetSec;
+        applied = true;
+      } catch {
+        if (this.audioElement.seekable && this.audioElement.seekable.length > 0) {
+          const maxSeek = this.audioElement.seekable.end(this.audioElement.seekable.length - 1);
+          appliedSec = Number.isFinite(maxSeek) && maxSeek > 0 ? Math.min(targetSec, maxSeek) : targetSec;
+          try {
+            this.audioElement.currentTime = appliedSec;
+            applied = true;
+          } catch {
+            /* ignorar si el stream no admite seek todavía */
+          }
+        }
+      }
+    } else if (this.audioElement.seekable && this.audioElement.seekable.length > 0) {
+      const maxSeek = this.audioElement.seekable.end(this.audioElement.seekable.length - 1);
+      appliedSec = Number.isFinite(maxSeek) && maxSeek > 0 ? Math.min(targetSec, maxSeek) : targetSec;
+      try {
+        this.audioElement.currentTime = appliedSec;
+        applied = true;
       } catch {
         /* ignorar si el stream no admite seek todavía */
       }
+    }
+    if (applied || safeSec === 0) {
+      const reportedDur = hasFiniteDur ? dur : Number.isFinite(storeDur) && storeDur > 0 ? storeDur : 0;
+      const isActivePlaying = !this.audioElement.paused && !this.audioElement.ended;
+      this.emitClockResync(appliedSec, isActivePlaying, 'seeked');
+      this.listeners.timeUpdate.forEach((cb) => cb(appliedSec, reportedDur));
     }
   }
 

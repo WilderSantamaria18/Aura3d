@@ -49,7 +49,7 @@ import {
   formatTargetPlatformLabel,
 } from '../../services/appUpdaterService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
-import { clearAppCache, getAppCacheStats } from '../../services/appCleanupService';
+import { clearAppCache, formatBytes, getAppCacheStats } from '../../services/appCleanupService';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
@@ -197,6 +197,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     setAmbientCoverTint,
     animatedCoversEnabled,
     setAnimatedCoversEnabled,
+    canvasSource,
+    setCanvasSource,
     pauseWhenMuted,
     setPauseWhenMuted,
     audioQuality,
@@ -267,6 +269,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       setAmbientCoverTint: s.setAmbientCoverTint,
       animatedCoversEnabled: s.animatedCoversEnabled,
       setAnimatedCoversEnabled: s.setAnimatedCoversEnabled,
+      canvasSource: s.canvasSource,
+      setCanvasSource: s.setCanvasSource,
       pauseWhenMuted: s.pauseWhenMuted,
       setPauseWhenMuted: s.setPauseWhenMuted,
       audioQuality: s.audioQuality,
@@ -498,16 +502,20 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     setClearingCache(true);
     setCacheMessage(null);
     try {
-      const result = await clearAppCache();
-      playbackHistoryService.clear();
-      searchHistoryService.clear();
+      const result = await clearAppCache({ includeOfflineAudio: false });
       await getDesktopApi()?.diagnostics?.trimMemory?.();
       await refreshMemoryStats();
-      setCacheMessage(
-        result.clearedEntries > 0
-          ? `Memoria liberada (${result.clearedEntries} entradas purgadas).`
-          : 'Cachés temporales, buffers de audio e historial liberados.'
-      );
+      if (result.freedBytes > 0) {
+        setCacheMessage(`Caché limpiada (${formatBytes(result.freedBytes)} liberados).`);
+      } else if (result.clearedEntries > 0 || result.clearedSwCaches > 0) {
+        setCacheMessage(
+          `Caché limpiada (${result.clearedEntries} entradas purgadas). Playlists, historial y sesiones intactos.`
+        );
+      } else {
+        setCacheMessage(
+          'Caché limpiada y memoria optimizada (playlists, historial y sesiones intactos).'
+        );
+      }
     } catch {
       setCacheMessage('No se pudo limpiar toda la caché.');
     } finally {
@@ -1462,19 +1470,45 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     </div>
                   </div>
 
-                  {/* Portadas animadas estilo Apple Music (`canvas.rs`) */}
-                  <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-semibold text-white">Portadas animadas (Apple Music Canvas)</p>
-                      <p className="text-[12px] text-white/60 mt-[2px]">
-                        Muestra portadas en movimiento en el reproductor completo (se pausa en modo Eco).
-                      </p>
+                  {/* Portadas animadas / Canvas (Apple Music + Spotify Canvas) */}
+                  <div className="px-[16px] py-[13px] space-y-[10px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Portadas animadas (Canvas)</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Apple Music + Spotify Canvas en YouTube. En el entorno Spotify siempre se usa solo Apple Music.
+                        </p>
+                      </div>
+                      <MochySwitch
+                        checked={animatedCoversEnabled}
+                        onChange={setAnimatedCoversEnabled}
+                        ariaLabel="Portadas animadas Canvas"
+                      />
                     </div>
-                    <MochySwitch
-                      checked={animatedCoversEnabled}
-                      onChange={setAnimatedCoversEnabled}
-                      ariaLabel="Portadas animadas Apple Music"
-                    />
+                    {animatedCoversEnabled && (
+                      <div className="flex flex-wrap items-center gap-[6px]">
+                        {(
+                          [
+                            { id: 'auto', label: 'Auto (Apple + Spotify)' },
+                            { id: 'apple-music', label: 'Apple Music' },
+                            { id: 'spotify-canvas', label: 'Spotify Canvas' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setCanvasSource(opt.id)}
+                            className={`h-[27px] px-[10px] rounded-[7px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                              canvasSource === opt.id
+                                ? 'bg-white text-black'
+                                : 'lg-surface text-white/75 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Tamaño de texto de letras (`0.8x - 1.35x`) */}
@@ -1957,7 +1991,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     <p className="text-[12px] text-white/60 mt-[2px]">
                       {cacheMessage ||
                         ramSummary?.detailText ||
-                        'Libera buffers de audio, cachés en RAM, código y caché temporal.'}
+                        'Limpia caché temporal, código y buffers sin borrar playlists, favoritos, historial ni sesiones.'}
                     </p>
                   </div>
                   <button
@@ -1971,7 +2005,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     ) : (
                       <Trash2 className="w-[13px] h-[13px]" />
                     )}
-                    <span>Liberar RAM</span>
+                    <span>Limpiar caché y optimizar</span>
                   </button>
                 </div>
               </div>

@@ -12,11 +12,95 @@ import {
 } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
-import { getDesktopApi, resolveBackendBaseUrl } from '../services/desktopBridge';
+import {
+  getDesktopApi,
+  getLibrespotBridge,
+  resolveBackendBaseUrl,
+  type LibrespotStatus,
+} from '../services/desktopBridge';
 import { detectPlaybackEnv } from '../services/playback/types';
 import type { Track } from '../types/audio';
 
 const SERVER_URL: string = resolveBackendBaseUrl();
+
+export const LIBRESPOT_DEVICE_NAME = 'Auralis Studio';
+
+/** Localiza el dispositivo Spotify Connect `Auralis Studio` entre los dispositivos disponibles. */
+export function findAuralisStudioDevice(
+  devices: Array<{ id?: string; name?: string; isRestricted?: boolean }>
+): { id: string; name: string } | null {
+  const usable = (devices || []).filter((d) => d && d.id && !d.isRestricted);
+  const exact = usable.find((d) => d.name === LIBRESPOT_DEVICE_NAME);
+  if (exact?.id) return { id: exact.id, name: exact.name || LIBRESPOT_DEVICE_NAME };
+  const ci = usable.find(
+    (d) => (d.name || '').trim().toLowerCase() === LIBRESPOT_DEVICE_NAME.toLowerCase()
+  );
+  if (ci?.id) return { id: ci.id, name: ci.name || LIBRESPOT_DEVICE_NAME };
+  return null;
+}
+
+let librespotStatus: LibrespotStatus | null = null;
+let librespotDeviceId: string | null = null;
+let librespotListenerBound = false;
+
+async function refreshLibrespotStatus(): Promise<LibrespotStatus | null> {
+  const bridge = getLibrespotBridge();
+  if (!bridge) return null;
+  if (!librespotListenerBound && typeof bridge.onStatusChange === 'function') {
+    librespotListenerBound = true;
+    bridge.onStatusChange((state) => {
+      librespotStatus = state?.status ?? null;
+      if (librespotStatus !== 'running') {
+        librespotDeviceId = null;
+      }
+    });
+  }
+  try {
+    const state = await bridge.getStatus();
+    librespotStatus = state?.status ?? null;
+    return librespotStatus;
+  } catch {
+    return librespotStatus;
+  }
+}
+
+async function isUsingElectronLibrespot(): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.electronAPI) return false;
+  const status = await refreshLibrespotStatus();
+  return status === 'running';
+}
+
+async function resolveLibrespotDeviceId(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && librespotDeviceId) return librespotDeviceId;
+  const fetchDevices = async (): Promise<{ id: string; name: string } | null> => {
+    try {
+      const res = await spotifyFetch('/devices');
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => ({}))) as {
+        devices?: Array<{ id?: string; name?: string; isRestricted?: boolean }>;
+      };
+      return findAuralisStudioDevice(data.devices || []);
+    } catch {
+      return null;
+    }
+  };
+  let found = await fetchDevices();
+  if (!found) {
+    await new Promise((r) => setTimeout(r, 700));
+    found = await fetchDevices();
+  }
+  if (found?.id) {
+    librespotDeviceId = found.id;
+    usePlayerStore.getState().setSpotifyConnectStatus({
+      mode: 'remote',
+      deviceId: found.id,
+      deviceName: found.name,
+      fallbackReason: null,
+    });
+    return found.id;
+  }
+  return null;
+}
 
 const REQUEST_TIMEOUT_MS = 6500;
 
@@ -514,7 +598,6 @@ function installSourceSwitchWatcher() {
     }
     void spotifyWebPlaybackService.pause();
     if (!state.isSpotifyConnected) return;
-    if (!remotePlaying && !switchedAwayFromSpotify) return;
 
     remotePlaying = false;
     spotifyFetch('/pause', { method: 'POST' }).catch(() => { });
@@ -571,8 +654,27 @@ function pushSpotifySessionHistory(track?: Track | null): void {
 let visibilityListenerBound = false;
 let lastPollTimestamp = 0;
 let lastSeekAtMs = 0;
+let lastSeekTargetSec: number | null = null;
+let lastSeekGuardUntilMs = 0;
 let backendDownUntil = 0;
 let consecutiveNetworkFailures = 0;
+
+function getSessionExcludeUris(curUri?: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (u?: string) => {
+    if (!u || !u.startsWith('spotify:track:') || u === curUri || seen.has(u)) return;
+    seen.add(u);
+    out.push(u);
+  };
+  for (let i = spotifySessionHistory.length - 1; i >= 0 && out.length < 30; i--) {
+    push(spotifySessionHistory[i]?.spotifyUri);
+  }
+  for (let i = 0; i < catalogSnapshot.recentTracks.length && out.length < 30; i++) {
+    push(catalogSnapshot.recentTracks[i]?.spotifyUri);
+  }
+  return out;
+}
 
 function markBackendHealthy() {
   consecutiveNetworkFailures = 0;
@@ -994,6 +1096,10 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
       if (uriChanged && !isAlreadyCurrentTrack) {
         resetLyricsForTrack(data.spotifyUri);
       }
+      if (uriChanged) {
+        lastSeekTargetSec = null;
+        lastSeekGuardUntilMs = 0;
+      }
       lastPolledUri = data.spotifyUri;
       if (incomingContextUri) {
         lastPolledContextUri = incomingContextUri;
@@ -1012,6 +1118,18 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         0,
         Number(data.progressMs ?? data.progress_ms ?? 0) + Math.round(rttHalfMs)
       );
+      let effectiveProgressMs = reportedProgressMs;
+      let ignoreStaleRemotePos = false;
+      if (!uriChanged && lastSeekTargetSec !== null) {
+        const arrived = Math.abs(reportedProgressMs / 1000 - lastSeekTargetSec) <= 2.5;
+        if (arrived || reqEndMs >= lastSeekGuardUntilMs) {
+          lastSeekTargetSec = null;
+          lastSeekGuardUntilMs = 0;
+        } else {
+          effectiveProgressMs = Math.round(lastSeekTargetSec * 1000);
+          ignoreStaleRemotePos = true;
+        }
+      }
 
       const stBeforeUpdate = usePlayerStore.getState();
       const isSpotifyPlatformActive = stBeforeUpdate.activeMusicPlatform === 'spotify';
@@ -1028,18 +1146,18 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         sdkClockFresh &&
         stBeforeUpdate.activePlaybackBackend === 'spotify-sdk' &&
         !stBeforeUpdate.isSpotifyYouTubeFallback;
-      if (!otherSourceActive && !sdkOwnsClock) {
-        const driftMs = Math.abs(reportedProgressMs - positionClock.now());
+      if (!otherSourceActive && !sdkOwnsClock && !ignoreStaleRemotePos) {
+        const driftMs = Math.abs(effectiveProgressMs - positionClock.now());
         if (uriChanged || !remotePlaying || driftMs > 900) {
           positionClock.sync(
-            reportedProgressMs,
+            effectiveProgressMs,
             remotePlaying,
             1,
             undefined,
             SPOTIFY_CONNECT_EXTRAPOLATION_MS
           );
         } else {
-          positionClock.syncSmooth(reportedProgressMs, remotePlaying, {
+          positionClock.syncSmooth(effectiveProgressMs, remotePlaying, {
             maxExtrapolationMs: SPOTIFY_CONNECT_EXTRAPOLATION_MS,
           });
         }
@@ -1057,9 +1175,9 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
         duration: data.duration,
         coverUrl: cachedCover,
         spotifyUri: data.spotifyUri,
-        currentTime: reportedProgressMs / 1000,
+        currentTime: effectiveProgressMs / 1000,
         isPlaying: !!(data.isPlaying ?? data.is_playing),
-        progressMs: reportedProgressMs,
+        progressMs: effectiveProgressMs,
         tempo: data.tempo || data.bpm,
         bpm: data.bpm || data.tempo,
         energy: data.energy,
@@ -1144,7 +1262,9 @@ function ensureSpotifyRuntimeInstalled(): void {
         markBackendHealthy();
         if (st.activeMusicPlatform === 'spotify') {
           void (async () => {
-            if (spotifyWebPlaybackService.isReady()) {
+            if (await isUsingElectronLibrespot()) {
+              void resolveLibrespotDeviceId(true);
+            } else if (spotifyWebPlaybackService.isReady()) {
               await spotifyWebPlaybackService.syncNow();
             } else if (!userSelectedRemoteDeviceId) {
               void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
@@ -1159,9 +1279,15 @@ function ensureSpotifyRuntimeInstalled(): void {
       document.addEventListener('visibilitychange', handleAppResume);
       window.addEventListener('focus', handleAppResume);
     }
-    // Registrar el dispositivo SDK de Aura Studio sin secuestrar reproducción activa en otros
-    // dispositivos (teléfono/Spotify Desktop). La transferencia ocurre al reproducir desde la app.
-    void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
+    // En Electron con librespot activo, usar el dispositivo nativo "Auralis Studio" sin inicializar Web Playback SDK (Widevine).
+    // En modo navegador web (o sin librespot.exe), mantener el fallback del Web Playback SDK.
+    void (async () => {
+      if (await isUsingElectronLibrespot()) {
+        void resolveLibrespotDeviceId(true);
+      } else {
+        void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
+      }
+    })();
   };
 
   const stopConnectedLifecycle = () => {
@@ -1781,16 +1907,25 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       }
     }
     try {
-      spotifyWebPlaybackService.resetSdkSession();
-      spotifyWebPlaybackService.activateAudioElement();
-      const deviceId =
-        spotifyWebPlaybackService.getDeviceId() ||
-        (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
-          onReadyTransfer: (id) => transferSdkDevice(id, false),
-        }));
+      const usingLibrespot = await isUsingElectronLibrespot();
+      let deviceId: string | null = null;
+      if (usingLibrespot) {
+        deviceId = await resolveLibrespotDeviceId(false);
+        if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+          await transferSdkDevice(deviceId, false);
+        }
+      } else {
+        spotifyWebPlaybackService.resetSdkSession();
+        spotifyWebPlaybackService.activateAudioElement();
+        deviceId =
+          spotifyWebPlaybackService.getDeviceId() ||
+          (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
+            onReadyTransfer: (id) => transferSdkDevice(id, false),
+          }));
 
-      if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
-        await transferSdkDevice(deviceId, false);
+        if (deviceId && usePlayerStore.getState().spotifyActiveDeviceId !== deviceId) {
+          await transferSdkDevice(deviceId, false);
+        }
       }
 
       const res = await spotifyFetch(
@@ -1813,13 +1948,16 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         }
         remotePlaying = true;
         pauseLocalAndYouTubeForSpotify();
-        const usedSdk = Boolean(deviceId && (!data?.deviceId || data.deviceId === deviceId));
+        const usedSdk =
+          !usingLibrespot && Boolean(deviceId && (!data?.deviceId || data.deviceId === deviceId));
         usePlayerStore.getState().setSpotifyConnectStatus({
           mode: usedSdk ? 'sdk' : 'remote',
           deviceId: data?.deviceId || deviceId || usePlayerStore.getState().spotifyActiveDeviceId,
-          deviceName: usedSdk
-            ? spotifyWebPlaybackService.getDeviceName()
-            : data?.deviceName || usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
+          deviceName: usingLibrespot
+            ? LIBRESPOT_DEVICE_NAME
+            : usedSdk
+              ? spotifyWebPlaybackService.getDeviceName()
+              : data?.deviceName || usePlayerStore.getState().spotifyActiveDeviceName || 'Spotify Connect',
           fallbackReason: null,
         });
         usePlayerStore.getState().setAudioError(null);
@@ -1935,12 +2073,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
               const idx = fallbackUris.indexOf(trackUri);
               (idx >= 0 ? fallbackUris.slice(idx + 1) : fallbackUris).forEach(appendUri);
             }
-            // Si sigue siendo 1 sola pista, pedir candidatos reales de Spotify (con límite de 900 ms)
-            // para que Spotify tenga pistas siguientes reales al acabar la canción o al pulsar Siguiente.
+            // Si sigue siendo 1 sola pista, pedir candidatos reales de Spotify (con límite de 1800 ms)
+            // para que Spotify tenga pistas siguientes frescas del mismo género/gustos al acabar la canción o al pulsar Siguiente.
             if (multiTrackUris.length === 1) {
               try {
+                const excludeUris = getSessionExcludeUris(trackUri);
                 const candPromise = spotifyFetch(
-                  `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&artist=${encodeURIComponent(targetMeta?.artist || '')}&title=${encodeURIComponent(targetMeta?.title || '')}`
+                  `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(targetMeta?.artist || '')}&title=${encodeURIComponent(targetMeta?.title || '')}`
                 )
                   .then((r) => (r.ok ? r.json() : null))
                   .catch(() => null);
@@ -1958,40 +2097,51 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           }
           const singleTrackUris = multiTrackUris;
 
-          const env = await detectPlaybackEnv({ isSpotifyPremium: catalogSnapshot.isPremium });
-          if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+          const usingLibrespot = !userSelectedRemoteDeviceId && (await isUsingElectronLibrespot());
           let activeDeviceId: string | null = userSelectedRemoteDeviceId;
-          // Por defecto reproducir SIEMPRE en este mismo Aura Studio (salvo que el usuario
-          // haya elegido explícitamente otro dispositivo en el menú de Spotify Connect).
-          const canUseSdk =
-            !userSelectedRemoteDeviceId &&
-            env.hasWidevineDrm &&
-            !env.isMobile &&
-            (!hasFetchedProfile || catalogSnapshot.isPremium);
-          if (canUseSdk) {
-            spotifyWebPlaybackService.activateAudioElement();
-            activeDeviceId =
-              spotifyWebPlaybackService.getDeviceId() ||
-              (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
-                onReadyTransfer: (id) => transferSdkDevice(id, false),
-              }));
+          let usedLibrespotDevice = false;
+
+          if (usingLibrespot) {
+            // Electron + librespot corriendo: omitir Web Playback SDK (Widevine) y usar "Auralis Studio"
+            activeDeviceId = await resolveLibrespotDeviceId(false);
             if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
-          } else if (!env.hasWidevineDrm) {
-            const drmReason = env.isElectron
-              ? 'Widevine CDM no disponible en esta compilación de escritorio'
-              : 'Navegador sin DRM Widevine';
-            usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
+            usedLibrespotDevice = Boolean(activeDeviceId);
+          } else {
+            const env = await detectPlaybackEnv({ isSpotifyPremium: catalogSnapshot.isPremium });
+            if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+            // Por defecto reproducir SIEMPRE en este mismo Aura Studio (salvo que el usuario
+            // haya elegido explícitamente otro dispositivo en el menú de Spotify Connect).
+            const canUseSdk =
+              !userSelectedRemoteDeviceId &&
+              env.hasWidevineDrm &&
+              !env.isMobile &&
+              (!hasFetchedProfile || catalogSnapshot.isPremium);
+            if (canUseSdk) {
+              spotifyWebPlaybackService.activateAudioElement();
+              activeDeviceId =
+                spotifyWebPlaybackService.getDeviceId() ||
+                (await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
+                  onReadyTransfer: (id) => transferSdkDevice(id, false),
+                }));
+              if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
+            } else if (!env.hasWidevineDrm) {
+              const drmReason = env.isElectron
+                ? 'Widevine CDM no disponible en esta compilación de escritorio'
+                : 'Navegador sin DRM Widevine';
+              usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
+            }
           }
 
-          // Si el SDK de Aura Studio está listo, asegurar transferencia real en servidores de Spotify
-          // (`PUT /v1/me/player`) antes de `/play?device_id=...` para despertar el dispositivo
-          // sin necesitar que Spotify Web o Spotify Windows esté abierto.
+          // Si el dispositivo ("Auralis Studio" librespot o SDK) está listo, asegurar transferencia real
+          // en servidores de Spotify (`PUT /v1/me/player` con `play: false`) antes de `/play?device_id=...`.
           const stBeforePlay = usePlayerStore.getState();
           if (
             activeDeviceId &&
-            (!spotifyWebPlaybackService.isTransferredOnServer() ||
-              stBeforePlay.spotifyActiveDeviceId !== activeDeviceId ||
-              stBeforePlay.spotifyConnectMode !== 'sdk')
+            (usedLibrespotDevice
+              ? stBeforePlay.spotifyActiveDeviceId !== activeDeviceId
+              : !spotifyWebPlaybackService.isTransferredOnServer() ||
+                stBeforePlay.spotifyActiveDeviceId !== activeDeviceId ||
+                stBeforePlay.spotifyConnectMode !== 'sdk')
           ) {
             await transferSdkDevice(activeDeviceId, false);
             if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
@@ -2058,20 +2208,22 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
               if (!okData?.restricted) {
                 remotePlaying = true;
                 pauseLocalAndYouTubeForSpotify();
-                const usedSdk = Boolean(
-                  activeDeviceId && (!okData?.deviceId || okData.deviceId === activeDeviceId)
-                );
+                const usedSdk =
+                  !usedLibrespotDevice &&
+                  Boolean(activeDeviceId && (!okData?.deviceId || okData.deviceId === activeDeviceId));
                 usePlayerStore.getState().setSpotifyConnectStatus({
                   mode: usedSdk ? 'sdk' : 'remote',
                   deviceId:
                     okData?.deviceId ||
                     activeDeviceId ||
                     usePlayerStore.getState().spotifyActiveDeviceId,
-                  deviceName: usedSdk
-                    ? spotifyWebPlaybackService.getDeviceName()
-                    : okData?.deviceName ||
-                    usePlayerStore.getState().spotifyActiveDeviceName ||
-                    'Spotify Connect',
+                  deviceName: usedLibrespotDevice
+                    ? LIBRESPOT_DEVICE_NAME
+                    : usedSdk
+                      ? spotifyWebPlaybackService.getDeviceName()
+                      : okData?.deviceName ||
+                        usePlayerStore.getState().spotifyActiveDeviceName ||
+                        'Spotify Connect',
                   fallbackReason: null,
                 });
                 usePlayerStore.getState().setAudioError(null);
@@ -2109,8 +2261,9 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                     if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return;
                     void (async () => {
                       try {
+                        const excludeUris = getSessionExcludeUris(trackUri);
                         const cRes = await spotifyFetch(
-                          `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&artist=${encodeURIComponent(seedArtist)}&title=${encodeURIComponent(seedTitle)}`
+                          `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(seedArtist)}&title=${encodeURIComponent(seedTitle)}`
                         );
                         if (!cRes.ok) return;
                         const cData = (await cRes.json().catch(() => ({}))) as { tracks?: Track[] };
@@ -2254,8 +2407,9 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           await playUri(nextFromQueue.spotifyUri, null, undefined, { track: nextFromQueue });
           return;
         }
+        const excludeUris = getSessionExcludeUris(curUri);
         const candRes = await spotifyFetch(
-          `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&artist=${encodeURIComponent(st.currentTrack?.artist || '')}&title=${encodeURIComponent(st.currentTrack?.title || '')}`,
+          `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(st.currentTrack?.artist || '')}&title=${encodeURIComponent(st.currentTrack?.title || '')}`,
           undefined,
           { bypassBackoff: true }
         ).catch(() => null);
@@ -2303,6 +2457,75 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     }
   }, [pollCurrentTrack, reportTransportError, playUri]);
 
+  const seek = useCallback(
+    async (positionMs: number) => {
+      try {
+        const clampedMs = Math.max(0, Math.round(positionMs));
+        const targetSec = clampedMs / 1000;
+        const stNow = usePlayerStore.getState();
+        const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        lastSeekAtMs = nowPerf;
+        lastSeekTargetSec = targetSec;
+        lastSeekGuardUntilMs = nowPerf + 2400;
+        feedPlaybackClock(
+          targetSec,
+          stNow.isPlaying,
+          true,
+          1,
+          SPOTIFY_CONNECT_EXTRAPOLATION_MS
+        );
+        const dur = stNow.duration || stNow.currentTrack?.duration || 0;
+        usePlaybackClockStore.getState().syncClock(targetSec, dur);
+        stNow.setCurrentTime(targetSec);
+        if (
+          !userSelectedRemoteDeviceId &&
+          stNow.spotifyConnectMode === 'sdk' &&
+          spotifyWebPlaybackService.isReady()
+        ) {
+          const sdkSeeked = await spotifyWebPlaybackService.seek(clampedMs);
+          if (sdkSeeked) return;
+        }
+        const activeDeviceId =
+          userSelectedRemoteDeviceId || usePlayerStore.getState().spotifyActiveDeviceId;
+        const sendSeek = (withDeviceId: boolean) =>
+          spotifyFetch(
+            '/seek',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                position_ms: clampedMs,
+                ...(withDeviceId && activeDeviceId ? { device_id: activeDeviceId } : {}),
+              }),
+            },
+            { bypassBackoff: true }
+          );
+
+        let res: Response;
+        try {
+          res = await sendSeek(true);
+        } catch {
+          // Reintento único automático si el servidor local estaba reiniciando (ERR_CONNECTION_REFUSED/RESET)
+          await new Promise((r) => setTimeout(r, 650));
+          res = await sendSeek(true);
+        }
+        if (!res.ok && res.status === 404 && activeDeviceId) {
+          res = await sendSeek(false);
+        }
+        if (res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body && body.success === false && activeDeviceId) {
+            res = await sendSeek(false);
+          }
+          setTimeout(() => void pollCurrentTrack(true), 450);
+        }
+      } catch (err) {
+        reportTransportError('Seek', err);
+      }
+    },
+    [pollCurrentTrack, reportTransportError]
+  );
+
   const previous = useCallback(async () => {
     const myNavSeq = ++transportNavSeq;
     clearPendingNavTimers();
@@ -2310,20 +2533,13 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     try {
       const st = usePlayerStore.getState();
       // Comportamiento nativo Spotify/Square: si pasaron > 3 s, reiniciar la pista actual en 0:00
-      if (positionClock.nowSeconds() > 3) {
-        const sdkSought = await spotifyWebPlaybackService.seek(0);
-        if (!sdkSought) {
-          await spotifyFetch(
-            '/seek',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ position_ms: 0 }),
-            },
-            { bypassBackoff: true }
-          );
-        }
-        positionClock.syncSeconds(0, st.isPlaying);
+      const livePosSec = Math.max(
+        positionClock.nowSeconds(),
+        usePlaybackClockStore.getState().currentTime || 0,
+        st.currentTime || 0
+      );
+      if (livePosSec > 3) {
+        await seek(0);
         return;
       }
 
@@ -2406,82 +2622,12 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         const moved = await goBackViaHistory();
         if (moved) return;
         // Si no hay anterior, reiniciar en 0:00 sin error
-        const sdkSought = await spotifyWebPlaybackService.seek(0);
-        if (!sdkSought) {
-          await spotifyFetch(
-            '/seek',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ position_ms: 0 }),
-            },
-            { bypassBackoff: true }
-          ).catch(() => undefined);
-        }
-        positionClock.syncSeconds(0, st.isPlaying);
+        await seek(0);
       }
     } catch (err) {
       reportTransportError('Previous', err);
     }
-  }, [pollCurrentTrack, reportTransportError, playUri]);
-
-  const seek = useCallback(
-    async (positionMs: number) => {
-      try {
-        const clampedMs = Math.max(0, Math.round(positionMs));
-        const targetSec = clampedMs / 1000;
-        lastSeekAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        feedPlaybackClock(
-          targetSec,
-          usePlayerStore.getState().isPlaying,
-          true,
-          1,
-          SPOTIFY_CONNECT_EXTRAPOLATION_MS
-        );
-        usePlayerStore.getState().setCurrentTime(targetSec);
-        if (spotifyWebPlaybackService.isReady()) {
-          const sdkSeeked = await spotifyWebPlaybackService.seek(clampedMs);
-          if (sdkSeeked) return;
-        }
-        const activeDeviceId = usePlayerStore.getState().spotifyActiveDeviceId;
-        const sendSeek = (withDeviceId: boolean) =>
-          spotifyFetch(
-            '/seek',
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                position_ms: clampedMs,
-                ...(withDeviceId && activeDeviceId ? { device_id: activeDeviceId } : {}),
-              }),
-            },
-            { bypassBackoff: true }
-          );
-
-        let res: Response;
-        try {
-          res = await sendSeek(true);
-        } catch {
-          // Reintento único automático si el servidor local estaba reiniciando (ERR_CONNECTION_REFUSED/RESET)
-          await new Promise((r) => setTimeout(r, 650));
-          res = await sendSeek(true);
-        }
-        if (!res.ok && res.status === 404 && activeDeviceId) {
-          res = await sendSeek(false);
-        }
-        if (res.ok) {
-          const body = await res.json().catch(() => null);
-          if (body && body.success === false && activeDeviceId) {
-            res = await sendSeek(false);
-          }
-          setTimeout(() => void pollCurrentTrack(true), 450);
-        }
-      } catch (err) {
-        reportTransportError('Seek', err);
-      }
-    },
-    [pollCurrentTrack, reportTransportError]
-  );
+  }, [pollCurrentTrack, reportTransportError, playUri, seek]);
 
   const selectSpotifyAlbum = useCallback(async (albumId: string | null) => {
     if (!albumId) {
@@ -2561,17 +2707,25 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         if (!hasFetchedProfile) {
           await fetchSpotifyProfileShared();
         }
-        spotifyWebPlaybackService.activateAudioElement();
-        let deviceId = spotifyWebPlaybackService.getDeviceId();
-        if (!deviceId && catalogSnapshot.isPremium) {
-          deviceId = await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
-            onReadyTransfer: transferSdkDevice,
-          });
+        const usingLibrespot = await isUsingElectronLibrespot();
+        let deviceId: string | null = null;
+        if (usingLibrespot) {
+          deviceId = await resolveLibrespotDeviceId(false);
+        } else {
+          spotifyWebPlaybackService.activateAudioElement();
+          deviceId = spotifyWebPlaybackService.getDeviceId();
+          if (!deviceId && catalogSnapshot.isPremium) {
+            deviceId = await spotifyWebPlaybackService.ensureConnected(fetchSdkAccessToken, {
+              onReadyTransfer: transferSdkDevice,
+            });
+          }
         }
         if (
           deviceId &&
-          (!spotifyWebPlaybackService.isTransferredOnServer() ||
-            usePlayerStore.getState().spotifyActiveDeviceId !== deviceId)
+          (usingLibrespot
+            ? usePlayerStore.getState().spotifyActiveDeviceId !== deviceId
+            : !spotifyWebPlaybackService.isTransferredOnServer() ||
+              usePlayerStore.getState().spotifyActiveDeviceId !== deviceId)
         ) {
           await transferSdkDevice(deviceId, false);
           await new Promise((r) => setTimeout(r, 380));
@@ -2709,9 +2863,28 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         return false;
       }
       // Respaldo inteligente si Spotify AI DJ no está habilitado en el país:
-      // arrancar mix personalizado con las canciones recientes/afines del usuario.
-      const seedTrack = catalogSnapshot.recentTracks[0] || usePlayerStore.getState().currentTrack;
+      // pedir recomendaciones frescas basadas en el género/gustos (excluyendo canciones recién escuchadas).
+      const seedTrack = usePlayerStore.getState().currentTrack?.sourceType === 'spotify'
+        ? usePlayerStore.getState().currentTrack
+        : catalogSnapshot.recentTracks[0] || null;
       if (seedTrack?.spotifyUri) {
+        const excludeUris = getSessionExcludeUris(seedTrack.spotifyUri);
+        const candRes = await spotifyFetch(
+          `/next-candidates?excludeUri=${encodeURIComponent(seedTrack.spotifyUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(seedTrack.artist || '')}&title=${encodeURIComponent(seedTrack.title || '')}`,
+          undefined,
+          { bypassBackoff: true }
+        ).catch(() => null);
+        if (candRes?.ok) {
+          const candData = (await candRes.json().catch(() => ({}))) as { tracks?: Track[] };
+          const freshList = Array.isArray(candData.tracks) ? candData.tracks : [];
+          const firstFresh = freshList.find((t) => Boolean(t?.spotifyUri));
+          if (firstFresh?.spotifyUri) {
+            const allFreshUris = freshList
+              .map((t) => t.spotifyUri)
+              .filter((u): u is string => Boolean(u));
+            return await playUri(firstFresh.spotifyUri, null, allFreshUris, { track: firstFresh });
+          }
+        }
         return await playUri(seedTrack.spotifyUri, null, undefined, { track: seedTrack });
       }
       reportSpotifyPlaybackUnavailable(

@@ -151,7 +151,7 @@ describe('normalizeMusicMetadata', () => {
 });
 
 describe('buildLyricsQueries · pipeline acotado', () => {
-  it('genera como máximo 4 pasos, en orden exacta → simplificada → search → secundario', () => {
+  it('genera como máximo 4 pasos, en orden exacta → search → search-q → secundario', () => {
     const meta = normalizeMusicMetadata({
       title: 'Callaíta',
       artist: 'Bad Bunny',
@@ -161,19 +161,19 @@ describe('buildLyricsQueries · pipeline acotado', () => {
     const steps = buildLyricsQueries(meta);
     expect(steps.map((step) => step.id)).toEqual([
       'lrclib-exact',
-      'lrclib-simple',
       'lrclib-search',
+      'lrclib-search-q',
       'lyrics-ovh',
     ]);
     expect(steps[0].url).toContain('album_name=Un+Verano+Sin+Ti');
     expect(steps[0].url).toContain('duration=197');
   });
 
-  it('sin datos extra no repite la consulta exacta', () => {
+  it('sin álbum real omite /api/get y va directo a search → search-q → respaldo', () => {
     const meta = normalizeMusicMetadata({ title: 'Callaíta', artist: 'Bad Bunny' });
     expect(buildLyricsQueries(meta).map((step) => step.id)).toEqual([
-      'lrclib-simple',
       'lrclib-search',
+      'lrclib-search-q',
       'lyrics-ovh',
     ]);
   });

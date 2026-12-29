@@ -69,6 +69,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     volume,
     isMuted,
     isSpotifyConnected,
+    activeMusicPlatform,
     spotifyConnectMode,
     spotifyActiveDeviceId,
     spotifyActiveDeviceName,
@@ -88,6 +89,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
       volume: s.volume,
       isMuted: s.isMuted,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       spotifyConnectMode: s.spotifyConnectMode,
       spotifyActiveDeviceId: s.spotifyActiveDeviceId,
       spotifyActiveDeviceName: s.spotifyActiveDeviceName,
@@ -104,11 +106,12 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     s.currentTrack ? s.favorites.some((t) => t.id === s.currentTrack!.id) : false
   );
 
-  const { togglePlayPause, playNext, playPrevious } = useAudioPlayerActions();
+  const { togglePlayPause, playNext, playPrevious, seek: engineSeek } = useAudioPlayerActions();
   const {
     togglePlayPause: spotifyToggle,
     playNext: spotifyNext,
     playPrevious: spotifyPrev,
+    seek: spotifySeek,
     setSpotifyShuffle,
     setSpotifyRepeat,
     fetchSpotifyDevices,
@@ -142,14 +145,16 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     };
   }, [moreMenuOpen, connectMenuOpen]);
 
-  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack, activeMusicPlatform });
   const hasSong = Boolean(currentTrack);
   const isBuffering =
     playbackStatus === 'loading' || playbackStatus === 'searching' || playbackStatus === 'retrying';
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
 
-  // Línea de progreso ultrafina actualizada a 60fps sin re-renders de React
+  // Línea de progreso ultrafina actualizada a 60fps sin re-renders de React (interactiva para adelantar/retroceder)
+  const seekBarRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
+  const draggingSeekRef = useRef(false);
   const durationRef = useRef(effectiveDuration);
   useEffect(() => {
     durationRef.current = effectiveDuration;
@@ -167,12 +172,32 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
   const needsCrop = isLetterboxedYouTubeCover(coverUrl);
 
   const handlePlaybackTick = useCallback((timeSec: number) => {
+    if (draggingSeekRef.current) return;
     const dur = durationRef.current;
     const pct = dur > 0 ? clamp01(timeSec / dur) : 0;
     if (progressFillRef.current) {
       progressFillRef.current.style.width = `${(pct * 100).toFixed(2)}%`;
     }
   }, []);
+
+  const commitSeekFromClientX = useCallback(
+    (clientX: number, commit: boolean) => {
+      const el = seekBarRef.current;
+      const dur = durationRef.current;
+      if (!el || dur <= 0) return;
+      const rect = el.getBoundingClientRect();
+      const ratio = clamp01((clientX - rect.left) / Math.max(1, rect.width));
+      if (progressFillRef.current) {
+        progressFillRef.current.style.width = `${(ratio * 100).toFixed(2)}%`;
+      }
+      if (commit) {
+        const targetSec = ratio * dur;
+        if (spotifyActive) void spotifySeek(Math.round(targetSec * 1000));
+        else engineSeek(targetSec);
+      }
+    },
+    [spotifyActive, spotifySeek, engineSeek]
+  );
 
   usePlaybackLoop(handlePlaybackTick, isPlaying && !fullPlayerOpen, 30);
 
@@ -615,16 +640,48 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
               )}
             </div>
 
-            {/* Línea de progreso ultrafina en el borde inferior de la cápsula */}
+            {/* Línea de progreso ultrafina e interactiva en el borde inferior de la cápsula */}
             <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-[16px] bottom-0 h-[2px] bg-white/[0.07] rounded-full overflow-hidden"
+              ref={seekBarRef}
+              role="slider"
+              tabIndex={hasSong && effectiveDuration > 0 ? 0 : -1}
+              aria-label="Posición de reproducción"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(effectiveDuration)}
+              onPointerDown={(e) => {
+                if (!hasSong || durationRef.current <= 0) return;
+                e.stopPropagation();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  /* ignorar en entornos sin captura de puntero */
+                }
+                draggingSeekRef.current = true;
+                commitSeekFromClientX(e.clientX, false);
+              }}
+              onPointerMove={(e) => {
+                if (!draggingSeekRef.current) return;
+                commitSeekFromClientX(e.clientX, false);
+              }}
+              onPointerUp={(e) => {
+                if (!draggingSeekRef.current) return;
+                draggingSeekRef.current = false;
+                commitSeekFromClientX(e.clientX, true);
+              }}
+              onPointerCancel={(e) => {
+                if (!draggingSeekRef.current) return;
+                draggingSeekRef.current = false;
+                commitSeekFromClientX(e.clientX, true);
+              }}
+              className="pointer-events-auto absolute inset-x-[16px] bottom-0 h-[8px] flex items-end cursor-pointer touch-none"
             >
-              <div
-                ref={progressFillRef}
-                style={{ width: '0%' }}
-                className="h-full bg-white/75 rounded-full"
-              />
+              <div className="w-full h-[2px] bg-white/[0.07] rounded-full overflow-hidden">
+                <div
+                  ref={progressFillRef}
+                  style={{ width: '0%' }}
+                  className="h-full bg-white/75 rounded-full"
+                />
+              </div>
             </div>
           </motion.div>
         </motion.header>

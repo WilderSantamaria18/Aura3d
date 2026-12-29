@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { ListMusic, Music, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
@@ -23,8 +23,12 @@ import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { formatClock, usePlaybackLoop } from '../../hooks/usePlaybackLoop';
 import { useLyrics } from '../../hooks/useLyrics';
 import { saveLyricsProviderForTrack } from '../../services/lyrics/lyricsSourceComparator';
-import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
-import { optimizeThumbnailUrl, upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { GlobalYouTubePlayer, forceHideYouTubeVideoPortal } from '../Player/GlobalYouTubePlayer';
+import { AudioEngine } from '../../services/audioEngine';
+import { positionClock } from '../../services/playbackClock';
+import { useAestheticStore } from '../../stores/aestheticStore';
+import { getFallbackCoverUrl, optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
+import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import type { Track } from '../../types/audio';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -93,6 +97,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     volume,
     isMuted,
     isSpotifyConnected,
+    activeMusicPlatform,
     lyricsOffset,
     sleepTimerMinutes,
     effectiveTier,
@@ -116,6 +121,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       volume: s.volume,
       isMuted: s.isMuted,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       lyricsOffset: s.lyricsOffset,
       sleepTimerMinutes: s.sleepTimerMinutes,
       effectiveTier: s.effectiveTier,
@@ -146,8 +152,11 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     setSpotifyRepeat,
   } = useSpotifyActions();
 
-  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack, activeMusicPlatform });
   const canShowYouTubeVideo = Boolean(!spotifyActive && currentTrack?.youtubeId);
+  const isPresent = useIsPresent();
+  const [closing, setClosing] = useState(false);
+  const isExiting = closing || !isPresent;
   const [showVideo, setShowVideo] = useState(false);
   const [rightMode, setRightMode] = useState<RightPanelMode>('lyrics');
   const [nearInfo, setNearInfo] = useState(false);
@@ -225,6 +234,30 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [openPopover]);
 
+  const requestClose = useCallback(
+    (afterClose?: () => void) => {
+      setClosing(true);
+      setOpenPopover('none');
+      if (typeof document !== 'undefined' && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+      // Garantizar continuidad de audio y liberar el portal fijo negro sobre Home/Collections al instante
+      try {
+        const audioTime = AudioEngine.getInstance().getCurrentTime();
+        if (Number.isFinite(audioTime) && audioTime >= 0) {
+          positionClock.syncSeconds(audioTime, usePlayerStore.getState().isPlaying);
+        }
+      } catch {
+        /* ignorar */
+      }
+      forceHideYouTubeVideoPortal();
+      useAestheticStore.getState().setYouTubeVideoVisible(false);
+      setFullPlayerOpen(false);
+      afterClose?.();
+    },
+    [setFullPlayerOpen]
+  );
+
   // Cerrar popover o reproductor con Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -233,17 +266,16 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
         setOpenPopover('none');
         return;
       }
-      setFullPlayerOpen(false);
+      requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lyricsEditorOpen, settingsOpen, openPopover, setFullPlayerOpen]);
+  }, [lyricsEditorOpen, settingsOpen, openPopover, requestClose]);
 
-  const rawCover =
-    currentTrack?.coverUrl ||
-    (currentTrack?.sourceType === 'spotify' ? resolveSpotifyCover(currentTrack) : '') ||
-    (currentTrack?.youtubeId ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/hqdefault.jpg` : '');
-  const hqCover = rawCover ? upgradeCoverUrl(rawCover) : '';
+  const spotifyFallbackCover =
+    currentTrack?.sourceType === 'spotify' ? resolveSpotifyCover(currentTrack) : '';
+  const artwork = useResolvedArtwork(currentTrack, spotifyFallbackCover);
+  const hqCover = artwork.url;
 
   // Seekbar 60fps ref-driven
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
@@ -308,7 +340,8 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
   const handleSeekToLyric = useCallback(
     (timeSec: number) => {
       if (!lyricsData.synced || !Number.isFinite(timeSec)) return;
-      const target = Math.max(0, timeSec);
+      const offset = usePlayerStore.getState().lyricsOffset || 0;
+      const target = Math.max(0, timeSec - offset);
       if (spotifyActive) void spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
     },
@@ -373,19 +406,17 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
 
   const handleGoToArtist = () => {
     if (!currentTrack?.artist) return;
-    setOpenPopover('none');
-    setFullPlayerOpen(false);
-    openArtist({ name: currentTrack.artist, imageUrl: hqCover });
+    requestClose(() => openArtist({ name: currentTrack.artist, imageUrl: hqCover }));
   };
 
   const handleGoToAlbum = () => {
-    setOpenPopover('none');
-    setFullPlayerOpen(false);
-    if (currentTrack?.artist) {
-      openArtist({ name: currentTrack.artist, imageUrl: hqCover });
-    } else {
-      setTab('search');
-    }
+    requestClose(() => {
+      if (currentTrack?.artist) {
+        openArtist({ name: currentTrack.artist, imageUrl: hqCover });
+      } else {
+        setTab('search');
+      }
+    });
   };
 
   const isEdgeMode = playerLayout === 'edge';
@@ -438,9 +469,9 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
         setNearInfo(false);
         setNearCorners(false);
       }}
-      className={`mochy-lg-root mochy-fp-enter fixed inset-0 z-[60] isolate overflow-hidden outline-none focus:outline-none focus-visible:outline-none text-white select-none bg-[#141416] ${
+      className={`mochy-lg-root relative w-full h-full isolate overflow-hidden outline-none focus:outline-none focus-visible:outline-none text-white select-none bg-[#141416] ${
         hideFullscreenIdleCursor ? 'cursor-none' : ''
-      }`}
+      } ${isExiting ? 'pointer-events-none' : ''}`}
     >
       {/* Fondo reactivo 1:1 (`warp.agsl` o `ambient.agsl`, o `VideoAmbient` calmo en modo Vídeo YT) */}
       <MochyAmbientBackdrop
@@ -463,19 +494,21 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
           artist={currentTrack?.artist}
           album={currentTrack?.album}
           youtubeId={currentTrack?.youtubeId}
+          spotifyId={currentTrack?.spotifyUri}
           animatedCoversEnabled={animatedCoversEnabled}
           paused={lyricsEditorOpen || settingsOpen || !isPlaying}
           tier={effectiveTier}
           fullBleed={rightMode === 'none'}
+          isSpotify={artwork.isSpotify}
         />
       )}
 
       {/* ─── ESQUINA SUPERIOR IZQUIERDA (`player.rs`: 24px, 24px, close + expand) ─── */}
       <MochyTopCornerBar
-        visible={cornersVisible}
+        visible={cornersVisible && !isExiting}
         hideCompletely={true}
         isOsFullscreen={isOsFullscreen}
-        onClose={() => setFullPlayerOpen(false)}
+        onClose={() => requestClose()}
         onToggleFullscreen={toggleOsFullscreen}
       />
 
@@ -533,6 +566,8 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                     artist={currentTrack?.artist}
                     album={currentTrack?.album}
                     youtubeId={currentTrack?.youtubeId}
+                    spotifyId={currentTrack?.spotifyUri}
+                    platform={artwork.isSpotify ? 'spotify' : 'youtube'}
                     alt={currentTrack?.title || ''}
                     enabled={animatedCoversEnabled}
                     paused={lyricsEditorOpen || settingsOpen || !isPlaying}
@@ -540,17 +575,25 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                     className="w-full h-full"
                   />
                 ) : (
-                  <div className="relative w-full h-full bg-black overflow-hidden">
+                  <div
+                    className={`relative w-full h-full bg-black overflow-hidden transition-opacity duration-[150ms] ease-out ${
+                      isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     <GlobalYouTubePlayer
                       interactive={false}
                       showFullscreenButton={false}
+                      showVideoInPlayer={videoVisibleNow && !isExiting}
+                      isExiting={isExiting}
                       borderRadius="16px"
                       zIndex={65}
                       className="w-full h-full"
                     />
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 z-20 pointer-events-auto cursor-default"
+                      className={`absolute inset-0 z-20 cursor-default ${
+                        isExiting ? 'pointer-events-none' : 'pointer-events-auto'
+                      }`}
                     />
                   </div>
                 )}
@@ -569,7 +612,11 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                     disabled={!currentTrack || effectiveDuration <= 0}
                     onPointerDown={(e) => {
                       if (!currentTrack || durationRef.current <= 0) return;
-                      e.currentTarget.setPointerCapture(e.pointerId);
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        /* ignorar en entornos sin captura de puntero */
+                      }
                       draggingSeekRef.current = true;
                       setIsSeeking(true);
                       commitSeekFromClientX(e.clientX, false);
@@ -628,10 +675,24 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
             /* ─── MODO EDGE-TO-EDGE 1:1 (`player.rs`) ─── */
             <div className="w-full max-w-[680px] flex flex-col">
               {videoVisibleNow && (
-                <div className="relative w-full aspect-video shrink-0 rounded-[16px] overflow-hidden bg-black mb-[18px] shadow-[0_18px_44px_rgba(0,0,0,0.45)] ring-[0.75px] ring-inset ring-white/[0.08]">
+                <div
+                  style={{
+                    WebkitMaskImage:
+                      'linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%)',
+                    WebkitMaskComposite: 'source-in',
+                    maskImage:
+                      'linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%)',
+                    maskComposite: 'intersect',
+                  }}
+                  className={`relative w-full aspect-video shrink-0 rounded-[16px] overflow-hidden bg-black mb-[18px] shadow-[0_18px_44px_rgba(0,0,0,0.45)] ring-[0.75px] ring-inset ring-white/[0.08] transition-opacity duration-[150ms] ease-out ${
+                    isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
+                >
                   <GlobalYouTubePlayer
                     interactive={false}
                     showFullscreenButton={false}
+                    showVideoInPlayer={videoVisibleNow && !isExiting}
+                    isExiting={isExiting}
                     borderRadius="16px"
                     zIndex={65}
                     className="w-full h-full"
@@ -670,7 +731,11 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                   disabled={!currentTrack || effectiveDuration <= 0}
                   onPointerDown={(e) => {
                     if (!currentTrack || durationRef.current <= 0) return;
-                    e.currentTarget.setPointerCapture(e.pointerId);
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      /* ignorar en entornos sin captura de puntero */
+                    }
                     draggingSeekRef.current = true;
                     setIsSeeking(true);
                     commitSeekFromClientX(e.clientX, false);
@@ -799,6 +864,15 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                                 referrerPolicy="no-referrer"
                                 loading="lazy"
                                 decoding="async"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  const next = getFallbackCoverUrl(img.currentSrc || thumb, track.youtubeId);
+                                  if (next && img.src !== next) {
+                                    img.src = next;
+                                  } else {
+                                    img.style.display = 'none';
+                                  }
+                                }}
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -942,7 +1016,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
 MochyFullPlayerOverlay.displayName = 'MochyFullPlayerOverlay';
 
 const FULL_OPEN_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-const FULL_CLOSE_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
+const FULL_CLOSE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export const MochyFullPlayer: React.FC = React.memo(() => {
   const { fullPlayerOpen, animationsEnabled } = useMochyStore(
@@ -952,8 +1026,13 @@ export const MochyFullPlayer: React.FC = React.memo(() => {
     }))
   );
 
+  const handleExitComplete = useCallback(() => {
+    forceHideYouTubeVideoPortal();
+    useAestheticStore.getState().setYouTubeVideoVisible(false);
+  }, []);
+
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence mode="wait" initial={false} onExitComplete={handleExitComplete}>
       {fullPlayerOpen && (
         <motion.div
           key="mochy-full-player-stage"
@@ -963,7 +1042,7 @@ export const MochyFullPlayer: React.FC = React.memo(() => {
             scale: 1,
             y: 0,
             transition: {
-              duration: animationsEnabled ? 0.36 : 0,
+              duration: animationsEnabled ? 0.28 : 0,
               ease: FULL_OPEN_EASE,
             },
           }}
@@ -972,12 +1051,15 @@ export const MochyFullPlayer: React.FC = React.memo(() => {
               ? {
                   opacity: 0,
                   scale: 0.97,
-                  y: -14,
-                  transition: { duration: 0.26, ease: FULL_CLOSE_EASE },
+                  y: 18,
+                  transition: { duration: 0.24, ease: FULL_CLOSE_EASE },
                 }
               : undefined
           }
-          style={{ willChange: animationsEnabled ? 'transform, opacity' : 'auto' }}
+          style={{
+            willChange: animationsEnabled ? 'transform, opacity' : 'auto',
+            pointerEvents: fullPlayerOpen ? 'auto' : 'none',
+          }}
           className="fixed inset-0 z-50 overflow-hidden"
         >
           <MochyFullPlayerOverlay />

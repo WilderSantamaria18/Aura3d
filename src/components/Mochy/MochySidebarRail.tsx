@@ -88,16 +88,24 @@ export const MochySidebarRail: React.FC = React.memo(() => {
 
   const { spotifyPlaylists, spotifyProfileName, spotifyProfileImage } = useSpotifyPlayer();
   const [ytStatus, setYtStatus] = useState<YouTubeAuthStatus>(() => youtubeAuthService.getCachedStatus());
-  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
+  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(() =>
+    youtubeAuthService.getCachedPlaylists()
+  );
   const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
+    void youtubeAuthService.hydrateCachedPlaylists();
     void youtubeAuthService.getStatus().then(setYtStatus).catch(() => undefined);
     const unsub = youtubeAuthService.subscribe(() => setYtStatus(youtubeAuthService.getCachedStatus()));
-    const onOauth = () => void youtubeAuthService.getStatus(true).then(setYtStatus).catch(() => undefined);
+    const unsubPl = youtubeAuthService.subscribePlaylists((list) => setYtPlaylists(list));
+    const onOauth = () => {
+      void youtubeAuthService.getStatus(true).then(setYtStatus).catch(() => undefined);
+      void youtubeAuthService.getPlaylists(true).catch(() => undefined);
+    };
     window.addEventListener('aura:oauth-completed', onOauth);
     return () => {
       unsub();
+      unsubPl();
       window.removeEventListener('aura:oauth-completed', onOauth);
     };
   }, []);
@@ -105,20 +113,8 @@ export const MochySidebarRail: React.FC = React.memo(() => {
   const isSpotifyMode = activeMusicPlatform === 'spotify' && isSpotifyConnected;
 
   useEffect(() => {
-    if (isSpotifyMode || !ytStatus.connected) {
-      setYtPlaylists([]);
-      return;
-    }
-    let alive = true;
-    void youtubeAuthService
-      .getPlaylists()
-      .then((list) => {
-        if (alive) setYtPlaylists(list || []);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
+    if (isSpotifyMode || !ytStatus.connected) return;
+    void youtubeAuthService.getPlaylists(false).catch(() => undefined);
   }, [isSpotifyMode, ytStatus.connected]);
 
   const profileName = isSpotifyMode

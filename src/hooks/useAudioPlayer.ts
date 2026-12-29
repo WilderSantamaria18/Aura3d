@@ -16,6 +16,7 @@ import { resolveYouTubeIdForTrack } from '../services/linerRadioService';
 import { autoMixService } from '../services/autoMixService';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { usePlayerStore } from '../stores/playerStore';
+import { usePlaybackClockStore } from '../stores/playbackClockStore';
 import { useAestheticStore } from '../stores/aestheticStore';
 import type { Track } from '../types/audio';
 import { hasNativeStreamBackend, isVercelDeployment } from '../utils/backendCapabilities';
@@ -110,8 +111,12 @@ const withTimeout = async <T,>(promise: Promise<T>, ms: number, fallback: T): Pr
  * pendiente (para que no suene a la vez que el reproductor de reserva) y se lanza un error: quien
  * llama usa entonces el reproductor oficial de YouTube en vez de dejar la interfaz esperando.
  */
-const startStream = (url: string): Promise<void> =>
-  startWithTimeout(() => audioEngine.loadTrack(url, true), STREAM_START_TIMEOUT_MS, () => audioEngine.releaseSources());
+const startStream = (url: string, silentError = false): Promise<void> =>
+  startWithTimeout(
+    () => audioEngine.loadTrack(url, true, silentError ? { silentError: true } : undefined),
+    STREAM_START_TIMEOUT_MS,
+    () => audioEngine.releaseSources()
+  );
 
 /**
  * Acciones de reproducción SIN suscribirse al estado del reproductor: el componente que lo usa
@@ -133,6 +138,57 @@ export const useAudioPlayerActions = () => {
   // ── Error listener from native audio pipeline ──────────────────────────────
   useEffect(() => {
     const unsub = audioEngine.onError((msg) => {
+      const state = usePlayerStore.getState();
+      const cur = state.currentTrack;
+      const ytId =
+        cur?.youtubeId ||
+        (cur?.id?.startsWith('yt_') && cur.id.length > 3 ? cur.id.replace(/^yt_/, '') : '');
+      // Si ya estamos en fallback IFrame, un error tardío (503 / NotSupportedError) del <audio>
+      // nativo jamás debe matar la reproducción ni bloquear el evento ENDED del IFrame.
+      if (cur && ytId && cur.isIframePlayback === true) {
+        return;
+      }
+      // Si el stream nativo de YouTube agotó el reintento `?refresh=1` (código 4 / backend caído),
+      // cambiar automáticamente al fallback de YouTube IFrame Player en vez de bloquear con cartel de error.
+      if (cur && ytId && cur.isIframePlayback === false) {
+        const resumeSec = audioEngine.getCurrentTime();
+        if (Number.isFinite(resumeSec) && resumeSec > 1) {
+          setPendingYouTubeStartSeek(ytId, resumeSec);
+        }
+        audioEngine.releaseSources();
+        audioEngine.setIframeMode(true);
+        const iframeTrack: Track = {
+          ...cur,
+          youtubeId: ytId,
+          isIframePlayback: true,
+          url: undefined,
+        };
+        usePlayerStore.setState((st) => {
+          const hasInQueue = st.queue.some(
+            (q) => q.id === cur.id || (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
+          );
+          const nextQueue = hasInQueue
+            ? st.queue.map((q) =>
+                q.id === cur.id || (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
+                  ? iframeTrack
+                  : q
+              )
+            : [...st.queue, iframeTrack];
+          const nextIndex = hasInQueue
+            ? st.queueIndex
+            : nextQueue.length - 1;
+          return {
+            currentTrack: iframeTrack,
+            audioError: null,
+            isPlaying: true,
+            playbackStatus: 'loading',
+            playbackMessage: `Activando reproductor YouTube: ${cur.title}`,
+            queue: nextQueue,
+            queueIndex: nextIndex,
+          };
+        });
+        return;
+      }
       setError(msg);
       usePlayerStore.setState({ isPlaying: false });
     });
@@ -258,14 +314,12 @@ export const useAudioPlayerActions = () => {
         track?.youtubeId ||
           (track?.id?.startsWith('yt_') && track.id.length > 3)
       );
-      const hasLocalAudioLoaded = audioEngine.getDuration() > 0;
+      const isDirectAudioActive = audioEngine.getDirectMediaTime().active;
       const isIframeTrack = Boolean(
         track &&
           (track.isIframePlayback === true ||
-            (hasYouTubeId &&
-              (!hasLocalAudioLoaded ||
-                (track.isIframePlayback !== false &&
-                  (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))))))
+            (hasYouTubeId && !isDirectAudioActive && track.isIframePlayback !== false) ||
+            (hasYouTubeId && !isDirectAudioActive && !audioEngine.getDuration()))
       );
 
       if (!isIframeTrack) {
@@ -273,9 +327,13 @@ export const useAudioPlayerActions = () => {
       }
       positionClock.syncSeconds(clamped, state.isPlaying);
       feedPlaybackClock(clamped, state.isPlaying, true);
+      usePlaybackClockStore.getState().syncClock(clamped, state.duration || track?.duration || 0);
       setCurrentTime(clamped);
-      if (isIframeTrack && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: clamped } }));
+      if (typeof window !== 'undefined') {
+        if (isIframeTrack) {
+          window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: clamped } }));
+        }
+        window.dispatchEvent(new CustomEvent('aura:playback-seek', { detail: { seconds: clamped } }));
       }
     },
     [setCurrentTime]
@@ -412,7 +470,7 @@ export const useAudioPlayerActions = () => {
           }
           setDuration(cleanTrack.duration || 210);
           setCurrentTrack(cleanTrack);
-          positionClock.syncSeconds(safeStartAt, true);
+          positionClock.syncSeconds(safeStartAt, false);
         } else if (track.url) {
           try {
             await audioEngine.loadTrack(track.url, true);
@@ -783,16 +841,29 @@ export const useAudioPlayerActions = () => {
 
   const playPrevious = useCallback(async () => {
     // If more than 3 seconds in, restart current track
-    // Se lee al momento: suscribirse a currentTime re-renderizaba a todos los consumidores cada 250 ms
-    if (usePlayerStore.getState().currentTime > 3) {
+    const st = usePlayerStore.getState();
+    const clockSec = positionClock.nowSeconds();
+    const pbClockSec = usePlaybackClockStore.getState().currentTime;
+    const engineSec = !isYouTubeIframeTrack(st.currentTrack) ? audioEngine.getCurrentTime() : 0;
+    const livePosSec = Math.max(
+      Number.isFinite(clockSec) ? clockSec : 0,
+      Number.isFinite(pbClockSec) ? pbClockSec : 0,
+      Number.isFinite(st.currentTime) ? st.currentTime : 0,
+      Number.isFinite(engineSec) ? engineSec : 0
+    );
+    if (livePosSec > 3) {
       seek(0);
       return;
     }
-    const state = usePlayerStore.getState();
-    let prev = state.previousTrack();
-    if (!prev && state.queue.length > 0) {
-      prev = state.queue[state.queue.length - 1];
-      usePlayerStore.setState({ queueIndex: state.queue.length - 1, currentTrack: prev });
+    const prevTrackBefore = st.currentTrack;
+    let prev = st.previousTrack();
+    if (!prev && st.queue.length > 0) {
+      prev = st.queue[st.queue.length - 1];
+      usePlayerStore.setState({ queueIndex: st.queue.length - 1, currentTrack: prev });
+    }
+    if (prev && prevTrackBefore && prev.id === prevTrackBefore.id) {
+      seek(0);
+      return;
     }
     if (prev) {
       await playTrack(prev);
@@ -958,7 +1029,7 @@ export const useAudioPlayerActions = () => {
           setCurrentTrack(nativeTrack);
           setIsPlaying(true);
           setHasStarted(true);
-          positionClock.syncSeconds(0, true);
+          positionClock.syncSeconds(0, false);
           setPlaybackStatus('loading', `Conectando audio directo: ${nativeTrack.title}`);
 
           // Metadatos en segundo plano
@@ -981,7 +1052,7 @@ export const useAudioPlayerActions = () => {
           });
 
           try {
-            await startStream(streamUrl);
+            await startStream(streamUrl, true);
             if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
               throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
             }
@@ -1028,6 +1099,27 @@ export const useAudioPlayerActions = () => {
         audioEngine.releaseSources();
         audioEngine.setIframeMode(true);
         setCurrentTrack(track);
+        // Asegurar que la pista en fallback IFrame esté sincronizada en la cola de YouTube
+        // para que `nextTrack()` avance correctamente al dispararse `YT.PlayerState.ENDED`.
+        {
+          const stNow = usePlayerStore.getState();
+          const ytQueue = stNow.queue.filter((t) => t.sourceType !== 'spotify');
+          const matchIdx = ytQueue.findIndex(
+            (q) =>
+              q.id === track.id ||
+              (Boolean(effectiveVideoId) &&
+                (q.youtubeId === effectiveVideoId || q.id === `yt_${effectiveVideoId}`))
+          );
+          if (matchIdx >= 0) {
+            const patchedQueue = ytQueue.map((q, idx) =>
+              idx === matchIdx ? { ...q, ...track, isIframePlayback: true, url: undefined } : q
+            );
+            stNow.setPlatformSessionQueue('youtube', patchedQueue, matchIdx);
+          } else {
+            const updatedQueue = [...ytQueue, track];
+            stNow.setPlatformSessionQueue('youtube', updatedQueue, updatedQueue.length - 1);
+          }
+        }
         setPlaybackStatus('loading', `Conectando con YouTube: ${track.title}`);
 
         // Metadatos en segundo plano: se aplican solo si la canción sigue siendo esta.

@@ -553,6 +553,7 @@ export const MochySearchPage: React.FC = React.memo(() => {
         return;
       }
       if (tr.youtubeId) {
+        usePlayerStore.getState().setQueue([tr], 0);
         void loadYouTubeTrack(tr.youtubeId, {
           title: tr.title,
           artist: tr.artist,

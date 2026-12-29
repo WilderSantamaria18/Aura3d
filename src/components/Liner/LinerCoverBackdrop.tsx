@@ -1,7 +1,7 @@
 import React, { useSyncExternalStore } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { linerAccentService, isLinerLightTheme } from '../../services/linerAccentService';
-import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { useResolvedArtwork } from '../../services/artworkResolverCache';
 
 interface LinerCoverBackdropProps {
   /** 'stage' para el visualizador principal (más presencia) o 'surface' para Inicio/Biblioteca/Buscador (sutil) */
@@ -21,14 +21,11 @@ export const LinerCoverBackdrop: React.FC<LinerCoverBackdropProps> = React.memo(
       () => linerAccentService.get()
     );
 
+    const resolvedArtwork = useResolvedArtwork(currentTrack);
+
     if (!prefs.blurredCoverBackdrop) return null;
 
-    const coverUrl =
-      upgradeCoverUrl(currentTrack?.coverUrl, 512) ||
-      currentTrack?.coverUrl ||
-      (currentTrack?.youtubeId
-        ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/hqdefault.jpg`
-        : '');
+    const coverUrl = resolvedArtwork.url;
 
     const intensityScale =
       prefs.blurBackdropIntensity === 'vivid'

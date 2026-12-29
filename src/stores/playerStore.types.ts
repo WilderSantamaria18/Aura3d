@@ -136,6 +136,8 @@ export interface PlayerState {
   queueIndex: number;
   favorites: Track[];
   playlists: Playlist[];
+  isPlaylistsHydrated: boolean;
+  hydratePlaylists: () => Promise<void>;
 
   // Playback state & strict mutual exclusion
   isPlaying: boolean;

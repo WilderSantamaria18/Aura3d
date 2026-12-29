@@ -11,6 +11,7 @@ import { lyricsPipeline } from './lyrics/lyricsPipeline';
 import { offlineAudioCache } from './offlineAudioCache';
 import { youtubeAuthService } from './youtubeAuthService';
 import { purgeAllBoundedCaches } from '../utils/boundedLruCache';
+import { clearArtworkResolverCache } from './artworkResolverCache';
 
 export interface AppCacheStats {
   catalogEntries: number;
@@ -24,6 +25,8 @@ export interface AppCacheStats {
 export interface AppCleanupResult {
   clearedEntries: number;
   freedOfflineBytes: number;
+  freedBytes: number;
+  electronCleared: boolean;
   clearedSwCaches: number;
   freedHeapMB: number;
 }
@@ -90,10 +93,11 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
   let freedOfflineBytes = 0;
   let clearedSwCaches = 0;
 
-  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + YouTube OAuth/Catálogo + AudioBuffers de reverb)
+  // 1. Cachés en memoria (Catálogo LRU + Pipeline de letras + Portadas + YouTube OAuth/Catálogo + AudioBuffers de reverb)
   catalogCacheService.clear();
   lyricsPipeline.clear();
   youtubeAuthService.clearMemoryCache();
+  clearArtworkResolverCache();
   audioEngine.clearCachedAudioBuffers();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('aura:purge-memory-caches'));
@@ -138,6 +142,22 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
     }
   }
 
+  // 3b. Caché de sesión de Electron (HTTP, code caches, cachestorage, serviceworkers, shadercache)
+  // Sin tocar indexeddb, localstorage, cookies ni tokens safeStorage.
+  let electronFreedBytes = 0;
+  let electronCleared = false;
+  if (typeof window !== 'undefined' && typeof window.electronAPI?.clearAppCache === 'function') {
+    try {
+      const electronRes = await window.electronAPI.clearAppCache();
+      if (electronRes?.ok) {
+        electronCleared = true;
+        electronFreedBytes = Math.max(0, Number(electronRes.freedBytes) || 0);
+      }
+    } catch {
+      /* ignorar */
+    }
+  }
+
   // 4. Audio offline en IndexedDB (solo si el usuario lo solicita explícitamente)
   if (options.includeOfflineAudio) {
     const removedTracks = await offlineAudioCache.clearAll();
@@ -164,6 +184,8 @@ export async function clearAppCache(options: { includeOfflineAudio?: boolean } =
   return {
     clearedEntries,
     freedOfflineBytes,
+    freedBytes: electronFreedBytes + freedOfflineBytes,
+    electronCleared,
     clearedSwCaches,
     freedHeapMB,
   };

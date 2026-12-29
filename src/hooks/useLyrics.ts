@@ -14,20 +14,26 @@ import { normalizeMusicMetadata, type NormalizedMusicMetadata } from '../utils/m
 import { parseEnhancedLRC, plainTextToLines } from '../services/lyrics/lyricsParsing';
 import { usePlayerStore } from '../stores/playerStore';
 import { resolveBackendBaseUrl } from '../services/desktopBridge';
+import { audioEngine } from '../services/audioEngine';
 import { findActiveLine, getLyricTime } from './useLyricSync';
 import { publishActiveLyric, subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { isAbort } from '../utils/isAbort';
+import { buildNormalizedSongKey, lyricsCacheStore } from '../services/lyrics/lyricsCacheStore';
+import { raceLyricsProviders } from '../services/lyrics/lyricsRaceEngine';
+import type { Track } from '../types/audio';
 
 const EMPTY_LYRICS: EnhancedLyricsData = { synced: false, lines: [], source: 'none', isWordSynced: false };
 
 /** Caché en memoria compartida entre montajes (cambio de visualizador/preset) para TODOS los proveedores
  *  (AMLL, BetterLyrics, KuGou, NetEase, YouTube Captions, Local, LRCLIB). Evita pérdidas y recargas al cambiar escena. */
 const RESOLVED_LYRICS_CACHE = new Map<string, { data: EnhancedLyricsData; source: string }>();
+const SYLLABLE_UPGRADE_TRIED = new Set<string>();
 const MAX_RESOLVED_CACHE = 20;
 
 if (typeof window !== 'undefined') {
   window.addEventListener('aura:purge-memory-caches', () => {
     RESOLVED_LYRICS_CACHE.clear();
+    SYLLABLE_UPGRADE_TRIED.clear();
   });
 }
 
@@ -77,52 +83,40 @@ export async function prefetchLyricsIntoCache(
   });
   if (!metadata.title) return false;
   const cacheKey = `${metadata.cacheKey}::auto`;
+  const songKey = buildNormalizedSongKey(metadata.artist || track.artist, metadata.title || track.title);
   if (RESOLVED_LYRICS_CACHE.has(cacheKey)) return true;
+  const existing = await lyricsCacheStore.getAsync(track.id, songKey);
+  if (existing?.hit === 'positive') {
+    writeResolvedLyricsCache(cacheKey, existing.entry.data, existing.entry.source);
+    return true;
+  }
+  if (existing?.hit === 'negative') return false;
 
   try {
-    const result = await lyricsPipeline.lookup(metadata, { signal });
+    const spotifyId = track.spotifyUri?.startsWith('spotify:track:')
+      ? track.spotifyUri.split(':')[2] || ''
+      : undefined;
+    const raceResult = await raceLyricsProviders(
+      {
+        title: metadata.title,
+        artist: metadata.artist,
+        album: metadata.album,
+        duration: metadata.durationTrusted ? metadata.duration : track.duration,
+        durationTrusted: metadata.durationTrusted,
+        spotifyId,
+        preferredProvider: 'auto',
+        includeBackend: true,
+      },
+      { signal }
+    );
     if (signal?.aborted) return false;
-    if (result.status === 'loaded' && result.data.lines.length > 0) {
-      writeResolvedLyricsCache(cacheKey, result.data, 'LRCLIB');
+    if (raceResult.found && raceResult.winner) {
+      writeResolvedLyricsCache(cacheKey, raceResult.winner.data, raceResult.winner.source);
+      lyricsCacheStore.set(track.id, songKey, raceResult.winner.data, raceResult.winner.source);
       return true;
     }
-    const backendUrl = resolveBackendBaseUrl();
-    const llParams = new URLSearchParams({
-      artist: metadata.artist || '',
-      title: metadata.title,
-    });
-    if (metadata.durationTrusted && metadata.duration && metadata.duration > 10) {
-      llParams.set('duration', String(Math.round(metadata.duration)));
-    }
-    if (metadata.album) llParams.set('album', metadata.album);
-    if (track.spotifyUri?.startsWith('spotify:track:')) {
-      llParams.set('spotifyId', track.spotifyUri.split(':')[2] || '');
-    }
-    const llRes = await fetch(`${backendUrl}/api/lyrics/lossless?${llParams.toString()}`, { signal });
-    if (!llRes.ok || signal?.aborted) return false;
-    const llData = (await llRes.json()) as { syncedLyrics?: string | null; source?: string };
-    if (llData?.syncedLyrics) {
-      const parsed = parseEnhancedLRC(llData.syncedLyrics);
-      if (parsed.lines.length > 0) {
-        const srcLabel =
-          llData.source === 'amll-ttml'
-            ? 'AMLL'
-            : llData.source === 'betterlyrics-ttml'
-              ? 'BetterLyrics'
-              : llData.source === 'lyricsplus'
-                ? 'LyricsPlus'
-                : llData.source === 'lyrica'
-                  ? 'Lyrica'
-                  : llData.source === 'kugou-krc'
-                    ? 'KuGou'
-                    : llData.source === 'netease-lrc'
-                      ? 'NetEase'
-                      : llData.source === 'lrclib'
-                        ? 'LRCLIB'
-                        : 'Lossless';
-        writeResolvedLyricsCache(cacheKey, parsed, srcLabel);
-        return true;
-      }
+    if (raceResult.allNotFound) {
+      lyricsCacheStore.setNegative(track.id, songKey);
     }
   } catch {
     /* precarga silenciosa: nunca interrumpe la reproducción */
@@ -180,6 +174,91 @@ export interface UseLyricsResult {
   retry: () => void;
 }
 
+/**
+ * Guard estricto contra condiciones de carrera: solo permite guardar letras
+ * si la petición no fue cancelada y el ID coincide exactamente con la pista activa.
+ */
+export function canCommitLyricsForTrack(
+  fetchedTrackId: string | undefined | null,
+  currentTrackId: string | undefined | null,
+  aborted: boolean
+): boolean {
+  if (aborted) return false;
+  if (!fetchedTrackId || !currentTrackId) return false;
+  return fetchedTrackId === currentTrackId;
+}
+
+/**
+ * Precarga silenciosamente en segundo plano la letra de la siguiente pista de la cola (`queue[currentIndex + 1]`).
+ * Al pasar a la siguiente canción, `lyricsCacheStore.getSync` devuelve la letra en 0 ms.
+ */
+export async function prefetchNextTrackLyrics(
+  queue: ReadonlyArray<Track>,
+  currentIndex: number,
+  currentTrackId?: string | null,
+  fetchImpl?: typeof fetch
+): Promise<boolean> {
+  if (!Array.isArray(queue) || queue.length === 0) return false;
+  let idx = currentIndex;
+  if (currentTrackId) {
+    const found = queue.findIndex((t) => t.id === currentTrackId);
+    if (found >= 0) idx = found;
+  }
+  const nextTrack = queue[idx + 1];
+  if (!nextTrack || !nextTrack.title) return false;
+  if (
+    nextTrack.sourceType === 'radio' ||
+    nextTrack.sourceType === 'demo' ||
+    nextTrack.sourceType === 'mic' ||
+    nextTrack.sourceType === 'system'
+  ) {
+    return false;
+  }
+
+  const nextMeta = normalizeMusicMetadata({
+    title: nextTrack.title,
+    artist: nextTrack.artist,
+    album: nextTrack.album,
+    duration: nextTrack.duration,
+    uploader: nextTrack.uploader,
+  });
+  if (!nextMeta.title) return false;
+  const songKey = buildNormalizedSongKey(nextMeta.artist || nextTrack.artist, nextMeta.title || nextTrack.title);
+
+  const existing = await lyricsCacheStore.getAsync(nextTrack.id, songKey);
+  if (existing) return false;
+
+  const spotifyId = nextTrack.spotifyUri?.startsWith('spotify:track:')
+    ? nextTrack.spotifyUri.split(':')[2] || ''
+    : undefined;
+  const videoId =
+    nextTrack.youtubeId ||
+    (nextTrack.id?.startsWith('yt_') ? nextTrack.id.replace(/^yt_/, '') : undefined);
+
+  const result = await raceLyricsProviders(
+    {
+      title: nextMeta.title,
+      artist: nextMeta.artist,
+      album: nextMeta.album,
+      duration: nextMeta.durationTrusted ? nextMeta.duration : nextTrack.duration,
+      durationTrusted: nextMeta.durationTrusted,
+      spotifyId,
+      videoId,
+      preferredProvider: 'auto',
+      includeBackend: !fetchImpl,
+    },
+    { fetchImpl }
+  );
+  if (result.found && result.winner) {
+    lyricsCacheStore.set(nextTrack.id, songKey, result.winner.data, result.winner.source);
+    return true;
+  }
+  if (result.allNotFound) {
+    lyricsCacheStore.setNegative(nextTrack.id, songKey);
+  }
+  return false;
+}
+
 export const useLyrics = (): UseLyricsResult => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const [lyricsData, setLyricsData] = useState<EnhancedLyricsData>(EMPTY_LYRICS);
@@ -235,6 +314,24 @@ export const useLyrics = (): UseLyricsResult => {
       setLyricsSource(null);
     });
   }, []);
+
+  // Limpieza inmediata y cancelación en vuelo al cambiar currentTrack.id (cero fugas de letras previas)
+  useEffect(() => {
+    requestIdRef.current += 1;
+    if (activeAbortRef.current) {
+      try {
+        activeAbortRef.current.abort();
+      } catch {
+        /* ignorar */
+      }
+      activeAbortRef.current = null;
+    }
+    setLyricsData(EMPTY_LYRICS);
+    setActiveLineIndex(-1);
+    setStatus('idle');
+    setStatusMessage(null);
+    setLyricsSource(null);
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -329,32 +426,64 @@ export const useLyrics = (): UseLyricsResult => {
       return;
     }
 
-    // 2. Caché en memoria unificada (AMLL/BetterLyrics/NetEase/KuGou/YouTube/LRCLIB):
-    // cambiar de visualizador o de preset de escena restaura la letra en 0 ms sin volver a consultar.
+    // 2. Caché de 2 niveles (Nivel 1 RAM 0ms + Nivel 2 IndexedDB cross-platform por cleanArtist::cleanTitle)
     const resolvedCacheKey = `${metadata.cacheKey}::${preferredProvider}`;
-    if (reloadToken === 0) {
+    const songKey = buildNormalizedSongKey(metadata.artist || currentTrack.artist, metadata.title || currentTrack.title);
+    let instantLineSyncedShown = false;
+    if (reloadToken === 0 && preferredProvider === 'auto') {
+      const syncHit = lyricsCacheStore.getSync(currentTrack.id, songKey);
+      if (syncHit?.hit === 'positive') {
+        setLyricsData(syncHit.entry.data);
+        setStatus('loaded');
+        setStatusMessage(null);
+        setLyricsSource(syncHit.entry.source);
+        // Si ya es por sílaba/palabra, 0ms y cero red. Si solo es por línea, mostrar ya
+        // e intentar upgrade silencioso a sílaba una vez en segundo plano.
+        if (syncHit.entry.data.isWordSynced || SYLLABLE_UPGRADE_TRIED.has(songKey)) {
+          return;
+        }
+        SYLLABLE_UPGRADE_TRIED.add(songKey);
+        instantLineSyncedShown = true;
+      }
+      if (syncHit?.hit === 'negative') {
+        setLyricsData(EMPTY_LYRICS);
+        setStatus('not_found');
+        setStatusMessage('Sin letra disponible para esta canción.');
+        setLyricsSource(null);
+        return;
+      }
+    }
+    if (reloadToken === 0 && !instantLineSyncedShown) {
       const resolvedHit = RESOLVED_LYRICS_CACHE.get(resolvedCacheKey);
       if (resolvedHit && resolvedHit.data.lines.length > 0) {
         setLyricsData(resolvedHit.data);
         setStatus('loaded');
         setStatusMessage(null);
         setLyricsSource(resolvedHit.source);
-        return;
+        lyricsCacheStore.set(currentTrack.id, songKey, resolvedHit.data, resolvedHit.source);
+        if (
+          preferredProvider !== 'auto' ||
+          resolvedHit.data.isWordSynced ||
+          SYLLABLE_UPGRADE_TRIED.has(songKey)
+        ) {
+          return;
+        }
+        SYLLABLE_UPGRADE_TRIED.add(songKey);
+        instantLineSyncedShown = true;
       }
-      if (preferredProvider === 'auto') {
+      if (!instantLineSyncedShown && preferredProvider === 'auto') {
         const cached = lyricsPipeline.cached(metadata);
         if (cached && cached.lines.length > 0) {
-          // Solo cortar inmediatamente si ya es sílaba/palabra×palabra sincronizada;
-          // si solo es línea×línea (LRCLIB), mostrarla al instante y continuar buscando
-          // una versión sílaba×sílaba (AMLL / BetterLyrics / Unison / YouLyPlus / KuGou).
           setLyricsData(cached);
           setStatus('loaded');
           setStatusMessage(null);
           setLyricsSource('LRCLIB');
           if (cached.isWordSynced && cached.synced) {
             writeResolvedLyricsCache(resolvedCacheKey, cached, 'LRCLIB');
+            lyricsCacheStore.set(currentTrack.id, songKey, cached, 'LRCLIB');
             return;
           }
+          instantLineSyncedShown = true;
         }
       }
     }
@@ -362,23 +491,21 @@ export const useLyrics = (): UseLyricsResult => {
     const controller = new AbortController();
     activeAbortRef.current = controller;
     const expectedTrackId = currentTrack.id;
-    const expectedSpotifyUri = currentTrack.spotifyUri;
     const requestId = ++requestIdRef.current;
     const isStale = () => {
-      if (controller.signal.aborted || requestId !== requestIdRef.current) return true;
+      if (requestId !== requestIdRef.current) return true;
       const latestTrack = usePlayerStore.getState().currentTrack;
-      if (!latestTrack) return true;
-      if (latestTrack.id !== expectedTrackId && (!expectedSpotifyUri || latestTrack.spotifyUri !== expectedSpotifyUri)) {
+      if (!canCommitLyricsForTrack(expectedTrackId, latestTrack?.id, controller.signal.aborted)) {
         return true;
       }
       return false;
     };
 
-    // Solo limpiar letras anteriores si no teníamos vista previa instantánea de esta misma pista
     const hadInstantPreview =
-      reloadToken === 0 &&
-      preferredProvider === 'auto' &&
-      Boolean(lyricsPipeline.cached(metadata)?.lines?.length);
+      instantLineSyncedShown ||
+      (reloadToken === 0 &&
+        preferredProvider === 'auto' &&
+        Boolean(lyricsPipeline.cached(metadata)?.lines?.length));
     if (!hadInstantPreview) {
       setLyricsData(EMPTY_LYRICS);
       setActiveLineIndex(-1);
@@ -387,204 +514,140 @@ export const useLyrics = (): UseLyricsResult => {
       setStatusMessage(null);
     }
 
-    // Lanzar LRCLIB y el motor multi-proveedor (AMLL / BetterLyrics / Unison / YouLyPlus / KuGou / NetEase / Deezer)
-    // en paralelo para asignar automáticamente por prioridad estricta:
-    //   1º Sílaba / Palabra × Palabra (`isWordSynced && synced`)
-    //   2º Línea × Línea (`synced`)
-    //   3º Texto plano (solo si no existe sincronizada)
-    const shouldQueryBackend = preferredProvider !== 'lrclib' && Boolean(metadata.title);
-    const backendLyricsPromise: Promise<{
-      syncedLyrics?: string | null;
-      plainLyrics?: string | null;
-      source?: string;
-    } | null> = shouldQueryBackend
-      ? (async () => {
-          try {
-            const backendUrl = resolveBackendBaseUrl();
-            const llParams = new URLSearchParams({
-              artist: metadata.artist || '',
-              title: metadata.title,
-            });
-            if (preferredProvider !== 'auto') {
-              llParams.set('provider', preferredProvider);
-            }
-            if (metadata.durationTrusted && metadata.duration && metadata.duration > 10) {
-              llParams.set('duration', String(Math.round(metadata.duration)));
-            }
-            if (metadata.album) {
-              llParams.set('album', metadata.album);
-            }
-            if (currentTrack?.spotifyUri?.startsWith('spotify:track:')) {
-              llParams.set('spotifyId', currentTrack.spotifyUri.split(':')[2] || '');
-            }
-            if (youtubeVideoId) {
-              llParams.set('videoId', youtubeVideoId);
-            }
-            const llRes = await fetch(
-              `${backendUrl}/api/lyrics/lossless?${llParams.toString()}`,
-              { signal: controller.signal }
-            );
-            if (!llRes.ok) return null;
-            return (await llRes.json()) as {
-              syncedLyrics?: string | null;
-              plainLyrics?: string | null;
-              source?: string;
-            };
-          } catch {
-            return null;
+    // Disparo inmediato (0 ms): revisar Nivel 2 IndexedDB y si no existe lanzar carrera paralela
+    void (async () => {
+      if (reloadToken === 0 && preferredProvider === 'auto' && !instantLineSyncedShown) {
+        const idbHit = await lyricsCacheStore.getAsync(expectedTrackId, songKey);
+        if (isStale()) return;
+        if (idbHit?.hit === 'positive') {
+          writeResolvedLyricsCache(resolvedCacheKey, idbHit.entry.data, idbHit.entry.source);
+          setLyricsData(idbHit.entry.data);
+          setStatus('loaded');
+          setStatusMessage(null);
+          setLyricsSource(idbHit.entry.source);
+          if (idbHit.entry.data.isWordSynced || SYLLABLE_UPGRADE_TRIED.has(songKey)) {
+            return;
           }
-        })()
-      : Promise.resolve(null);
-
-    Promise.all([
-      lyricsPipeline.lookup(metadata, { signal: controller.signal, force: reloadToken > 0 }),
-      backendLyricsPromise,
-    ])
-      .then(async ([result, llData]) => {
-        if (isStale()) return; // respuesta de una canción anterior: se descarta
-
-        // Prioridad estricta automática: Sílaba×Sílaba (word-synced) > Línea×Línea (synced) > Texto plano
-        if (
-          shouldQueryBackend &&
-          llData &&
-          (preferredProvider !== 'auto' || result.status !== 'loaded' || !result.data.isWordSynced)
-        ) {
-          try {
-            if (llData.syncedLyrics) {
-              const parsed = parseEnhancedLRC(llData.syncedLyrics);
-              const lastLineTime = parsed.lines[parsed.lines.length - 1]?.time ?? 0;
-              const durationCompatible =
-                !metadata.durationTrusted ||
-                !metadata.duration ||
-                metadata.duration <= 30 ||
-                lastLineTime <= metadata.duration + 45;
-              const lrclibLineCount = result.status === 'loaded' ? result.data.lines.length : 0;
-              const lineCountCompatible =
-                preferredProvider !== 'auto' ||
-                lrclibLineCount === 0 ||
-                parsed.lines.length >= Math.max(4, Math.floor(lrclibLineCount * 0.55));
-              if (
-                parsed.lines.length > 0 &&
-                durationCompatible &&
-                lineCountCompatible &&
-                (preferredProvider !== 'auto' ||
-                  (parsed.isWordSynced && parsed.synced) ||
-                  !result.data.synced ||
-                  result.status !== 'loaded')
-              ) {
-                const srcLabel =
-                  llData.source === 'amll-ttml'
-                    ? 'AMLL'
-                    : llData.source === 'betterlyrics-ttml'
-                      ? 'BetterLyrics'
-                      : llData.source === 'unison'
-                        ? 'Unison'
-                        : llData.source === 'lyricsplus'
-                          ? 'YouLyPlus'
-                          : llData.source === 'simpmusic'
-                            ? 'SimpMusic'
-                            : llData.source === 'lrcred'
-                              ? 'LrcRed'
-                              : llData.source === 'deezer'
-                                ? 'Deezer'
-                                : llData.source === 'qqmusic'
-                                  ? 'QQMusic'
-                                  : llData.source === 'lyrica'
-                                    ? 'Lyrica'
-                                    : llData.source === 'kugou-krc'
-                                      ? 'KuGou'
-                                      : llData.source === 'netease-lrc'
-                                        ? 'NetEase'
-                                        : llData.source === 'lrclib'
-                                          ? 'LRCLIB'
-                                          : 'Lossless';
-                writeResolvedLyricsCache(resolvedCacheKey, parsed, srcLabel);
-                setLyricsData(parsed);
-                setStatus('loaded');
-                setStatusMessage(null);
-                setLyricsSource(srcLabel);
-                return;
-              }
-            } else if (llData.plainLyrics && result.status !== 'loaded') {
-              const plainParsed = plainTextToLines(llData.plainLyrics);
-              if (plainParsed.lines.length > 0) {
-                const srcLabel =
-                  llData.source === 'lyrics-ovh'
-                    ? 'Lyrics.ovh'
-                    : llData.source === 'lrclib'
-                      ? 'LRCLIB'
-                      : 'Lossless';
-                writeResolvedLyricsCache(resolvedCacheKey, plainParsed, srcLabel);
-                setLyricsData(plainParsed);
-                setStatus('loaded');
-                setStatusMessage(null);
-                setLyricsSource(srcLabel);
-                return;
-              }
-            }
-          } catch {
-            /* continuar con LRCLIB / YouTube captions */
-          }
+          SYLLABLE_UPGRADE_TRIED.add(songKey);
+          instantLineSyncedShown = true;
         }
-
-        // Respaldo de letras embebidas en tags locales (ID3 USLT, FLAC/OGG Vorbis, M4A ©lyr)
-        if (
-          currentTrack.file &&
-          (result.status !== 'loaded' || !result.data.synced)
-        ) {
-          const embeddedRaw = await extractEmbeddedLyricsFromFile(currentTrack.file);
-          if (isStale()) return;
-          if (embeddedRaw) {
-            const hasTimestamps = /\[\d{1,2}:\d{2}/.test(embeddedRaw);
-            const parsedEmbedded = hasTimestamps
-              ? parseEnhancedLRC(embeddedRaw)
-              : plainTextToLines(embeddedRaw);
-            if (parsedEmbedded.lines.length > 0) {
-              writeResolvedLyricsCache(resolvedCacheKey, parsedEmbedded, 'Local');
-              setLyricsData(parsedEmbedded);
-              setStatus('loaded');
-              setStatusMessage(null);
-              setLyricsSource('Local');
-              return;
-            }
-          }
+        if (idbHit?.hit === 'negative') {
+          setLyricsData(EMPTY_LYRICS);
+          setStatus('not_found');
+          setStatusMessage('Sin letra disponible para esta canción.');
+          setLyricsSource(null);
+          return;
         }
+      }
 
-        // Respaldo directo de subtítulos sincronizados de YouTube si LRCLIB/Lyrics.ovh no
-        // encontraron letra (o solo devolvieron texto plano sin sincronizar).
-        if (
-          youtubeVideoId &&
-          (result.status !== 'loaded' || !result.data.synced)
-        ) {
-          const ytCaptions = await fetchYouTubeCaptions(youtubeVideoId, {
-            signal: controller.signal,
-            force: reloadToken > 0,
-          });
-          if (isStale()) return;
-          if (ytCaptions && ytCaptions.lines.length > 0) {
-            writeResolvedLyricsCache(resolvedCacheKey, ytCaptions, 'YouTube');
-            setLyricsData(ytCaptions);
+      const spotifyId = currentTrack?.spotifyUri?.startsWith('spotify:track:')
+        ? currentTrack.spotifyUri.split(':')[2] || ''
+        : undefined;
+
+      let committedAny = instantLineSyncedShown;
+      const raceResult = await raceLyricsProviders(
+        {
+          title: metadata.title,
+          artist: metadata.artist,
+          album: metadata.album,
+          duration: metadata.durationTrusted ? metadata.duration : currentTrack.duration,
+          durationTrusted: metadata.durationTrusted,
+          spotifyId,
+          videoId: youtubeVideoId,
+          preferredProvider,
+          includeBackend: true,
+        },
+        {
+          signal: controller.signal,
+          onResult: (cand) => {
+            if (isStale()) return;
+            // En upgrade silencioso desde caché line-synced, solo reemplazar si llega sílaba/palabra
+            if (instantLineSyncedShown && !cand.data.isWordSynced) return;
+            committedAny = true;
+            writeResolvedLyricsCache(resolvedCacheKey, cand.data, cand.source);
+            lyricsCacheStore.set(expectedTrackId, songKey, cand.data, cand.source);
+            setLyricsData(cand.data);
             setStatus('loaded');
             setStatusMessage(null);
-            setLyricsSource('YouTube');
+            setLyricsSource(cand.source);
+          },
+        }
+      );
+
+      if (isStale()) return;
+      if (instantLineSyncedShown) {
+        if (raceResult.found && raceResult.winner?.data.isWordSynced) {
+          writeResolvedLyricsCache(resolvedCacheKey, raceResult.winner.data, raceResult.winner.source);
+          lyricsCacheStore.set(expectedTrackId, songKey, raceResult.winner.data, raceResult.winner.source);
+          setLyricsData(raceResult.winner.data);
+          setStatus('loaded');
+          setStatusMessage(null);
+          setLyricsSource(raceResult.winner.source);
+        }
+        return;
+      }
+      if (raceResult.found && raceResult.winner) {
+        if (!committedAny) {
+          writeResolvedLyricsCache(resolvedCacheKey, raceResult.winner.data, raceResult.winner.source);
+          lyricsCacheStore.set(expectedTrackId, songKey, raceResult.winner.data, raceResult.winner.source);
+          setLyricsData(raceResult.winner.data);
+          setStatus('loaded');
+          setStatusMessage(null);
+          setLyricsSource(raceResult.winner.source);
+        }
+        return;
+      }
+
+      // Respaldo local (ID3/FLAC/M4A)
+      if (currentTrack.file) {
+        const embeddedRaw = await extractEmbeddedLyricsFromFile(currentTrack.file);
+        if (isStale()) return;
+        if (embeddedRaw) {
+          const hasTimestamps = /\[\d{1,2}:\d{2}/.test(embeddedRaw);
+          const parsedEmbedded = hasTimestamps
+            ? parseEnhancedLRC(embeddedRaw)
+            : plainTextToLines(embeddedRaw);
+          if (parsedEmbedded.lines.length > 0) {
+            writeResolvedLyricsCache(resolvedCacheKey, parsedEmbedded, 'Local');
+            lyricsCacheStore.set(expectedTrackId, songKey, parsedEmbedded, 'Local');
+            setLyricsData(parsedEmbedded);
+            setStatus('loaded');
+            setStatusMessage(null);
+            setLyricsSource('Local');
             return;
           }
         }
+      }
 
-        if (result.status === 'loaded' && result.data.lines.length > 0) {
-          writeResolvedLyricsCache(resolvedCacheKey, result.data, 'LRCLIB');
+      // Respaldo subtítulos sincronizados de YouTube
+      if (youtubeVideoId) {
+        const ytCaptions = await fetchYouTubeCaptions(youtubeVideoId, {
+          signal: controller.signal,
+          force: reloadToken > 0,
+        });
+        if (isStale()) return;
+        if (ytCaptions && ytCaptions.lines.length > 0) {
+          writeResolvedLyricsCache(resolvedCacheKey, ytCaptions, 'YouTube');
+          lyricsCacheStore.set(expectedTrackId, songKey, ytCaptions, 'YouTube');
+          setLyricsData(ytCaptions);
+          setStatus('loaded');
+          setStatusMessage(null);
+          setLyricsSource('YouTube');
+          return;
         }
-        setLyricsData(result.data);
-        setStatus(result.status);
-        setStatusMessage(result.message ?? null);
-        setLyricsSource(result.status === 'loaded' ? 'LRCLIB' : null);
-      })
-      .catch((error: unknown) => {
-        if (isAbort(error) || isStale()) return; // cancelada por cambio de canción
-        setLyricsData(EMPTY_LYRICS);
-        setStatus('error');
-        setStatusMessage('No se pudo consultar el servicio de letras.');
-      });
+      }
+
+      if (raceResult.allNotFound) {
+        lyricsCacheStore.setNegative(expectedTrackId, songKey);
+        setStatus('not_found');
+        setStatusMessage('Sin letra disponible para esta canción.');
+      } else {
+        setStatus('temporarily_unavailable');
+        setStatusMessage('El servicio de letras no responde ahora mismo.');
+      }
+      setLyricsData(EMPTY_LYRICS);
+      setLyricsSource(null);
+    })();
 
     return () => {
       controller.abort();
@@ -593,6 +656,16 @@ export const useLyrics = (): UseLyricsResult => {
       }
     };
   }, [lookupKey, reloadToken, customSyncVersion, preferredProvider]); // eslint-disable-line react-hooks/exhaustive-deps -- `lookupKey` resume track+metadatos
+
+  // Prefetch automático de la siguiente canción en la cola (`queue[currentIndex + 1]`)
+  useEffect(() => {
+    if (status !== 'loaded' || !currentTrack?.id) return;
+    const timer = window.setTimeout(() => {
+      const st = usePlayerStore.getState();
+      void prefetchNextTrackLyrics(st.queue, st.queueIndex, st.currentTrack?.id);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [status, currentTrack?.id]);
 
   const cycleLyricsProvider = useCallback(() => {
     const order: LyricsProviderPreference[] = [
@@ -680,17 +753,37 @@ export const useLyrics = (): UseLyricsResult => {
       return;
     }
     let last = -2;
+    let rafId = 0;
     const tick = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const idx = findActiveLine(lines, getLyricTime(), last >= 0 ? last : undefined);
-      if (idx !== last) {
-        last = idx;
-        setActiveLineIndex(idx);
+      if (typeof document === 'undefined' || !document.hidden) {
+        const idx = findActiveLine(lines, getLyricTime(), last >= 0 ? last : undefined);
+        if (idx !== last) {
+          last = idx;
+          setActiveLineIndex(idx);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    const resyncNow = () => {
+      last = -2;
+      const idx = findActiveLine(lines, getLyricTime());
+      last = idx;
+      setActiveLineIndex(idx);
+    };
+    const unsubResync = audioEngine.onClockResync(resyncNow);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('aura:playback-seek', resyncNow);
+      window.addEventListener('aura:youtube-seek', resyncNow);
+    }
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      unsubResync();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('aura:playback-seek', resyncNow);
+        window.removeEventListener('aura:youtube-seek', resyncNow);
       }
     };
-    tick();
-    const timer = window.setInterval(tick, ACTIVE_LINE_INTERVAL_MS);
-    return () => window.clearInterval(timer);
   }, [lyricsData.lines]);
 
   const activeLine: EnhancedLyricLine | null = useMemo(() => {

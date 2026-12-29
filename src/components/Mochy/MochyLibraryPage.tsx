@@ -66,24 +66,26 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
     const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
-    const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
+    const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(() =>
+      youtubeAuthService.getCachedPlaylists()
+    );
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-      if (isSpotifyMode) {
-        setYtPlaylists([]);
-        return;
-      }
+      if (isSpotifyMode) return;
+      void youtubeAuthService.hydrateCachedPlaylists();
+      const unsub = youtubeAuthService.subscribePlaylists((list) => setYtPlaylists(list));
       let alive = true;
       void youtubeAuthService
         .getStatus()
-        .then((st) => (st.connected ? youtubeAuthService.getPlaylists() : []))
+        .then((st) => (st.connected ? youtubeAuthService.getPlaylists(false) : youtubeAuthService.getCachedPlaylists()))
         .then((list) => {
-          if (alive) setYtPlaylists(list || []);
+          if (alive && list) setYtPlaylists(list);
         })
         .catch(() => undefined);
       return () => {
         alive = false;
+        unsub();
       };
     }, [isSpotifyMode]);
 

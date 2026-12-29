@@ -36,7 +36,7 @@ const RISE_DONE_AT = 0.85;
 const LETTER_SHARE = 0.55;
 const LETTER_LEAD = 0.5;
 const LETTER_SPAN = 2.5;
-const RISE_FOLLOW_SEC = 0.08;
+const RISE_FOLLOW_SEC = 0.05;
 const SWELL_FOLLOW_SEC = 0.2;
 const FAST_SEC_PER_CHAR = 0.1;
 const SLOW_SEC_PER_CHAR = 0.34;
@@ -45,7 +45,7 @@ const BLOOM_SPAN_CHARS = 3.5;
 const HELD_ZOOM = 0.075;
 const HELD_LIFT_EM = 0.08;
 const DROP_EM = 0.094;
-const AUDIO_VISUAL_LEAD_SEC = 0.015; // 1 fotograma a 60 Hz alineado con `activeLineIndex`
+const AUDIO_VISUAL_LEAD_SEC = 0.035; // Compensa la inercia del resorte para alinear sílabas al golpe vocal
 const SCROLL_FOLLOW_TAU_SEC = 0.14; // Constante de persecución exponencial de `lyrics.rs`
 
 function clamp01(v: number): number {
@@ -96,10 +96,52 @@ function buildEffectiveWords(line: EnhancedLyricLine, nextLineTime?: number): Ly
 }
 
 /**
+ * Agrupa tokens de sílabas consecutivos en palabras visuales para evitar
+ * insertar espacios artificiales (`ex pe ri en cia` -> `experiencia`).
+ */
+export interface VisualWordGroup {
+  tokens: Array<{
+    word: LyricWord;
+    chars: string[];
+    flatStartIdx: number;
+  }>;
+}
+
+export function groupTokensIntoVisualWords(words: LyricWord[]): VisualWordGroup[] {
+  const groups: VisualWordGroup[] = [];
+  let currentGroup: VisualWordGroup | null = null;
+  let flatCursor = 0;
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const chars = Array.from(word.text);
+    const entry = { word, chars, flatStartIdx: flatCursor };
+    flatCursor += chars.length;
+
+    if (!currentGroup) {
+      currentGroup = { tokens: [entry] };
+      groups.push(currentGroup);
+    } else {
+      const prevWord = words[i - 1];
+      const continuesSameWord =
+        prevWord.hasTrailingSpace === false && (prevWord.part === true || prevWord.isSyllable === true);
+      if (continuesSameWord) {
+        currentGroup.tokens.push(entry);
+      } else {
+        currentGroup = { tokens: [entry] };
+        groups.push(currentGroup);
+      }
+    }
+  }
+
+  return groups;
+}
+
+/**
  * ActiveSyllableWaveLine — Port 1:1 de `lyrics_anim.rs` + `lyrics_bloom.agsl`:
- * Anima cada letra/sílaba de la línea activa a 60 fps con resorte críticamente amortiguado,
- * reverberación luminosa trasera (`BLOOM_LAG_CHARS`, `BLOOM_SPAN_CHARS`) y elevación/swell
- * en notas sostenidas (`HELD_LIFT_EM`, `HELD_ZOOM`), con 0 re-renders de React por fotograma.
+ * Anima cada letra/sílaba de la línea activa a 60 fps leyendo directamente `getLyricTime()`,
+ * actualizando `--progress` y estilos vía `ref` (cero `setState` por fotograma),
+ * agrupando sílabas contiguas sin espacios falsos y asegurando 100% de llenado al terminar la línea.
  */
 const ActiveSyllableWaveLine: React.FC<{
   line: EnhancedLyricLine;
@@ -116,6 +158,11 @@ const ActiveSyllableWaveLine: React.FC<{
   const isNativeWordSynced = Boolean(line.words && line.words.length > 0);
   const { backing } = useMemo(() => splitBackingVocals(line.text), [line.text]);
 
+  const visualWords = useMemo(
+    () => groupTokensIntoVisualWords(effectiveWords),
+    [effectiveWords]
+  );
+
   const wordChars = useMemo(
     () =>
       effectiveWords.map((w) => ({
@@ -125,6 +172,7 @@ const ActiveSyllableWaveLine: React.FC<{
     [effectiveWords]
   );
 
+  const lineContainerRef = useRef<HTMLSpanElement | null>(null);
   const charRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const springStateRef = useRef<Array<{ rise: number; swell: number }>>([]);
 
@@ -139,31 +187,65 @@ const ActiveSyllableWaveLine: React.FC<{
       }));
     }
 
+    const lineStartMs =
+      typeof line.startMs === 'number' && Number.isFinite(line.startMs)
+        ? line.startMs
+        : Math.max(0, Math.round(line.time * 1000));
+    const lastWord = wordChars[wordChars.length - 1]?.word;
+    const rawLineEndMs =
+      typeof line.endMs === 'number' && Number.isFinite(line.endMs)
+        ? line.endMs
+        : lastWord
+          ? Math.round((lastWord.endMs ?? lastWord.endTime * 1000))
+          : lineStartMs + 4500;
+    const lineEndMs =
+      nextLineTime && nextLineTime * 1000 > lineStartMs
+        ? Math.min(rawLineEndMs, Math.round(nextLineTime * 1000))
+        : rawLineEndMs;
+    const lineSpanMs = Math.max(40, lineEndMs - lineStartMs);
+
     let raf = 0;
     let lastTs = performance.now();
 
     const stepFrame = (ts: number, instantInit = false) => {
       const dt = instantInit ? 0.016 : Math.min(0.05, Math.max(0.004, (ts - lastTs) / 1000));
       lastTs = ts;
-      const now = getLyricTime() + AUDIO_VISUAL_LEAD_SEC;
+      const nowSec = getLyricTime() + AUDIO_VISUAL_LEAD_SEC;
+      const nowMs = nowSec * 1000;
+      const lineCompleted = nowMs >= lineEndMs;
 
-      const riseAlpha = instantInit ? 1 : 1 - Math.exp(-dt / RISE_FOLLOW_SEC);
-      const swellAlpha = instantInit ? 1 : 1 - Math.exp(-dt / SWELL_FOLLOW_SEC);
+      if (lineContainerRef.current) {
+        const lineProgress = clamp01((nowMs - lineStartMs) / lineSpanMs);
+        lineContainerRef.current.style.setProperty('--progress', lineProgress.toFixed(4));
+      }
+
+      const riseAlpha = instantInit || lineCompleted ? 1 : 1 - Math.exp(-dt / Math.min(RISE_FOLLOW_SEC, 0.032));
+      const swellAlpha = instantInit || lineCompleted ? 1 : 1 - Math.exp(-dt / SWELL_FOLLOW_SEC);
 
       let flatIdx = 0;
       for (let wi = 0; wi < wordChars.length; wi++) {
         const { word, chars } = wordChars[wi];
         const letters = Math.max(1, chars.length);
-        const span = Math.max(0.04, word.endTime - word.startTime);
-        const p =
-          now <= word.startTime
+        const wStartMs =
+          typeof word.startMs === 'number' && Number.isFinite(word.startMs)
+            ? word.startMs
+            : Math.round(word.startTime * 1000);
+        const wEndMs =
+          typeof word.endMs === 'number' && Number.isFinite(word.endMs)
+            ? word.endMs
+            : Math.round(word.endTime * 1000);
+        const spanMs = Math.max(40, wEndMs - wStartMs);
+        const span = spanMs / 1000;
+        const p = lineCompleted
+          ? 1
+          : nowMs <= wStartMs
             ? 0
-            : now >= word.endTime
+            : nowMs >= wEndMs
               ? 1
-              : clamp01((now - word.startTime) / span);
+              : clamp01((nowMs - wStartMs) / spanMs);
 
         const head = -SOFT + p * (letters + 2 * SOFT);
-        const wordRise = clamp01(p / RISE_DONE_AT);
+        const wordRise = p >= 1 ? 1 : clamp01(p / RISE_DONE_AT);
 
         // Detección de nota sostenida (`held_weight` en `lyrics_anim.rs`)
         const secPerChar = span / letters;
@@ -171,7 +253,7 @@ const ActiveSyllableWaveLine: React.FC<{
           isNativeWordSynced && secPerChar > FAST_SEC_PER_CHAR
             ? clamp01((secPerChar - FAST_SEC_PER_CHAR) / (SLOW_SEC_PER_CHAR - FAST_SEC_PER_CHAR))
             : 0;
-        const activeInWord = now >= word.startTime && now <= word.endTime + 0.35;
+        const activeInWord = !lineCompleted && nowMs >= wStartMs && nowMs <= wEndMs + 350;
         const swellEnv = hold > 0 && activeInWord ? hold * Math.sin(clamp01(p) * Math.PI) : 0;
 
         for (let ci = 0; ci < chars.length; ci++) {
@@ -180,15 +262,13 @@ const ActiveSyllableWaveLine: React.FC<{
           flatIdx += 1;
           if (!el || !st) continue;
 
-          const letterRise = clamp01((head - ci + LETTER_LEAD) / LETTER_SPAN);
-          const targetRise = smoothstep(
-            wordRise * (1 - LETTER_SHARE) + letterRise * LETTER_SHARE
-          );
-          const targetSwell = swellEnv * smoothstep((head - ci + 0.35) / 1.4);
+          const letterRise = p >= 1 ? 1 : clamp01((head - ci + LETTER_LEAD) / LETTER_SPAN);
+          const targetRise = p >= 1 ? 1 : smoothstep(wordRise * (1 - LETTER_SHARE) + letterRise * LETTER_SHARE);
+          const targetSwell = p >= 1 ? 0 : swellEnv * smoothstep((head - ci + 0.35) / 1.4);
 
-          if (isEco) {
+          if (isEco || p >= 1) {
             st.rise = targetRise;
-            st.swell = 0;
+            st.swell = targetSwell;
           } else {
             st.rise += (targetRise - st.rise) * riseAlpha;
             st.swell += (targetSwell - st.swell) * swellAlpha;
@@ -198,7 +278,7 @@ const ActiveSyllableWaveLine: React.FC<{
           const dx = ci - head;
           const ba = Math.min(1, Math.abs(dx + BLOOM_LAG_CHARS) / BLOOM_SPAN_CHARS);
           const bw = 1 - ba;
-          const bell = now >= word.startTime - 0.08 && now <= word.endTime + 0.45 ? bw * bw * (3 - 2 * bw) : 0;
+          const bell = !lineCompleted && nowMs >= wStartMs - 80 && nowMs <= wEndMs + 450 ? bw * bw * (3 - 2 * bw) : 0;
 
           // Opacidad de barrido suave (`UNSUNG_ALPHA = 0.52` → `1.0`)
           const alpha = 0.52 + 0.48 * st.rise;
@@ -228,38 +308,50 @@ const ActiveSyllableWaveLine: React.FC<{
       }
     };
 
+    const onSeekRefresh = () => {
+      stepFrame(performance.now(), true);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('aura:playback-seek', onSeekRefresh);
+      window.addEventListener('aura:youtube-seek', onSeekRefresh);
+    }
+
     // Primer pintado síncrono antes del paint del navegador (elimina el salto de 1 fotograma)
     stepFrame(performance.now(), true);
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('aura:playback-seek', onSeekRefresh);
+        window.removeEventListener('aura:youtube-seek', onSeekRefresh);
+      }
     };
-  }, [wordChars, isPlaying, isEco, highBloom, isNativeWordSynced]);
+  }, [wordChars, line.time, line.startMs, line.endMs, nextLineTime, isPlaying, isEco, highBloom, isNativeWordSynced]);
 
   if (wordChars.length === 0) {
     return <span className="mochy-line-bloom block">{line.text.trim()}</span>;
   }
 
-  let runningCharIdx = 0;
-
   return (
-    <span className="block">
+    <span ref={lineContainerRef} className="block" style={{ '--progress': '0' } as React.CSSProperties}>
       <span className="inline-flex flex-wrap gap-x-[0.26em] gap-y-[0.06em]">
-        {wordChars.map((item, wi) => (
-          <span key={`w-${line.id}-${wi}`} className="inline-flex whitespace-pre">
-            {item.chars.map((ch, ci) => {
-              const idx = runningCharIdx++;
-              return (
-                <span
-                  key={`c-${line.id}-${wi}-${ci}`}
-                  ref={(el) => {
-                    charRefs.current[idx] = el;
-                  }}
-                  className="mochy-char-cell"
-                >
-                  {ch}
-                </span>
-              );
-            })}
+        {visualWords.map((group, gi) => (
+          <span key={`wg-${line.id}-${gi}`} className="inline-flex whitespace-nowrap">
+            {group.tokens.map((tok, ti) =>
+              tok.chars.map((ch, ci) => {
+                const idx = tok.flatStartIdx + ci;
+                return (
+                  <span
+                    key={`c-${line.id}-${gi}-${ti}-${ci}`}
+                    ref={(el) => {
+                      charRefs.current[idx] = el;
+                    }}
+                    className="mochy-char-cell"
+                  >
+                    {ch}
+                  </span>
+                );
+              })
+            )}
           </span>
         ))}
       </span>

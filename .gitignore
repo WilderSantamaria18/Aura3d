@@ -37,3 +37,6 @@ playwright-report/
 
 # Local OAuth tokens
 server/youtube_tokens.json
+
+# Local reference clones
+.refs/

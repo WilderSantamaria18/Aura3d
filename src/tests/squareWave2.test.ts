@@ -17,11 +17,11 @@ describe('Fase A — upgradeCoverUrl & TrackTitle', () => {
   it('reescribe miniaturas pequeñas de Google/YouTube a alta definición', () => {
     expect(
       upgradeCoverUrl('https://lh3.googleusercontent.com/abc123=w60-h60-l90-rj', 720)
-    ).toBe('https://lh3.googleusercontent.com/abc123=w720-h720-p-l95-rj');
+    ).toBe('https://lh3.googleusercontent.com/abc123=w720-h720-l90-rj');
 
     expect(
       upgradeCoverUrl('https://yt3.googleusercontent.com/xyz=w120-h120', 720)
-    ).toBe('https://yt3.googleusercontent.com/xyz=w720-h720-p-l95-rj');
+    ).toBe('https://yt3.googleusercontent.com/xyz=w720-h720-l90-rj');
 
     expect(
       upgradeCoverUrl('https://yt3.ggpht.com/avatar=s88-c-k-c0x00ffffff-no-rj', 512)

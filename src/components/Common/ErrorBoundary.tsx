@@ -1,6 +1,12 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Copy, Check } from 'lucide-react';
 import { telemetryService } from '../../services/telemetryService';
+import {
+  attemptProtectedAutoReload,
+  clearTemporaryMemoryCachesOnly,
+  isRecoverableChunkOrHmrError,
+  triggerCleanReload,
+} from '../../services/appRecoveryService';
 
 interface Props {
   children: ReactNode;
@@ -12,6 +18,7 @@ interface State {
   error: Error | null;
   errorInfo: ErrorInfo | null;
   copied: boolean;
+  autoReloadBlocked: boolean;
 }
 
 /**
@@ -26,6 +33,7 @@ export class ErrorBoundary extends Component<Props, State> {
     error: null,
     errorInfo: null,
     copied: false,
+    autoReloadBlocked: false,
   };
 
   public static getDerivedStateFromError(error: Error): Partial<State> {
@@ -36,15 +44,19 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('[Aura3D ErrorBoundary] Excepción no controlada:', error, errorInfo);
     this.setState({ errorInfo });
     telemetryService.captureError(error, errorInfo.componentStack || undefined);
+
+    if (isRecoverableChunkOrHmrError(error, import.meta.env.DEV)) {
+      const res = attemptProtectedAutoReload();
+      if (!res.triggered) {
+        this.setState({ autoReloadBlocked: true });
+      }
+    }
   }
 
   private handleReset = async () => {
-    this.setState({ hasError: false, error: null, errorInfo: null });
+    this.setState({ hasError: false, error: null, errorInfo: null, autoReloadBlocked: false });
+    clearTemporaryMemoryCachesOnly();
     try {
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
       if ('caches' in window) {
         const keys = await window.caches.keys();
         await Promise.all(keys.map((k) => window.caches.delete(k)));
@@ -52,7 +64,7 @@ export class ErrorBoundary extends Component<Props, State> {
     } catch {
       /* ignorar restricciones de entorno */
     }
-    window.location.reload();
+    triggerCleanReload();
   };
 
   private handleCopyDetails = () => {
@@ -90,8 +102,13 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             {this.state.error && (
-              <div className="w-full p-3 rounded-xl bg-black/50 border border-white/[0.08] text-left text-[11px] font-mono text-rose-300/90 overflow-x-auto max-h-32 scrollbar-thin">
+              <div className="w-full p-3 rounded-xl bg-black/50 border border-white/[0.08] text-left text-[11px] font-mono text-rose-300/90 overflow-auto max-h-40 scrollbar-thin whitespace-pre-wrap">
                 <code>{this.state.error.message}</code>
+                {this.state.autoReloadBlocked && this.state.error.stack && (
+                  <pre className="mt-2 pt-2 border-t border-white/10 text-[10px] text-white/60 whitespace-pre-wrap">
+                    {this.state.error.stack}
+                  </pre>
+                )}
               </div>
             )}
 

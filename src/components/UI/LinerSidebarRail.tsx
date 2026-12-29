@@ -17,7 +17,17 @@ import { useAestheticStore } from '../../stores/aestheticStore';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { linerAccentService } from '../../services/linerAccentService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
-import { youtubeAuthService, type YouTubePlaylistSummary } from '../../services/youtubeAuthService';
+import {
+  resolveYouTubeAvatarUrl,
+  youtubeAuthService,
+  type YouTubePlaylistSummary,
+} from '../../services/youtubeAuthService';
+import {
+  getProfileAvatarInitial,
+  PROFILE_UPDATED_EVENT,
+  readStoredCustomDisplayName,
+  resolveProfileDisplayName,
+} from '../../utils/profileAvatar';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { openLinerSettingsModal, openLinerProfileModal } from '../../services/linerNavigationEvents';
 import { openLinerCollection } from '../Liner/LinerCollectionView';
@@ -80,31 +90,38 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
   );
   const { spotifyProfileName, spotifyProfileImage } = useSpotifyPlayer({ subscribeCatalog: true });
 
-  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
+  const ytPlaylists = useSyncExternalStore(
+    (cb) => youtubeAuthService.subscribePlaylists(cb),
+    () => youtubeAuthService.getCachedPlaylists(),
+    () => youtubeAuthService.getCachedPlaylists()
+  );
+  const [customDisplayName, setCustomDisplayName] = useState<string>(() =>
+    readStoredCustomDisplayName()
+  );
 
   useEffect(() => {
+    void youtubeAuthService.hydrateCachedPlaylists();
     void youtubeAuthService.getStatus(false);
-    const onRefresh = () => void youtubeAuthService.getStatus(true);
+    const onRefresh = () => {
+      void youtubeAuthService.getStatus(true);
+      void youtubeAuthService.getPlaylists(true);
+    };
+    const onProfileUpdated = () => setCustomDisplayName(readStoredCustomDisplayName());
     window.addEventListener('focus', onRefresh);
     window.addEventListener('aura:oauth-completed', onRefresh);
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    window.addEventListener('storage', onProfileUpdated);
     return () => {
       window.removeEventListener('focus', onRefresh);
       window.removeEventListener('aura:oauth-completed', onRefresh);
+      window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+      window.removeEventListener('storage', onProfileUpdated);
     };
   }, []);
 
   useEffect(() => {
-    if (!ytStatus?.connected) {
-      setYtPlaylists([]);
-      return;
-    }
-    let cancelled = false;
-    void youtubeAuthService.getPlaylists().then((list) => {
-      if (!cancelled) setYtPlaylists(list);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (!ytStatus?.connected) return;
+    void youtubeAuthService.getPlaylists(false);
   }, [ytStatus?.connected]);
 
   const {
@@ -115,6 +132,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
     isSpotifyConnected,
     activeMusicPlatform,
     switchMusicPlatform,
+    userProfile,
   } = usePlayerStore(
     useShallow((s) => ({
       isMiniPlayerOpen: s.isMiniPlayerOpen,
@@ -124,6 +142,7 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
       isSpotifyConnected: s.isSpotifyConnected,
       activeMusicPlatform: s.activeMusicPlatform,
       switchMusicPlatform: s.switchMusicPlatform,
+      userProfile: s.userProfile,
     }))
   );
 
@@ -191,14 +210,22 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
   if (uiStyle !== 'liner') return null;
 
   const anyConnected = Boolean(ytStatus?.connected || isSpotifyConnected);
+  const ytAvatar = resolveYouTubeAvatarUrl(ytStatus?.user?.picture);
   const avatarPhoto =
     activeMusicPlatform === 'spotify'
-      ? spotifyProfileImage || ytStatus?.user?.picture || ''
-      : ytStatus?.user?.picture || spotifyProfileImage || '';
-  const profileLabel =
-    activeMusicPlatform === 'spotify'
-      ? spotifyProfileName || ytStatus?.user?.name || ''
-      : ytStatus?.user?.name || spotifyProfileName || '';
+      ? spotifyProfileImage || ytAvatar || ''
+      : ytAvatar || spotifyProfileImage || '';
+  const profileNameInput = {
+    customName: customDisplayName,
+    displayName: !userProfile?.isGuest ? userProfile?.username : null,
+    accountName:
+      activeMusicPlatform === 'spotify'
+        ? spotifyProfileName || ytStatus?.user?.name || ''
+        : ytStatus?.user?.name || spotifyProfileName || '',
+    fallbackEmail: userProfile?.email || null,
+  };
+  const profileLabel = resolveProfileDisplayName(profileNameInput);
+  const avatarInitial = getProfileAvatarInitial(profileNameInput);
   const sessionSummary = [
     ytStatus?.connected ? `YouTube: ${ytStatus?.user?.name || 'Conectado'}` : 'YouTube: Sin sesión',
     isSpotifyConnected ? `Spotify: ${spotifyProfileName || 'Conectado'}` : 'Spotify: Sin sesión',
@@ -419,13 +446,13 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
           {avatarPhoto ? (
             <img
               src={avatarPhoto}
-              alt="Cuenta"
+              alt={profileLabel || 'Cuenta'}
               className="w-full h-full rounded-[10px] object-cover"
               referrerPolicy="no-referrer"
             />
-          ) : profileLabel ? (
+          ) : avatarInitial ? (
             <span className="text-[14px] font-[600] uppercase">
-              {profileLabel.slice(0, 1)}
+              {avatarInitial}
             </span>
           ) : (
             <UserRound className="w-[18px] h-[18px]" />

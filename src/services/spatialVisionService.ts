@@ -61,6 +61,7 @@ export class SpatialVisionService {
   private internalVideo: HTMLVideoElement | null = null;
   private previewVideo: HTMLVideoElement | null = null;
   private isCameraActive = false;
+  private userActivated = false;
 
   // MediaPipe Tasks-Vision
   private visionResolver: any = null;
@@ -131,8 +132,10 @@ export class SpatialVisionService {
 
   /**
    * Carga de MediaPipe Tasks-Vision con aceleración GPU y Fallback a CPU (WASM).
+   * Solo se inicializa si el usuario activó explícitamente la cámara.
    */
   public loadModels(): Promise<void> {
+    if (!this.userActivated) return Promise.resolve();
     if (this.isReady) return Promise.resolve();
     // Llamadas concurrentes esperan la misma carga (antes retornaban sin modelos listos)
     if (!this.modelsPromise) {
@@ -299,6 +302,7 @@ export class SpatialVisionService {
       }
     }
 
+    this.userActivated = true;
     this.isCameraActive = true;
     SpatialState.getInstance().setCameraRunning(true);
     WakeLockController.getInstance().requestLock();
@@ -322,7 +326,13 @@ export class SpatialVisionService {
     if (this.animationFrameId !== null) return;
 
     const processFrame = () => {
-      if (!this.isCameraActive || !this.internalVideo) {
+      if (
+        !this.userActivated ||
+        !this.isCameraActive ||
+        !this.stream ||
+        !this.internalVideo ||
+        this.internalVideo.srcObject !== this.stream
+      ) {
         this.animationFrameId = null;
         return;
       }
@@ -539,6 +549,7 @@ export class SpatialVisionService {
    * Detiene la cámara y libera todos los recursos de stream y video.
    */
   public stopCamera(): void {
+    this.userActivated = false;
     this.isCameraActive = false;
     SpatialState.getInstance().setCameraRunning(false);
     SpatialState.getInstance().resetHands();

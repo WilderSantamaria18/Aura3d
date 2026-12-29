@@ -32,7 +32,7 @@ import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { CrossfadeCover } from '../Player/CrossfadeCover';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
-import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
 import { openLinerArtistPage } from './LinerArtistPage';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
@@ -303,12 +303,8 @@ export const LinerStageView: React.FC = React.memo(() => {
   const videoBtnReady = useVideoButtonReveal(currentTrack?.id, isYouTubeTrack);
   const inlineVideoActive = showInlineVideo && isYouTubeTrack;
 
-  const coverUrl =
-    upgradeCoverUrl(currentTrack?.coverUrl, 640) ||
-    currentTrack?.coverUrl ||
-    (currentTrack?.youtubeId
-      ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/hqdefault.jpg`
-      : '');
+  const resolvedArtwork = useResolvedArtwork(currentTrack);
+  const coverUrl = resolvedArtwork.url;
 
   // Auto-scroll suave al verso activo estilo Liner
   useEffect(() => {

@@ -25,7 +25,11 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { resolveSpotifyCover, useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { formatClock, usePlaybackLoop } from '../../hooks/usePlaybackLoop';
-import { isLetterboxedYouTubeCover, optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
+import {
+  getFallbackCoverUrl,
+  isLetterboxedYouTubeCover,
+  optimizeThumbnailUrl,
+} from '../../utils/coverUrlUpgrade';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -56,6 +60,7 @@ export const MochyBottomBar: React.FC = React.memo(() => {
     volume,
     isMuted,
     isSpotifyConnected,
+    activeMusicPlatform,
     spotifyConnectMode,
     spotifyActiveDeviceId,
     spotifyActiveDeviceName,
@@ -75,6 +80,7 @@ export const MochyBottomBar: React.FC = React.memo(() => {
       volume: s.volume,
       isMuted: s.isMuted,
       isSpotifyConnected: s.isSpotifyConnected,
+      activeMusicPlatform: s.activeMusicPlatform,
       spotifyConnectMode: s.spotifyConnectMode,
       spotifyActiveDeviceId: s.spotifyActiveDeviceId,
       spotifyActiveDeviceName: s.spotifyActiveDeviceName,
@@ -118,7 +124,7 @@ export const MochyBottomBar: React.FC = React.memo(() => {
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [connectMenuOpen]);
 
-  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
+  const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack, activeMusicPlatform });
   const hasSong = Boolean(currentTrack);
   const isBuffering =
     playbackStatus === 'loading' || playbackStatus === 'searching' || playbackStatus === 'retrying';
@@ -137,15 +143,18 @@ export const MochyBottomBar: React.FC = React.memo(() => {
 
   const [isSeeking, setIsSeeking] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
+  const [coverOverride, setCoverOverride] = useState<string | null>(null);
 
   const rawCover =
     currentTrack?.coverUrl ||
     (currentTrack?.sourceType === 'spotify' ? resolveSpotifyCover(currentTrack) : '') ||
     (currentTrack?.youtubeId ? `https://i.ytimg.com/vi/${currentTrack.youtubeId}/mqdefault.jpg` : '');
-  const coverSrc = rawCover ? optimizeThumbnailUrl(rawCover, 120) : '';
+  const baseCoverSrc = rawCover ? optimizeThumbnailUrl(rawCover, 120) : '';
+  const coverSrc = coverOverride || baseCoverSrc;
   useEffect(() => {
     setCoverFailed(false);
-  }, [coverSrc]);
+    setCoverOverride(null);
+  }, [baseCoverSrc]);
 
   usePlaybackLoop((timeSec) => {
     if (draggingSeekRef.current) return;
@@ -184,7 +193,11 @@ export const MochyBottomBar: React.FC = React.memo(() => {
 
   const handleSeekPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!hasSong || durationRef.current <= 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignorar en entornos sin captura de puntero */
+    }
     draggingSeekRef.current = true;
     setIsSeeking(true);
     commitSeekFromClientX(e.clientX, false);
@@ -252,7 +265,14 @@ export const MochyBottomBar: React.FC = React.memo(() => {
                 referrerPolicy="no-referrer"
                 decoding="async"
                 draggable={false}
-                onError={() => setCoverFailed(true)}
+                onError={() => {
+                  const next = getFallbackCoverUrl(coverSrc, currentTrack?.youtubeId);
+                  if (next && next !== coverSrc) {
+                    setCoverOverride(next);
+                  } else {
+                    setCoverFailed(true);
+                  }
+                }}
                 className={`w-full h-full object-cover ${
                   isLetterboxedYouTubeCover(coverSrc) ? 'scale-[1.36]' : ''
                 }`}

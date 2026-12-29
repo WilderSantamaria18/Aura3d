@@ -422,7 +422,13 @@ export function normalizeMusicMetadata(input: MusicMetadataInput): NormalizedMus
    Pipeline de consulta de letras: como máximo 4 pasos, sin explosión de variantes.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export type LyricsQueryStepId = 'lrclib-exact' | 'lrclib-simple' | 'lrclib-search' | 'lyrics-ovh';
+export type LyricsQueryStepId =
+  | 'lrclib-exact'
+  | 'lrclib-simple'
+  | 'lrclib-search'
+  | 'lrclib-search-fields'
+  | 'lrclib-search-q'
+  | 'lyrics-ovh';
 
 export interface LyricsQueryStep {
   id: LyricsQueryStepId;
@@ -444,14 +450,58 @@ const LYRICS_OVH_BASE = 'https://api.lyrics.ovh/v1';
  * consulta con él: busca por título (dos estrategias) en lugar de contaminar la
  * consulta con un nombre que no es el artista. Nunca devuelve más de 4 pasos.
  */
+const GENERIC_LRCLIB_ALBUMS = new Set([
+  'musica',
+  'music',
+  'unknown',
+  'unknown album',
+  'single',
+  'youtube',
+  'youtube music',
+  'desconocido',
+  'album desconocido',
+]);
+
+/**
+ * Devuelve `false` si `album` está vacío o es un valor genérico/placeholder
+ * ("Música", "Music", "Unknown", "Unknown Album", "Single", "YouTube", "YouTube Music", "Desconocido").
+ */
+export function isValidRealAlbumForLrclib(album?: string | null): boolean {
+  if (!album || typeof album !== 'string') return false;
+  const normalized = album
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  return !GENERIC_LRCLIB_ALBUMS.has(normalized);
+}
+
+/**
+ * Limpia decoradores frecuentes de YouTube/streaming para consultas de LRCLIB
+ * (`(Official Video)`, `(Lyrics)`, `[Audio Oficial]`, `feat.`, etc.) sin dañar títulos reales.
+ */
+export function cleanLrclibQueryText(raw: string): string {
+  return (raw || '')
+    .replace(/\s*[\[(][^)\]]*\b(?:official|oficial|video|audio|lyric|lyrics|letra|visualizer|mv|hd|4k|remaster(?:ed)?|version|live|en vivo|explicit|clean|radio edit|clip|topic)\b[^)\]]*[\])]/gi, ' ')
+    .replace(/\s*(?:\bfeat\.?|\bft\.?|\bfeaturing)\s+[^|()[\]]+$/gi, ' ')
+    .replace(/\s*\|.*$/, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * consulta con un nombre que no es el artista. Nunca devuelve más de 4 pasos.
+ */
 export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQueryStep[] {
   const steps: LyricsQueryStep[] = [];
-  const title = meta.title.trim();
+  const title = cleanLrclibQueryText(meta.title) || meta.title.trim();
   if (!title) return steps;
 
-  const artist = meta.artist.trim();
+  const artist = cleanLrclibQueryText(meta.artist) || meta.artist.trim();
   const useArtist = Boolean(artist) && meta.artistConfidence !== 'low';
-  const exactHasExtras = Boolean(meta.album) || meta.durationTrusted;
 
   // En colaboraciones ("MNZR, Young Rebxl", "Arcangel x Bad Bunny X Dj Luian"), LRCLIB y
   // Lyrics.ovh suelen indexar por el artista principal: extraerlo mejora el acierto y evita 404.
@@ -460,41 +510,50 @@ export function buildLyricsQueries(meta: NormalizedMusicMetadata): LyricsQuerySt
       .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b|×)\s*/i)[0]
       ?.trim() || artist;
 
-  if (!useArtist) {
+  if (!useArtist || !primaryArtist) {
     steps.push({
       id: 'lrclib-search',
       label: 'LRCLIB · búsqueda por título',
       url: `${LRCLIB_BASE}/search?q=${encodeURIComponent(title)}`,
     });
     steps.push({
-      id: 'lrclib-simple',
+      id: 'lrclib-search-fields',
       label: 'LRCLIB · filtro por título',
       url: `${LRCLIB_BASE}/search?${new URLSearchParams({ track_name: title }).toString()}`,
     });
     return steps.slice(0, 4);
   }
 
-  if (exactHasExtras) {
-    const params = new URLSearchParams({ track_name: title, artist_name: primaryArtist });
-    if (meta.album) params.set('album_name', meta.album);
-    if (meta.durationTrusted && meta.duration) params.set('duration', String(meta.duration));
+  // Solo usar /api/get cuando hay un artista válido Y un álbum real (nunca vacío ni genérico).
+  const hasRealAlbum = isValidRealAlbumForLrclib(meta.album);
+  if (hasRealAlbum) {
+    const exactParams = new URLSearchParams({
+      track_name: title,
+      artist_name: primaryArtist,
+      album_name: String(meta.album).trim(),
+    });
+    if (meta.durationTrusted && meta.duration) exactParams.set('duration', String(meta.duration));
     steps.push({
       id: 'lrclib-exact',
       label: 'LRCLIB · coincidencia exacta',
-      url: `${LRCLIB_BASE}/get?${params.toString()}`,
+      url: `${LRCLIB_BASE}/get?${exactParams.toString()}`,
     });
   }
 
-  steps.push({
-    id: 'lrclib-simple',
-    label: 'LRCLIB · coincidencia simplificada',
-    url: `${LRCLIB_BASE}/get?${new URLSearchParams({ track_name: title, artist_name: primaryArtist }).toString()}`,
-  });
+  // Fallback 1 (o entrada directa si no hay álbum real): GET /api/search?track_name=...&artist_name=...
   steps.push({
     id: 'lrclib-search',
-    label: 'LRCLIB · búsqueda',
+    label: 'LRCLIB · búsqueda por pista y artista',
     url: `${LRCLIB_BASE}/search?${new URLSearchParams({ track_name: title, artist_name: primaryArtist }).toString()}`,
   });
+
+  // Fallback 2: GET /api/search?q=cleanTitle cleanArtist
+  steps.push({
+    id: 'lrclib-search-q',
+    label: 'LRCLIB · búsqueda general',
+    url: `${LRCLIB_BASE}/search?q=${encodeURIComponent(`${title} ${primaryArtist}`.trim())}`,
+  });
+
   steps.push({
     id: 'lyrics-ovh',
     label: 'Lyrics.ovh · respaldo',

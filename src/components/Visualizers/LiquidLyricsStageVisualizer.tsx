@@ -44,7 +44,7 @@ import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useYouTubePillarbox } from '../../services/videoPillarboxService';
 import { useVideoButtonReveal } from '../../services/videoButtonReveal';
 import { glassAppearanceService } from '../../services/glassAppearanceService';
-import { upgradeCoverUrl } from '../../utils/coverUrlUpgrade';
+import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import { PlaceholderLines } from '../Lyrics/PlaceholderLines';
 import { LyricsSyncEditorModal } from '../Lyrics/LyricsSyncEditorModal';
 import { IOS_EASE } from '../../motion/iosSprings';
@@ -251,7 +251,8 @@ export const LiquidLyricsStageVisualizer: React.FC<{ isActive?: boolean }> = ({ 
 
   const title = currentTrack?.title || 'Sin pista en reproducción';
   const artist = currentTrack?.artist || '';
-  const coverUrl = upgradeCoverUrl(currentTrack?.coverUrl, 640) || currentTrack?.coverUrl;
+  const resolvedArtwork = useResolvedArtwork(currentTrack);
+  const coverUrl = resolvedArtwork.url;
   const activeColor = palette.primary || '#e2e8f0';
   const secondaryColor = palette.secondary || '#334155';
   const isVideoTrack = Boolean(

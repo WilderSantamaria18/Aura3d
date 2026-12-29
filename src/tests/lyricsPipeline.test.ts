@@ -83,8 +83,8 @@ describe('pipeline de letras · camino feliz', () => {
 
     expect(result.status).toBe('loaded');
     expect(result.provider).toBe('lrclib-search');
-    // exacta (404) → simplificada (404) → search (ok): tres peticiones, ninguna repetida
-    expect(calls).toHaveLength(3);
+    // exacta (404) → search fields (ok): dos peticiones, ninguna repetida
+    expect(calls).toHaveLength(2);
   });
 });
 
@@ -216,7 +216,7 @@ describe('pipeline de letras · caché', () => {
 
     expect(second.status).toBe('not_found');
     expect(second.fromCache).toBe('negative');
-    expect(calls).toHaveLength(3); // sólo las 3 del primer pipeline (simple, search, ovh)
+    expect(calls).toHaveLength(3); // search fields, search q, ovh (sin /api/get por falta de álbum real)
   });
 
   it('el negativo caduca y vuelve a consultar', async () => {

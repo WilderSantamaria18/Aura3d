@@ -73,7 +73,8 @@ export interface LyricsLookupOptions {
 
 const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 const POSITIVE_CACHE_LIMIT = 300;
-const PERSISTENT_STORAGE_KEY = 'aura3d_lyrics_cache_v1';
+const PERSISTENT_STORAGE_KEY = 'aura3d_lyrics_cache_v2';
+const LEGACY_PERSISTENT_STORAGE_KEY = 'aura3d_lyrics_cache_v1';
 const PERSISTENT_MAX_ENTRIES = 40;
 const PERSISTENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -275,6 +276,7 @@ export class LyricsPipeline {
   private hydratePersistentCache(): void {
     if (typeof localStorage === 'undefined') return;
     try {
+      localStorage.removeItem(LEGACY_PERSISTENT_STORAGE_KEY);
       const raw = localStorage.getItem(PERSISTENT_STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as unknown;

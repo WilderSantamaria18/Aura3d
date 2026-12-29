@@ -17,8 +17,10 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
+const http = require('node:http');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const { createLibrespotManager } = require('./librespotManager.cjs');
 const {
   app,
   components,
@@ -42,6 +44,19 @@ const { fetchCoverDataUrl, clearCoverCache } = require('./coverFetch.cjs');
 const { createThumbarController } = require('./thumbar.cjs');
 const { isTrustedIpcEvent, confineWindowNavigation } = require('./ipcGuard.cjs');
 const { resolveWindowIconPath, trimProcessWorkingSet } = require('./memoryTrim.cjs');
+const { runVersionChangeCacheCleanup, clearSessionCacheSafely } = require('./cacheCleaner.cjs');
+const { createSecureVault } = require('./secureVault.cjs');
+
+let desktopVault = null;
+function getDesktopVault() {
+  if (!desktopVault) {
+    desktopVault = createSecureVault({
+      userDataDir: app.getPath('userData'),
+      safeStorage,
+    });
+  }
+  return desktopVault;
+}
 
 let autoUpdater = null;
 try {
@@ -120,6 +135,9 @@ app.commandLine.appendSwitch(
   'Autofill,Translate,SpareRendererForSitePerProcess,MediaRouter,OptimizationHints,BackForwardCache,Prerender2'
 );
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
@@ -292,32 +310,63 @@ function ensureDesktopJwtSecret(dataDir) {
   }
 }
 
-function waitForBackendReady(port, timeoutMs = 8000) {
+function checkBackendHealth(port, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/api/health',
+        timeout: timeoutMs,
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode === 200);
+      }
+    );
+    req.once('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.once('error', () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+function waitForBackendReady(port, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
-    const attempt = () => {
-      const sock = net.createConnection({ host: '127.0.0.1', port });
-      sock.once('connect', () => {
-        sock.destroy();
+    const attempt = async () => {
+      const healthy = await checkBackendHealth(port, 1200);
+      if (healthy) {
         resolve(true);
-      });
-      sock.once('error', () => {
-        sock.destroy();
-        if (Date.now() >= deadline) {
-          resolve(false);
-        } else {
-          setTimeout(attempt, 100);
-        }
-      });
+        return;
+      }
+      if (Date.now() >= deadline) {
+        resolve(false);
+        return;
+      }
+      setTimeout(attempt, 150);
     };
-    attempt();
+    void attempt();
   });
 }
 
 async function startEmbeddedBackend() {
   if (IS_DEV && process.env.AURA_EXTERNAL_BACKEND === '1') {
     backendPort = Number(process.env.PORT) || 4000;
+    backendReady = await waitForBackendReady(backendPort, 6000);
+    return;
+  }
+
+  // Si ya hay un backend Aura saludable escuchando en :4000 (p. ej. `npm run dev` / `npm run server`),
+  // reutilizarlo para evitar conflictos EADDRINUSE o puertos desfasados (:4001 vs :4000).
+  if (await checkBackendHealth(4000, 1000)) {
+    backendPort = 4000;
     backendReady = true;
+    console.log('[Aura3D Desktop] Reutilizando backend local activo en http://127.0.0.1:4000');
     return;
   }
 
@@ -349,11 +398,14 @@ async function startEmbeddedBackend() {
     process.env.JWT_SECRET = ensureDesktopJwtSecret(dataDir);
   }
 
+  // Puente DPAPI/Keychain/Keyring con fallback AES-256-GCM en Linux minimalista sin llavero.
+  globalThis.__auraSafeStorage = getDesktopVault().asSafeStorageBridge();
+
   try {
     await import(pathToFileURL(serverEntry).href);
-    backendReady = await waitForBackendReady(backendPort, 8000);
+    backendReady = await waitForBackendReady(backendPort, 10000);
     if (!backendReady) {
-      logDesktopError('backend-timeout', `El backend local no respondió en 127.0.0.1:${backendPort}`);
+      logDesktopError('backend-timeout', `El backend local no respondió en http://127.0.0.1:${backendPort}/api/health`);
     }
   } catch (err) {
     backendReady = false;
@@ -553,6 +605,7 @@ function destroyMiniIsland() {
 }
 
 let powerSaveBlockerId = null;
+let librespotManager = null;
 
 function updatePowerSaveBlocker(playing) {
   try {
@@ -572,6 +625,11 @@ function updatePowerSaveBlocker(playing) {
 function cleanupAndQuitResources() {
   isQuitting = true;
   updatePowerSaveBlocker(false);
+  try {
+    librespotManager?.stop();
+  } catch {
+    /* ignorar */
+  }
   destroyMiniIsland();
   try {
     globalShortcut.unregisterAll();
@@ -1407,15 +1465,7 @@ function registerIpcHandlers() {
     }
   });
 
-  // Bóveda cifrada nativa del SO (Windows DPAPI / macOS Keychain) para tokens OAuth
-  const getVaultFile = (key) => {
-    const safeKey = String(key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
-    if (!safeKey) return null;
-    const dir = path.join(app.getPath('userData'), 'vault');
-    fs.mkdirSync(dir, { recursive: true });
-    return path.join(dir, `${safeKey}.bin`);
-  };
-
+  // Bóveda cifrada nativa del SO (Windows DPAPI / macOS Keychain / Linux Keyring + fallback AES-256-GCM)
   const assertTrustedSender = (ev, channel) => {
     const ok = isTrustedIpcEvent(ev, {
       backendPort,
@@ -1430,48 +1480,45 @@ function registerIpcHandlers() {
 
   ipcMain.handle('aura:vault-set', async (ev, key, value) => {
     assertTrustedSender(ev, 'aura:vault-set');
-    const file = getVaultFile(key);
-    if (!file || typeof value !== 'string') return false;
-    try {
-      const data = safeStorage.isEncryptionAvailable()
-        ? safeStorage.encryptString(value)
-        : Buffer.from(value, 'utf8');
-      fs.writeFileSync(file, data);
-      return true;
-    } catch {
-      return false;
-    }
+    return getDesktopVault().set(key, value);
   });
 
   ipcMain.handle('aura:vault-get', async (ev, key) => {
     assertTrustedSender(ev, 'aura:vault-get');
-    const file = getVaultFile(key);
-    if (!file || !fs.existsSync(file)) return null;
-    try {
-      const buf = fs.readFileSync(file);
-      if (safeStorage.isEncryptionAvailable()) {
-        try {
-          return safeStorage.decryptString(buf);
-        } catch {
-          return null;
-        }
-      }
-      return buf.toString('utf8');
-    } catch {
-      return null;
-    }
+    return getDesktopVault().get(key);
   });
 
   ipcMain.handle('aura:vault-delete', async (ev, key) => {
     assertTrustedSender(ev, 'aura:vault-delete');
-    const file = getVaultFile(key);
-    if (!file) return false;
-    try {
-      if (fs.existsSync(file)) fs.unlinkSync(file);
-      return true;
-    } catch {
-      return false;
-    }
+    return getDesktopVault().delete(key);
+  });
+
+  ipcMain.handle('aura:librespot-status', (ev) => {
+    assertTrustedSender(ev, 'aura:librespot-status');
+    return librespotManager
+      ? librespotManager.getState()
+      : {
+          status: 'stopped',
+          deviceName: 'Auralis Studio',
+          binaryPath: '',
+          pid: null,
+          restartAttempts: 0,
+          lastError: null,
+        };
+  });
+
+  ipcMain.handle('aura:librespot-restart', async (ev) => {
+    assertTrustedSender(ev, 'aura:librespot-restart');
+    return librespotManager
+      ? await librespotManager.restart()
+      : {
+          status: 'stopped',
+          deviceName: 'Auralis Studio',
+          binaryPath: '',
+          pid: null,
+          restartAttempts: 0,
+          lastError: null,
+        };
   });
 
   ipcMain.handle('aura:get-widevine-status', async (ev) => {
@@ -1532,6 +1579,40 @@ function registerIpcHandlers() {
       return { ok: false, error: err?.message || String(err) };
     }
   });
+
+  ipcMain.handle('aura:clear-app-cache', async (ev) => {
+    assertTrustedSender(ev, 'aura:clear-app-cache');
+    try {
+      clearCoverCache();
+      sendToRenderer('aura:renderer-clear-cache');
+      const result = await clearSessionCacheSafely(session.defaultSession);
+      try {
+        const pids = app.getAppMetrics().map((m) => m.pid);
+        await trimProcessWorkingSet(pids, { force: true });
+      } catch {
+        /* ignorar si trim falla */
+      }
+      return { ok: true, freedBytes: result.freedBytes };
+    } catch (err) {
+      return { ok: false, freedBytes: 0, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('app:hard-reload', async (ev) => {
+    assertTrustedSender(ev, 'app:hard-reload');
+    try {
+      clearCoverCache();
+      if (typeof session.defaultSession?.clearCodeCaches === 'function') {
+        await session.defaultSession.clearCodeCaches({});
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
 }
 
 app.on('second-instance', (_ev, argv) => {
@@ -1569,14 +1650,44 @@ app.whenReady().then(async () => {
   }
   await startEmbeddedBackend();
   configureDesktopSession();
+  try {
+    await runVersionChangeCacheCleanup({
+      appVersion: app.getVersion(),
+      userDataDir: app.getPath('userData'),
+      ses: session.defaultSession,
+    });
+  } catch (err) {
+    logDesktopError('cache-cleaner', err);
+  }
   registerIpcHandlers();
+  librespotManager = createLibrespotManager({
+    userDataDir: app.getPath('userData'),
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    isPackaged: app.isPackaged,
+    onStatusChange: (state) => sendToRenderer('aura:librespot-status-changed', state),
+  });
+  librespotManager.start();
   createMainWindow();
   createTray();
   registerGlobalMediaKeys();
   setupAutoUpdater();
 });
 
+app.on('before-quit', () => {
+  try {
+    librespotManager?.stop();
+  } catch {
+    /* ignorar */
+  }
+});
+
 app.on('will-quit', () => {
+  try {
+    librespotManager?.stop();
+  } catch {
+    /* ignorar */
+  }
   cleanupAndQuitResources();
   // Salvaguarda para cerrar inmediatamente si queda algún socket keep-alive abierto (0 RAM residual)
   const forceExitTimer = setTimeout(() => app.exit(0), 900);

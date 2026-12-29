@@ -85,8 +85,12 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
   const [selectedEntity, setSelectedEntity] = useState<LinerEntityDetail | null>(null);
   const [activeSpotifyPlaylistKey, setActiveSpotifyPlaylistKey] = useState<string | null>(null);
 
-  // Playlists de YouTube Music (InnerTube TVHTML5 / WEB_REMIX)
-  const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>([]);
+  // Playlists de YouTube Music (hidratadas desde caché local y re-sincronizadas en segundo plano)
+  const ytPlaylists = useSyncExternalStore(
+    (cb) => youtubeAuthService.subscribePlaylists(cb),
+    () => youtubeAuthService.getCachedPlaylists(),
+    () => youtubeAuthService.getCachedPlaylists()
+  );
   const [loadingYtPlaylists, setLoadingYtPlaylists] = useState(false);
 
   // Formularios inline: + Nueva playlist, Importar URL de YouTube e Importar Apple Music
@@ -168,8 +172,8 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
   const loadYouTubePlaylists = useCallback(async () => {
     setLoadingYtPlaylists(true);
     try {
-      const list = await youtubeAuthService.getPlaylists();
-      setYtPlaylists(list);
+      await youtubeAuthService.hydrateCachedPlaylists();
+      await youtubeAuthService.getPlaylists(true);
     } finally {
       setLoadingYtPlaylists(false);
     }
