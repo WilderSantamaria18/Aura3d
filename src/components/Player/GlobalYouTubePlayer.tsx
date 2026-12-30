@@ -412,6 +412,12 @@ function getOrCreatePortal(): HTMLElement {
           display: block !important;
           pointer-events: auto !important;
         }
+        #${PORTAL_ID}[data-interactive="false"],
+        #${PORTAL_ID}[data-interactive="false"] iframe,
+        #${PORTAL_ID}[data-interactive="false"] object,
+        #${PORTAL_ID}[data-interactive="false"] embed {
+          pointer-events: none !important;
+        }
         #${PORTAL_ID}:fullscreen,
         #${PORTAL_ID}:-webkit-full-screen {
           transform: none !important;
@@ -546,6 +552,8 @@ function placePortal(rect: {
   zIndex?: number;
   cropScaleX?: number;
   showFullscreenButton?: boolean;
+  maskImage?: string;
+  maskComposite?: string;
 }) {
   // Medios píxeles para la posición y enteros para el tamaño: evita iframes borrosos
   const x = Math.round(rect.left * 2) / 2;
@@ -556,7 +564,9 @@ function placePortal(rect: {
   const interactive = rect.interactive !== false;
   const z = rect.zIndex ?? 51;
   const cropX = rect.cropScaleX && rect.cropScaleX > 1.01 ? Math.min(2, rect.cropScaleX) : 1;
-  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}|${rect.showFullscreenButton !== false}`;
+  const maskImage = rect.maskImage || "";
+  const maskComposite = rect.maskComposite || "";
+  const key = `${x}|${y}|${w}|${h}|${radius}|${interactive}|${z}|${cropX.toFixed(3)}|${rect.showFullscreenButton !== false}|${maskImage}|${maskComposite}`;
   if (key === lastPlacedKey) return; // sin cambios: no se toca el DOM
   const wasHidden =
     lastPlacedKey === "" || lastPlacedKey === "hidden" || lastPlacedKey === "hidden-keepalive";
@@ -570,6 +580,15 @@ function placePortal(rect: {
   portal.style.opacity = "1";
   portal.style.borderRadius = radius;
   portal.style.pointerEvents = interactive ? "auto" : "none";
+  portal.dataset.interactive = interactive ? "true" : "false";
+  const maskedStyle = portal.style as CSSStyleDeclaration & {
+    webkitMaskImage?: string;
+    webkitMaskComposite?: string;
+  };
+  maskedStyle.maskImage = maskImage;
+  maskedStyle.webkitMaskImage = maskImage;
+  maskedStyle.maskComposite = maskComposite;
+  maskedStyle.webkitMaskComposite = maskComposite === "intersect" ? "source-in" : "";
   const shieldEl = document.getElementById(SHIELD_ID);
   const fsBtnEl = document.getElementById(FULLSCREEN_BTN_ID);
   if (shieldEl) shieldEl.style.display = "none";
@@ -615,6 +634,15 @@ function hidePortal() {
     if (shieldEl) shieldEl.style.display = "none";
     if (fsBtnEl) fsBtnEl.style.display = "none";
     lastPlacedVisualSize = null;
+    portal.dataset.interactive = "false";
+    const maskedStyle = portal.style as CSSStyleDeclaration & {
+      webkitMaskImage?: string;
+      webkitMaskComposite?: string;
+    };
+    maskedStyle.maskImage = "";
+    maskedStyle.webkitMaskImage = "";
+    maskedStyle.maskComposite = "";
+    maskedStyle.webkitMaskComposite = "";
     if (keepAlive) {
       // Micro-portal 200x112px en viewport (opacity 0.01): evita Occlusion Throttling en Chromium.
       portal.style.transform = "translate3d(0px, 0px, 0)";
@@ -652,6 +680,135 @@ export function forceHideYouTubeVideoPortal(): void {
   useAestheticStore.getState().setYouTubeVideoVisible(false);
 }
 
+const MAX_IFRAME_FALLBACK_ATTEMPTS = 32;
+const iframeFallbackAttemptedIds = new Set<string>();
+
+export function hasExhaustedIframeFallback(videoId: string): boolean {
+  const clean = String(videoId || "").trim().replace(/^yt_/, "");
+  return Boolean(clean && iframeFallbackAttemptedIds.has(clean));
+}
+
+export function markIframeFallbackAttempted(videoId: string): void {
+  const clean = String(videoId || "").trim().replace(/^yt_/, "");
+  if (!clean) return;
+  if (iframeFallbackAttemptedIds.has(clean)) iframeFallbackAttemptedIds.delete(clean);
+  iframeFallbackAttemptedIds.add(clean);
+  while (iframeFallbackAttemptedIds.size > MAX_IFRAME_FALLBACK_ATTEMPTS) {
+    const oldest = iframeFallbackAttemptedIds.values().next().value;
+    if (oldest !== undefined) iframeFallbackAttemptedIds.delete(oldest);
+    else break;
+  }
+}
+
+export function resetIframeFallbackAttempts(): void {
+  iframeFallbackAttemptedIds.clear();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("aura:purge-memory-caches", () => {
+    resetIframeFallbackAttempts();
+  });
+}
+
+/**
+ * Promueve de forma unificada la pista actual de stream nativo (`isIframePlayback: false`)
+ * al motor IFrame oficial de YouTube (`GlobalYouTubePlayer`), asegurando cero doble audio,
+ * preservando `currentTime` y evitando bucles infinitos mediante `iframeFallbackAttemptedIds`.
+ */
+export function promoteCurrentTrackToYouTubeIframeFallback(
+  videoId?: string,
+  reason?: string
+): boolean {
+  const state = usePlayerStore.getState();
+  const cur = state.currentTrack;
+  const ytId = String(
+    videoId ||
+      cur?.youtubeId ||
+      (cur?.id?.startsWith("yt_") && cur.id.length > 3 ? cur.id.slice(3) : "") ||
+      ""
+  )
+    .trim()
+    .replace(/^yt_/, "");
+
+  if (!cur || !ytId) return false;
+  if (
+    videoId &&
+    cur.youtubeId &&
+    cur.youtubeId !== ytId &&
+    cur.id !== `yt_${ytId}`
+  ) {
+    return false;
+  }
+  if (cur.isIframePlayback === true) return true;
+  if (hasExhaustedIframeFallback(ytId)) return false;
+
+  markIframeFallbackAttempted(ytId);
+
+  const engineTime = audioEngine.getCurrentTime();
+  const resumeSec =
+    Number.isFinite(engineTime) && engineTime > 0.25
+      ? engineTime
+      : positionClock.nowSeconds();
+  if (Number.isFinite(resumeSec) && resumeSec > 1) {
+    setPendingYouTubeStartSeek(ytId, resumeSec);
+  }
+
+  audioEngine.releaseSources();
+  audioEngine.setIframeMode(true);
+
+  const iframeTrack = {
+    ...cur,
+    youtubeId: ytId,
+    isIframePlayback: true,
+    url: undefined,
+  };
+
+  if (cur.sourceType === "spotify" && state.isSpotifyYouTubeFallback) {
+    usePlayerStore.setState((st) => ({
+      currentTrack: iframeTrack,
+      audioError: null,
+      isSpotifyYouTubeFallback: true,
+      spotifyConnectMode: "youtube-fallback",
+      activePlaybackBackend: "youtube-iframe",
+      playbackStatus: "loading",
+      playbackMessage: reason || `YT Music Bridge (IFrame): ${cur.title}`,
+      queue: st.queue.map((q) =>
+        q.id === cur.id || (Boolean(cur.spotifyUri) && q.spotifyUri === cur.spotifyUri)
+          ? iframeTrack
+          : q
+      ),
+    }));
+    return true;
+  }
+
+  usePlayerStore.setState((st) => {
+    const hasInQueue = st.queue.some(
+      (q) =>
+        q.id === cur.id ||
+        (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
+    );
+    const nextQueue = hasInQueue
+      ? st.queue.map((q) =>
+          q.id === cur.id ||
+          (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
+            ? iframeTrack
+            : q
+        )
+      : [...st.queue, iframeTrack];
+    const nextIndex = hasInQueue ? st.queueIndex : nextQueue.length - 1;
+    return {
+      currentTrack: iframeTrack,
+      audioError: null,
+      activePlaybackBackend: "youtube-iframe",
+      playbackStatus: "loading",
+      playbackMessage: reason || `Activando reproductor YouTube: ${cur.title}`,
+      queue: nextQueue,
+      queueIndex: nextIndex,
+    };
+  });
+  return true;
+}
+
 interface HolderEntry {
   left: number;
   top: number;
@@ -662,6 +819,8 @@ interface HolderEntry {
   zIndex: number;
   cropScaleX?: number;
   showFullscreenButton?: boolean;
+  maskImage?: string;
+  maskComposite?: string;
 }
 
 /**
@@ -2541,6 +2700,9 @@ export interface GlobalYouTubePlayerProps {
   showFullscreenButton?: boolean;
   /** Cuando el visualizador está ejecutando su animación de salida, oculta el portal al instante. */
   isExiting?: boolean;
+  /** Máscara CSS opcional (p. ej. fundido bloom de Mochy Edge) aplicada directamente al portal unificado. */
+  maskImage?: string;
+  maskComposite?: string;
 }
 
 export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
@@ -2552,6 +2714,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
   cropScaleX = 1,
   showFullscreenButton = true,
   isExiting = false,
+  maskImage,
+  maskComposite,
 }) => {
   const slotRef = useRef<HTMLDivElement>(null);
   const reactInstanceId = React.useId();
@@ -2606,6 +2770,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
           zIndex: effectiveZIndex,
           cropScaleX,
           showFullscreenButton,
+          maskImage,
+          maskComposite,
         });
         applyTopHolder();
         return;
@@ -2614,7 +2780,15 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     if (activeHolders.delete(instanceId.current)) {
       applyTopHolder();
     }
-  }, [borderRadius, effectiveInteractive, effectiveZIndex, cropScaleX, showFullscreenButton]);
+  }, [
+    borderRadius,
+    effectiveInteractive,
+    effectiveZIndex,
+    cropScaleX,
+    showFullscreenButton,
+    maskImage,
+    maskComposite,
+  ]);
 
   /* Mantiene el portal pegado al hueco de mayor z-index: evita conflictos entre MiniPlayer,
      Cover Flow y Modo Cine mientras sigue animaciones, resize y scroll interno. */

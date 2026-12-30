@@ -29,7 +29,7 @@ describe('YouTube Native Stream (Arquitectura Square — Cero errores 101/150)',
 
   it('NativeYouTubeVideo sincroniza con AudioEngine y soporta fallback a mode=muxed y calidad 1080p/720p/360p', () => {
     expect(nativeVideoSource).toContain('/api/youtube/video-stream?v=');
-    expect(nativeVideoSource).toContain('&mode=muxed');
+    expect(nativeVideoSource).toContain('promoteCurrentTrackToYouTubeIframeFallback');
     expect(nativeVideoSource).toContain('AudioEngine.getInstance().getCurrentTime()');
     expect(nativeVideoSource).toContain('setYouTubeVideoVisible(true)');
   });

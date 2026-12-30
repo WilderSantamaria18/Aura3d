@@ -7,15 +7,15 @@ vi.mock('../services/audioEngine', () => ({
   audioEngine: {
     getDirectMediaTime: () => ({ active: false, playing: false, time: 0 }),
     getOutputLatency: () => 0,
-    onClockResync: () => () => {},
-    releaseSources: () => {},
+    onClockResync: () => () => { },
+    releaseSources: () => { },
   },
   AudioEngine: {
     getInstance: () => ({
       setOutputDevice: vi.fn().mockResolvedValue(true),
       getDirectMediaTime: () => ({ active: false, playing: false, time: 0 }),
       getOutputLatency: () => 0,
-      onClockResync: () => () => {},
+      onClockResync: () => () => { },
     }),
   },
 }));
@@ -82,6 +82,8 @@ describe('librespotManager sidecar', () => {
       '--bitrate',
       '320',
       '--enable-volume-normalisation',
+      '--system-cache',
+      '/tmp/cache',
       '--cache',
       '/tmp/cache',
     ]);

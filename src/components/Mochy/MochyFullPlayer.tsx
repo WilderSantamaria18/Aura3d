@@ -24,7 +24,8 @@ import { formatClock, usePlaybackLoop } from '../../hooks/usePlaybackLoop';
 import { useLyrics } from '../../hooks/useLyrics';
 import { lyricsOutputDelayService } from '../../services/lyricsOutputDelayService';
 import { startMochyMixOrRadio } from '../../services/mochyMixRadioService';
-import { GlobalYouTubePlayer, forceHideYouTubeVideoPortal } from '../Player/GlobalYouTubePlayer';
+import { forceHideYouTubeVideoPortal } from '../Player/GlobalYouTubePlayer';
+import { SharedInlineYouTubeVideo } from '../Player/SharedInlineYouTubeVideo';
 import { AudioEngine } from '../../services/audioEngine';
 import { positionClock } from '../../services/playbackClock';
 import { useAestheticStore } from '../../stores/aestheticStore';
@@ -38,6 +39,8 @@ type RightPanelMode = 'lyrics' | 'queue' | 'none';
 type CornerPopover = 'none' | 'more' | 'lyrics';
 
 const CONTROLS_IDLE_MS = 1600;
+const MOCHY_EDGE_VIDEO_MASK =
+  'linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%)';
 
 function fmtDur(sec?: number): string {
   if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
@@ -458,20 +461,20 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
   const hideFullscreenIdleCursor = isOsFullscreen && !cornersVisible && !showTransport;
   const videoVisibleNow = showVideo && canShowYouTubeVideo && !lyricsEditorOpen && !settingsOpen;
 
-  // Re-sincronizar coordenadas exactas del portal YouTube 16:9 al activar vídeo o cambiar layout
+  // Re-sincronizar coordenadas exactas del portal YouTube 16:9 al activar vídeo, cambiar layout o pasar a IFrame
   useEffect(() => {
     if (!videoVisibleNow) return;
-    const raf1 = window.requestAnimationFrame(() => {
+    const syncSlot = () => {
+      window.dispatchEvent(new Event('aura:sync-yt-slot'));
       window.dispatchEvent(new Event('resize'));
-    });
-    const timer = window.setTimeout(() => {
-      window.dispatchEvent(new Event('resize'));
-    }, 320);
+    };
+    const raf1 = window.requestAnimationFrame(syncSlot);
+    const timer = window.setTimeout(syncSlot, 320);
     return () => {
       window.cancelAnimationFrame(raf1);
       window.clearTimeout(timer);
     };
-  }, [videoVisibleNow, playerLayout, rightMode]);
+  }, [videoVisibleNow, playerLayout, rightMode, isEdgeMode, currentTrack?.isIframePlayback]);
 
   const squareSubtitle = currentTrack?.album
     ? `${currentTrack.artist || 'Desconocido'} — ${currentTrack.album}`
@@ -584,7 +587,12 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                   videoVisibleNow ? 'aspect-video' : 'aspect-square'
                 }`}
               >
-                {!videoVisibleNow ? (
+                {/* Capa base: Portada con crossfade suave idéntico a Liner */}
+                <div
+                  className={`absolute inset-0 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    videoVisibleNow ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
+                >
                   <MochyAnimatedCover
                     stillUrl={hqCover}
                     title={currentTrack?.title}
@@ -594,34 +602,22 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
                     spotifyId={currentTrack?.spotifyUri}
                     platform={artwork.isSpotify ? 'spotify' : 'youtube'}
                     alt={currentTrack?.title || ''}
-                    enabled={animatedCoversEnabled}
-                    paused={lyricsEditorOpen || settingsOpen || !isPlaying}
+                    enabled={animatedCoversEnabled && !videoVisibleNow}
+                    paused={lyricsEditorOpen || settingsOpen || !isPlaying || videoVisibleNow}
                     tier={effectiveTier}
                     className="w-full h-full"
                   />
-                ) : (
-                  <div
-                    className={`relative w-full h-full bg-black overflow-hidden transition-opacity duration-[150ms] ease-out ${
-                      isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
-                    }`}
-                  >
-                    <GlobalYouTubePlayer
-                      interactive={false}
-                      showFullscreenButton={false}
-                      showVideoInPlayer={videoVisibleNow && !isExiting}
-                      isExiting={isExiting}
-                      borderRadius="16px"
-                      zIndex={65}
-                      className="w-full h-full"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className={`absolute inset-0 z-20 cursor-default ${
-                        isExiting ? 'pointer-events-none' : 'pointer-events-auto'
-                      }`}
-                    />
-                  </div>
-                )}
+                </div>
+
+                {/* Capa vídeo: visualizador compartido 1:1 de Liner (zIndex 82 evita oclusión bajo z-50/stale overlays) */}
+                <SharedInlineYouTubeVideo
+                  active={videoVisibleNow}
+                  trackId={currentTrack?.id}
+                  isIframePlayback={currentTrack?.isIframePlayback}
+                  zIndex={82}
+                  borderRadius="16px"
+                  isExiting={isExiting}
+                />
               </div>
 
               {/* Bloque info exacto `player_square.rs::info` (`INFO_GAP = 22px`) */}
@@ -702,29 +698,24 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
               {videoVisibleNow && (
                 <div
                   style={{
-                    WebkitMaskImage:
-                      'linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%)',
+                    WebkitMaskImage: MOCHY_EDGE_VIDEO_MASK,
                     WebkitMaskComposite: 'source-in',
-                    maskImage:
-                      'linear-gradient(to right, #000 0%, #000 84%, transparent 100%), linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%)',
+                    maskImage: MOCHY_EDGE_VIDEO_MASK,
                     maskComposite: 'intersect',
                   }}
                   className={`relative w-full aspect-video shrink-0 rounded-[16px] overflow-hidden bg-black mb-[18px] shadow-[0_18px_44px_rgba(0,0,0,0.45)] ring-[0.75px] ring-inset ring-white/[0.08] transition-opacity duration-[150ms] ease-out ${
                     isExiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
                   }`}
                 >
-                  <GlobalYouTubePlayer
-                    interactive={false}
-                    showFullscreenButton={false}
-                    showVideoInPlayer={videoVisibleNow && !isExiting}
-                    isExiting={isExiting}
+                  <SharedInlineYouTubeVideo
+                    active={videoVisibleNow}
+                    trackId={currentTrack?.id}
+                    isIframePlayback={currentTrack?.isIframePlayback}
+                    zIndex={82}
                     borderRadius="16px"
-                    zIndex={65}
-                    className="w-full h-full"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 z-20 pointer-events-auto cursor-default"
+                    isExiting={isExiting}
+                    maskImage={MOCHY_EDGE_VIDEO_MASK}
+                    maskComposite="intersect"
                   />
                 </div>
               )}

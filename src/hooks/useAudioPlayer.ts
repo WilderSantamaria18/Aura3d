@@ -45,6 +45,7 @@ import { extractEmbeddedLyricsFromFile, pairSidecarLrcFiles } from '../services/
 import { feedPlaybackClock, positionClock } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { setPendingYouTubeStartSeek } from '../services/playback/youtubeSeekGuard';
+import { promoteCurrentTrackToYouTubeIframeFallback } from '../components/Player/GlobalYouTubePlayer';
 import { spotifyWebPlaybackService } from '../services/spotifyWebPlaybackService';
 import { activeBlobUrl as activeBlobUrlRef } from '../services/playbackBlob';
 import { fetchRelatedTracks, ytSearchCache, type YouTubeSearchResult } from '../services/youtubeDiscovery';
@@ -149,64 +150,11 @@ export const useAudioPlayerActions = () => {
         return;
       }
       // Si el stream nativo de YouTube agotó el reintento `?refresh=1` (código 4 / backend caído),
-      // cambiar automáticamente al fallback de YouTube IFrame Player en vez de bloquear con cartel de error.
+      // promover de forma unificada al YouTube IFrame Player evitando bucles y doble audio.
       if (cur && ytId && cur.isIframePlayback === false) {
-        const isSpotifyBridge = cur.sourceType === 'spotify' && state.isSpotifyYouTubeFallback;
-        const resumeSec = audioEngine.getCurrentTime();
-        if (Number.isFinite(resumeSec) && resumeSec > 1) {
-          setPendingYouTubeStartSeek(ytId, resumeSec);
-        }
-        audioEngine.releaseSources();
-        audioEngine.setIframeMode(true);
-        const iframeTrack: Track = {
-          ...cur,
-          youtubeId: ytId,
-          isIframePlayback: true,
-          url: undefined,
-        };
-        if (isSpotifyBridge) {
-          usePlayerStore.setState((st) => ({
-            currentTrack: iframeTrack,
-            audioError: null,
-            isPlaying: true,
-            isSpotifyYouTubeFallback: true,
-            spotifyConnectMode: 'youtube-fallback',
-            activePlaybackBackend: 'youtube-iframe',
-            playbackStatus: 'loading',
-            playbackMessage: `YT Music Bridge (IFrame): ${cur.title}`,
-            queue: st.queue.map((q) =>
-              q.id === cur.id || (Boolean(cur.spotifyUri) && q.spotifyUri === cur.spotifyUri)
-                ? iframeTrack
-                : q
-            ),
-          }));
+        if (promoteCurrentTrackToYouTubeIframeFallback(ytId)) {
           return;
         }
-        usePlayerStore.setState((st) => {
-          const hasInQueue = st.queue.some(
-            (q) => q.id === cur.id || (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
-          );
-          const nextQueue = hasInQueue
-            ? st.queue.map((q) =>
-                q.id === cur.id || (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
-                  ? iframeTrack
-                  : q
-              )
-            : [...st.queue, iframeTrack];
-          const nextIndex = hasInQueue
-            ? st.queueIndex
-            : nextQueue.length - 1;
-          return {
-            currentTrack: iframeTrack,
-            audioError: null,
-            isPlaying: true,
-            playbackStatus: 'loading',
-            playbackMessage: `Activando reproductor YouTube: ${cur.title}`,
-            queue: nextQueue,
-            queueIndex: nextIndex,
-          };
-        });
-        return;
       }
       setError(msg);
       usePlayerStore.setState({ isPlaying: false });

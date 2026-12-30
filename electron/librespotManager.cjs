@@ -7,7 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execSync } = require('node:child_process');
 
 const DEFAULT_LIBRESPOT_DEVICE_NAME = 'Auralis Studio';
 const DEFAULT_RESTART_DELAYS_MS = [2000, 5000, 10000];
@@ -21,8 +21,12 @@ function resolveLibrespotBinaryPath(opts) {
   return path.join(opts.appPath, 'electron', 'bin', binName);
 }
 
-function buildLibrespotArgs(cacheDir, deviceName = DEFAULT_LIBRESPOT_DEVICE_NAME) {
-  return [
+function buildLibrespotArgs(
+  cacheDir,
+  deviceName = DEFAULT_LIBRESPOT_DEVICE_NAME,
+  needsOAuth = false
+) {
+  const args = [
     '--name',
     deviceName,
     '--device-type',
@@ -30,9 +34,15 @@ function buildLibrespotArgs(cacheDir, deviceName = DEFAULT_LIBRESPOT_DEVICE_NAME
     '--bitrate',
     '320',
     '--enable-volume-normalisation',
+    '--system-cache',
+    cacheDir,
     '--cache',
     cacheDir,
   ];
+  if (needsOAuth) {
+    args.push('--enable-oauth');
+  }
+  return args;
 }
 
 function createLibrespotManager(opts) {
@@ -56,6 +66,7 @@ function createLibrespotManager(opts) {
   let status = 'stopped';
   let restartAttempts = 0;
   let lastError = null;
+  let lastAccessToken = null;
   let stopping = false;
   let restartTimer = null;
   let stabilityTimer = null;
@@ -109,13 +120,16 @@ function createLibrespotManager(opts) {
     );
     restartTimer = setTimeout(() => {
       restartTimer = null;
-      if (!stopping) start();
+      if (!stopping) start(lastAccessToken);
     }, delay);
     if (restartTimer.unref) restartTimer.unref();
   };
 
-  const start = () => {
+  const start = (accessToken) => {
     stopping = false;
+    if (typeof accessToken === 'string' && accessToken.trim()) {
+      lastAccessToken = accessToken.trim();
+    }
     if (child && !child.killed && status === 'running') {
       return getState();
     }
@@ -140,11 +154,17 @@ function createLibrespotManager(opts) {
           fs.chmodSync(binaryPath, 0o755);
         } catch (err) {
           logger.warn(
-            `[Librespot] No se pudo asignar permiso de ejecución (chmod +x) a ${binaryPath}: ${
-              err && err.message ? err.message : String(err)
+            `[Librespot] No se pudo asignar permiso de ejecución (chmod +x) a ${binaryPath}: ${err && err.message ? err.message : String(err)
             }`
           );
         }
+      }
+    } else if (!opts.spawnFn) {
+      // Evitar procesos librespot.exe duplicados en Windows (solo en runtime real, no en tests con mock)
+      try {
+        execSync('taskkill /IM librespot.exe /F', { stdio: 'ignore' });
+      } catch {
+        /* no había instancias previas */
       }
     }
 
@@ -155,18 +175,47 @@ function createLibrespotManager(opts) {
     }
 
     try {
-      const args = buildLibrespotArgs(cacheDir, deviceName);
+      const credentialsPath = path.join(cacheDir, 'credentials.json');
+      const needsOAuth = !opts.spawnFn && !lastAccessToken && !existsSync(credentialsPath);
+      const args = buildLibrespotArgs(cacheDir, deviceName, needsOAuth);
+      const env = { ...process.env };
+      if (lastAccessToken) {
+        env.LIBRESPOT_ACCESS_TOKEN = lastAccessToken;
+      }
+
       const proc = spawnFn(binaryPath, args, {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
+        env,
       });
       child = proc;
       status = 'running';
       lastError = null;
       emitStatus();
 
+      let oauthOpened = false;
+      const handleOAuthLine = (chunk) => {
+        if (oauthOpened || typeof opts.onOAuthUrl !== 'function') return;
+        const match = String(chunk || '').match(
+          /Browse to:\s*(https:\/\/accounts\.spotify\.com\/authorize\S+)/i
+        );
+        if (match && match[1]) {
+          oauthOpened = true;
+          try {
+            opts.onOAuthUrl(match[1]);
+          } catch {
+            /* ignorar */
+          }
+        }
+      };
+
+      if (proc.stdout && typeof proc.stdout.on === 'function') {
+        proc.stdout.on('data', handleOAuthLine);
+      }
+
       if (proc.stderr && typeof proc.stderr.on === 'function') {
         proc.stderr.on('data', (chunk) => {
+          handleOAuthLine(chunk);
           const line = String(chunk || '').trim();
           if (line && /error|panic|failed/i.test(line)) {
             lastError = line.slice(0, 240);
@@ -225,8 +274,13 @@ function createLibrespotManager(opts) {
     const proc = child;
     child = null;
     if (proc && !proc.killed) {
+      const platform = opts.platform || process.platform;
       try {
-        proc.kill('SIGTERM');
+        if (platform === 'win32' && proc.pid && !opts.spawnFn) {
+          execSync(`taskkill /PID ${proc.pid} /T /F`, { stdio: 'ignore' });
+        } else {
+          proc.kill('SIGTERM');
+        }
       } catch {
         try {
           proc.kill();
@@ -248,12 +302,12 @@ function createLibrespotManager(opts) {
     return getState();
   };
 
-  const restart = async () => {
+  const restart = async (accessToken) => {
     stop();
     restartAttempts = 0;
     stopping = false;
     await new Promise((r) => setTimeout(r, 150));
-    return start();
+    return start(accessToken);
   };
 
   return {

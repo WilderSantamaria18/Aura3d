@@ -40,3 +40,11 @@ server/youtube_tokens.json
 
 # Local reference clones
 .refs/
+
+# Binarios locales de librespot (generados en CI o localmente)
+electron/bin/librespot
+electron/bin/librespot.exe
+
+release/
+
+release/

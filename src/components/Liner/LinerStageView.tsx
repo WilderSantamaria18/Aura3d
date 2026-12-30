@@ -33,7 +33,7 @@ import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { CrossfadeCover } from '../Player/CrossfadeCover';
 import { MochyAnimatedCover } from '../Mochy/MochyAnimatedCover';
-import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
+import { SharedInlineYouTubeVideo } from '../Player/SharedInlineYouTubeVideo';
 import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
 import { openLinerArtistPage } from './LinerArtistPage';
@@ -731,20 +731,14 @@ export const LinerStageView: React.FC = React.memo(() => {
               )}
             </div>
 
-            {/* Capa vídeo: proporción 16:9 natural + zIndex elevado en pantalla completa para que siempre cargue visible */}
-            {inlineVideoActive && (
-              <div className="liner-video-enter absolute inset-0 overflow-hidden bg-black">
-                <GlobalYouTubePlayer
-                  className="w-full h-full"
-                  zIndex={isFullscreen ? 78 : 51}
-                />
-                {/* Escudo transparente que bloquea cualquier hover o botón nativo de YouTube */}
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 z-20 pointer-events-auto cursor-default"
-                />
-              </div>
-            )}
+            {/* Capa vídeo: visualizador compartido 1:1 entre Liner y Mochy */}
+            <SharedInlineYouTubeVideo
+              active={inlineVideoActive}
+              trackId={currentTrack?.id}
+              isIframePlayback={currentTrack?.isIframePlayback}
+              zIndex={isFullscreen ? 78 : 51}
+              borderRadius="16px"
+            />
           </div>
 
           <div className="w-full flex items-start justify-between gap-3">

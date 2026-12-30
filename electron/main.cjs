@@ -442,8 +442,8 @@ function updateWindowsTaskbarIntegration(forceThumbar = false) {
   // 1. Título dinámico de ventana (visible en barra de tareas, Alt-Tab y capturas del sistema)
   const hasTrack = Boolean(
     playbackState.title &&
-      playbackState.title !== 'Aura3D Studio' &&
-      playbackState.title !== 'Auralis Studio'
+    playbackState.title !== 'Aura3D Studio' &&
+    playbackState.title !== 'Auralis Studio'
   );
   const nextTitle = hasTrack
     ? `${playbackState.title}${playbackState.artist ? ` — ${playbackState.artist}` : ''} · Auralis Studio`
@@ -695,7 +695,7 @@ function refreshTrayMenu() {
     {
       label: 'Buscar actualizaciones',
       click: () => {
-        if (autoUpdater) void autoUpdater.checkForUpdates().catch(() => {});
+        if (autoUpdater) void autoUpdater.checkForUpdates().catch(() => { });
         if (mainWindow) {
           mainWindow.show();
           mainWindow.focus();
@@ -1036,12 +1036,12 @@ function createMainWindow() {
       try {
         clearCoverCache();
         if (typeof session.defaultSession?.clearCodeCaches === 'function') {
-          void session.defaultSession.clearCodeCaches({}).catch(() => {});
+          void session.defaultSession.clearCodeCaches({}).catch(() => { });
         }
         // No purgar la caché HTTP del navegador mientras hay música reproduciéndose activamente
         // para que las portadas de la cola (i.scdn.co / ytimg) no se pierdan al restaurar.
         if (!playbackState?.isPlaying) {
-          void session.defaultSession?.clearCache?.().catch(() => {});
+          void session.defaultSession?.clearCache?.().catch(() => { });
         }
         sendToRenderer('aura:renderer-clear-cache');
         const pids = app.getAppMetrics().map((m) => m.pid);
@@ -1598,7 +1598,7 @@ function registerIpcHandlers() {
         const protocol = c.secure ? 'https' : 'http';
         const domain = (c.domain || '').replace(/^\./, '');
         if (domain) {
-          await ses.cookies.remove(`${protocol}://${domain}${c.path || '/'}`, c.name).catch(() => {});
+          await ses.cookies.remove(`${protocol}://${domain}${c.path || '/'}`, c.name).catch(() => { });
         }
       }
       return true;
@@ -1640,13 +1640,13 @@ function registerIpcHandlers() {
     return librespotManager
       ? librespotManager.getState()
       : {
-          status: 'stopped',
-          deviceName: 'Auralis Studio',
-          binaryPath: '',
-          pid: null,
-          restartAttempts: 0,
-          lastError: null,
-        };
+        status: 'stopped',
+        deviceName: 'Auralis Studio',
+        binaryPath: '',
+        pid: null,
+        restartAttempts: 0,
+        lastError: null,
+      };
   });
 
   ipcMain.handle('aura:librespot-restart', async (ev) => {
@@ -1654,13 +1654,13 @@ function registerIpcHandlers() {
     return librespotManager
       ? await librespotManager.restart()
       : {
-          status: 'stopped',
-          deviceName: 'Auralis Studio',
-          binaryPath: '',
-          pid: null,
-          restartAttempts: 0,
-          lastError: null,
-        };
+        status: 'stopped',
+        deviceName: 'Auralis Studio',
+        binaryPath: '',
+        pid: null,
+        restartAttempts: 0,
+        lastError: null,
+      };
   });
 
   ipcMain.handle('aura:get-widevine-status', async (ev) => {
@@ -1808,6 +1808,9 @@ app.whenReady().then(async () => {
     resourcesPath: process.resourcesPath,
     isPackaged: app.isPackaged,
     onStatusChange: (state) => sendToRenderer('aura:librespot-status-changed', state),
+    onOAuthUrl: (url) => {
+      shell.openExternal(url).catch(() => { });
+    },
   });
   librespotManager.start();
   createMainWindow();

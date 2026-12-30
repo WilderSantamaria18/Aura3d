@@ -10,6 +10,10 @@ import {
   streamingPrefsService,
   type StreamingQualityMode,
 } from '../../services/streamingPrefsService';
+import {
+  hasExhaustedIframeFallback,
+  promoteCurrentTrackToYouTubeIframeFallback,
+} from './GlobalYouTubePlayer';
 
 interface NativeYouTubeVideoProps {
   videoId: string;
@@ -130,10 +134,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
   const [qualityMode, setQualityMode] = useState<StreamingQualityMode>(
     () => streamingPrefsService.get().qualityMode
   );
-  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0); // 0=WebM VP9, 1=WebM?refresh=1 (o MP4 si H.264), 2=muxed si H.264
-  const [refreshRequested, setRefreshRequested] = useState(false);
-  const [useIframeFallback, setUseIframeFallback] = useState(false);
-  const [iframeStartSec, setIframeStartSec] = useState(0);
+  const [retryCount, setRetryCount] = useState<0 | 1>(0); // 0=WebM VP9, 1=único reintento con ?refresh=1
   const [failed, setFailed] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -153,10 +154,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
   }, []);
 
   useEffect(() => {
-    setFallbackStep(0);
-    setRefreshRequested(false);
-    setUseIframeFallback(false);
-    setIframeStartSec(0);
+    setRetryCount(0);
     setFailed(false);
     setIsReady(false);
   }, [videoId]);
@@ -196,27 +194,27 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
   const baseUrl = resolveBackendBaseUrl();
   const h264Supported = canBrowserPlayH264();
   const codecSuffix =
-    fallbackStep === 0
+    retryCount === 0
       ? '&codec=webm'
-      : fallbackStep === 1
-        ? h264Supported
-          ? '&codec=mp4&refresh=1'
-          : '&codec=webm&refresh=1'
-        : '&mode=muxed&refresh=1';
-  const refreshSuffix = refreshRequested && !codecSuffix.includes('refresh=1') ? '&refresh=1' : '';
-  const targetSrc = `${baseUrl}/api/youtube/video-stream?v=${encodeURIComponent(videoId)}&q=${qParam}${codecSuffix}${refreshSuffix}`;
+      : h264Supported
+        ? '&codec=mp4&refresh=1'
+        : '&codec=webm&refresh=1';
+  const targetSrc = `${baseUrl}/api/youtube/video-stream?v=${encodeURIComponent(videoId)}&q=${qParam}${codecSuffix}`;
 
-  const activateIframeFallback = () => {
-    const t = AudioEngine.getInstance().getCurrentTime();
-    setIframeStartSec(Number.isFinite(t) && t > 1 ? Math.floor(t) : 0);
-    setUseIframeFallback(true);
+  const handoffToUnifiedIframe = () => {
+    promoteCurrentTrackToYouTubeIframeFallback(videoId);
     setFailed(true);
     setIsReady(true);
   };
 
   // Dwell de 220 ms + sonda Range 200/206 antes de asignar `<video src="...">`
   useEffect(() => {
-    if (useIframeFallback || isExiting) return;
+    if (isExiting) return;
+    if (hasExhaustedIframeFallback(videoId)) {
+      setFailed(true);
+      setIsReady(true);
+      return;
+    }
     setIsReady(false);
     setActiveSrc('');
     const ctrl = new AbortController();
@@ -227,15 +225,15 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
           setActiveSrc(targetSrc);
           return;
         }
-        // Backend `:4000` caído o YouTube 403 -> fallback instantáneo a iframe embebido limpio
+        // Backend `:4000` caído o YouTube 403 -> promoción inmediata al motor IFrame unificado
         if (!health.reachable || health.status === 403) {
-          activateIframeFallback();
+          handoffToUnifiedIframe();
           return;
         }
-        if (fallbackStep === 0) {
-          setFallbackStep(1);
+        if (retryCount === 0) {
+          setRetryCount(1);
         } else {
-          activateIframeFallback();
+          handoffToUnifiedIframe();
         }
       });
     }, 220);
@@ -243,7 +241,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [targetSrc, fallbackStep, useIframeFallback, isExiting]);
+  }, [targetSrc, retryCount, videoId, isExiting]);
 
   // Liberación definitiva del `<video>` únicamente al desmontar (tras finalizar animación de salida)
   useEffect(() => {
@@ -287,7 +285,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
   // Sincronizar play/pause y velocidad inicial con AudioEngine
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || failed || useIframeFallback || isExiting) return;
+    if (!v || failed || isExiting) return;
     v.playbackRate = Math.max(0.5, Math.min(2, audioSpeed || 1));
     if (isPlaying) {
       const target = AudioEngine.getInstance().getCurrentTime();
@@ -303,11 +301,11 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
     } else {
       v.pause();
     }
-  }, [isPlaying, audioSpeed, failed, useIframeFallback, isExiting, src]);
+  }, [isPlaying, audioSpeed, failed, isExiting, src]);
 
   // Sincronización suave sin vaciar el decodificador hardware
   useEffect(() => {
-    if (!isPlaying || failed || useIframeFallback || isExiting) return;
+    if (!isPlaying || failed || isExiting) return;
     const id = window.setInterval(() => {
       const v = videoRef.current;
       if (!v || v.readyState < 2 || v.seeking || document.hidden) return;
@@ -342,7 +340,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
       }
     }, 400);
     return () => window.clearInterval(id);
-  }, [isPlaying, failed, useIframeFallback, isExiting, videoId]);
+  }, [isPlaying, failed, isExiting, videoId]);
 
   const handleToggleFullscreen = () => {
     const el = containerRef.current;
@@ -383,7 +381,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
             className={`w-full h-full object-cover transition-opacity duration-[150ms] ease-out ${
               isExiting
                 ? 'opacity-0'
-                : isReady && !useIframeFallback
+                : isReady && !failed
                   ? 'opacity-0'
                   : 'opacity-90'
             }`}
@@ -391,65 +389,48 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
         </div>
       )}
 
-      {useIframeFallback ? (
-        <iframe
-          key={`yt-embed-${videoId}`}
-          src={buildYouTubeFallbackEmbedUrl(videoId, iframeStartSec)}
-          title={trackTitle || 'Video de YouTube'}
-          allow="autoplay; encrypted-media; picture-in-picture"
-          referrerPolicy="strict-origin-when-cross-origin"
-          className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-[150ms] ease-out ${
-            isExiting ? 'opacity-0' : 'opacity-100'
+      {src && !failed && (
+        <video
+          key={`${videoId}_${retryCount}_${qParam}`}
+          ref={videoRef}
+          src={src}
+          muted
+          controls={false}
+          playsInline
+          preload="auto"
+          onCanPlay={() => setIsReady(true)}
+          onLoadedMetadata={() => {
+            const v = videoRef.current;
+            if (!v) return;
+            const t = AudioEngine.getInstance().getCurrentTime();
+            if (Number.isFinite(t) && t > 0.2) {
+              try {
+                v.currentTime = t;
+              } catch {
+                /* ignorar */
+              }
+            }
+            if (usePlayerStore.getState().isPlaying && !isExiting) {
+              void v.play().catch(() => undefined);
+            }
+          }}
+          onError={() => {
+            if (retryCount === 0) {
+              setRetryCount(1);
+            } else {
+              handoffToUnifiedIframe();
+            }
+          }}
+          className={`w-full h-full object-cover block select-none pointer-events-none transition-opacity duration-[150ms] ease-out ${
+            isExiting ? 'opacity-0' : isReady ? 'opacity-100' : 'opacity-0'
           }`}
+          style={{
+            transform: scaleX > 1 ? `translateZ(0) scale(${scaleX.toFixed(3)})` : 'translateZ(0)',
+          }}
         />
-      ) : (
-        src &&
-        !failed && (
-          <video
-            key={`${videoId}_${fallbackStep}_${qParam}`}
-            ref={videoRef}
-            src={src}
-            muted
-            controls={false}
-            playsInline
-            preload="auto"
-            onCanPlay={() => setIsReady(true)}
-            onLoadedMetadata={() => {
-              const v = videoRef.current;
-              if (!v) return;
-              const t = AudioEngine.getInstance().getCurrentTime();
-              if (Number.isFinite(t) && t > 0.2) {
-                try {
-                  v.currentTime = t;
-                } catch {
-                  /* ignorar */
-                }
-              }
-              if (usePlayerStore.getState().isPlaying && !isExiting) {
-                void v.play().catch(() => undefined);
-              }
-            }}
-            onError={() => {
-              if (!refreshRequested) {
-                setRefreshRequested(true);
-                setFallbackStep(1);
-              } else if (fallbackStep === 1 && h264Supported) {
-                setFallbackStep(2);
-              } else {
-                activateIframeFallback();
-              }
-            }}
-            className={`w-full h-full object-cover block select-none pointer-events-none transition-opacity duration-[150ms] ease-out ${
-              isExiting ? 'opacity-0' : isReady ? 'opacity-100' : 'opacity-0'
-            }`}
-            style={{
-              transform: scaleX > 1 ? `translateZ(0) scale(${scaleX.toFixed(3)})` : 'translateZ(0)',
-            }}
-          />
-        )
       )}
 
-      {!isReady && !failed && !useIframeFallback && !isExiting && (
+      {!isReady && !failed && !isExiting && (
         <div
           aria-hidden="true"
           className="absolute inset-0 flex items-center justify-center bg-black/35 pointer-events-none"

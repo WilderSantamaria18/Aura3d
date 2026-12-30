@@ -69,6 +69,32 @@ jobs:
       - name: Build frontend bundle
         run: npm run build
 
+      - name: Cache Cargo librespot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/librespot*
+            ~/.cargo/registry
+          key: ${{ runner.os }}-librespot-v1
+
+      - name: Instalar librespot (si no está en caché)
+        shell: bash
+        continue-on-error: true
+        run: |
+          if ! command -v librespot >/dev/null 2>&1 && [ ! -f "$HOME/.cargo/bin/librespot.exe" ]; then
+            cargo install librespot --locked
+          fi
+
+      - name: Copiar binario de librespot a electron/bin
+        shell: bash
+        run: |
+          mkdir -p electron/bin
+          if [ -f "$HOME/.cargo/bin/librespot.exe" ]; then
+            cp "$HOME/.cargo/bin/librespot.exe" electron/bin/librespot.exe
+          else
+            echo "::warning::librespot.exe no disponible; el build continuará con YT Music Bridge fallback."
+          fi
+
       - name: Package Windows NSIS installer + differential blockmap & publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -105,6 +131,39 @@ jobs:
 
       - name: Build frontend bundle
         run: npm run build
+
+      - name: Cache Cargo librespot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/librespot*
+            ~/.cargo/registry
+          key: ${{ runner.os }}-librespot-v1
+
+      - name: Instalar dependencias de compilación de librespot (ALSA)
+        shell: bash
+        continue-on-error: true
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      - name: Instalar librespot (si no está en caché)
+        shell: bash
+        continue-on-error: true
+        run: |
+          if ! command -v librespot >/dev/null 2>&1 && [ ! -f "$HOME/.cargo/bin/librespot" ]; then
+            cargo install librespot --locked
+          fi
+
+      - name: Copiar binario de librespot a electron/bin
+        shell: bash
+        run: |
+          mkdir -p electron/bin
+          if [ -f "$HOME/.cargo/bin/librespot" ]; then
+            cp "$HOME/.cargo/bin/librespot" electron/bin/librespot
+            chmod +x electron/bin/librespot
+          else
+            echo "::warning::librespot no disponible; el build continuará con YT Music Bridge fallback."
+          fi
 
       - name: Package Linux AppImage + deb (x64) & publish to GitHub Releases
         env:
