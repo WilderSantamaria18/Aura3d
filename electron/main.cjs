@@ -1232,17 +1232,21 @@ function registerIpcHandlers() {
 
     if (process.platform === 'win32') {
       const execDir = path.dirname(process.execPath);
+      const searchDirs = [execDir, path.dirname(execDir)];
       try {
-        const entries = fs.readdirSync(execDir);
-        const uninstallerName = entries.find((f) => /^Uninstall.*\.exe$/i.test(f));
-        if (uninstallerName) {
-          return {
-            canUninstall: true,
-            isPackaged: true,
-            platform: 'win32',
-            method: 'nsis',
-            uninstallerPath: path.join(execDir, uninstallerName),
-          };
+        for (const dir of searchDirs) {
+          if (!dir || !fs.existsSync(dir)) continue;
+          const entries = fs.readdirSync(dir);
+          const uninstallerName = entries.find((f) => /^Uninstall.*\.exe$/i.test(f));
+          if (uninstallerName) {
+            return {
+              canUninstall: true,
+              isPackaged: true,
+              platform: 'win32',
+              method: 'nsis',
+              uninstallerPath: path.join(dir, uninstallerName),
+            };
+          }
         }
       } catch {
         /* fallback a configuración de Windows */
@@ -1319,13 +1323,43 @@ function registerIpcHandlers() {
 
     try {
       if (info.method === 'nsis' && info.uninstallerPath) {
-        const child = spawn(info.uninstallerPath, [], {
-          detached: true,
-          stdio: 'ignore',
-        });
-        child.unref();
+        let launched = false;
+        try {
+          const openErr = await shell.openPath(info.uninstallerPath);
+          launched = !openErr;
+        } catch {
+          launched = false;
+        }
+        if (!launched) {
+          try {
+            const child = spawn('cmd.exe', ['/c', 'start', '""', info.uninstallerPath], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            });
+            child.unref();
+            launched = true;
+          } catch {
+            launched = false;
+          }
+        }
+        if (!launched) {
+          await shell.openExternal('ms-settings:appsfeatures');
+          return {
+            ok: true,
+            method: 'windows-settings',
+            hint: 'Se abri? Aplicaciones instaladas de Windows para completar la desinstalaci?n.',
+          };
+        }
         cleanupAndQuitResources();
-        setTimeout(() => app.quit(), 150);
+        setTimeout(() => {
+          try {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+          } catch {
+            /* ignorar */
+          }
+          app.exit(0);
+        }, 250);
         return { ok: true, method: 'nsis' };
       }
 
@@ -1343,7 +1377,14 @@ function registerIpcHandlers() {
           /* ignorar */
         }
         cleanupAndQuitResources();
-        setTimeout(() => app.quit(), 150);
+        setTimeout(() => {
+          try {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+          } catch {
+            /* ignorar */
+          }
+          app.exit(0);
+        }, 250);
         return { ok: true, method: 'appimage' };
       }
 

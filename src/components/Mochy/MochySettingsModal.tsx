@@ -48,6 +48,7 @@ import { glassAppearanceService } from '../../services/glassAppearanceService';
 import { youtubeAuthService } from '../../services/youtubeAuthService';
 import {
   appUpdaterService,
+  parseReleaseNotes,
   formatTargetPlatformLabel,
 } from '../../services/appUpdaterService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
@@ -2263,7 +2264,13 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                   <button
                     type="button"
                     disabled={updater.status === 'checking' || updater.status === 'downloading'}
-                    onClick={() => void appUpdaterService.checkForUpdates()}
+                    onClick={() => {
+                      void appUpdaterService.checkForUpdates().then((res) => {
+                        if (res.status === 'available' || res.status === 'ready_to_install') {
+                          appUpdaterService.openSheet(false);
+                        }
+                      });
+                    }}
                     className="lg-play-pill h-[32px] px-[14px] rounded-full text-[12px] font-semibold flex items-center gap-[6px] cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     <RefreshCw
@@ -2285,22 +2292,31 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                   )}
 
                   {updater.status === 'available' && (
-                    <div className="flex items-center justify-between gap-[12px]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-[12px]">
                       <div className="min-w-0">
                         <p className="text-[13px] font-semibold text-white">
-                          Nueva versión v{updater.latestVersion} disponible
+                          Nueva versi?n v{updater.latestVersion} disponible
                         </p>
-                        <p className="text-[12px] text-white/60">
-                          Paquete detectado para {formatTargetPlatformLabel(updater.targetOs)}.
+                        <p className="text-[12px] text-white/65 line-clamp-2 mt-[2px]">
+                          {parseReleaseNotes(updater.releaseNotes, updater.latestVersion || '').summary}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void appUpdaterService.downloadUpdate()}
-                        className="lg-play-pill h-[30px] px-[13px] rounded-full text-[12px] font-semibold cursor-pointer shrink-0"
-                      >
-                        Descargar
-                      </button>
+                      <div className="flex items-center gap-[8px] shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => appUpdaterService.openSheet(false)}
+                          className="h-[30px] px-[12px] rounded-full border border-white/15 bg-white/[0.08] hover:bg-white/[0.14] text-[12px] font-semibold text-white cursor-pointer transition-colors"
+                        >
+                          Ver novedades
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void appUpdaterService.downloadUpdate()}
+                          className="lg-play-pill h-[30px] px-[13px] rounded-full text-[12px] font-semibold cursor-pointer shrink-0"
+                        >
+                          Descargar
+                        </button>
+                      </div>
                     </div>
                   )}
 

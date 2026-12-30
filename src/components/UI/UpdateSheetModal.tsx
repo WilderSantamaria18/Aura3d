@@ -58,7 +58,7 @@ export const UpdateSheetModal: React.FC<UpdateSheetModalProps> = ({ isOpen, onCl
       role="dialog"
       aria-modal="true"
       aria-label="Actualizaciones de Aura3D"
-      className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/55 pointer-events-auto"
+      className="fixed inset-0 z-[190] flex items-center justify-center p-4 bg-black/55 pointer-events-auto"
       onClick={onClose}
     >
       <div

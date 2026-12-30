@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, RotateCw, Sparkles, X } from 'lucide-react';
 import { appUpdaterService, parseReleaseNotes } from '../../services/appUpdaterService';
 import { UpdateSheetModal } from './UpdateSheetModal';
@@ -27,13 +28,13 @@ export const UpdateAvailableToast: React.FC = () => {
     !snap.isSheetOpen;
   const parsedNotes = shouldShowBanner ? parseReleaseNotes(snap.releaseNotes, version) : null;
 
-  return (
+  const content = (
     <>
       {shouldShowBanner && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[68px] right-4 z-[88] max-w-[380px] aura-chrome-pill ios-glass-chrome rounded-[22px] pl-3.5 pr-2 py-2 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
+          className="fixed top-[68px] right-4 z-[180] max-w-[380px] aura-chrome-pill ios-glass-chrome rounded-[22px] pl-3.5 pr-2 py-2 border border-white/[0.18] flex items-center gap-2.5 shadow-2xl"
         >
           <Sparkles className="w-3.5 h-3.5 text-white/90 shrink-0" />
           <div className="min-w-0 flex-1">
@@ -82,6 +83,8 @@ export const UpdateAvailableToast: React.FC = () => {
       />
     </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };
 
 export default UpdateAvailableToast;

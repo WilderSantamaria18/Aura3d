@@ -46,7 +46,7 @@ import { sponsorBlockService } from '../../services/sponsorBlockService';
 import { MINI_ISLAND_POSITIONS, miniIslandService } from '../../services/miniIslandService';
 import { youtubeAuthService } from '../../services/youtubeAuthService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
-import { appUpdaterService } from '../../services/appUpdaterService';
+import { appUpdaterService, parseReleaseNotes } from '../../services/appUpdaterService';
 import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
 import { openStatsForNerdsModal } from '../UI/StatsForNerdsModal';
@@ -1486,12 +1486,18 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                       <dt className="text-white/50">Actualizaciones</dt>
                       <dd className="text-white/75">
                         {updater.status === 'checking'
-                          ? 'Comprobando…'
+                          ? 'Comprobando?'
                           : updater.status === 'up_to_date'
-                            ? 'Al día'
+                            ? 'Al d?a'
                             : updater.status === 'available'
                               ? `Disponible v${updater.latestVersion || ''}`
-                              : 'Manual'}
+                              : updater.status === 'downloading'
+                                ? `Descargando ${Math.round(updater.progressPercent)}%`
+                                : updater.status === 'ready_to_install'
+                                  ? `Lista para instalar v${updater.latestVersion || ''}`
+                                  : updater.status === 'failed'
+                                    ? 'Error al comprobar'
+                                    : 'Listo'}
                       </dd>
                     </div>
                   </dl>
@@ -1499,13 +1505,94 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                   <div className="pt-1 flex items-center gap-2.5 flex-wrap">
                     <button
                       type="button"
-                      disabled={updater.status === 'checking'}
-                      onClick={() => void appUpdaterService.checkForUpdates()}
+                      disabled={updater.status === 'checking' || updater.status === 'downloading'}
+                      onClick={() => {
+                        void appUpdaterService.checkForUpdates().then((res) => {
+                          if (res.status === 'available' || res.status === 'ready_to_install') {
+                            appUpdaterService.openSheet(false);
+                          }
+                        });
+                      }}
                       className="h-[34px] px-3.5 rounded-[8px] bg-white text-[#0b0c0e] hover:bg-white/90 text-[12.5px] font-[600] cursor-pointer transition-colors disabled:opacity-50"
                     >
-                      {updater.status === 'checking' ? 'Buscando…' : 'Buscar actualizaciones'}
+                      {updater.status === 'checking' ? 'Buscando?' : 'Buscar actualizaciones'}
                     </button>
+
+                    {(updater.status === 'available' || updater.status === 'ready_to_install') && (
+                      <button
+                        type="button"
+                        onClick={() => appUpdaterService.openSheet(false)}
+                        className="h-[34px] px-3.5 rounded-[8px] border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-[12.5px] font-[600] text-white cursor-pointer transition-colors"
+                      >
+                        Ver novedades
+                      </button>
+                    )}
                   </div>
+
+                  {updater.status === 'available' && (
+                    <div className="rounded-[12px] border border-white/12 bg-white/[0.05] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-[600] text-white">
+                          Nueva versi?n v{updater.latestVersion} disponible
+                        </div>
+                        <div className="text-[12px] text-white/65 mt-0.5 line-clamp-2">
+                          {parseReleaseNotes(updater.releaseNotes, updater.latestVersion || '').summary}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void appUpdaterService.downloadUpdate()}
+                        className="h-[34px] px-3.5 rounded-[8px] bg-white text-[#0b0c0e] hover:bg-white/90 text-[12.5px] font-[600] cursor-pointer shrink-0 transition-colors"
+                      >
+                        Actualizar ahora
+                      </button>
+                    </div>
+                  )}
+
+                  {updater.status === 'downloading' && (
+                    <div className="rounded-[12px] bg-white/[0.04] p-4 space-y-2">
+                      <div className="flex items-center justify-between text-[12px] text-white/80">
+                        <span>Descargando actualizaci?n?</span>
+                        <span className="tabular-nums">{Math.round(updater.progressPercent)}%</span>
+                      </div>
+                      <div className="w-full h-[4px] rounded-full bg-white/15 overflow-hidden">
+                        <div
+                          className="h-full bg-white transition-[width] duration-200"
+                          style={{ width: `${Math.min(100, Math.max(0, updater.progressPercent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {updater.status === 'ready_to_install' && (
+                    <div className="rounded-[12px] border border-white/12 bg-white/[0.05] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-[13px] font-[600] text-white">
+                        Actualizaci?n v{updater.latestVersion} lista para instalar.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void appUpdaterService.installAndRestart()}
+                        className="h-[34px] px-3.5 rounded-[8px] bg-white text-[#0b0c0e] hover:bg-white/90 text-[12.5px] font-[600] cursor-pointer shrink-0 transition-colors"
+                      >
+                        Reiniciar e instalar
+                      </button>
+                    </div>
+                  )}
+
+                  {updater.status === 'failed' && (
+                    <div className="rounded-[12px] bg-white/[0.04] p-3.5 flex items-center justify-between gap-3">
+                      <span className="text-[12px] text-white/70">
+                        {updater.errorMessage || 'No se pudo comprobar actualizaciones en este momento.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void appUpdaterService.openManualDownload()}
+                        className="h-[30px] px-3 rounded-[8px] border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-[12px] font-[600] text-white cursor-pointer shrink-0"
+                      >
+                        Abrir descargas
+                      </button>
+                    </div>
+                  )}
 
                   {uninstallInfo?.isPackaged && uninstallInfo.canUninstall && (
                     <div className="rounded-[12px] bg-white/[0.04] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
