@@ -12,7 +12,7 @@ import {
 } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
-// Entorno Spotify estrictamente aislado: nunca hacer fallback a /api/youtube/stream
+// Entorno Spotify estrictamente aislado: nunca reproducir canciones de YouTube
 const playSpotifyTrackViaYtBridge = async (
   _track: unknown,
   opts?: {
@@ -22,7 +22,7 @@ const playSpotifyTrackViaYtBridge = async (
   }
 ): Promise<{ ok: false; reason: string }> => {
   const reason =
-    opts?.reason || 'Reconecta tu cuenta Spotify o espera a que Auralis Studio esté activo';
+    opts?.reason || 'Reconecta tu cuenta Spotify o espera a que el reproductor nativo est? listo';
   usePlayerStore.setState({
     isPlaying: false,
     spotifyFallbackReason: reason,
@@ -1393,12 +1393,16 @@ function ensureSpotifyRuntimeInstalled(): void {
         markBackendHealthy();
         if (st.activeMusicPlatform === 'spotify') {
           void (async () => {
+            let hasLibrespot = false;
             if (await isUsingElectronLibrespot()) {
-              void resolveLibrespotDeviceId(true);
-            } else if (spotifyWebPlaybackService.isReady()) {
-              await spotifyWebPlaybackService.syncNow();
-            } else if (!userSelectedRemoteDeviceId) {
-              void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
+              hasLibrespot = Boolean(await resolveLibrespotDeviceId(true));
+            }
+            if (!hasLibrespot) {
+              if (spotifyWebPlaybackService.isReady()) {
+                await spotifyWebPlaybackService.syncNow();
+              } else if (!userSelectedRemoteDeviceId) {
+                void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
+              }
             }
             await pollCurrentTrackShared(true);
             void fetchSpotifyQueueShared(true, true);
@@ -1413,9 +1417,11 @@ function ensureSpotifyRuntimeInstalled(): void {
     // En Electron con librespot activo, usar el dispositivo nativo "Auralis Studio" sin inicializar Web Playback SDK (Widevine).
     // En modo navegador web (o sin librespot.exe), mantener el fallback del Web Playback SDK.
     void (async () => {
+      let hasLibrespot = false;
       if (await isUsingElectronLibrespot()) {
-        void resolveLibrespotDeviceId(true);
-      } else {
+        hasLibrespot = Boolean(await resolveLibrespotDeviceId(true));
+      }
+      if (!hasLibrespot) {
         void spotifyWebPlaybackService.ensureConnected(fetchSdkAccessTokenShared);
       }
     })();
@@ -2299,53 +2305,22 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           /^spotify:(track|episode):/.test(trackUri) &&
           /^spotify:(?:user:[^:]+:)?(playlist|album):/.test(usableContext || '');
 
-        let multiTrackUris: string[] = isDirectContextTarget ? [] : [trackUri];
-        if (!usableContext && !isDirectContextTarget) {
-          const seenUris = new Set<string>([trackUri]);
-          const appendUri = (u?: string) => {
-            if (u && u.startsWith('spotify:track:') && !seenUris.has(u) && multiTrackUris.length < 20) {
-              seenUris.add(u);
-              multiTrackUris.push(u);
-            }
-          };
-          if (fallbackUris && fallbackUris.length > 0) {
-            const idx = fallbackUris.indexOf(trackUri);
-            (idx >= 0 ? fallbackUris.slice(idx + 1) : fallbackUris).forEach(appendUri);
-          }
-          // Si sigue siendo 1 sola pista, pedir candidatos reales de Spotify (con límite de 1800 ms)
-          // para que Spotify tenga pistas siguientes frescas del mismo género/gustos al acabar la canción o al pulsar Siguiente.
-          if (multiTrackUris.length === 1) {
-            try {
-              const excludeUris = getSessionExcludeUris(trackUri);
-              const candPromise = spotifyFetch(
-                `/next-candidates?excludeUri=${encodeURIComponent(trackUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(targetMeta?.artist || '')}&title=${encodeURIComponent(targetMeta?.title || '')}`
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-              const candData = (await Promise.race([
-                candPromise,
-                new Promise((resolve) => setTimeout(() => resolve(null), 1800)),
-              ])) as { tracks?: Track[] } | null;
-              if (candData && Array.isArray(candData.tracks)) {
-                candData.tracks.forEach((tr) => appendUri(tr.spotifyUri));
-              }
-            } catch {
-              /* continuar con trackUri */
-            }
-          }
-        }
-        const singleTrackUris = multiTrackUris;
+        // No generar cola artificial en Spotify: enviar solo la pista elegida
+        // para que Spotify gestione su propia cola y reproducci?n autom?tica.
+        const singleTrackUris: string[] = isDirectContextTarget ? [] : [trackUri];
 
         const usingLibrespot = !userSelectedRemoteDeviceId && (await isUsingElectronLibrespot());
         let activeDeviceId: string | null = userSelectedRemoteDeviceId;
         let usedLibrespotDevice = false;
 
         if (usingLibrespot) {
-          // Electron + librespot corriendo: omitir Web Playback SDK (Widevine) y usar "Auralis Studio"
-          activeDeviceId = await resolveLibrespotDeviceId(false);
+          // Intentar primero el dispositivo nativo librespot ("Auralis Studio");
+          // si a?n no est? registrado en Spotify Connect, caer al Web Playback SDK (Widevine).
+          activeDeviceId = (await resolveLibrespotDeviceId(false)) || (await resolveLibrespotDeviceId(true));
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
           usedLibrespotDevice = Boolean(activeDeviceId);
-        } else {
+        }
+        if (!activeDeviceId && !userSelectedRemoteDeviceId) {
           const env = await detectPlaybackEnv({ isSpotifyPremium: catalogSnapshot.isPremium });
           if (!usePlayerStore.getState().isPlaybackGenCurrent(myGen)) return false;
           // Por defecto reproducir SIEMPRE en este mismo Aura Studio (salvo que el usuario

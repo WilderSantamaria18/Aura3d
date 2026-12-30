@@ -1827,28 +1827,7 @@ export const GlobalYouTubeController: React.FC = () => {
         }
         excluded.add(clean);
         forgetEmbeddableMirror(clean);
-        // 0. En Windows .exe (Electron): abrir el video oficial en <webview> limpio (0 errores 503, sin pausas)
-        if (electronYouTubeWebview.isDesktopSupported()) {
-          try {
-            ytPlayer?.pauseVideo?.();
-          } catch {
-            /* ignorar */
-          }
-          rescuingPortalVideoId = null;
-          applyTopHolder();
-          const activated = electronYouTubeWebview.activate({
-            portal: getOrCreatePortal(),
-            videoId: clean,
-            trackId: track.id,
-            trackTitle: track.title,
-            onEnded: handleEnded,
-            syncClock: (sec, playing) => positionClock.syncSeconds(sec, playing),
-          });
-          if (activated) {
-            usePlayerStore.setState({ isPlaying: true });
-            return;
-          }
-        }
+
         // Máximo 2 rescates de espejo por pista para evitar bucles
         if (excluded.size <= 3) {
           usePlayerStore
@@ -1904,7 +1883,7 @@ export const GlobalYouTubeController: React.FC = () => {
       }
 
       // 2. Respaldo vía stream nativo del backend local (InnerTube / yt-dlp) si no se encontró espejo incrustable
-      const enableNativeStreamFallback: boolean = false;
+      const enableNativeStreamFallback: boolean = true;
       if (
         enableNativeStreamFallback &&
         clean &&

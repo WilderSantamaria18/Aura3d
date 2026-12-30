@@ -350,7 +350,7 @@ export const useAudioPlayerActions = () => {
             (typeof track.url === 'string' &&
               (track.url.includes('youtube.com') || track.url.includes('youtu.be'))));
 
-        const canUseNativeStream = false && !isVercelDeployment();
+        const canUseNativeStream = !isVercelDeployment();
         const targetBackend =
           track.file || !isYouTube
             ? 'local'
@@ -1038,7 +1038,7 @@ export const useAudioPlayerActions = () => {
         // Motor nativo directo estilo Mochy (0 IFrames, EQ real de 6 bandas, -150 MB RAM)
         // en Electron / backend local; en Vercel o si el stream falla, cae automáticamente al IFrame oficial.
         const effectiveVideoId = getCachedEmbeddableMirror(videoId) || videoId;
-        const canUseNativeStream = false && !isVercelDeployment();
+        const canUseNativeStream = !isVercelDeployment();
 
         if (canUseNativeStream) {
           usePlayerStore.getState().stopAllExcept('youtube-stream');
