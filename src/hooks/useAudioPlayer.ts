@@ -10,7 +10,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { audioEngine } from '../services/audioEngine';
+import { audioEngine, buildRefreshStreamUrl } from '../services/audioEngine';
 import { getCachedEmbeddableMirror } from '../services/youtubeEmbedMirror';
 import { resolveYouTubeIdForTrack } from '../services/linerRadioService';
 import { autoMixService } from '../services/autoMixService';
@@ -151,6 +151,7 @@ export const useAudioPlayerActions = () => {
       // Si el stream nativo de YouTube agotó el reintento `?refresh=1` (código 4 / backend caído),
       // cambiar automáticamente al fallback de YouTube IFrame Player en vez de bloquear con cartel de error.
       if (cur && ytId && cur.isIframePlayback === false) {
+        const isSpotifyBridge = cur.sourceType === 'spotify' && state.isSpotifyYouTubeFallback;
         const resumeSec = audioEngine.getCurrentTime();
         if (Number.isFinite(resumeSec) && resumeSec > 1) {
           setPendingYouTubeStartSeek(ytId, resumeSec);
@@ -163,6 +164,24 @@ export const useAudioPlayerActions = () => {
           isIframePlayback: true,
           url: undefined,
         };
+        if (isSpotifyBridge) {
+          usePlayerStore.setState((st) => ({
+            currentTrack: iframeTrack,
+            audioError: null,
+            isPlaying: true,
+            isSpotifyYouTubeFallback: true,
+            spotifyConnectMode: 'youtube-fallback',
+            activePlaybackBackend: 'youtube-iframe',
+            playbackStatus: 'loading',
+            playbackMessage: `YT Music Bridge (IFrame): ${cur.title}`,
+            queue: st.queue.map((q) =>
+              q.id === cur.id || (Boolean(cur.spotifyUri) && q.spotifyUri === cur.spotifyUri)
+                ? iframeTrack
+                : q
+            ),
+          }));
+          return;
+        }
         usePlayerStore.setState((st) => {
           const hasInQueue = st.queue.some(
             (q) => q.id === cur.id || (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
@@ -1052,7 +1071,15 @@ export const useAudioPlayerActions = () => {
           });
 
           try {
-            await startStream(streamUrl, true);
+            try {
+              await startStream(streamUrl, true);
+            } catch (firstErr) {
+              if (isAbort(firstErr) || seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
+                throw firstErr;
+              }
+              // Reintentar 1 vez con ?refresh=1 (rotación de cliente InnerTube) antes de caer a IFrame
+              await startStream(buildRefreshStreamUrl(streamUrl), true);
+            }
             if (seq !== youtubeLoadSeq || !usePlayerStore.getState().isPlaybackGenCurrent(globalGen)) {
               throw new DOMException('Carga reemplazada por otra canción', 'AbortError');
             }

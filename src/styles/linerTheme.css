@@ -347,20 +347,24 @@
   accent-color: var(--liner-accent-brand);
 }
 
-/* ── 9. Letras con Niebla de Bordes (.lyrics-edge-fog de Liner globals.css) ── */
+/* ── 9. Letras con Niebla de Bordes progresiva idéntica a Mochy ── */
 :root[data-ui-style="liner"] .ll-scroller {
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black 14%,
-    black 82%,
+    rgba(0, 0, 0, 0.45) 14%,
+    #000 30%,
+    #000 58%,
+    rgba(0, 0, 0, 0.45) 82%,
     transparent 100%
   ) !important;
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black 14%,
-    black 82%,
+    rgba(0, 0, 0, 0.45) 14%,
+    #000 30%,
+    #000 58%,
+    rgba(0, 0, 0, 0.45) 82%,
     transparent 100%
   ) !important;
 }
@@ -907,10 +911,49 @@
     0 0 14px color-mix(in srgb, var(--liner-accent-brand-text, #15803d) 28%, transparent) !important;
 }
 
+@keyframes liner-lyrics-fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes liner-interlude-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.1);
+  }
+}
+
+:root[data-ui-style="liner"] .liner-lyrics-enter {
+  animation: liner-lyrics-fade-in 280ms var(--liner-ease) both;
+}
+
+:root[data-ui-style="liner"] .mochy-char-cell {
+  display: inline-block;
+  will-change: transform, color;
+}
+
+:root[data-ui-style="liner"] .mochy-interlude-dot {
+  border-radius: 9999px;
+  background-color: var(--liner-accent-brand, #dcf4ca);
+  animation: liner-interlude-pulse 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui-style="liner"] .aura-visualizer-stage,
   :root[data-ui-style="liner"] .aura-header-shell,
   :root[data-ui-style="liner"] .liner-skeleton::after,
+  :root[data-ui-style="liner"] .liner-lyrics-enter,
+  :root[data-ui-style="liner"] .mochy-interlude-dot,
   .liner-page-enter,
   .liner-drawer-enter,
   .liner-modal-enter {

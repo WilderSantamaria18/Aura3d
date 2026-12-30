@@ -3879,6 +3879,42 @@ input.studio-range::-moz-range-thumb {
   scroll-snap-align: start;
 }
 
+/* ─── Controles de ventana flotantes globales estilo Mochy (`window_controls.rs`) ─── */
+.lg-window-drag-strip {
+  -webkit-app-region: drag;
+}
+
+.lg-no-drag,
+.lg-window-controls,
+.lg-window-controls button {
+  -webkit-app-region: no-drag;
+}
+
+.lg-window-controls {
+  background-color: rgba(16, 16, 18, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 8px 22px rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+:root[data-ui-style="liner"][data-liner-theme="light"] .lg-window-controls {
+  background-color: rgba(16, 16, 18, 0.88);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-ui-style="liner"][data-liner-theme="light"] .lg-window-controls button,
+:root[data-ui-style="liner"][data-liner-theme="light"] .lg-window-controls button svg {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
+:root[data-ui-style="liner"][data-liner-theme="light"] .lg-window-controls button:hover,
+:root[data-ui-style="liner"][data-liner-theme="light"] .lg-window-controls button:hover svg {
+  color: #ffffff !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-glass-rainbow="1"] .aura-dock-capsule::after,
   :root[data-glass-rainbow="1"] .aura-transport-cluster::after,

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check,
+  ChevronDown,
   Clock,
   Eye,
   Film,
@@ -31,6 +32,7 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { CrossfadeCover } from '../Player/CrossfadeCover';
+import { MochyAnimatedCover } from '../Mochy/MochyAnimatedCover';
 import { GlobalYouTubePlayer } from '../Player/GlobalYouTubePlayer';
 import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
@@ -39,6 +41,23 @@ import { LinerCoverBackdrop } from './LinerCoverBackdrop';
 import { linerAccentService } from '../../services/linerAccentService';
 import { useVideoButtonReveal } from '../../services/videoButtonReveal';
 import { positionClock } from '../../services/playbackClock';
+import { hasFramelessWindowControls } from '../../services/desktopBridge';
+import { lyricsOutputDelayService } from '../../services/lyricsOutputDelayService';
+import { romanizeLine } from '../../services/romanizationService';
+import { translateLyricLines } from '../../services/lyricsTranslationService';
+import {
+  ActiveSyllableWaveLine,
+  HANDS_OFF_MS,
+  InterludeDots,
+  SCROLL_FOLLOW_TAU_SEC,
+  computeProgressiveLyricStyle,
+  isDuplicateInterludeLine,
+  isInterludeLine,
+  shouldShowLeadingInterlude,
+  shouldShowTrailingInterlude,
+  splitBackingVocals,
+} from '../Lyrics/SyllableWaveLine';
+import { LinerLyricsProviderMenu } from './LinerLyricsProviderMenu';
 import type { EnhancedLyricLine } from '../../types/lyrics';
 
 const EMPTY_LINES: EnhancedLyricLine[] = [];
@@ -142,6 +161,7 @@ export const LinerStageView: React.FC = React.memo(() => {
     lyricsAutoScroll,
     favorites,
     isSidebarOpen,
+    effectiveTier,
     setLyricsOffset,
     toggleFavorite,
     toggleShuffle,
@@ -159,6 +179,7 @@ export const LinerStageView: React.FC = React.memo(() => {
       lyricsAutoScroll: s.lyricsAutoScroll,
       favorites: s.favorites,
       isSidebarOpen: s.isSidebarOpen,
+      effectiveTier: s.effectiveTier,
       setLyricsOffset: s.setLyricsOffset,
       toggleFavorite: s.toggleFavorite,
       toggleShuffle: s.toggleShuffle,
@@ -169,7 +190,16 @@ export const LinerStageView: React.FC = React.memo(() => {
   );
 
   const isFav = Boolean(currentTrack && favorites.some((f) => f.id === currentTrack.id));
-  const { lyricsData, isLoading, lyricsSource, cycleLyricsProvider, retry } = useLyrics();
+  const {
+    lyricsData,
+    isLoading,
+    lyricsSource,
+    preferredProvider,
+    probeSources,
+    selectLyricsCandidate,
+    resetToAutoProvider,
+    retry,
+  } = useLyrics();
   const {
     seek: engineSeek,
     togglePlayPause: engineTogglePlay,
@@ -189,6 +219,19 @@ export const LinerStageView: React.FC = React.memo(() => {
   const [showInlineVideo, setShowInlineVideo] = useState(false);
   const [loadingMix, setLoadingMix] = useState(false);
   const [syncEditorOpen, setSyncEditorOpen] = useState(false);
+  const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+  const [handsOff, setHandsOff] = useState(false);
+  const [syncMode, setSyncMode] = useState<'auto' | 'line'>('auto');
+  const [romanize, setRomanize] = useState(false);
+  const [translate, setTranslate] = useState(false);
+  const [targetLang, setTargetLang] = useState<'es' | 'en' | 'pt'>('es');
+  const [romanizedLines, setRomanizedLines] = useState<string[]>([]);
+  const [translatedLines, setTranslatedLines] = useState<string[]>([]);
+  const deviceDelaySec = useSyncExternalStore(
+    (cb) => lyricsOutputDelayService.subscribe(cb),
+    () => lyricsOutputDelayService.getOffsetForDevice(),
+    () => 0
+  );
   const [lyricTransitionId, setLyricTransitionId] = useState<LinerLyricTransitionId>(() => {
     try {
       const saved = localStorage.getItem(LINER_LYRIC_TRANSITION_KEY) as LinerLyricTransitionId | null;
@@ -218,6 +261,10 @@ export const LinerStageView: React.FC = React.memo(() => {
   const [manualControlsHidden, setManualControlsHidden] = useState(false);
   const [idleControlsHidden, setIdleControlsHidden] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const handsOffTimerRef = useRef<number | null>(null);
+  const scrollTargetRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number>(0);
   const idleTimerRef = useRef<number | null>(null);
   const manualVideoOverrideRef = useRef<boolean>(false);
   const syncRoots = useMemo(() => [scrollerRef], []);
@@ -226,6 +273,11 @@ export const LinerStageView: React.FC = React.memo(() => {
     (cb) => linerAccentService.subscribe(cb),
     () => linerAccentService.get().autoVideoTransition3s,
     () => linerAccentService.get().autoVideoTransition3s
+  );
+  const appleMusicCanvas = useSyncExternalStore(
+    (cb) => linerAccentService.subscribe(cb),
+    () => linerAccentService.get().appleMusicCanvas,
+    () => linerAccentService.get().appleMusicCanvas
   );
 
   const controlsHidden = manualControlsHidden || (isFullscreen && idleControlsHidden);
@@ -292,7 +344,7 @@ export const LinerStageView: React.FC = React.memo(() => {
   const isSynced = Boolean(lyricsData.synced && lines.length > 0);
   const enhancedLines = (isSynced ? lines : EMPTY_LINES) as unknown as EnhancedLyricLine[];
   const { activeLineIndex } = useLyricSync(enhancedLines, syncRoots);
-  const activeIdx = isSynced && activeLineIndex >= 0 ? activeLineIndex : 0;
+  const activeIdx = isSynced ? activeLineIndex : -1;
 
   const isYouTubeTrack = Boolean(
     currentTrack &&
@@ -306,22 +358,119 @@ export const LinerStageView: React.FC = React.memo(() => {
   const resolvedArtwork = useResolvedArtwork(currentTrack);
   const coverUrl = resolvedArtwork.url;
 
-  // Auto-scroll suave al verso activo estilo Liner
   useEffect(() => {
-    if (!isSynced || !lyricsAutoScroll) return;
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const target = scroller.querySelector<HTMLElement>(`[data-liner-line="${activeIdx}"]`);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!romanize || lines.length === 0) {
+      setRomanizedLines([]);
+      return;
     }
-  }, [activeIdx, isSynced, lyricsAutoScroll]);
+    let alive = true;
+    void Promise.all(
+      lines.map((l) =>
+        romanizeLine(l.text, 'romaji')
+          .then((res) => (res.romanized && res.romanized.trim() !== l.text.trim() ? res.romanized : ''))
+          .catch(() => '')
+      )
+    ).then((out) => {
+      if (alive) setRomanizedLines(out);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [romanize, lines]);
+
+  useEffect(() => {
+    if (!translate || lines.length === 0) {
+      setTranslatedLines([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    void translateLyricLines(
+      lines.map((l) => l.text),
+      targetLang,
+      ctrl.signal
+    )
+      .then((out) => {
+        if (!ctrl.signal.aborted) setTranslatedLines(out);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTranslatedLines([]);
+      });
+    return () => ctrl.abort();
+  }, [translate, targetLang, lines]);
+
+  useEffect(() => {
+    return () => {
+      if (handsOffTimerRef.current) window.clearTimeout(handsOffTimerRef.current);
+      if (scrollRafRef.current) window.cancelAnimationFrame(scrollRafRef.current);
+    };
+  }, []);
+
+  // Persecución exponencial continua a 60 fps (igual que Mochy/Apple Sing) con handsOff al desplazarse
+  useEffect(() => {
+    if (!isSynced || !lyricsAutoScroll || activeIdx < 0 || handsOff) {
+      if (scrollRafRef.current) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = 0;
+      }
+      return;
+    }
+    const container = scrollerRef.current;
+    const el = lineRefs.current[activeIdx];
+    if (!container || !el) return;
+
+    const targetTop = Math.max(0, el.offsetTop - container.clientHeight * 0.42);
+    scrollTargetRef.current = targetTop;
+
+    if (Math.abs(targetTop - container.scrollTop) > container.clientHeight * 1.4) {
+      container.scrollTop = targetTop;
+      return;
+    }
+
+    if (scrollRafRef.current) window.cancelAnimationFrame(scrollRafRef.current);
+    let lastTs = performance.now();
+
+    const tickScroll = (ts: number) => {
+      const c = scrollerRef.current;
+      const goal = scrollTargetRef.current;
+      if (!c || goal === null) {
+        scrollRafRef.current = 0;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.004, (ts - lastTs) / 1000));
+      lastTs = ts;
+      const diff = goal - c.scrollTop;
+      if (Math.abs(diff) < 0.6) {
+        c.scrollTop = goal;
+        scrollRafRef.current = 0;
+        return;
+      }
+      const alpha = 1 - Math.exp(-dt / SCROLL_FOLLOW_TAU_SEC);
+      c.scrollTop = c.scrollTop + diff * alpha;
+      scrollRafRef.current = window.requestAnimationFrame(tickScroll);
+    };
+
+    scrollRafRef.current = window.requestAnimationFrame(tickScroll);
+  }, [activeIdx, isSynced, lyricsAutoScroll, handsOff]);
+
+  const handleUserLyricsScroll = useCallback(() => {
+    if (scrollRafRef.current) {
+      window.cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = 0;
+    }
+    setHandsOff(true);
+    if (handsOffTimerRef.current) window.clearTimeout(handsOffTimerRef.current);
+    handsOffTimerRef.current = window.setTimeout(() => {
+      setHandsOff(false);
+    }, HANDS_OFF_MS);
+  }, []);
 
   // Reiniciar scroll al cambiar de canción
   useEffect(() => {
     if (scrollerRef.current) {
       scrollerRef.current.scrollTop = 0;
     }
+    setHandsOff(false);
+    setProviderMenuOpen(false);
     manualVideoOverrideRef.current = false;
   }, [currentTrack?.id]);
 
@@ -367,15 +516,14 @@ export const LinerStageView: React.FC = React.memo(() => {
 
   const handleSeekLine = useCallback(
     (timeSec: number, lineIdx?: number) => {
-      const target = Math.max(0, timeSec - (lyricsOffset || 0));
+      if (handsOffTimerRef.current) window.clearTimeout(handsOffTimerRef.current);
+      setHandsOff(false);
+      const totalOffset = (lyricsOffset || 0) + lyricsOutputDelayService.getOffsetForDevice();
+      const target = Math.max(0, timeSec - totalOffset);
       positionClock.syncSeconds(target, usePlayerStore.getState().isPlaying);
       usePlayerStore.getState().setCurrentTime(target);
       if (typeof lineIdx === 'number') {
-        const scroller = scrollerRef.current;
-        const targetEl = scroller?.querySelector<HTMLElement>(`[data-liner-line="${lineIdx}"]`);
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+        scrollTargetRef.current = null;
       }
       if (spotifyActive) spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
@@ -391,18 +539,20 @@ export const LinerStageView: React.FC = React.memo(() => {
       {/* 1B. Isla superior centrada (`LyricsNotchControls`) */}
       {currentTrack && (
         <div
-          className={`relative z-20 flex items-center justify-center pt-2.5 px-4 pointer-events-none transition-opacity duration-300 ${
+          className={`relative z-30 flex items-center justify-center pt-2.5 px-4 pointer-events-none transition-opacity duration-300 ${
             controlsHidden ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="pointer-events-auto inline-flex items-center gap-1 h-[30px] px-2 rounded-full bg-black/55 backdrop-blur-md border border-white/[0.08] text-[11.5px] text-white/75">
+          <div className="relative pointer-events-auto inline-flex items-center gap-1 h-[30px] px-2 rounded-full bg-black/55 backdrop-blur-md border border-white/[0.08] text-[11.5px] text-white/75">
             <button
               type="button"
-              onClick={cycleLyricsProvider}
-              title="Cambiar proveedor de letras (Auto / BetterLyrics / KuGou / NetEase / LRCLIB)"
-              className="h-[22px] px-2 rounded-full hover:bg-white/[0.10] text-white/85 hover:text-white font-medium transition-colors cursor-pointer bg-transparent border-0"
+              onClick={() => setProviderMenuOpen((v) => !v)}
+              aria-expanded={providerMenuOpen}
+              title="Abrir selector de proveedores, desfase y sincronía"
+              className="h-[22px] px-2 rounded-full hover:bg-white/[0.10] text-white/85 hover:text-white font-medium inline-flex items-center gap-1 transition-colors cursor-pointer bg-transparent border-0"
             >
-              {lyricsSource || 'Letras Auto'}
+              <span>{lyricsSource || (preferredProvider === 'auto' ? 'Letras Auto' : preferredProvider)}</span>
+              <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${providerMenuOpen ? 'rotate-180' : ''}`} />
             </button>
             <span className="h-3 w-px bg-white/15" />
             <button
@@ -439,8 +589,8 @@ export const LinerStageView: React.FC = React.memo(() => {
             <button
               type="button"
               onClick={() => setLyricsOffset(Math.round(((lyricsOffset || 0) - 0.1) * 10) / 10)}
-              title="Adelantar letra -0.1s"
-              aria-label="Restar 0.1 segundos de desfase"
+              title="Retrasar letra -0.1s"
+              aria-label="Retrasar letra 0.1 segundos"
               className="w-[22px] h-[22px] rounded-full hover:bg-white/[0.10] inline-flex items-center justify-center text-white/70 hover:text-white cursor-pointer bg-transparent border-0"
             >
               <Minus className="w-3 h-3" />
@@ -448,21 +598,50 @@ export const LinerStageView: React.FC = React.memo(() => {
             <button
               type="button"
               onClick={() => setLyricsOffset(0)}
-              title="Clic para restablecer desfase a 0.0s"
+              title="Clic para restablecer desfase a 0.0s (− retrasa · + adelanta)"
               className="h-[22px] px-1.5 rounded-full hover:bg-white/[0.10] inline-flex items-center gap-1 font-mono text-[11px] text-white/85 cursor-pointer bg-transparent border-0"
             >
               <Clock className="w-3 h-3 text-white/45" />
-              <span>{`${(lyricsOffset || 0).toFixed(1)}s`}</span>
+              <span>{`${(lyricsOffset || 0) > 0.01 ? '+' : ''}${(lyricsOffset || 0).toFixed(1)}s`}</span>
             </button>
             <button
               type="button"
               onClick={() => setLyricsOffset(Math.round(((lyricsOffset || 0) + 0.1) * 10) / 10)}
-              title="Retrasar letra +0.1s"
-              aria-label="Sumar 0.1 segundos de desfase"
+              title="Adelantar letra +0.1s"
+              aria-label="Adelantar letra 0.1 segundos"
               className="w-[22px] h-[22px] rounded-full hover:bg-white/[0.10] inline-flex items-center justify-center text-white/70 hover:text-white cursor-pointer bg-transparent border-0"
             >
               <Plus className="w-3 h-3" />
             </button>
+
+            {providerMenuOpen && (
+              <LinerLyricsProviderMenu
+                currentSource={lyricsSource || ''}
+                preferredProvider={preferredProvider}
+                lyricsOffset={lyricsOffset || 0}
+                deviceDelaySec={deviceDelaySec}
+                isSynced={isSynced}
+                trackKey={currentTrack.id}
+                syncMode={syncMode}
+                romanize={romanize}
+                translate={translate}
+                targetLang={targetLang}
+                onSetSyncMode={setSyncMode}
+                onToggleRomanize={() => setRomanize((v) => !v)}
+                onToggleTranslate={() => setTranslate((v) => !v)}
+                onSetTargetLang={setTargetLang}
+                probeSources={probeSources}
+                onSelectCandidate={selectLyricsCandidate}
+                onResetAuto={resetToAutoProvider}
+                onAdjustOffset={(delta) =>
+                  setLyricsOffset(Math.round(((lyricsOffset || 0) + delta) * 10) / 10)
+                }
+                onResetOffset={() => setLyricsOffset(0)}
+                onRetry={retry}
+                onOpenEditor={() => setSyncEditorOpen(true)}
+                onClose={() => setProviderMenuOpen(false)}
+              />
+            )}
           </div>
         </div>
       )}
@@ -473,7 +652,9 @@ export const LinerStageView: React.FC = React.memo(() => {
           type="button"
           onClick={() => setManualControlsHidden(false)}
           title="Mostrar controles (Tecla H o Esc)"
-          className="fixed top-3 right-3 z-[82] h-[30px] px-3 rounded-full bg-black/45 hover:bg-black/75 border border-white/[0.10] text-white/65 hover:text-white text-[11.5px] inline-flex items-center gap-1.5 opacity-35 hover:opacity-100 transition-opacity cursor-pointer"
+          className={`fixed top-3 ${
+            hasFramelessWindowControls() ? 'right-[112px]' : 'right-3'
+          } z-[82] h-[30px] px-3 rounded-full bg-black/45 hover:bg-black/75 border border-white/[0.10] text-white/65 hover:text-white text-[11.5px] inline-flex items-center gap-1.5 opacity-35 hover:opacity-100 transition-opacity cursor-pointer`}
         >
           <Eye className="w-3.5 h-3.5" />
           <span>Controles</span>
@@ -514,17 +695,40 @@ export const LinerStageView: React.FC = React.memo(() => {
                 inlineVideoActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
               }`}
             >
-              <CrossfadeCover
-                src={coverUrl}
-                alt={currentTrack?.title || 'Sin pista'}
-                youtubeId={currentTrack?.youtubeId}
-                className="w-full h-full object-cover"
-                fallbackIcon={
-                  <div className="w-full h-full flex items-center justify-center">
-                    <Music className="w-14 h-14 text-white/25" />
-                  </div>
-                }
-              />
+              {appleMusicCanvas && !inlineVideoActive && currentTrack ? (
+                <MochyAnimatedCover
+                  stillUrl={coverUrl}
+                  title={currentTrack.title}
+                  artist={currentTrack.artist}
+                  album={currentTrack.album}
+                  youtubeId={currentTrack.youtubeId}
+                  spotifyId={
+                    currentTrack.spotifyUri?.startsWith('spotify:track:')
+                      ? currentTrack.spotifyUri.slice('spotify:track:'.length)
+                      : undefined
+                  }
+                  platform={spotifyActive ? 'spotify' : currentTrack.youtubeId ? 'youtube' : 'local'}
+                  forcedCanvasSource="apple-music-only"
+                  enabled={appleMusicCanvas && !inlineVideoActive}
+                  paused={!isPlaying || inlineVideoActive}
+                  tier={effectiveTier}
+                  alt={currentTrack.title || 'Portada animada'}
+                  className="w-full h-full"
+                  imgClassName="w-full h-full object-cover object-center"
+                />
+              ) : (
+                <CrossfadeCover
+                  src={coverUrl}
+                  alt={currentTrack?.title || 'Sin pista'}
+                  youtubeId={currentTrack?.youtubeId}
+                  className="w-full h-full object-cover"
+                  fallbackIcon={
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Music className="w-14 h-14 text-white/25" />
+                    </div>
+                  }
+                />
+              )}
             </div>
 
             {/* Capa vídeo: proporción 16:9 natural + zIndex elevado en pantalla completa para que siempre cargue visible */}
@@ -744,51 +948,139 @@ export const LinerStageView: React.FC = React.memo(() => {
               <div className="h-7 w-1/2 rounded-[8px] liner-skeleton" />
             </div>
           ) : lines.length === 0 ? (
-            <div className="flex flex-col items-center lg:items-start justify-center gap-2 text-white/45 px-6 sm:px-8">
-              <div className="inline-flex items-center gap-2 text-[13px] font-medium text-white/60">
+            <div className="flex flex-col items-center lg:items-start justify-center gap-3 text-white/45 px-6 sm:px-8">
+              <div className="inline-flex items-center gap-2 text-[13px] font-medium text-white/65">
                 <Sparkles className="w-4 h-4 text-[var(--liner-accent-brand,#dcf4ca)]" />
                 <span>{currentTrack ? 'Sin letras disponibles para esta pista' : 'Listo para reproducir'}</span>
               </div>
               <p className="text-[13px] text-white/38 max-w-md text-center lg:text-left">
                 {currentTrack
-                  ? 'Disfruta el escenario minimalista de Liner con consumo mínimo de RAM y GPU.'
+                  ? 'Puedes reintentar, explorar otros proveedores o crear/sincronizar la letra manualmente.'
                   : 'Usa el icono de búsqueda en la barra lateral izquierda para encontrar canciones en YouTube o Spotify.'}
               </p>
+              {currentTrack && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={retry}
+                    className="h-[32px] px-3.5 rounded-[9px] bg-white/[0.08] hover:bg-white/[0.14] text-white text-[12px] font-[600] inline-flex items-center gap-1.5 border-0 cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Reintentar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProviderMenuOpen(true)}
+                    className="h-[32px] px-3.5 rounded-[9px] bg-white/[0.08] hover:bg-white/[0.14] text-white text-[12px] font-[600] border-0 cursor-pointer transition-colors"
+                  >
+                    Proveedores
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyncEditorOpen(true)}
+                    className="h-[32px] px-3.5 rounded-[9px] text-[12px] font-[700] border-0 cursor-pointer transition-opacity hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--liner-btn-primary-bg, #dcf4ca)',
+                      color: 'var(--liner-btn-primary-text, #10140d)',
+                    }}
+                  >
+                    Crear letra
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div
+              key={`${currentTrack?.id || 'none'}::${lyricsSource || 'auto'}`}
               ref={scrollerRef}
-              className="ll-scroller h-full w-[calc(100%+3rem)] sm:w-[calc(100%+4rem)] overflow-y-auto overflow-x-hidden px-8 sm:px-10 -mx-6 sm:-mx-8 py-[26vh] space-y-6"
+              onWheel={handleUserLyricsScroll}
+              onTouchMove={handleUserLyricsScroll}
+              className="ll-scroller liner-lyrics-enter h-full w-[calc(100%+3rem)] sm:w-[calc(100%+4rem)] overflow-y-auto overflow-x-hidden px-8 sm:px-10 -mx-6 sm:-mx-8 py-[26vh] space-y-6"
             >
+              {shouldShowLeadingInterlude(lines, isSynced, activeIdx) && (
+                <div className="px-1">
+                  <InterludeDots active />
+                </div>
+              )}
+
               {lines.map((line, idx) => {
-                const isActive = isSynced && idx === activeIdx;
-                const isPast = isSynced && idx < activeIdx;
-                const dist = isSynced ? Math.abs(idx - activeIdx) : 0;
-                const blurPx =
-                  !isSynced || isActive
-                    ? 0
-                    : Math.min(activeLyricTransition.inactiveBlur * Math.min(dist, 2.5), 3.2);
+                if (isDuplicateInterludeLine(lines, idx)) return null;
+                const isActive = isSynced && activeIdx >= 0 && idx === activeIdx;
+                const d = isSynced && activeIdx >= 0 ? idx - activeIdx : 0;
+                const { blurPx, opacity: targetOpacity } = computeProgressiveLyricStyle(
+                  idx,
+                  activeIdx,
+                  { isSynced, handsOff, blurEnabled: true }
+                );
+                const staggerMs =
+                  isSynced && activeIdx >= 0 && d > 1 ? Math.min(d - 1, 4) * 24 : 0;
+                const interlude = isInterludeLine(line.text);
+                const nextLine = lines[idx + 1];
+                const showTrailingInterlude = shouldShowTrailingInterlude(line, nextLine, isActive);
+                const { lead, backing } = splitBackingVocals(line.text);
+                const enhancedLine = line as EnhancedLyricLine;
+
                 return (
-                  <button
-                    key={`${idx}-${line.time}`}
-                    type="button"
-                    data-liner-line={idx}
-                    onClick={() => isSynced && handleSeekLine(line.time, idx)}
-                    style={{
-                      transformOrigin: 'left center',
-                      transform: isActive
-                        ? `translateX(${activeLyricTransition.activeShiftX}px) scale(${activeLyricTransition.activeScale})`
-                        : `translateX(0px) scale(${activeLyricTransition.inactiveScale})`,
-                      filter: blurPx > 0.1 ? `blur(${blurPx.toFixed(1)}px)` : 'none',
-                      transition: `transform 420ms ${activeLyricTransition.timing}, opacity 340ms ease, filter 340ms ease, text-shadow 320ms ease, color 260ms ease`,
-                      opacity: isActive ? 1 : isPast ? 0.34 : 0.48,
-                    }}
-                    className={`block max-w-[94%] text-left border-0 bg-transparent p-0 font-[700] tracking-[-0.015em] leading-[1.34] break-words text-[clamp(21px,2.35vw,32px)] hover:!opacity-90 hover:!blur-none ${
-                      isSynced ? 'cursor-pointer' : 'cursor-default'
-                    } ${isActive ? 'text-white liner-lyric-active-glow' : 'text-white/90'}`}
-                  >
-                    {line.text || (isPlaying && isActive ? '•••' : '')}
-                  </button>
+                  <React.Fragment key={`${idx}-${line.time}`}>
+                    <button
+                      ref={(el) => {
+                        lineRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      data-liner-line={idx}
+                      onClick={() => isSynced && handleSeekLine(line.time, idx)}
+                      style={{
+                        transformOrigin: 'left center',
+                        transform: isActive
+                          ? `translate3d(${activeLyricTransition.activeShiftX}px, 0, 0) scale(${activeLyricTransition.activeScale})`
+                          : `translate3d(0, 0, 0) scale(${activeLyricTransition.inactiveScale})`,
+                        filter: blurPx > 0.05 ? `blur(${blurPx.toFixed(2)}px)` : 'none',
+                        transition: `transform 420ms ${activeLyricTransition.timing}, opacity 320ms ease, filter 320ms ease, text-shadow 300ms ease, color 240ms ease`,
+                        transitionDelay: `${staggerMs}ms`,
+                        opacity: targetOpacity,
+                      }}
+                      className={`block max-w-[94%] text-left border-0 bg-transparent p-0 font-[700] tracking-[-0.015em] leading-[1.34] break-words text-[clamp(21px,2.35vw,32px)] hover:!opacity-95 hover:!blur-none ${
+                        isSynced ? 'cursor-pointer' : 'cursor-default'
+                      } ${isActive ? 'text-white liner-lyric-active-glow' : 'text-white/90'}`}
+                    >
+                      {interlude ? (
+                        <InterludeDots active={isActive} />
+                      ) : isActive && syncMode !== 'line' ? (
+                        <ActiveSyllableWaveLine
+                          line={enhancedLine}
+                          nextLineTime={nextLine?.time}
+                          isPlaying={isPlaying}
+                          highBloom
+                          accentShadowColor="color-mix(in srgb, var(--liner-accent-brand, #dcf4ca) 32%, transparent)"
+                        />
+                      ) : (
+                        <span className="block">
+                          <span className="block">{lead || line.text}</span>
+                          {backing && (
+                            <span className="block mt-[0.22em] text-[0.66em] leading-[1.28] text-white/[0.72] font-semibold">
+                              ({backing})
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      {!interlude && romanize && romanizedLines[idx] && (
+                        <span className="block mt-[0.22em] text-[0.58em] leading-[1.3] font-medium text-white/60 tracking-normal">
+                          {romanizedLines[idx]}
+                        </span>
+                      )}
+                      {!interlude && translate && translatedLines[idx] && (
+                        <span className="block mt-[0.18em] text-[0.56em] leading-[1.3] font-normal italic text-white/52 tracking-normal">
+                          {translatedLines[idx]}
+                        </span>
+                      )}
+                    </button>
+
+                    {showTrailingInterlude && (
+                      <div className="px-1">
+                        <InterludeDots active />
+                      </div>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </div>

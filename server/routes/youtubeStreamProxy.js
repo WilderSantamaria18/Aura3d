@@ -8,15 +8,95 @@
  *  2. Nunca comprime (`gzip`/`br`) ni muta bytes binarios.
  *  3. Jamás hace pipe de respuestas `403`, `404`, `410` o `Content-Type` no multimedia (HTML/JSON).
  *  4. Usa exactamente el `User-Agent` del cliente InnerTube que generó la URL y rota en cascada
- *     `IOS` → `ANDROID_VR` → `TVHTML5` → `WEB_REMIX` invalidando la caché al fallar.
+ *     `ANDROID_VR` → `IOS` → `TVHTML5` → `WEB_REMIX` invalidando la caché al fallar.
  */
 
 export const INNERTUBE_FALLBACK_ORDER = Object.freeze([
-  'IOS',
   'ANDROID_VR',
+  'IOS',
   'TVHTML5',
   'WEB_REMIX',
 ]);
+
+/**
+ * Selecciona el mejor formato de audio compatible de fábrica con Chromium/Electron.
+ * Por defecto prioriza `audio/webm` (Opus); `audio/mp4` (AAC) se usa como secundario o si se pide explícitamente.
+ */
+export function selectPreferredAudioFormat(audioFormats = [], preferCodec = 'webm') {
+  const list = Array.isArray(audioFormats)
+    ? audioFormats.filter((f) => f && typeof f.url === 'string')
+    : [];
+  if (list.length === 0) return null;
+
+  const byBitrateDesc = (a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0);
+  const webmOpus = list
+    .filter((f) => /audio\/webm/i.test(String(f.mimeType || '')) && /opus/i.test(String(f.mimeType || '')))
+    .sort(byBitrateDesc);
+  const webmAny = list
+    .filter((f) => /audio\/webm/i.test(String(f.mimeType || '')))
+    .sort(byBitrateDesc);
+  const mp4Aac = list
+    .filter((f) => /audio\/mp4/i.test(String(f.mimeType || '')))
+    .sort(byBitrateDesc);
+  const fallback = [...list].sort(byBitrateDesc);
+
+  if (preferCodec === 'mp4') {
+    return mp4Aac[0] || webmOpus[0] || webmAny[0] || fallback[0] || null;
+  }
+  return webmOpus[0] || webmAny[0] || mp4Aac[0] || fallback[0] || null;
+}
+
+/**
+ * Selecciona el mejor formato de video HD compatible de fábrica con Chromium/Electron.
+ * Por defecto prioriza estrictamente `video/webm` (VP9/VP09) para evitar pantalla negra en Electron estándar
+ * (sin licencia propietaria H.264/AAC). Solo usa MP4 si el navegador reporta soporte H.264 o no hay WebM.
+ */
+export function selectPreferredVideoFormat(
+  videos = [],
+  muxed = null,
+  qualityMode = 'high',
+  preferCodec = 'webm'
+) {
+  const list = Array.isArray(videos)
+    ? videos.filter((v) => v && typeof v.url === 'string')
+    : [];
+  if (list.length === 0) return muxed || null;
+
+  const maxHeight =
+    qualityMode === 'saver' ? 360 : qualityMode === 'medium' ? 720 : 1080;
+
+  const sortPool = (items, prioritizeMp4) => {
+    const withinCap = items.filter((v) => Number(v.height || 0) > 0 && Number(v.height || 0) <= maxHeight);
+    const pool = withinCap.length > 0 ? withinCap : items;
+    return [...pool].sort((a, b) => {
+      const aH = Number(a.height || 0);
+      const bH = Number(b.height || 0);
+      if (bH !== aH) return bH - aH;
+      if (prioritizeMp4) {
+        const aMp4 = String(a.mimeType || '').toLowerCase().includes('mp4') && Number(a.codecScore || 0) >= 3 ? 1 : 0;
+        const bMp4 = String(b.mimeType || '').toLowerCase().includes('mp4') && Number(b.codecScore || 0) >= 3 ? 1 : 0;
+        if (bMp4 !== aMp4) return bMp4 - aMp4;
+      }
+      const aScore = Number(a.codecScore || 0);
+      const bScore = Number(b.codecScore || 0);
+      if (bScore !== aScore) return bScore - aScore;
+      return Number(b.bitrate || 0) - Number(a.bitrate || 0);
+    });
+  };
+
+  if (preferCodec !== 'mp4') {
+    const webmVideos = list.filter((v) => String(v.mimeType || '').toLowerCase().includes('video/webm'));
+    if (webmVideos.length > 0) {
+      const sortedWebm = sortPool(webmVideos, false);
+      if (sortedWebm[0]) return sortedWebm[0];
+    }
+    const sortedFallback = sortPool(list, false);
+    return sortedFallback[0] || muxed || null;
+  }
+
+  const sortedMp4 = sortPool(list, true);
+  return sortedMp4[0] || muxed || null;
+}
 
 /**
  * Construye la cabecera `Range` para `googlevideo.com`.
@@ -128,7 +208,7 @@ export function buildProxyResponseHeaders(
 
 /**
  * Obtiene un stream válido desde InnerTube + googlevideo.com rotando automáticamente
- * entre clientes (`IOS` → `ANDROID_VR` → `TVHTML5` → `WEB_REMIX`) ante `403`, `404`, `410`
+ * entre clientes (`ANDROID_VR` → `IOS` → `TVHTML5` → `WEB_REMIX`) ante `403`, `404`, `410`
  * o respuestas HTML/no-multimedia (sin hacer pipe jamás de respuestas inválidas).
  */
 export async function fetchYouTubeStreamWithRotation({
@@ -185,7 +265,7 @@ export async function fetchYouTubeStreamWithRotation({
     }
 
     if (isValidMediaUpstreamResponse(upRes, expectedKind)) {
-      const fallbackMime = expectedKind === 'video' ? 'video/mp4' : 'audio/mp4';
+      const fallbackMime = expectedKind === 'video' ? 'video/webm' : 'audio/webm';
       return {
         ok: true,
         aborted: false,

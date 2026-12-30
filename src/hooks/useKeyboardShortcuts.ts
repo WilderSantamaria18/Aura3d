@@ -8,6 +8,9 @@ import { useSpotifyActions } from './useSpotifyPlayer';
 import { infiniteRadioService } from '../services/infiniteRadioService';
 import { positionClock } from '../services/playbackClock';
 import { appUpdaterService } from '../services/appUpdaterService';
+import { glassAppearanceService } from '../services/glassAppearanceService';
+import { openLinerSettingsModal } from '../services/linerNavigationEvents';
+import { useMochyStore } from '../components/Mochy/mochyStore';
 
 export const useKeyboardShortcuts = () => {
   // Sin suscripción al store: el estado se lee bajo demanda al pulsar la tecla (0 re-renders).
@@ -209,7 +212,12 @@ export const useKeyboardShortcuts = () => {
           break;
 
         case 'OPEN_SETTINGS':
-          state.toggleVisualizerSettings();
+          if (glassAppearanceService.get().uiStyle === 'liner') {
+            openLinerSettingsModal();
+          } else {
+            const mochy = useMochyStore.getState();
+            mochy.setSettingsOpen(!mochy.settingsOpen);
+          }
           break;
 
         case 'TOGGLE_AIR_INSTRUMENTS': {

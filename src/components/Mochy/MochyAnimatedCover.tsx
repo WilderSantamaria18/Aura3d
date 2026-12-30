@@ -3,7 +3,11 @@ import { Music } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
 import { usePlayerStore } from '../../stores/playerStore';
-import { fetchAnimatedCover, type CanvasPlatform } from '../../services/animatedCoverService';
+import {
+  fetchAnimatedCover,
+  type CanvasPlatform,
+  type CanvasSourcePreference,
+} from '../../services/animatedCoverService';
 import {
   getFallbackCoverUrl,
   isLetterboxedYouTubeCover,
@@ -18,6 +22,7 @@ interface MochyAnimatedCoverProps {
   youtubeId?: string;
   spotifyId?: string;
   platform?: CanvasPlatform;
+  forcedCanvasSource?: CanvasSourcePreference;
   enabled?: boolean;
   paused?: boolean;
   tier?: 'high' | 'medium' | 'eco';
@@ -49,6 +54,7 @@ export const MochyAnimatedCover: React.FC<MochyAnimatedCoverProps> = React.memo(
     youtubeId,
     spotifyId,
     platform,
+    forcedCanvasSource,
     enabled = true,
     paused = false,
     tier = 'high',
@@ -83,12 +89,15 @@ export const MochyAnimatedCover: React.FC<MochyAnimatedCoverProps> = React.memo(
     const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
     const effectivePlatform: CanvasPlatform =
       platform || (activeMusicPlatform === 'spotify' ? 'spotify' : 'youtube');
-    // En el entorno Spotify SIEMPRE se usa solo Apple Music.
-    const effectiveCanvasSource =
-      effectivePlatform === 'spotify' ? 'apple-music' : canvasSource;
+    // En Liner (forcedCanvasSource) o entorno Spotify se respeta la fuente forzada estricta.
+    const effectiveCanvasSource: CanvasSourcePreference =
+      forcedCanvasSource || (effectivePlatform === 'spotify' ? 'apple-music' : canvasSource);
 
     const canAnimate =
-      enabled && !dataSaver && animationsEnabled && tier !== 'eco' && !prefersReducedMotion();
+      enabled &&
+      (forcedCanvasSource ? true : !dataSaver && animationsEnabled) &&
+      tier !== 'eco' &&
+      !prefersReducedMotion();
     const trackKey = `${effectivePlatform}::${effectiveCanvasSource}::${spotifyId || youtubeId || ''}::${title || ''}::${artist || ''}::${album || ''}`;
 
     const activeSrc =
@@ -115,7 +124,14 @@ export const MochyAnimatedCover: React.FC<MochyAnimatedCoverProps> = React.memo(
     };
 
     useEffect(() => {
-      if (!canAnimate || (!title && !album && !spotifyId && !youtubeId)) return;
+      if (!canAnimate || (!title && !album && !spotifyId && !youtubeId)) {
+        setCanvasState({ key: trackKey, url: null, ready: false, failed: false });
+        return;
+      }
+
+      setCanvasState((prev) =>
+        prev.key === trackKey ? prev : { key: trackKey, url: null, ready: false, failed: false }
+      );
 
       const ctrl = new AbortController();
       void fetchAnimatedCover(
@@ -238,11 +254,15 @@ export const MochyAnimatedCover: React.FC<MochyAnimatedCoverProps> = React.memo(
             disablePictureInPicture
             disableRemotePlayback
             preload="auto"
-            crossOrigin="anonymous"
             aria-hidden="true"
-            onCanPlay={() =>
-              setCanvasState((prev) => (prev.key === trackKey ? { ...prev, ready: true } : prev))
-            }
+            onCanPlay={(e) => {
+              setCanvasState((prev) => (prev.key === trackKey ? { ...prev, ready: true } : prev));
+              if (!paused && !document.hidden && e.currentTarget.paused) {
+                e.currentTarget.play().catch(() => {
+                  /* autoplay bloqueado */
+                });
+              }
+            }}
             onPlaying={() =>
               setCanvasState((prev) => (prev.key === trackKey ? { ...prev, ready: true } : prev))
             }

@@ -87,6 +87,7 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
     toggleFavorite,
     setQueue,
     setCurrentTrack,
+    savePlaylist,
   } = usePlayerStore(
     useShallow((s) => ({
       favorites: s.favorites,
@@ -99,6 +100,7 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
       toggleFavorite: s.toggleFavorite,
       setQueue: s.setQueue,
       setCurrentTrack: s.setCurrentTrack,
+      savePlaylist: s.savePlaylist,
     }))
   );
 
@@ -124,8 +126,84 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
   }>({ busy: false, done: 0, total: 0, finished: false });
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Cargar pistas remotas de YouTube Music (album / playlist / mix RD...) o Spotify (playlist / album)
+  // Cargar pistas remotas de Me gusta (Spotify /me/tracks o YouTube LM), YouTube Music o Spotify
   useEffect(() => {
+    if (route.kind === 'liked') {
+      const ctrl = new AbortController();
+      let alive = true;
+      setMeta({});
+      setContinuation(null);
+      setOtherVersions([]);
+      setDownloadState({ busy: false, done: 0, total: 0, finished: false });
+
+      if (isSpotifyConnected && activeMusicPlatform === 'spotify') {
+        setLoading(true);
+        void spotifyFetch('/liked', { signal: ctrl.signal })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!alive || !data) return;
+            const raw: Array<Record<string, unknown>> = Array.isArray(data.tracks) ? data.tracks : [];
+            const normalized: Track[] = raw
+              .map((item, idx): Track | null => {
+                const uri = String(item.spotifyUri || item.uri || item.id || '').trim();
+                if (!uri) return null;
+                return {
+                  id: uri,
+                  spotifyUri: uri.startsWith('spotify:') ? uri : `spotify:track:${uri}`,
+                  title: String(item.title || item.name || `Pista ${idx + 1}`),
+                  artist: String(item.artist || 'Spotify'),
+                  album: String(item.album || ''),
+                  duration: Number(item.duration) || Math.round((Number(item.duration_ms) || 0) / 1000),
+                  coverUrl: String(item.coverUrl || ''),
+                  sourceType: 'spotify',
+                  addedAt: Number(item.addedAt) || Date.now(),
+                };
+              })
+              .filter((t): t is Track => Boolean(t));
+            setRemoteTracks(normalized);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (alive) setLoading(false);
+          });
+      } else {
+        setLoading(true);
+        void youtubeAuthService
+          .getStatus(false)
+          .then((st) => (st.connected ? youtubeAuthService.getPlaylistTracks('LM', ctrl.signal) : []))
+          .then((list) => {
+            if (!alive) return;
+            const normalized: Track[] = (list || [])
+              .map((item, idx): Track | null => {
+                const ytId = String(item.youtubeId || item.id || '').replace(/^yt_/, '').trim();
+                if (!ytId) return null;
+                return {
+                  id: item.id || `yt_${ytId}`,
+                  youtubeId: ytId,
+                  title: item.title || `Pista ${idx + 1}`,
+                  artist: item.artist || 'YouTube Music',
+                  album: item.album || '',
+                  duration: Number(item.duration) || 0,
+                  coverUrl: item.coverUrl || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+                  sourceType: 'youtube',
+                  addedAt: item.addedAt || Date.now(),
+                };
+              })
+              .filter((t): t is Track => Boolean(t));
+            setRemoteTracks(normalized);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (alive) setLoading(false);
+          });
+      }
+
+      return () => {
+        alive = false;
+        ctrl.abort();
+      };
+    }
+
     if (
       route.kind !== 'spotify-playlist' &&
       route.kind !== 'spotify-album' &&
@@ -358,7 +436,7 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
       alive = false;
       ctrl.abort();
     };
-  }, [route, reloadNonce]);
+  }, [route, reloadNonce, isSpotifyConnected, activeMusicPlatform]);
 
   const loadMoreContinuation = useCallback(async () => {
     if (!continuation || loadingMore || route.kind !== 'youtube-playlist') return;
@@ -420,9 +498,18 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
 
   const tracks = useMemo<Track[]>(() => {
     if (route.kind === 'liked') {
-      return favorites.filter((t) =>
+      const localLiked = favorites.filter((t) =>
         isSpotifyMode ? t.sourceType === 'spotify' : t.sourceType !== 'spotify'
       );
+      const seen = new Set<string>();
+      const merged: Track[] = [];
+      for (const tr of [...localLiked, ...remoteTracks]) {
+        const key = tr.spotifyUri || tr.youtubeId || tr.id;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(tr);
+      }
+      return merged;
     }
     if (route.kind === 'local-playlist') {
       return playlists.find((p) => p.id === route.id)?.tracks || [];
@@ -507,6 +594,21 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
     playTrack(chosen);
   };
 
+  const [savedNotice, setSavedNotice] = useState(false);
+  const canSaveAsLocalPlaylist =
+    tracks.length > 0 &&
+    (route.kind === 'youtube-playlist' ||
+      route.kind === 'youtube-album' ||
+      route.kind === 'spotify-playlist' ||
+      route.kind === 'spotify-album');
+
+  const handleSaveAsPlaylist = () => {
+    if (!canSaveAsLocalPlaylist) return;
+    savePlaylist(displayTitle, tracks);
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 2400);
+  };
+
   const canDownload =
     tracks.length > 0 &&
     (route.kind === 'youtube-playlist' ||
@@ -543,7 +645,7 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
         }}
       />
 
-      <div className="relative z-10 px-[24px] pt-[20px] space-y-[20px]">
+      <div className="relative z-10 px-[clamp(16px,2.2vw,32px)] pt-[20px] space-y-[20px]">
         {/* Botón Volver (`h 32px`, `px 12px`, `radius 16px`) */}
         <button
           type="button"
@@ -614,6 +716,27 @@ export const MochyCollectionView: React.FC<{ route: MochyCollectionRoute }> = Re
                 <Shuffle className="w-[14px] h-[14px]" />
                 <span>Aleatorio</span>
               </button>
+
+              {canSaveAsLocalPlaylist && (
+                <button
+                  type="button"
+                  onClick={handleSaveAsPlaylist}
+                  title="Guardar como playlist local permanente"
+                  className="lg-surface h-[34px] px-[14px] rounded-full hover:bg-[var(--lg-surface-hover)] text-[12.5px] font-semibold text-white/85 inline-flex items-center gap-[6px] active:scale-[0.95] transition-[transform,background-color] duration-150 cursor-pointer"
+                >
+                  {savedNotice ? (
+                    <>
+                      <Check className="w-[14px] h-[14px] text-emerald-400" />
+                      <span>Guardada</span>
+                    </>
+                  ) : (
+                    <>
+                      <ListMusic className="w-[14px] h-[14px]" />
+                      <span>Guardar playlist</span>
+                    </>
+                  )}
+                </button>
+              )}
 
               {canDownload && (
                 <button

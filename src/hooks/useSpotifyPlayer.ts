@@ -12,6 +12,7 @@ import {
 } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
+import { playSpotifyTrackViaYtBridge } from '../services/spotifyYtBridge';
 import {
   getDesktopApi,
   getLibrespotBridge,
@@ -19,6 +20,7 @@ import {
   type LibrespotStatus,
 } from '../services/desktopBridge';
 import { detectPlaybackEnv } from '../services/playback/types';
+import { SPOTIFY_AI_DJ_URI, isSpotifyDjContext } from '../utils/spotifyRouting';
 import type { Track } from '../types/audio';
 
 const SERVER_URL: string = resolveBackendBaseUrl();
@@ -151,9 +153,7 @@ export interface SpotifyArtistSummary {
   followers: number;
 }
 
-export type SpotifyQueueSource = 'queue' | 'context' | 'recent' | null;
-
-const SPOTIFY_AI_DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq';
+export type SpotifyQueueSource = 'queue' | 'context' | 'recent' | 'dj' | null;
 const MIX_MONOGRAPH_STORAGE_KEY = 'aura3d_spotify_mix_monograph';
 
 interface SpotifyCatalogSnapshot {
@@ -183,6 +183,9 @@ interface SpotifyCatalogSnapshot {
   isLoadingAlbumTracks: boolean;
   recentTracks: Track[];
   isLoadingRecent: boolean;
+  likedTracks: Track[];
+  likedTracksTotal: number;
+  isLoadingLikedTracks: boolean;
   savedTrackIds: Record<string, boolean>;
   mixMonographEnabled: boolean;
 }
@@ -228,6 +231,9 @@ let catalogSnapshot: SpotifyCatalogSnapshot = {
   isLoadingAlbumTracks: false,
   recentTracks: [],
   isLoadingRecent: false,
+  likedTracks: [],
+  likedTracksTotal: 0,
+  isLoadingLikedTracks: false,
   savedTrackIds: {},
   mixMonographEnabled: readMixMonographPref(),
 };
@@ -236,6 +242,8 @@ let lastQueueFetchAt = 0;
 let lastPlaylistsFetchAt = 0;
 let lastAlbumsFetchAt = 0;
 let lastRecentFetchAt = 0;
+let lastLikedFetchAt = 0;
+let isLikedFetchInFlight = false;
 let hasFetchedProfile = false;
 let lastPolledUri = '';
 let lastPolledContextUri = '';
@@ -548,7 +556,17 @@ function installSourceSwitchWatcher() {
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('aura:spotify-stop', () => {
       void spotifyWebPlaybackService.pause();
-      if (remotePlaying && usePlayerStore.getState().isSpotifyConnected) {
+      const st = usePlayerStore.getState();
+      if (st.isSpotifyYouTubeFallback) {
+        try {
+          audioEngine.releaseSources();
+        } catch {
+          /* ignorar */
+        }
+        window.dispatchEvent(new CustomEvent('aura:youtube-stop'));
+        usePlayerStore.setState({ isSpotifyYouTubeFallback: false });
+      }
+      if (remotePlaying && st.isSpotifyConnected) {
         remotePlaying = false;
         spotifyFetch('/pause', { method: 'POST' }).catch(() => { });
       }
@@ -594,6 +612,9 @@ function installSourceSwitchWatcher() {
         audioEngine.releaseSources();
       } catch {
         /* ignorar */
+      }
+      if (state.isSpotifyYouTubeFallback) {
+        usePlayerStore.setState({ isSpotifyYouTubeFallback: false });
       }
     }
     void spotifyWebPlaybackService.pause();
@@ -799,6 +820,36 @@ async function fetchSpotifyQueueShared(force = false, allowWhenDetached = false)
       return;
     }
 
+    const isDj =
+      data?.source === 'dj' ||
+      data?.isDj === true ||
+      isSpotifyDjContext(contextUri, catalogSnapshot.contextName);
+
+    // En DJ Fabi la cola la maneja Spotify: mostrar únicamente la canción que suena ahora
+    // sin arrastrar colas anteriores ni respaldos del SDK/sesión.
+    if (isDj) {
+      const activeSt = usePlayerStore.getState();
+      const activeSp =
+        activeSt.currentTrack?.sourceType === 'spotify' ? activeSt.currentTrack : null;
+      const djTracks = normalized[0]
+        ? [normalized[0]]
+        : activeSp
+          ? [activeSp]
+          : [];
+      emitCatalogUpdate({
+        queueTracks: djTracks,
+        queueSource: 'dj',
+        contextUri,
+        needsReauth: Boolean(data?.requiresReauth),
+        isSyncingQueue: false,
+      });
+      usePlayerStore.getState().setPlatformSessionQueue('spotify', djTracks, 0);
+      if (djTracks.some((t) => !t.coverUrl)) {
+        void hydrateMissingSpotifyCovers(djTracks);
+      }
+      return;
+    }
+
     // Respaldo instantáneo: si `/me/player/queue` viene vacío porque Spotify externo está cerrado,
     // usar la ventana real del SDK (`track_window.next_tracks`) o conservar la sesión previa con portadas hidratadas.
     const sdkFallbackQueue =
@@ -952,6 +1003,38 @@ async function fetchSpotifyRecentShared(force = false) {
   }
 }
 
+async function fetchSpotifyLikedTracksShared(force = false) {
+  if (!usePlayerStore.getState().isSpotifyConnected || isLikedFetchInFlight) return;
+  const now = Date.now();
+  if (now < backendDownUntil) return;
+  if (!force && now - lastLikedFetchAt < 25000 && catalogSnapshot.likedTracks.length > 0) return;
+  isLikedFetchInFlight = true;
+  lastLikedFetchAt = now;
+  emitCatalogUpdate({ isLoadingLikedTracks: true });
+  try {
+    const res = await spotifyFetch(force ? '/liked?force=1' : '/liked');
+    if (!res.ok) {
+      emitCatalogUpdate({ isLoadingLikedTracks: false });
+      return;
+    }
+    const data = await res.json();
+    const rawList: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
+    const tracks = rawList
+      .map(normalizeServerSpotifyTrack)
+      .filter((t): t is Track => Boolean(t));
+    const total = Number(data?.total || tracks.length);
+    emitCatalogUpdate({
+      likedTracks: tracks,
+      likedTracksTotal: Math.max(total, tracks.length),
+      isLoadingLikedTracks: false,
+    });
+  } catch {
+    emitCatalogUpdate({ isLoadingLikedTracks: false });
+  } finally {
+    isLikedFetchInFlight = false;
+  }
+}
+
 async function fetchSdkAccessTokenShared(): Promise<string | null> {
   try {
     const res = await spotifyFetch('/sdk-token');
@@ -1065,6 +1148,12 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
       const sdkDeviceId = spotifyWebPlaybackService.getDeviceId();
       const nextRemotePlaying = !!(data.isPlaying ?? data.is_playing);
       const isOtherDeviceActive = Boolean(incomingDeviceId && incomingDeviceId !== sdkDeviceId);
+
+      // Si el puente automático Spotify → YT Music está activo, no pisar pista/reloj con
+      // el estado remoto inactivo de Spotify salvo que un dispositivo Connect real empiece a sonar.
+      if (usePlayerStore.getState().isSpotifyYouTubeFallback && !(nextRemotePlaying && incomingDeviceId)) {
+        return;
+      }
 
       if (isOtherDeviceActive) {
         usePlayerStore.getState().setSpotifyConnectStatus({
@@ -1200,6 +1289,15 @@ async function pollCurrentTrackShared(force = false): Promise<void> {
 
       if (shuffleChanged) {
         void fetchSpotifyQueueShared(true, true);
+      } else if (isSpotifyDjContext(incomingContextUri || catalogSnapshot.contextUri, catalogSnapshot.contextName)) {
+        const curSp = usePlayerStore.getState().currentTrack;
+        const djTracks = curSp?.sourceType === 'spotify' ? [curSp] : [];
+        emitCatalogUpdate({
+          queueTracks: djTracks,
+          queueSource: 'dj',
+          contextUri: incomingContextUri || catalogSnapshot.contextUri,
+        });
+        usePlayerStore.getState().setPlatformSessionQueue('spotify', djTracks, 0);
       } else if (!spotifyQueueDetached) {
         if (uriChanged || contextChanged || force) {
           void fetchSpotifyQueueShared(true);
@@ -1386,6 +1484,7 @@ function ensureSpotifyRuntimeInstalled(): void {
     if (usePlayerStore.getState().activeMusicPlatform !== 'spotify') return;
     sdkTracks.forEach((t) => cacheSpotifyCover(t));
     if (spotifyQueueDetached) return;
+    if (isSpotifyDjContext(catalogSnapshot.contextUri, catalogSnapshot.contextName)) return;
 
     const currentQueue = catalogSnapshot.queueTracks;
     const missingCoversInCurrent = currentQueue.some((t) => !t.coverUrl);
@@ -1494,6 +1593,64 @@ function ensureSpotifyRuntimeInstalled(): void {
       .catch(() => undefined);
   });
 
+  // Avance automático cuando termina una pista reproducida vía YT Music Bridge en Spotify
+  window.addEventListener('aura:spotify-bridge-ended', () => {
+    const st = usePlayerStore.getState();
+    if (st.activeMusicPlatform !== 'spotify' || !st.isSpotifyYouTubeFallback) return;
+    const cur = st.currentTrack;
+    const curUri = cur?.spotifyUri || cur?.id || '';
+    if (cur?.sourceType === 'spotify' && cur.spotifyUri) {
+      pushSpotifySessionHistory(cur);
+    }
+    const qPool =
+      st.queue.length > 1
+        ? st.queue
+        : catalogSnapshot.playlistTracks.length > 1
+          ? catalogSnapshot.playlistTracks
+          : catalogSnapshot.albumTracks.length > 1
+            ? catalogSnapshot.albumTracks
+            : catalogSnapshot.queueTracks;
+    const curIdx = qPool.findIndex((t) => (t.spotifyUri || t.id) === curUri);
+    let nextTrack: Track | null = null;
+    if (curIdx >= 0 && curIdx + 1 < qPool.length) {
+      nextTrack = qPool[curIdx + 1];
+    } else if (st.repeatMode === 'all' && qPool.length > 0) {
+      nextTrack = qPool[0];
+    }
+    if (nextTrack) {
+      const nextGen = usePlayerStore.getState().nextPlaybackGen();
+      void playSpotifyTrackViaYtBridge(nextTrack, {
+        reason: st.spotifyFallbackReason || 'Sin dispositivo Spotify Connect activo',
+        queueTracks: qPool,
+        isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(nextGen),
+      });
+      return;
+    }
+    // Si se agotó la cola local, pedir siguientes candidatos reales de Spotify
+    const excludeUris = getSessionExcludeUris(curUri);
+    void spotifyFetch(
+      `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(cur?.artist || '')}&title=${encodeURIComponent(cur?.title || '')}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { tracks?: Track[] } | null) => {
+        const list = Array.isArray(data?.tracks) ? data.tracks : [];
+        const first = list[0];
+        if (!first) {
+          usePlayerStore.setState({ isPlaying: false });
+          return;
+        }
+        const nextGen = usePlayerStore.getState().nextPlaybackGen();
+        void playSpotifyTrackViaYtBridge(first, {
+          reason: st.spotifyFallbackReason || 'Sin dispositivo Spotify Connect activo',
+          queueTracks: list,
+          isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(nextGen),
+        });
+      })
+      .catch(() => {
+        usePlayerStore.setState({ isPlaying: false });
+      });
+  });
+
   // Un solo suscriptor al store para conectar/desconectar ciclo de vida y cambios de plataforma
   if (usePlayerStore.getState().isSpotifyConnected) {
     startConnectedLifecycle();
@@ -1523,6 +1680,7 @@ const refreshSpotifyQueueStable = () => {
 const refreshSpotifyPlaylistsStable = () => fetchSpotifyPlaylistsShared(true);
 const refreshSpotifyAlbumsStable = () => fetchSpotifyAlbumsShared(true);
 const refreshSpotifyRecentStable = () => fetchSpotifyRecentShared(true);
+const refreshSpotifyLikedTracksStable = (force = false) => fetchSpotifyLikedTracksShared(force);
 
 /**
  * useSpotifyPlayer
@@ -1882,6 +2040,34 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
 
   const play = useCallback(async () => {
     const st = usePlayerStore.getState();
+    // Si está reproduciendo vía puente automático YT Music Bridge, reanudar localmente sin bloquear en Connect
+    if (st.isSpotifyYouTubeFallback && st.currentTrack) {
+      if (st.currentTrack.isIframePlayback) {
+        const videoId = st.currentTrack.youtubeId;
+        positionClock.syncSeconds(positionClock.nowSeconds(), true);
+        usePlayerStore.setState({ isPlaying: true, hasStarted: true, audioError: null });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('aura:youtube-play', { detail: { videoId } }));
+        }
+        return;
+      }
+      if (audioEngine.getDirectMediaTime().active) {
+        try {
+          await audioEngine.play();
+          positionClock.syncSeconds(positionClock.nowSeconds(), true);
+          usePlayerStore.setState({ isPlaying: true, hasStarted: true, audioError: null });
+          return;
+        } catch {
+          /* re-resolver abajo */
+        }
+      }
+      const nextGen = usePlayerStore.getState().nextPlaybackGen();
+      await playSpotifyTrackViaYtBridge(st.currentTrack, {
+        reason: st.spotifyFallbackReason || 'Sin dispositivo Spotify Connect activo',
+        isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(nextGen),
+      });
+      return;
+    }
     // Solo enrutar al dispositivo remoto si el usuario lo seleccionó explícitamente vía Spotify Connect.
     // En caso contrario, siempre reproducir desde este mismo Aura Studio.
     if (st.spotifyConnectMode === 'remote' && userSelectedRemoteDeviceId) {
@@ -1940,6 +2126,17 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data?.restricted) {
+          const curTrack = usePlayerStore.getState().currentTrack;
+          if (curTrack) {
+            const bridgeGen = usePlayerStore.getState().nextPlaybackGen();
+            const bridged = await playSpotifyTrackViaYtBridge(curTrack, {
+              reason: data.premiumRequired
+                ? 'Cuenta Spotify gratuita (audio vía YT Music Bridge)'
+                : 'Audio directo vía YT Music Bridge',
+              isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(bridgeGen),
+            });
+            if (bridged.ok) return;
+          }
           const reason = data.premiumRequired
             ? 'Spotify Premium requerido para reproducción directa y Spotify Connect'
             : 'Reconecta tu cuenta Spotify para habilitar permisos de streaming';
@@ -1971,6 +2168,15 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         // Si el dispositivo aún no tiene lista cargada, reproducir directamente la pista actual
         const played = await playUri(currentUri, null);
         if (played) return;
+      }
+      const currentTrack = usePlayerStore.getState().currentTrack;
+      if (currentTrack && (res.status === 403 || res.status === 404)) {
+        const bridgeGen = usePlayerStore.getState().nextPlaybackGen();
+        const bridged = await playSpotifyTrackViaYtBridge(currentTrack, {
+          reason: 'Sin dispositivo Spotify Connect activo',
+          isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(bridgeGen),
+        });
+        if (bridged.ok) return;
       }
       const fallbackReason =
         spotifyWebPlaybackService.getFailureReason() ||
@@ -2129,6 +2335,22 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 ? 'Widevine CDM no disponible en esta compilación de escritorio'
                 : 'Navegador sin DRM Widevine';
               usePlayerStore.getState().setSpotifyConnectStatus({ fallbackReason: drmReason });
+            }
+          }
+
+          // Puente automático infalible (Windows/Linux sin Widevine ni librespot activo):
+          // Si no hay dispositivo Spotify Connect disponible en la app y el usuario no eligió uno externo,
+          // resolver la pista directamente en YT Music y reproducirla dentro de Aura3d sin bloquear.
+          if (!activeDeviceId && !userSelectedRemoteDeviceId && targetMeta) {
+            const bridgeRes = await playSpotifyTrackViaYtBridge(targetMeta, {
+              reason:
+                usePlayerStore.getState().spotifyFallbackReason ||
+                'Sin dispositivo Spotify Connect activo · YT Music Bridge',
+              queueTracks: localMeta?.queueTracks,
+              isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(myGen),
+            });
+            if (bridgeRes.ok) {
+              return true;
             }
           }
 
@@ -2292,6 +2514,16 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
                 return true;
               }
 
+              if (targetMeta) {
+                const bridgeRes = await playSpotifyTrackViaYtBridge(targetMeta, {
+                  reason: okData?.premiumRequired
+                    ? 'Cuenta Spotify gratuita · YT Music Bridge'
+                    : 'Audio directo · YT Music Bridge',
+                  queueTracks: localMeta?.queueTracks,
+                  isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(myGen),
+                });
+                if (bridgeRes.ok) return true;
+              }
               const restrictedReason = okData?.premiumRequired
                 ? 'Tu cuenta Spotify es gratuita (Spotify Connect y Aura Studio requieren Spotify Premium)'
                 : 'Reconecta tu cuenta Spotify para habilitar el permiso de streaming';
@@ -2300,6 +2532,17 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
             }
 
             const errData = await res.json().catch(() => ({}));
+            if (targetMeta && (res.status === 404 || res.status === 403 || res.status >= 500)) {
+              const bridgeRes = await playSpotifyTrackViaYtBridge(targetMeta, {
+                reason:
+                  res.status === 404
+                    ? 'Sin dispositivo Spotify Connect activo · YT Music Bridge'
+                    : 'Audio directo · YT Music Bridge',
+                queueTracks: localMeta?.queueTracks,
+                isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(myGen),
+              });
+              if (bridgeRes.ok) return true;
+            }
             const reason =
               spotifyWebPlaybackService.getFailureReason() ||
               (res.status === 404
@@ -2323,8 +2566,18 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     const st = usePlayerStore.getState();
     positionClock.syncSeconds(positionClock.nowSeconds(), false);
 
-    // Reflejar la pausa inmediatamente en la UI y pausar SDK nativo si está activo
+    // Reflejar la pausa inmediatamente en la UI
     usePlayerStore.setState({ isPlaying: false });
+    if (st.isSpotifyYouTubeFallback) {
+      if (st.currentTrack?.isIframePlayback) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('aura:youtube-pause'));
+        }
+      } else {
+        audioEngine.pause();
+      }
+      return;
+    }
     if (spotifyWebPlaybackService.isReady() && st.spotifyConnectMode === 'sdk') {
       await spotifyWebPlaybackService.pause();
     }
@@ -2356,6 +2609,46 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       const curUri = st.currentTrack?.spotifyUri || '';
       if (st.currentTrack?.sourceType === 'spotify' && curUri) {
         pushSpotifySessionHistory(st.currentTrack);
+      }
+
+      if (st.isSpotifyYouTubeFallback) {
+        const pool =
+          st.queue.length > 1
+            ? st.queue
+            : catalogSnapshot.playlistTracks.length > 1
+              ? catalogSnapshot.playlistTracks
+              : catalogSnapshot.albumTracks.length > 1
+                ? catalogSnapshot.albumTracks
+                : catalogSnapshot.queueTracks;
+        const curIdx = pool.findIndex((t) => (t.spotifyUri || t.id) === curUri);
+        const nextTrack =
+          curIdx >= 0 && curIdx + 1 < pool.length
+            ? pool[curIdx + 1]
+            : pool.find((t) => (t.spotifyUri || t.id) !== curUri) || null;
+        if (nextTrack?.spotifyUri) {
+          await playUri(nextTrack.spotifyUri, null, undefined, {
+            track: nextTrack,
+            queueTracks: pool,
+          });
+          return;
+        }
+        const excludeUris = getSessionExcludeUris(curUri);
+        const candRes = await spotifyFetch(
+          `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(st.currentTrack?.artist || '')}&title=${encodeURIComponent(st.currentTrack?.title || '')}`,
+          undefined,
+          { bypassBackoff: true }
+        ).catch(() => null);
+        if (candRes?.ok) {
+          const candData = (await candRes.json().catch(() => ({}))) as { tracks?: Track[] };
+          const list = Array.isArray(candData.tracks) ? candData.tracks : [];
+          if (list[0]?.spotifyUri) {
+            await playUri(list[0].spotifyUri, null, undefined, {
+              track: list[0],
+              queueTracks: list,
+            });
+          }
+        }
+        return;
       }
       const activeDevId =
         userSelectedRemoteDeviceId ||
@@ -2427,8 +2720,15 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       };
 
       // 3) Recuperación estilo Square: si Spotify restringió `skipping_next`, avanzar de inmediato
+      // (nunca reemplazar la cola cuando DJ Fabi está gestionando Spotify).
+      const isDjActive = isSpotifyDjContext(
+        catalogSnapshot.contextUri,
+        catalogSnapshot.contextName
+      );
       if (!handled) {
-        await advanceViaFallback();
+        if (!isDjActive) {
+          await advanceViaFallback();
+        }
         return;
       }
 
@@ -2442,7 +2742,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           if (myNavSeq !== transportNavSeq) return;
           void fetchSpotifyQueueShared(true, true);
           const afterUri = usePlayerStore.getState().currentTrack?.spotifyUri || '';
-          if (curUri && afterUri === curUri) {
+          if (!isDjActive && curUri && afterUri === curUri) {
             await advanceViaFallback();
           }
         })();
@@ -2477,6 +2777,16 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         const dur = stNow.duration || stNow.currentTrack?.duration || 0;
         usePlaybackClockStore.getState().syncClock(targetSec, dur);
         stNow.setCurrentTime(targetSec);
+        if (stNow.isSpotifyYouTubeFallback) {
+          if (stNow.currentTrack?.isIframePlayback) {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('aura:youtube-seek', { detail: { seconds: targetSec } }));
+            }
+          } else {
+            audioEngine.seek(targetSec);
+          }
+          return;
+        }
         if (
           !userSelectedRemoteDeviceId &&
           stNow.spotifyConnectMode === 'sdk' &&
@@ -2539,6 +2849,35 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         st.currentTime || 0
       );
       if (livePosSec > 3) {
+        await seek(0);
+        return;
+      }
+
+      if (st.isSpotifyYouTubeFallback) {
+        const curUriPrev = st.currentTrack?.spotifyUri || st.currentTrack?.id || '';
+        while (spotifySessionHistory.length > 0) {
+          const popped = spotifySessionHistory.pop();
+          if (popped?.spotifyUri && popped.spotifyUri !== curUriPrev) {
+            await playUri(popped.spotifyUri, null, undefined, { track: popped });
+            return;
+          }
+        }
+        const pool =
+          st.queue.length > 1
+            ? st.queue
+            : catalogSnapshot.playlistTracks.length > 1
+              ? catalogSnapshot.playlistTracks
+              : catalogSnapshot.albumTracks.length > 1
+                ? catalogSnapshot.albumTracks
+                : catalogSnapshot.queueTracks;
+        const curIdx = pool.findIndex((t) => (t.spotifyUri || t.id) === curUriPrev);
+        if (curIdx > 0 && pool[curIdx - 1]?.spotifyUri) {
+          await playUri(pool[curIdx - 1].spotifyUri!, null, undefined, {
+            track: pool[curIdx - 1],
+            queueTracks: pool,
+          });
+          return;
+        }
         await seek(0);
         return;
       }
@@ -2744,6 +3083,20 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           { bypassBackoff: true }
         );
         if (!res.ok) {
+          const albumIdMatch = albumUri.replace(/^spotify:album:/, '');
+          const firstAlbumTrack =
+            catalogSnapshot.activeAlbumId === albumIdMatch && catalogSnapshot.albumTracks.length > 0
+              ? catalogSnapshot.albumTracks[0]
+              : null;
+          if (firstAlbumTrack && (res.status === 404 || res.status === 403)) {
+            const bridgeGen = usePlayerStore.getState().nextPlaybackGen();
+            const bridged = await playSpotifyTrackViaYtBridge(firstAlbumTrack, {
+              reason: 'Sin dispositivo Spotify Connect activo · YT Music Bridge',
+              queueTracks: catalogSnapshot.albumTracks,
+              isCurrentGen: () => usePlayerStore.getState().isPlaybackGenCurrent(bridgeGen),
+            });
+            if (bridged.ok) return true;
+          }
           reportSpotifyPlaybackUnavailable(
             spotifyWebPlaybackService.getFailureReason() ||
             (res.status === 404
@@ -2838,7 +3191,14 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         };
         if (!data?.restricted) {
           remotePlaying = true;
-          emitCatalogUpdate({ contextUri: SPOTIFY_AI_DJ_URI });
+          const activeCur = usePlayerStore.getState().currentTrack;
+          const djOnly = activeCur?.sourceType === 'spotify' ? [activeCur] : [];
+          emitCatalogUpdate({
+            contextUri: SPOTIFY_AI_DJ_URI,
+            queueTracks: djOnly,
+            queueSource: 'dj',
+          });
+          usePlayerStore.getState().setPlatformSessionQueue('spotify', djOnly, 0);
           pauseLocalAndYouTubeForSpotify();
           const usedSdk = Boolean(activeDeviceId && (!data?.deviceId || data.deviceId === activeDeviceId));
           usePlayerStore.getState().setSpotifyConnectStatus({
@@ -2976,6 +3336,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         const data = await res.json().catch(() => ({}));
         if (data?.requiresReauth) {
           emitCatalogUpdate({ needsReauth: true });
+        } else {
+          lastLikedFetchAt = 0;
         }
         return nextSaved;
       } catch (err) {
@@ -3098,6 +3460,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     spotifyQueueSource: catalog.queueSource,
     spotifyContextUri: catalog.contextUri,
     spotifyContextName: catalog.contextName,
+    isSpotifyDjActive: isSpotifyDjContext(catalog.contextUri, catalog.contextName),
     spotifyNeedsReauth: catalog.needsReauth,
     isSyncingSpotifyQueue: catalog.isSyncingQueue,
     spotifyPlaylists: catalog.playlists,
@@ -3117,6 +3480,9 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     isLoadingSpotifyAlbumTracks: catalog.isLoadingAlbumTracks,
     spotifyRecentTracks: catalog.recentTracks,
     isLoadingSpotifyRecent: catalog.isLoadingRecent,
+    spotifyLikedTracks: catalog.likedTracks,
+    spotifyLikedTracksTotal: catalog.likedTracksTotal,
+    isLoadingSpotifyLikedTracks: catalog.isLoadingLikedTracks,
     spotifySavedTrackIds: catalog.savedTrackIds,
     mixMonographEnabled: catalog.mixMonographEnabled,
     selectSpotifyPlaylist,
@@ -3135,6 +3501,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
     refreshSpotifyPlaylists: refreshSpotifyPlaylistsStable,
     refreshSpotifyAlbums: refreshSpotifyAlbumsStable,
     refreshSpotifyRecent: refreshSpotifyRecentStable,
+    refreshSpotifyLikedTracks: refreshSpotifyLikedTracksStable,
     connectSpotify,
     disconnectSpotify,
     fetchSpotifyDevices,

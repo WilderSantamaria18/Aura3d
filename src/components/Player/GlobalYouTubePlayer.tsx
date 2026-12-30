@@ -1446,6 +1446,7 @@ function ensureYtApi(handlers: {
 export const GlobalYouTubeController: React.FC = () => {
   const { playSavedTrack, playTrack } = useAudioPlayerActions();
   const activeMusicPlatform = usePlayerStore((s) => s.activeMusicPlatform);
+  const isSpotifyYouTubeFallback = usePlayerStore((s) => s.isSpotifyYouTubeFallback);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const volume = usePlayerStore((s) => s.volume);
@@ -1462,13 +1463,21 @@ export const GlobalYouTubeController: React.FC = () => {
     currentTrack?.youtubeId ||
     (currentTrack?.id?.startsWith("yt_") ? currentTrack.id.replace(/^yt_/, "") : undefined);
 
-  // Aislamiento estricto: YouTube JAMÁS reproduce pistas del entorno Spotify
+  // Aislamiento estricto: YouTube solo reproduce pistas del entorno Spotify cuando
+  // el puente automático Spotify → YT Music (isSpotifyYouTubeFallback) lo activó.
+  const isSpotifyBridgeIframe = Boolean(
+    activeMusicPlatform === "spotify" &&
+      isSpotifyYouTubeFallback &&
+      currentTrack?.isIframePlayback === true &&
+      videoId
+  );
   const isYT = Boolean(
-    activeMusicPlatform !== "spotify" &&
-    currentTrack &&
-    currentTrack.sourceType !== "spotify" &&
-    videoId &&
-    currentTrack.isIframePlayback !== false
+    isSpotifyBridgeIframe ||
+      (activeMusicPlatform !== "spotify" &&
+        currentTrack &&
+        currentTrack.sourceType !== "spotify" &&
+        videoId &&
+        currentTrack.isIframePlayback !== false)
   );
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
@@ -1496,6 +1505,26 @@ export const GlobalYouTubeController: React.FC = () => {
     }
     if (sleepTimerService.consumeEndOfTrack()) return;
     if (store.activeMusicPlatform === "spotify") {
+      if (store.isSpotifyYouTubeFallback) {
+        if (store.repeatMode === "one" && store.currentTrack) {
+          positionClock.syncSeconds(0, true);
+          store.setCurrentTime(0);
+          store.setIsPlaying(true);
+          if (isYtPlayerAttached()) {
+            try {
+              ytPlayer.seekTo?.(0, true);
+              ytPlayer.playVideo?.();
+            } catch {
+              /* ignorar */
+            }
+          }
+          return;
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("aura:spotify-bridge-ended"));
+        }
+        return;
+      }
       playbackController.reportEvent("youtube-iframe", {
         type: "ended",
         trackId: store.currentTrack?.id,

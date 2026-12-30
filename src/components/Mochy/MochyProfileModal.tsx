@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
+  Settings,
   User,
   X,
 } from 'lucide-react';
@@ -220,7 +221,9 @@ const MochyProfileDialog: React.FC = React.memo(() => {
   const heroSubtitle = isSpotifyActive
     ? spotifyConnectMode === 'sdk'
       ? 'Spotify Connect · Aura Studio nativo'
-      : `Spotify Connect · ${spotifyActiveDeviceName || 'Sincronizado'}`
+      : spotifyConnectMode === 'youtube-fallback'
+        ? 'Spotify · YT Music Bridge (audio directo)'
+        : `Spotify Connect · ${spotifyActiveDeviceName || 'Sincronizado'}`
     : ytStatus.connected
       ? `YouTube Music · ${ytStatus.authMode === 'innertube-cookie' ? 'Sesión directa' : 'Conectado'}`
       : 'Sin cuenta de streaming conectada';
@@ -272,6 +275,19 @@ const MochyProfileDialog: React.FC = React.memo(() => {
             </div>
 
             <div className="flex items-center gap-[6px] shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileModalOpen(false);
+                  useMochyStore.getState().setSettingsOpen(true);
+                }}
+                title="Abrir ajustes"
+                aria-label="Abrir ajustes"
+                className="lg-surface h-[30px] px-[10px] rounded-[8px] hover:bg-[var(--lg-surface-hover)] flex items-center gap-[5px] text-[12px] font-semibold text-white/80 hover:text-white cursor-pointer transition-colors"
+              >
+                <Settings className="w-[13.5px] h-[13.5px]" />
+                <span>Ajustes</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleRefreshSessions()}
@@ -357,7 +373,9 @@ const MochyProfileDialog: React.FC = React.memo(() => {
                       {isSpotifyConnected
                         ? spotifyConnectMode === 'sdk'
                           ? 'Conectado · Reproductor Aura Studio'
-                          : `Conectado · ${spotifyActiveDeviceName || 'Remoto'}`
+                          : spotifyConnectMode === 'youtube-fallback'
+                            ? 'Spotify · YT Music Bridge (audio directo)'
+                            : `Conectado · ${spotifyActiveDeviceName || 'Remoto'}`
                         : 'Sin conectar'}
                     </p>
                   </div>

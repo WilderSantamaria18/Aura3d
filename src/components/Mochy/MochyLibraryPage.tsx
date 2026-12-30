@@ -62,23 +62,45 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     );
 
     const { loadFile, loadYouTubeTrack, playTrack } = useAudioPlayerActions();
-    const { spotifyPlaylists, spotifyAlbums, playUri, playSpotifyAlbum } = useSpotifyPlayer();
+    const {
+      spotifyPlaylists,
+      spotifyAlbums,
+      spotifyLikedTracks,
+      refreshSpotifyLikedTracks,
+      playUri,
+      playSpotifyAlbum,
+    } = useSpotifyPlayer({ subscribeCatalog: true });
     const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
 
     const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
     const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(() =>
       youtubeAuthService.getCachedPlaylists()
     );
+    const [ytLikedTracks, setYtLikedTracks] = useState<Track[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-      if (isSpotifyMode) return;
+      if (isSpotifyMode) {
+        void refreshSpotifyLikedTracks(false);
+        return;
+      }
       void youtubeAuthService.hydrateCachedPlaylists();
       const unsub = youtubeAuthService.subscribePlaylists((list) => setYtPlaylists(list));
       let alive = true;
       void youtubeAuthService
         .getStatus()
-        .then((st) => (st.connected ? youtubeAuthService.getPlaylists(false) : youtubeAuthService.getCachedPlaylists()))
+        .then((st) => {
+          if (st.connected) {
+            void youtubeAuthService
+              .getPlaylistTracks('LM')
+              .then((list) => {
+                if (alive && Array.isArray(list)) setYtLikedTracks(list);
+              })
+              .catch(() => undefined);
+            return youtubeAuthService.getPlaylists(false);
+          }
+          return youtubeAuthService.getCachedPlaylists();
+        })
         .then((list) => {
           if (alive && list) setYtPlaylists(list);
         })
@@ -87,12 +109,23 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
         alive = false;
         unsub();
       };
-    }, [isSpotifyMode]);
+    }, [isSpotifyMode, refreshSpotifyLikedTracks]);
 
-    const likedTracks = useMemo(
-      () => favorites.filter((t) => (isSpotifyMode ? t.sourceType === 'spotify' : t.sourceType !== 'spotify')),
-      [favorites, isSpotifyMode]
-    );
+    const likedTracks = useMemo(() => {
+      const localLiked = favorites.filter((t) =>
+        isSpotifyMode ? t.sourceType === 'spotify' : t.sourceType !== 'spotify'
+      );
+      const remoteLiked = isSpotifyMode ? spotifyLikedTracks : ytLikedTracks;
+      const seen = new Set<string>();
+      const merged: Track[] = [];
+      for (const tr of [...localLiked, ...remoteLiked]) {
+        const key = tr.spotifyUri || tr.youtubeId || tr.id;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(tr);
+      }
+      return merged;
+    }, [favorites, isSpotifyMode, spotifyLikedTracks, ytLikedTracks]);
 
     const historyTracks = useMemo(
       () =>
@@ -132,7 +165,7 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     };
 
     return (
-      <div className="w-full min-h-full px-[24px] py-[20px] space-y-[20px] select-none">
+      <div className="w-full min-h-full px-[clamp(16px,2.2vw,32px)] py-[clamp(14px,1.8vw,24px)] space-y-[20px] select-none">
         {/* Cabecera + Cápsulas de filtro exactas de library.rs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-[8px] flex-wrap">

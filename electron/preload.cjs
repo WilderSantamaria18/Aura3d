@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld('auraDesktop', {
     quitAndInstall: () => ipcRenderer.invoke('aura:updater-install'),
     setChannel: (channel) => ipcRenderer.invoke('aura:updater-set-channel', channel),
     onEvent: (cb) => subscribe('aura:updater-event', cb),
+    getUninstallInfo: () => ipcRenderer.invoke('aura:app-uninstall-info'),
+    uninstallApp: () => ipcRenderer.invoke('aura:app-uninstall'),
   },
   media: {
     onCommand: (cb) => subscribe('aura:media-command', cb),

@@ -103,11 +103,13 @@ export const MochySpotifyConnectMenu: React.FC<MochySpotifyConnectMenuProps> = R
           <div className="min-w-0">
             <p className="text-[12.5px] font-bold text-white leading-tight">Spotify Connect</p>
             <p className="text-[11px] text-white/60 truncate mt-[2px]">
-              {isPlayingOnAura
-                ? 'Escuchando en Aura Studio'
-                : activeDeviceName
-                  ? `Activo: ${activeDeviceName}`
-                  : 'Elige dónde reproducir'}
+              {connectMode === 'youtube-fallback'
+                ? 'Audio directo · YT Music Bridge'
+                : isPlayingOnAura
+                  ? 'Escuchando en Aura Studio'
+                  : activeDeviceName
+                    ? `Activo: ${activeDeviceName}`
+                    : 'Elige dónde reproducir'}
             </p>
           </div>
           <button

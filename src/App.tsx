@@ -29,9 +29,10 @@ import { installAdaptiveQuality } from './services/adaptiveQualityService';
 import { installAdGuard } from './services/adGuardService';
 import { ambientLightsService } from './services/ambientLightsService';
 import { backgroundPowerService } from './services/backgroundPowerService';
-import { getDesktopApi } from './services/desktopBridge';
+import { getDesktopApi, hasFramelessWindowControls } from './services/desktopBridge';
 import { readPendingDeepLinkFromLocation } from './services/deepLinkService';
 import { GlobalYouTubeController } from './components/Player/GlobalYouTubePlayer';
+import { MochyWindowControls } from './components/Mochy/MochyWindowControls';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { NetworkStatusBanner } from './components/UI/NetworkStatusBanner';
 
@@ -426,7 +427,9 @@ export const App: React.FC = () => {
         <button
           type="button"
           onClick={() => updateBlobSettings({ isUiHidden: false })}
-          className="fixed top-4 right-4 z-50 h-10 px-4 rounded-full ios-glass-chrome ios-press text-white flex items-center gap-2 text-[12.5px] font-semibold select-none pointer-events-auto cursor-pointer"
+          className={`fixed top-4 ${
+            hasFramelessWindowControls() ? 'right-[112px]' : 'right-4'
+          } z-50 h-10 px-4 rounded-full ios-glass-chrome ios-press text-white flex items-center gap-2 text-[12.5px] font-semibold select-none pointer-events-auto cursor-pointer`}
           title="Mostrar controles (G o Esc)"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -512,6 +515,7 @@ export const App: React.FC = () => {
       </Suspense>
 
       <GlobalYouTubeController />
+      <MochyWindowControls />
       <UniversalDropZone onFilesDropped={loadAudioFiles} />
       <AutoModeToast />
       <UpdateAvailableToast />

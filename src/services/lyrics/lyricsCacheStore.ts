@@ -179,6 +179,13 @@ class LyricsCacheStore {
     if (cleanSong) this.negativeCache.set(`song:${cleanSong}`, now + ttlMs);
   }
 
+  clearNegative(trackId?: string | null, songKey?: string | null): void {
+    const cleanId = (trackId || '').trim();
+    const cleanSong = (songKey || '').trim();
+    if (cleanId) this.negativeCache.delete(`track:${cleanId}`);
+    if (cleanSong) this.negativeCache.delete(`song:${cleanSong}`);
+  }
+
   clear(): void {
     this.ramByTrackId.clear();
     this.ramBySongKey.clear();

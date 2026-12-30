@@ -4,17 +4,23 @@ import {
   AlignLeft,
   Heart,
   Info,
+  Layers,
   ListMusic,
+  Loader2,
   MonitorSpeaker,
   Music,
   PenLine,
+  Radio,
   Repeat,
   Repeat1,
+  Settings,
   Shuffle,
   Smartphone,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { glassAppearanceService } from '../../services/glassAppearanceService';
+import { startMochyMixOrRadio } from '../../services/mochyMixRadioService';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
 import { MochyIcon } from './MochyIcons';
@@ -42,20 +48,24 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     fullPlayerOpen,
     setFullPlayerOpen,
     rightPane,
+    setRightPane,
     toggleRightPane,
     setLyricsEditorOpen,
     setSongDetailsTrack,
     setRemoteModalOpen,
+    setSettingsOpen,
     animationsEnabled,
   } = useMochyStore(
     useShallow((s) => ({
       fullPlayerOpen: s.fullPlayerOpen,
       setFullPlayerOpen: s.setFullPlayerOpen,
       rightPane: s.rightPane,
+      setRightPane: s.setRightPane,
       toggleRightPane: s.toggleRightPane,
       setLyricsEditorOpen: s.setLyricsEditorOpen,
       setSongDetailsTrack: s.setSongDetailsTrack,
       setRemoteModalOpen: s.setRemoteModalOpen,
+      setSettingsOpen: s.setSettingsOpen,
       animationsEnabled: s.animationsEnabled,
     }))
   );
@@ -79,6 +89,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
     toggleFavorite,
     setVolume,
     toggleMute,
+    setQueue,
   } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
@@ -99,6 +110,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
       toggleFavorite: s.toggleFavorite,
       setVolume: s.setVolume,
       toggleMute: s.toggleMute,
+      setQueue: s.setQueue,
     }))
   );
 
@@ -121,7 +133,23 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
 
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const [mixingRadio, setMixingRadio] = useState(false);
   const menuAnchorRef = useRef<HTMLDivElement>(null);
+
+  const handleStartMixOrRadio = async () => {
+    if (!currentTrack || mixingRadio) return;
+    setMixingRadio(true);
+    try {
+      const tracks = await startMochyMixOrRadio(currentTrack, { spotifyActive });
+      if (tracks.length > 1) {
+        setQueue(tracks, 0);
+        setRightPane('queue');
+      }
+    } finally {
+      setMixingRadio(false);
+      setMoreMenuOpen(false);
+    }
+  };
 
   useEffect(() => {
     if (!moreMenuOpen && !connectMenuOpen) return;
@@ -256,7 +284,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                 }
               : undefined
           }
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[82px] flex items-start justify-center pt-[4px] px-[12px]"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[82px] flex items-start justify-center pt-[4px] px-[clamp(10px,1.5vw,20px)]"
         >
           {/* Difuminado progresivo superior estilo Mochy (3 capas reales sin corte duro) */}
           <div aria-hidden="true" className="lg-top-window-blur">
@@ -277,7 +305,7 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                 ? { scale: 0.96, transition: { duration: 0.18, ease: TOP_EASE } }
                 : undefined
             }
-            className="lg-top-mini-pill lg-no-drag pointer-events-auto relative h-[36px] w-full max-w-[432px] rounded-full px-[5px] pr-[8px] flex items-center gap-[6px] select-none"
+            className="lg-top-mini-pill lg-no-drag pointer-events-auto relative h-[36px] w-full max-w-[clamp(280px,42vw,452px)] rounded-full px-[5px] pr-[8px] flex items-center gap-[6px] select-none"
           >
             {/* 1. Portada + Título/Artista (abre el reproductor de letras) */}
             <button
@@ -494,6 +522,25 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                       )}
                     </button>
 
+                    {hasSong && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={mixingRadio}
+                        onClick={() => void handleStartMixOrRadio()}
+                        className="h-[34px] px-[10px] rounded-[8px] flex items-center justify-between text-[12.5px] font-medium text-white/90 hover:bg-white/[0.09] cursor-pointer disabled:opacity-45"
+                      >
+                        <span className="flex items-center gap-[9px]">
+                          {mixingRadio ? (
+                            <Loader2 className="w-[14px] h-[14px] text-white/70 animate-spin" />
+                          ) : (
+                            <Radio className="w-[14px] h-[14px] text-white/70" />
+                          )}
+                          <span>{spotifyActive ? 'Iniciar radio' : 'Mixear'}</span>
+                        </span>
+                      </button>
+                    )}
+
                     <div className="my-[3px] h-px bg-white/[0.08]" />
 
                     {hasSong && (
@@ -612,6 +659,38 @@ export const MochyTopMiniBar: React.FC = React.memo(() => {
                       <span className="flex items-center gap-[9px]">
                         <PenLine className="w-[14px] h-[14px] text-white/70" />
                         <span>Creador de letras</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setFullPlayerOpen(false);
+                        setSettingsOpen(false);
+                        glassAppearanceService.update({ uiStyle: 'liner' });
+                      }}
+                      className="h-[34px] px-[10px] rounded-[8px] flex items-center justify-between text-[12.5px] font-medium text-white/90 hover:bg-white/[0.09] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-[9px]">
+                        <Layers className="w-[14px] h-[14px] text-white/70" />
+                        <span>Cambiar a Liner</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setSettingsOpen(true);
+                      }}
+                      className="h-[34px] px-[10px] rounded-[8px] flex items-center justify-between text-[12.5px] font-medium text-white/90 hover:bg-white/[0.09] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-[9px]">
+                        <Settings className="w-[14px] h-[14px] text-white/70" />
+                        <span>Ajustes</span>
                       </span>
                     </button>
                   </motion.div>

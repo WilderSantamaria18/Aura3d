@@ -233,6 +233,7 @@ export function diversifyYouTubeRadioTracks({
   seedArtist = '',
   excludeIds = new Set(),
   excludeSigs = new Set(),
+  tasteArtistKeys = new Set(),
   maxPerArtist = 2,
   limit = 25,
 } = {}) {
@@ -242,6 +243,9 @@ export function diversifyYouTubeRadioTracks({
   );
   if (cleanSeedId) excludedIdSet.add(cleanSeedId);
   const excludedSigSet = new Set(Array.from(excludeSigs || []).filter(Boolean));
+  const tasteSet = new Set(
+    Array.from(tasteArtistKeys || []).map((a) => normalizeArtistKey(a)).filter(Boolean)
+  );
   const seedSig = seedTitle ? normalizeSongSig(seedArtist, seedTitle) : '';
   if (seedSig) excludedSigSet.add(seedSig);
 
@@ -264,8 +268,9 @@ export function diversifyYouTubeRadioTracks({
     if (sig) seenSigs.add(sig);
 
     const artistKey = normalizeArtistKey(tr.artist);
-    // Preservar el ranking natural de YouTube Music con ligera variación al final
-    const relevanceScore = Math.max(0, 100 - i * 2) + Math.random() * 4;
+    // Preservar el ranking natural de YouTube Music + afinidad con artistas escuchados recientemente
+    const tasteBonus = artistKey && tasteSet.has(artistKey) ? 14 : 0;
+    const relevanceScore = Math.max(0, 100 - i * 2) + tasteBonus + Math.random() * 4;
     const item = { track: tr, artistKey, score: relevanceScore };
 
     if (excludedIdSet.has(vid) || (sig && excludedSigSet.has(sig))) {

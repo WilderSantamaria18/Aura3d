@@ -955,7 +955,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
     const { row } = expandedShelf;
     const look = detectShelfLook(row.items, row.look);
     return (
-      <div className="w-full min-h-full px-[24px] py-[22px] pb-[38px] select-none">
+      <div className="w-full min-h-full px-[clamp(16px,2.2vw,32px)] py-[22px] pb-[38px] select-none">
         <header className="mb-[20px] flex items-center gap-[14px]">
           <button
             type="button"
@@ -1021,7 +1021,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
       <MochyHomeHero slides={heroSlides} gachaCovers={gachaCovers} />
 
       {/* 2. Chips de filtro rápido (`FEmusic_home` en YouTube / Pestañas en Spotify) */}
-      <div className="px-[24px] mb-[18px] flex items-center gap-[8px] overflow-x-auto no-scrollbar">
+      <div className="px-[clamp(16px,2.2vw,32px)] mb-[18px] flex items-center gap-[8px] overflow-x-auto no-scrollbar">
         {isSpotifyMode ? (
           (
             [
@@ -1073,7 +1073,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
 
       {/* 3. Tarjeta dedicada DJ Fabi (solo cuando Spotify está conectado con cuenta Premium) */}
       {isSpotifyMode && isSpotifyPremium && activeSpChip === 'all' && (
-        <div className="px-[24px] mb-[22px]">
+        <div className="px-[clamp(16px,2.2vw,32px)] mb-[22px]">
           <div
             role="button"
             tabIndex={0}
@@ -1116,7 +1116,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
             <MochySkeletonShelf index={2} />
           </>
         ) : arrangedRows.length === 0 ? (
-          <div className="px-[24px] py-8 flex items-center gap-2 text-[13px] text-white/48">
+          <div className="px-[clamp(16px,2.2vw,32px)] py-8 flex items-center gap-2 text-[13px] text-white/48">
             <Sparkles className="w-4 h-4" />
             <span>
               {isSpotifyMode && isLoadingSpotifyPlaylists
@@ -1192,7 +1192,7 @@ export const MochyHomePage: React.FC = React.memo(() => {
 
         {/* Cápsulas de géneros y estados de ánimo */}
         {!homeHiddenSections.includes('moods') && homeMoods.length > 0 && (
-          <section className="px-[24px] space-y-[10px]">
+          <section className="px-[clamp(16px,2.2vw,32px)] space-y-[10px]">
             <div>
               <p className="text-[11px] font-semibold text-white/45 leading-tight">Descubre</p>
               <h2 className="text-[19px] font-bold tracking-[-0.015em] text-white/92">

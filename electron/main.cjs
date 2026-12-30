@@ -185,7 +185,10 @@ function configureDesktopSession() {
         headers.Origin = 'https://www.youtube.com';
       } else if (/youtube(?:-nocookie)?\.com\/embed\//i.test(url)) {
         if (!existingRef || existingRef.startsWith('file://')) {
-          headers.Referer = `http://localhost:${backendPort}/`;
+          headers.Referer = `http://127.0.0.1:${backendPort}/`;
+        }
+        if (!headers.Origin && !headers.origin) {
+          headers.Origin = `http://127.0.0.1:${backendPort}`;
         }
       }
       callback({ requestHeaders: headers });
@@ -403,7 +406,7 @@ async function startEmbeddedBackend() {
 
   try {
     await import(pathToFileURL(serverEntry).href);
-    backendReady = await waitForBackendReady(backendPort, 10000);
+    backendReady = await waitForBackendReady(backendPort, 15000);
     if (!backendReady) {
       logDesktopError('backend-timeout', `El backend local no respondió en http://127.0.0.1:${backendPort}/api/health`);
     }
@@ -967,7 +970,7 @@ function createMainWindow() {
       plugins: true, // Requerido por Castlabs Widevine CDM (Spotify Web Playback SDK)
       backgroundThrottling: false, // Mantiene el audio fluido cuando está minimizada en bandeja
       additionalArguments: [
-        `--aura-backend-url=http://localhost:${backendPort}`,
+        `--aura-backend-url=http://127.0.0.1:${backendPort}`,
         `--aura-app-version=${app.getVersion()}`,
       ],
     },
@@ -1115,8 +1118,8 @@ function createMainWindow() {
     const devUrl = process.env.AURA_DEV_URL || 'http://localhost:5173';
     void mainWindow.loadURL(devUrl);
   } else if (backendReady) {
-    // Cargar desde `http://localhost:<puerto>` (contexto seguro reconocido por Chromium, YouTube Embed y Spotify SDK)
-    void mainWindow.loadURL(`http://localhost:${backendPort}`);
+    // Cargar desde `http://127.0.0.1:<puerto>` (origen HTTP válido para Chromium, YouTube Embed y Spotify SDK)
+    void mainWindow.loadURL(`http://127.0.0.1:${backendPort}`);
   } else {
     const distIndex = path.join(app.getAppPath(), 'dist', 'index.html');
     void mainWindow.loadFile(distIndex);
@@ -1204,6 +1207,145 @@ function registerIpcHandlers() {
   ipcMain.handle('aura:updater-set-channel', async (_ev, channel) => {
     if (!autoUpdater) return;
     autoUpdater.allowPrerelease = channel === 'beta';
+  });
+
+  function resolveUninstallInfo() {
+    if (!app.isPackaged) {
+      return {
+        canUninstall: false,
+        isPackaged: false,
+        platform: process.platform,
+        method: 'manual',
+        hint: 'Disponible únicamente cuando la aplicación está instalada.',
+      };
+    }
+
+    if (process.platform === 'win32') {
+      const execDir = path.dirname(process.execPath);
+      try {
+        const entries = fs.readdirSync(execDir);
+        const uninstallerName = entries.find((f) => /^Uninstall.*\.exe$/i.test(f));
+        if (uninstallerName) {
+          return {
+            canUninstall: true,
+            isPackaged: true,
+            platform: 'win32',
+            method: 'nsis',
+            uninstallerPath: path.join(execDir, uninstallerName),
+          };
+        }
+      } catch {
+        /* fallback a configuración de Windows */
+      }
+      return {
+        canUninstall: true,
+        isPackaged: true,
+        platform: 'win32',
+        method: 'windows-settings',
+        hint: 'Se abrirá Aplicaciones instaladas de Windows.',
+      };
+    }
+
+    if (process.platform === 'linux') {
+      const appImagePath = process.env.APPIMAGE;
+      if (appImagePath && fs.existsSync(appImagePath)) {
+        return {
+          canUninstall: true,
+          isPackaged: true,
+          platform: 'linux',
+          method: 'appimage',
+          uninstallerPath: appImagePath,
+        };
+      }
+      return {
+        canUninstall: true,
+        isPackaged: true,
+        platform: 'linux',
+        method: 'deb',
+        hint: 'Ejecuta en terminal: sudo apt remove aura3d-studio',
+      };
+    }
+
+    return {
+      canUninstall: true,
+      isPackaged: true,
+      platform: process.platform,
+      method: 'manual',
+      hint: 'Arrastra Aura3D Studio desde Aplicaciones a la Papelera.',
+    };
+  }
+
+  ipcMain.handle('aura:app-uninstall-info', (ev) => {
+    assertTrustedSender(ev, 'aura:app-uninstall-info');
+    return resolveUninstallInfo();
+  });
+
+  ipcMain.handle('aura:app-uninstall', async (ev) => {
+    assertTrustedSender(ev, 'aura:app-uninstall');
+    const info = resolveUninstallInfo();
+    if (!info.canUninstall) {
+      return { ok: false, cancelled: false, hint: info.hint || 'No disponible en modo desarrollo.' };
+    }
+
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'warning',
+      buttons: ['Cancelar', 'Desinstalar Aura3D Studio'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Desinstalar Aura3D Studio',
+      message: '¿Deseas desinstalar Aura3D Studio de este equipo?',
+      detail:
+        info.method === 'nsis'
+          ? 'Se iniciará el desinstalador oficial y se cerrará la aplicación.'
+          : info.method === 'appimage'
+            ? 'El archivo AppImage se enviará a la Papelera y se cerrará la aplicación.'
+            : info.hint || 'Se iniciará el proceso de desinstalación.',
+    });
+
+    if (response !== 1) {
+      return { ok: false, cancelled: true };
+    }
+
+    try {
+      if (info.method === 'nsis' && info.uninstallerPath) {
+        const child = spawn(info.uninstallerPath, [], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        cleanupAndQuitResources();
+        setTimeout(() => app.quit(), 150);
+        return { ok: true, method: 'nsis' };
+      }
+
+      if (info.method === 'windows-settings') {
+        await shell.openExternal('ms-settings:appsfeatures');
+        return { ok: true, method: 'windows-settings', hint: info.hint };
+      }
+
+      if (info.method === 'appimage' && info.uninstallerPath) {
+        await shell.trashItem(info.uninstallerPath);
+        try {
+          const desktopEntry = path.join(os.homedir(), '.local', 'share', 'applications', 'aura3d-studio.desktop');
+          if (fs.existsSync(desktopEntry)) fs.unlinkSync(desktopEntry);
+        } catch {
+          /* ignorar */
+        }
+        cleanupAndQuitResources();
+        setTimeout(() => app.quit(), 150);
+        return { ok: true, method: 'appimage' };
+      }
+
+      return { ok: false, cancelled: false, method: info.method, hint: info.hint };
+    } catch (err) {
+      logDesktopError('app-uninstall', err);
+      return {
+        ok: false,
+        cancelled: false,
+        error: err?.message || 'No se pudo iniciar la desinstalación.',
+      };
+    }
   });
 
   ipcMain.on('aura:playback-state', (_ev, nextState) => {

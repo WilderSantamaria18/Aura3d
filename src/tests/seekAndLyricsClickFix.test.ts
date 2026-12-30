@@ -25,6 +25,10 @@ const useLyricsSource = readFileSync(
   resolve(process.cwd(), 'src/hooks/useLyrics.ts'),
   'utf-8'
 );
+const syllableWaveLineSource = readFileSync(
+  resolve(process.cwd(), 'src/components/Lyrics/SyllableWaveLine.tsx'),
+  'utf-8'
+);
 const mochyLyricsStageSource = readFileSync(
   resolve(process.cwd(), 'src/components/Mochy/MochyLyricsStage.tsx'),
   'utf-8'
@@ -51,9 +55,10 @@ describe('Seek en reproductor/letras y validación estricta LRCLIB', () => {
   it('useAudioPlayer, useLyrics, MochyLyricsStage, MochyFullPlayer y MochyTopMiniBar cablean seek y resync inmediato', () => {
     expect(useAudioPlayerSource).toContain("new CustomEvent('aura:playback-seek'");
     expect(useLyricsSource).toContain("window.addEventListener('aura:playback-seek', resyncNow)");
-    expect(mochyLyricsStageSource).toContain("window.addEventListener('aura:playback-seek', onSeekRefresh)");
+    expect(mochyLyricsStageSource).toContain("from '../Lyrics/SyllableWaveLine'");
+    expect(syllableWaveLineSource).toContain("window.addEventListener('aura:playback-seek', onSeekRefresh)");
     expect(mochyTopMiniBarSource).toContain('commitSeekFromClientX');
-    expect(mochyFullPlayerSource).toContain('timeSec - offset');
+    expect(mochyFullPlayerSource).toContain('timeSec - totalOffset');
   });
 
   it('lyricsPipeline invalida aura3d_lyrics_cache_v1 y usa aura3d_lyrics_cache_v2', () => {

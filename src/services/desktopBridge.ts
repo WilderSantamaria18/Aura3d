@@ -80,6 +80,21 @@ export interface AuraDesktopApi {
     quitAndInstall: () => Promise<void>;
     setChannel: (channel: DesktopUpdateChannel) => Promise<void>;
     onEvent: (cb: (ev: DesktopUpdateEvent) => void) => () => void;
+    getUninstallInfo?: () => Promise<{
+      canUninstall: boolean;
+      isPackaged: boolean;
+      platform: string;
+      method: 'nsis' | 'windows-settings' | 'appimage' | 'deb' | 'manual';
+      uninstallerPath?: string;
+      hint?: string;
+    }>;
+    uninstallApp?: () => Promise<{
+      ok: boolean;
+      cancelled?: boolean;
+      method?: string;
+      hint?: string;
+      error?: string;
+    }>;
   };
   media: {
     onCommand: (
@@ -182,6 +197,12 @@ export function getDesktopApi(): AuraDesktopApi | null {
 
 export function isDesktopApp(): boolean {
   return getDesktopApi() !== null;
+}
+
+/** True en Electron Windows/Linux donde la ventana es frameless y requiere la cápsula de controles. */
+export function hasFramelessWindowControls(): boolean {
+  const desktop = getDesktopApi();
+  return Boolean(desktop && desktop.platform !== 'darwin');
 }
 
 export function getAppVersion(): string {

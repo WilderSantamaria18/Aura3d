@@ -14,7 +14,6 @@ import { MochyArtistPage } from '../components/Mochy/MochyArtistPage';
 import { MochyRightPane } from '../components/Mochy/MochyRightPane';
 import { MochyFullPlayer } from '../components/Mochy/MochyFullPlayer';
 import { MochyTopMiniBar } from '../components/Mochy/MochyTopMiniBar';
-import { MochyWindowControls } from '../components/Mochy/MochyWindowControls';
 import { MochySettingsModal } from '../components/Mochy/MochySettingsModal';
 import { MochyProfileModal } from '../components/Mochy/MochyProfileModal';
 import { MochyPageTransition } from '../components/Mochy/MochyPageTransition';
@@ -75,6 +74,8 @@ const PRESET_TINTS: Record<MochyGlassPreset, { primary: string; secondary: strin
   obsidian: { primary: '82, 114, 174', secondary: '116, 86, 168' },
   sapphire: { primary: '56, 130, 246', secondary: '34, 211, 238' },
   mercury: { primary: '168, 178, 196', secondary: '114, 126, 148' },
+  aurora: { primary: '168, 85, 247', secondary: '34, 211, 238' },
+  crystal: { primary: '96, 165, 250', secondary: '244, 114, 182' },
   solid: { primary: '0, 0, 0', secondary: '0, 0, 0' },
 };
 
@@ -115,6 +116,10 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
       fullPlayerOpen,
       glassPreset,
       glassIntensity,
+      glassBlurPx,
+      glassTransparency,
+      glassVibrancy,
+      glassSpecularRim,
       ambientCoverTint,
       accentMode,
       customAccentHex,
@@ -147,6 +152,10 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         fullPlayerOpen: s.fullPlayerOpen,
         glassPreset: s.glassPreset,
         glassIntensity: s.glassIntensity,
+        glassBlurPx: s.glassBlurPx,
+        glassTransparency: s.glassTransparency,
+        glassVibrancy: s.glassVibrancy,
+        glassSpecularRim: s.glassSpecularRim,
         ambientCoverTint: s.ambientCoverTint,
         accentMode: s.accentMode,
         customAccentHex: s.customAccentHex,
@@ -458,13 +467,41 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
           : base;
       const coverRadiusPx =
         coverRounding === 'sharp' ? '6px' : coverRounding === 'soft' ? '18px' : '12px';
+      const intensityOffset =
+        glassIntensity === 'subtle' ? 0.08 : glassIntensity === 'deep' ? -0.08 : 0;
+      const computedAlpha = Math.max(
+        0.24,
+        Math.min(0.88, 0.86 - (glassTransparency / 100) * 0.56 + intensityOffset)
+      );
+      const liveGlassOverrides: Record<string, string> =
+        glassPreset !== 'solid' && effectiveTier !== 'eco' && blurEnabled
+          ? {
+              '--lg-panel-alpha': computedAlpha.toFixed(3),
+              '--lg-blur-panel': `${glassBlurPx}px`,
+              '--lg-blur-modal': `${Math.min(52, glassBlurPx + 6)}px`,
+            }
+          : {};
       return {
         '--lg-tint-primary': chosen.primary,
         '--lg-tint-secondary': chosen.secondary,
         '--lg-accent': accentMode === 'custom' ? customAccentHex : '#e4e4e7',
+        '--lg-accent-rgb': customRgb || '228, 228, 231',
         '--lg-cover-radius': coverRadiusPx,
+        ...liveGlassOverrides,
       } as React.CSSProperties;
-    }, [glassPreset, ambientCoverTint, coverRgb, coverRounding, accentMode, customAccentHex]);
+    }, [
+      glassPreset,
+      glassIntensity,
+      glassBlurPx,
+      glassTransparency,
+      effectiveTier,
+      blurEnabled,
+      ambientCoverTint,
+      coverRgb,
+      coverRounding,
+      accentMode,
+      customAccentHex,
+    ]);
 
     const rootElRef = useRef<HTMLDivElement>(null);
     const mainScrollRef = useRef<HTMLElement>(null);
@@ -481,6 +518,31 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         mainScrollRef.current.scrollTop = 0;
       }
     }, [routeKey]);
+
+    // Auto-contraer la barra lateral al estrechar la ventana por debajo de 1080px
+    const prevWidthRef = useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 1280);
+    useEffect(() => {
+      if (typeof window === 'undefined') return;
+      let timer: number | null = null;
+      const onResize = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          const w = window.innerWidth;
+          if (prevWidthRef.current >= 1080 && w < 1080) {
+            useMochyStore.getState().setSidebarExpanded(false);
+          }
+          prevWidthRef.current = w;
+        }, 100);
+      };
+      if (window.innerWidth < 1080) {
+        useMochyStore.getState().setSidebarExpanded(false);
+      }
+      window.addEventListener('resize', onResize, { passive: true });
+      return () => {
+        if (timer !== null) window.clearTimeout(timer);
+        window.removeEventListener('resize', onResize);
+      };
+    }, []);
 
     const handleMainScroll = () => {
       const root = rootElRef.current;
@@ -516,10 +578,13 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
           data-lg-tier={effectiveTier}
           data-lg-blur={blurEnabled ? 'true' : 'false'}
           data-lg-animations={animationsEnabled ? 'true' : 'false'}
+          data-lg-vibrancy={glassVibrancy}
+          data-lg-rim={glassSpecularRim ? 'true' : 'false'}
+          data-lg-accent-mode={accentMode}
           data-lg-compact={compactDensity ? 'true' : 'false'}
           data-lg-paused={pauseAmbient ? 'true' : 'false'}
           style={tintStyle}
-          className="mochy-lg-root fixed inset-0 z-30 p-[8px] flex flex-col gap-[8px] overflow-hidden text-white font-sans"
+          className="mochy-lg-root fixed inset-0 z-30 p-[clamp(6px,0.75vw,12px)] flex flex-col gap-[clamp(6px,0.75vw,12px)] overflow-hidden text-white font-sans"
         >
           {/* Fase 2 Bloque 1: Lienzo ambiental reactivo detrás del marco Bento */}
           <div aria-hidden="true" className="lg-ambient-canvas">
@@ -527,8 +592,8 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
             <div className="lg-ambient-orb lg-ambient-orb-b" />
           </div>
 
-          {/* Fila superior Bento: Rail Izquierdo + Página Central + Panel Derecho (328px) */}
-          <div className="relative z-10 flex-1 min-h-0 w-full flex gap-[8px] overflow-hidden">
+          {/* Fila superior Bento: Rail Izquierdo + Página Central + Panel Derecho (fluido) */}
+          <div className="relative z-10 flex-1 min-h-0 w-full flex gap-[clamp(6px,0.75vw,12px)] overflow-hidden">
             <MochySidebarRail />
 
             {/* Panel Central Liquid Glass (`.lg-panel`, radio 12px exacto de Mochy) */}
@@ -568,9 +633,6 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
 
         {/* Reproductor Completo (`player.rs` + `player_square.rs` + `ambient.agsl`/`warp.agsl`) */}
         <MochyFullPlayer />
-
-        {/* Controles de ventana flotantes estilo Mochy (`window_controls.rs` para Electron Windows/Linux) */}
-        <MochyWindowControls />
 
         {/* Modal de Ajustes (`shell/settings.rs`) */}
         <MochySettingsModal />

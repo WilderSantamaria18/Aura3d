@@ -17,7 +17,7 @@ import { useAestheticStore } from '../../stores/aestheticStore';
 import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { spotifyFetch, useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
-import { resolveBackendBaseUrl } from '../../services/desktopBridge';
+import { hasFramelessWindowControls, resolveBackendBaseUrl } from '../../services/desktopBridge';
 import {
   fetchSimilarTracksForSeed,
   resolveYouTubeIdForTrack,
@@ -1357,7 +1357,9 @@ export const LinerExploreView: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
         onClick={() => setSpotifyHubOpen(false)}
         aria-label="Volver al reproductor"
         title="Volver a Portada y Letras"
-        className="sticky top-3 float-right mr-4 z-20 h-8 px-2.5 rounded-[8px] bg-black/55 hover:bg-white/[0.14] inline-flex items-center gap-1.5 text-[12px] font-medium text-white/75 hover:text-white cursor-pointer"
+        className={`sticky top-3 float-right ${
+          !isLiquidSurface && hasFramelessWindowControls() ? 'mr-[108px]' : 'mr-4'
+        } z-20 h-8 px-2.5 rounded-[8px] bg-black/55 hover:bg-white/[0.14] inline-flex items-center gap-1.5 text-[12px] font-medium text-white/75 hover:text-white cursor-pointer`}
       >
         <Disc3 className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">Reproductor</span>

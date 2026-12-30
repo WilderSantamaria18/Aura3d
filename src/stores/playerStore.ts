@@ -11,6 +11,7 @@ import type {
 } from '../types/audio';
 import { LUCID_THEMES, PROFESSIONAL_PALETTES, createLucidTheme } from '../types/audio';
 import { StorageService, DEFAULT_BLOB_SETTINGS } from '../services/storageService';
+import { glassAppearanceService } from '../services/glassAppearanceService';
 import { DEFAULT_EQ_BANDS, audioEngine } from '../services/audioEngine';
 import { effectiveTier } from '../utils/adaptiveQuality';
 import {
@@ -232,6 +233,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   // Harmonic Sync & Infinite Radio
   isHarmonicSyncActive: true,
   isInfiniteRadioActive: true,
+  useHistoryForQueueRecommendations: StorageService.getUseHistoryForQueueRecommendations(),
 
   // Panels
   isCommandPaletteOpen: false,
@@ -363,10 +365,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isAdminModalOpen: false,
   isProfileModalOpen: false,
   isSysReqModalOpen: false,
-  performanceTier: StorageService.getPerformanceTier(),
+  performanceTier: 'high',
   autoQuality: StorageService.getAutoQuality(),
   autoTierCap: 'high',
-  effectiveTier: StorageService.getPerformanceTier(), // el tope arranca en 'high': coincide con la elección del usuario
+  effectiveTier: 'high', // Rendimiento siempre en Alto al iniciar; ajustable en vivo durante la sesión
   mouseEffectsEnabled: StorageService.getMouseEffectsEnabled(),
   userProfile: {
     id: 'usr_guest',
@@ -392,6 +394,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   // equipo sigue sin dar abasto, el modo automático volverá a bajarlo por sí solo.
   setPerformanceTier: (performanceTier) => {
     StorageService.savePerformanceTier(performanceTier);
+    const mappedProfile =
+      performanceTier === 'eco' ? 'performance' : performanceTier === 'medium' ? 'balanced' : 'quality';
+    if (glassAppearanceService.get().profile !== mappedProfile) {
+      glassAppearanceService.setProfile(mappedProfile);
+    }
     set((state) => ({
       performanceTier,
       autoTierCap: 'high',
@@ -403,6 +410,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const next: 'high' | 'medium' | 'eco' =
       current === 'high' ? 'medium' : current === 'medium' ? 'eco' : 'high';
     StorageService.savePerformanceTier(next);
+    const mappedProfile =
+      next === 'eco' ? 'performance' : next === 'medium' ? 'balanced' : 'quality';
+    if (glassAppearanceService.get().profile !== mappedProfile) {
+      glassAppearanceService.setProfile(mappedProfile);
+    }
     set((state) => ({
       performanceTier: next,
       autoTierCap: 'high',
@@ -1526,8 +1538,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   createPlaylist: (name) => {
     const { playlists } = get();
+    const id = 'pl_' + Date.now();
+    StorageService.unmarkPlaylistDeleted(id);
     const newPlaylist: Playlist = {
-      id: 'pl_' + Date.now(),
+      id,
       name,
       tracks: [],
       createdAt: Date.now(),
@@ -1537,8 +1551,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ playlists: updated });
   },
 
+  savePlaylist: (name, tracks) => {
+    const { playlists } = get();
+    const cleanName = String(name || 'Playlist').trim() || 'Playlist';
+    const existing = playlists.find((pl) => pl.name.toLowerCase() === cleanName.toLowerCase());
+    const id = existing ? existing.id : 'pl_' + Date.now();
+    StorageService.unmarkPlaylistDeleted(id);
+    const mergedTracksMap = new Map<string, Track>();
+    for (const tr of existing?.tracks || []) {
+      if (tr && tr.id) mergedTracksMap.set(tr.id, tr);
+    }
+    for (const tr of tracks || []) {
+      if (tr && tr.id) mergedTracksMap.set(tr.id, tr);
+    }
+    const saved: Playlist = {
+      id,
+      name: cleanName,
+      tracks: Array.from(mergedTracksMap.values()),
+      createdAt: existing?.createdAt || Date.now(),
+    };
+    const updated = existing
+      ? playlists.map((pl) => (pl.id === existing.id ? saved : pl))
+      : [...playlists, saved];
+    StorageService.savePlaylists(updated);
+    set({ playlists: updated });
+    return saved;
+  },
+
   deletePlaylist: (playlistId) => {
     const { playlists } = get();
+    StorageService.markPlaylistDeleted(playlistId);
     const updated = playlists.filter((pl) => pl.id !== playlistId);
     StorageService.savePlaylists(updated);
     set({ playlists: updated });
@@ -1618,6 +1660,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       try { localStorage.setItem(`aura3d_lyrics_offset_${track.id}`, String(clamped)); } catch {}
     }
     set({ lyricsOffset: clamped });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('aura:lyrics-offset-changed', { detail: { offset: clamped } }));
+    }
   },
   adjustLyricsOffset: (delta) => {
     const current = get().lyricsOffset || 0;
@@ -2013,6 +2058,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   toggleHarmonicSync: () => set((state) => ({ isHarmonicSyncActive: !state.isHarmonicSyncActive })),
   toggleInfiniteRadio: () => set((state) => ({ isInfiniteRadioActive: !state.isInfiniteRadioActive })),
+  setUseHistoryForQueueRecommendations: (enabled) => {
+    StorageService.saveUseHistoryForQueueRecommendations(enabled);
+    set({ useHistoryForQueueRecommendations: enabled });
+  },
   setCommandPaletteOpen: (isCommandPaletteOpen) => set({ isCommandPaletteOpen }),
   setSessionStatsOpen: (isSessionStatsOpen) => set({ isSessionStatsOpen }),
 }));

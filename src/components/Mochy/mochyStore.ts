@@ -6,8 +6,9 @@ export type MochyTab = 'home' | 'search' | 'library' | 'downloads' | 'local';
 export type MochyRightPane = 'queue' | 'lyrics' | null;
 export type MochyPlayerLayout = 'square' | 'edge';
 export type MochyBackdropStyle = 'ambient' | 'warp';
-export type MochyGlassPreset = 'obsidian' | 'sapphire' | 'mercury' | 'solid';
+export type MochyGlassPreset = 'obsidian' | 'sapphire' | 'mercury' | 'aurora' | 'crystal' | 'solid';
 export type MochyGlassIntensity = 'subtle' | 'balanced' | 'deep';
+export type MochyGlassVibrancy = 'soft' | 'vivid' | 'ultra';
 export type MochyCanvasSource = 'auto' | 'apple-music' | 'spotify-canvas';
 export type MochyAudioQuality = 'auto' | 'high' | 'low';
 export type MochyCoverRounding = 'sharp' | 'rounded' | 'soft';
@@ -93,6 +94,10 @@ const GLASS_PREFS_KEY = 'aura3d_mochy_glass_v1';
 interface PersistedGlassPrefs {
   glassPreset: MochyGlassPreset;
   glassIntensity: MochyGlassIntensity;
+  glassBlurPx: number;
+  glassTransparency: number;
+  glassVibrancy: MochyGlassVibrancy;
+  glassSpecularRim: boolean;
   ambientCoverTint: boolean;
   animatedCoversEnabled: boolean;
   canvasSource: MochyCanvasSource;
@@ -136,6 +141,10 @@ function loadGlassPrefs(): PersistedGlassPrefs {
   const defaults: PersistedGlassPrefs = {
     glassPreset: 'obsidian',
     glassIntensity: 'balanced',
+    glassBlurPx: 24,
+    glassTransparency: 35,
+    glassVibrancy: 'vivid',
+    glassSpecularRim: true,
     ambientCoverTint: true,
     animatedCoversEnabled: true,
     canvasSource: 'auto',
@@ -175,6 +184,8 @@ function loadGlassPrefs(): PersistedGlassPrefs {
       parsed.glassPreset === 'obsidian' ||
       parsed.glassPreset === 'sapphire' ||
       parsed.glassPreset === 'mercury' ||
+      parsed.glassPreset === 'aurora' ||
+      parsed.glassPreset === 'crystal' ||
       parsed.glassPreset === 'solid'
         ? parsed.glassPreset
         : defaults.glassPreset;
@@ -184,6 +195,19 @@ function loadGlassPrefs(): PersistedGlassPrefs {
       parsed.glassIntensity === 'deep'
         ? parsed.glassIntensity
         : defaults.glassIntensity;
+    const glassBlurPx = Number.isFinite(Number(parsed.glassBlurPx))
+      ? Math.max(12, Math.min(44, Math.round(Number(parsed.glassBlurPx))))
+      : defaults.glassBlurPx;
+    const glassTransparency = Number.isFinite(Number(parsed.glassTransparency))
+      ? Math.max(0, Math.min(100, Math.round(Number(parsed.glassTransparency))))
+      : defaults.glassTransparency;
+    const glassVibrancy: MochyGlassVibrancy =
+      parsed.glassVibrancy === 'soft' ||
+      parsed.glassVibrancy === 'vivid' ||
+      parsed.glassVibrancy === 'ultra'
+        ? parsed.glassVibrancy
+        : defaults.glassVibrancy;
+    const glassSpecularRim = parsed.glassSpecularRim !== false;
     const audioQuality: MochyAudioQuality =
       parsed.audioQuality === 'auto' ||
       parsed.audioQuality === 'high' ||
@@ -209,6 +233,10 @@ function loadGlassPrefs(): PersistedGlassPrefs {
     return {
       glassPreset: preset,
       glassIntensity: intensity,
+      glassBlurPx,
+      glassTransparency,
+      glassVibrancy,
+      glassSpecularRim,
       ambientCoverTint: parsed.ambientCoverTint !== false,
       animatedCoversEnabled: parsed.animatedCoversEnabled !== false,
       canvasSource:
@@ -265,6 +293,10 @@ function extractPersisted(s: MochyShellState): PersistedGlassPrefs {
   return {
     glassPreset: s.glassPreset,
     glassIntensity: s.glassIntensity,
+    glassBlurPx: s.glassBlurPx,
+    glassTransparency: s.glassTransparency,
+    glassVibrancy: s.glassVibrancy,
+    glassSpecularRim: s.glassSpecularRim,
     ambientCoverTint: s.ambientCoverTint,
     animatedCoversEnabled: s.animatedCoversEnabled,
     canvasSource: s.canvasSource,
@@ -315,6 +347,10 @@ interface MochyShellState {
   backdropStyle: MochyBackdropStyle;
   glassPreset: MochyGlassPreset;
   glassIntensity: MochyGlassIntensity;
+  glassBlurPx: number;
+  glassTransparency: number;
+  glassVibrancy: MochyGlassVibrancy;
+  glassSpecularRim: boolean;
   ambientCoverTint: boolean;
   animatedCoversEnabled: boolean;
   canvasSource: MochyCanvasSource;
@@ -365,6 +401,10 @@ interface MochyShellState {
   setBackdropStyle: (style: MochyBackdropStyle) => void;
   setGlassPreset: (preset: MochyGlassPreset) => void;
   setGlassIntensity: (intensity: MochyGlassIntensity) => void;
+  setGlassBlurPx: (px: number) => void;
+  setGlassTransparency: (pct: number) => void;
+  setGlassVibrancy: (vibrancy: MochyGlassVibrancy) => void;
+  setGlassSpecularRim: (enabled: boolean) => void;
   setAmbientCoverTint: (enabled: boolean) => void;
   setAnimatedCoversEnabled: (enabled: boolean) => void;
   setCanvasSource: (source: MochyCanvasSource) => void;
@@ -424,6 +464,10 @@ export const useMochyStore = create<MochyShellState>((set) => {
     backdropStyle: 'warp',
     glassPreset: initialGlass.glassPreset,
     glassIntensity: initialGlass.glassIntensity,
+    glassBlurPx: initialGlass.glassBlurPx,
+    glassTransparency: initialGlass.glassTransparency,
+    glassVibrancy: initialGlass.glassVibrancy,
+    glassSpecularRim: initialGlass.glassSpecularRim,
     ambientCoverTint: initialGlass.ambientCoverTint,
     animatedCoversEnabled: initialGlass.animatedCoversEnabled,
     canvasSource: initialGlass.canvasSource,
@@ -475,6 +519,12 @@ export const useMochyStore = create<MochyShellState>((set) => {
     setBackdropStyle: (backdropStyle) => set({ backdropStyle }),
     setGlassPreset: (glassPreset) => updatePersisted({ glassPreset }),
     setGlassIntensity: (glassIntensity) => updatePersisted({ glassIntensity }),
+    setGlassBlurPx: (px) =>
+      updatePersisted({ glassBlurPx: Math.max(12, Math.min(44, Math.round(px))) }),
+    setGlassTransparency: (pct) =>
+      updatePersisted({ glassTransparency: Math.max(0, Math.min(100, Math.round(pct))) }),
+    setGlassVibrancy: (glassVibrancy) => updatePersisted({ glassVibrancy }),
+    setGlassSpecularRim: (glassSpecularRim) => updatePersisted({ glassSpecularRim }),
     setAmbientCoverTint: (ambientCoverTint) => updatePersisted({ ambientCoverTint }),
     setAnimatedCoversEnabled: (animatedCoversEnabled) => updatePersisted({ animatedCoversEnabled }),
     setCanvasSource: (canvasSource) => updatePersisted({ canvasSource }),
@@ -545,6 +595,15 @@ export const useMochyStore = create<MochyShellState>((set) => {
       }),
     resetAppearanceDefaults: () =>
       updatePersisted({
+        glassPreset: 'obsidian',
+        glassIntensity: 'balanced',
+        glassBlurPx: 24,
+        glassTransparency: 35,
+        glassVibrancy: 'vivid',
+        glassSpecularRim: true,
+        ambientCoverTint: true,
+        blurEnabled: true,
+        animatedAmbientBackdrop: true,
         accentMode: 'album',
         customAccentHex: '#e4e4e7',
         compactDensity: false,

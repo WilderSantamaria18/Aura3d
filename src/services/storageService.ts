@@ -2,10 +2,13 @@ import type { Playlist, Track, EqualizerBand, BlobCustomSettings, VisualizerShap
 import { parsePersistedQueue, serializeQueue, type PersistedQueue } from '../utils/queuePersistence';
 import { DEFAULT_VOID_EFFECT, DEFAULT_VOID_FX_SETTINGS, migrateVoidEffectId } from '../config/visualPresets';
 import { asyncKvStore } from './asyncKvStore';
+import { resolveBackendBaseUrl } from './desktopBridge';
 
 const STORAGE_KEYS = {
   PLAYLISTS: 'auralis_playlists_v1',
+  DELETED_PLAYLISTS: 'auralis_deleted_playlists_v1',
   FAVORITES: 'auralis_favorites_v1',
+  QUEUE_HISTORY_RECOMMENDATIONS: 'auralis_queue_history_recs_v1',
   VOLUME: 'auralis_volume_v1',
   QUEUE: 'auralis_queue_v1',
   EQ_PRESET: 'auralis_eq_preset_v1',
@@ -258,6 +261,85 @@ export class StorageService {
     }
   }
 
+  private static sanitizeTrackForStorage(t: Track): Track {
+    return {
+      id: t.id,
+      title: t.title || 'Pista desconocida',
+      artist: t.artist || 'Aura3D',
+      album: t.album,
+      duration: Number.isFinite(t.duration) ? t.duration : 0,
+      sourceType: t.sourceType || 'local',
+      url: typeof t.url === 'string' && !t.url.startsWith('blob:') ? t.url : undefined,
+      youtubeId: t.youtubeId,
+      spotifyUri: t.spotifyUri,
+      coverUrl: t.coverUrl,
+      addedAt: t.addedAt || Date.now(),
+      isFavorite: t.isFavorite,
+    };
+  }
+
+  public static sanitizePlaylistForStorage(pl: Playlist): Playlist {
+    return {
+      id: pl.id,
+      name: String(pl.name || 'Playlist').trim() || 'Playlist',
+      tracks: Array.isArray(pl.tracks)
+        ? pl.tracks
+            .filter((t): t is Track => Boolean(t && t.id))
+            .map((t) => this.sanitizeTrackForStorage(t))
+        : [],
+      createdAt: Number.isFinite(pl.createdAt) ? pl.createdAt : Date.now(),
+    };
+  }
+
+  public static getDeletedPlaylistIds(): string[] {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DELETED_PLAYLISTS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public static markPlaylistDeleted(playlistId: string): void {
+    if (!playlistId) return;
+    try {
+      const next = Array.from(new Set([...this.getDeletedPlaylistIds(), playlistId])).slice(-200);
+      localStorage.setItem(STORAGE_KEYS.DELETED_PLAYLISTS, JSON.stringify(next));
+    } catch {
+      /* ignorar */
+    }
+  }
+
+  public static unmarkPlaylistDeleted(playlistId: string): void {
+    if (!playlistId) return;
+    try {
+      const next = this.getDeletedPlaylistIds().filter((id) => id !== playlistId);
+      localStorage.setItem(STORAGE_KEYS.DELETED_PLAYLISTS, JSON.stringify(next));
+    } catch {
+      /* ignorar */
+    }
+  }
+
+  private static syncPlaylistsToBackend(playlists: Playlist[]): void {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    try {
+      const base = resolveBackendBaseUrl();
+      if (!base) return;
+      void fetch(`${base}/api/user/playlists`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playlists }),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      /* modo offline */
+    }
+  }
+
   public static getPlaylists(): Playlist[] {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.PLAYLISTS);
@@ -270,26 +352,67 @@ export class StorageService {
   }
 
   public static savePlaylists(playlists: Playlist[]): void {
+    const sanitized = Array.isArray(playlists)
+      ? playlists.filter((pl) => pl && pl.id).map((pl) => this.sanitizePlaylistForStorage(pl))
+      : [];
     try {
-      localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(playlists));
+      localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(sanitized));
     } catch (e) {
       console.warn('Failed to save playlists to LocalStorage', e);
     }
-    void asyncKvStore.set(STORAGE_KEYS.PLAYLISTS, playlists);
+    void asyncKvStore.set(STORAGE_KEYS.PLAYLISTS, sanitized);
+    this.syncPlaylistsToBackend(sanitized);
   }
 
   public static async hydratePlaylistsAsync(): Promise<Playlist[]> {
+    const deletedSet = new Set(this.getDeletedPlaylistIds());
     const fromLs = this.getPlaylists();
     const fromIdb = await asyncKvStore.get<Playlist[]>(STORAGE_KEYS.PLAYLISTS);
     const idbList = Array.isArray(fromIdb) ? fromIdb : [];
-    if (idbList.length === 0) return fromLs;
+
+    let backendList: Playlist[] = [];
+    if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+      try {
+        const base = resolveBackendBaseUrl();
+        if (base) {
+          const ctrl = new AbortController();
+          const timer = window.setTimeout(() => ctrl.abort(), 3500);
+          const res = await fetch(`${base}/api/user/playlists`, { signal: ctrl.signal }).finally(() =>
+            window.clearTimeout(timer)
+          );
+          if (res.ok) {
+            const payload = (await res.json()) as { playlists?: Playlist[] };
+            if (Array.isArray(payload?.playlists)) {
+              backendList = payload.playlists;
+            }
+          }
+        }
+      } catch {
+        /* sin backend aún */
+      }
+    }
+
     const merged = new Map<string, Playlist>();
-    for (const pl of idbList) {
-      if (pl && pl.id) merged.set(pl.id, pl);
-    }
-    for (const pl of fromLs) {
-      if (pl && pl.id) merged.set(pl.id, pl);
-    }
+    const absorb = (list: Playlist[]) => {
+      for (const raw of list) {
+        if (!raw || !raw.id || deletedSet.has(raw.id)) continue;
+        const clean = this.sanitizePlaylistForStorage(raw);
+        const existing = merged.get(clean.id);
+        if (!existing) {
+          merged.set(clean.id, clean);
+        } else {
+          const preferNext =
+            clean.tracks.length > existing.tracks.length ||
+            (clean.tracks.length === existing.tracks.length && clean.createdAt >= existing.createdAt);
+          if (preferNext) merged.set(clean.id, clean);
+        }
+      }
+    };
+
+    absorb(backendList);
+    absorb(idbList);
+    absorb(fromLs);
+
     return Array.from(merged.values());
   }
 
@@ -668,6 +791,23 @@ export class StorageService {
       return localStorage.getItem(STORAGE_KEYS.AUTO_QUALITY) !== 'false';
     } catch {
       return true;
+    }
+  }
+
+  /** Recomendaciones de cola usando historial de escucha (activado por defecto) */
+  public static getUseHistoryForQueueRecommendations(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.QUEUE_HISTORY_RECOMMENDATIONS) !== 'false';
+    } catch {
+      return true;
+    }
+  }
+
+  public static saveUseHistoryForQueueRecommendations(enabled: boolean): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.QUEUE_HISTORY_RECOMMENDATIONS, String(enabled));
+    } catch (e) {
+      console.warn('Failed to save queue history recommendations preference', e);
     }
   }
 

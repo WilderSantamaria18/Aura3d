@@ -67,6 +67,9 @@ export function resolveCanvasProviderOrder(platform = 'youtube', preferredSource
     return ['apple-music'];
   }
   const pref = String(preferredSource || 'auto').trim().toLowerCase();
+  if (pref === 'apple-music-only') {
+    return ['apple-music'];
+  }
   if (pref === 'apple-music') {
     return ['apple-music', 'tidal', 'boidu', 'koiiverse'];
   }
@@ -86,7 +89,10 @@ export function buildCanvasCacheKey({
   youtubeId = '',
 } = {}) {
   const plat = String(platform || 'youtube').trim().toLowerCase();
-  const pref = plat === 'spotify' ? 'apple-music' : String(preferredSource || 'auto').trim().toLowerCase();
+  const pref =
+    plat === 'spotify'
+      ? 'apple-music'
+      : String(preferredSource || 'auto').trim().toLowerCase();
   const realAlbum = isGenericCanvasAlbum(album) ? '' : cleanMetadataText(album).toLowerCase();
   const normArtist = cleanMetadataText(artist).toLowerCase();
   const normTitle = cleanMetadataText(title).toLowerCase();
@@ -120,6 +126,22 @@ function isAllowedMediaUrl(rawUrl) {
     const host = u.hostname.toLowerCase();
     return ALLOWED_MEDIA_HOST_SUFFIXES.some(
       (suffix) => host === suffix.slice(1) || host.endsWith(suffix)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isAppleMusicMediaUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    return (
+      host === 'mvod.itunes.apple.com' ||
+      host.endsWith('.itunes.apple.com') ||
+      host.endsWith('.apple.com') ||
+      host.endsWith('.mzstatic.com')
     );
   } catch {
     return false;
@@ -464,7 +486,72 @@ async function querySpotifyCanvas(title, artist, spotifyId, youtubeId) {
 }
 
 /**
- * Proveedor Apple Music Web Catalog API (`editorialVideo`).
+ * Extrae el stream HLS oficial de Apple Music (`mvod.itunes.apple.com/...m3u8`)
+ * directamente de la página web pública del álbum en `music.apple.com`, cuando
+ * `amp-api.music.apple.com` omite `editorialVideo` para tokens web anónimos.
+ */
+async function extractAppleMusicCanvasFromAlbumPage(albumUrl) {
+  if (!albumUrl || !/^https:\/\/music\.apple\.com\//i.test(albumUrl)) return null;
+  try {
+    const res = await fetchWithTimeout(
+      albumUrl,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      },
+      6500
+    );
+    if (!res.ok) return null;
+    const html = await res.text();
+    const unescaped = html.replace(/\\\//g, '/');
+    const matches = unescaped.match(/https:\/\/mvod\.itunes\.apple\.com\/[^"'\\\s<>]+?\.m3u8/gi);
+    if (!matches || matches.length === 0) return null;
+
+    const unique = [...new Set(matches)].filter(
+      (u) => !/trickplay|_iframes/i.test(u) && isAppleMusicMediaUrl(u)
+    );
+    if (unique.length === 0) return null;
+
+    const scored = unique.map((u) => {
+      let score = 0;
+      if (/_default\.m3u8$/i.test(u)) score += 100;
+      if (/1x1|square/i.test(u)) score += 60;
+      if (/tall|3x4/i.test(u)) score -= 40;
+      return { url: u, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const chosen = scored[0].url;
+    return {
+      rawUrl: chosen,
+      source: 'apple-music',
+      aspectRatio: /tall|3x4/i.test(chosen) && !/1x1|square/i.test(chosen) ? 'tall' : 'square',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback estrictamente Apple Music vía Boidu: acepta el resultado ÚNICAMENTE
+ * si la URL apunta al CDN oficial de Apple Music (`mvod.itunes.apple.com`, `*.apple.com`, `*.mzstatic.com`).
+ */
+async function queryBoiduAppleMusicOnly(albumName, title, artist) {
+  const hit = await queryBoiduCanvas(title, artist, albumName);
+  if (hit && hit.rawUrl && isAppleMusicMediaUrl(hit.rawUrl)) {
+    return {
+      rawUrl: hit.rawUrl,
+      source: 'apple-music',
+      aspectRatio: hit.aspectRatio || 'square',
+    };
+  }
+  return null;
+}
+
+/**
+ * Proveedor Apple Music Web Catalog API (`editorialVideo`) + página web del álbum + fallback CDN oficial Apple Music.
  * Busca primero la canción exacta (`songs`) y resuelve el `albumId` real al que pertenece,
  * evitando asignar el canvas de OTRO álbum del mismo artista cuando el álbum viene genérico.
  */
@@ -477,6 +564,20 @@ async function queryAppleMusicCanvas(title, artist, rawAlbum) {
   if (title && artist) queries.push({ term: `${title} ${artist}`, types: 'songs' });
   else if (title) queries.push({ term: title, types: 'songs' });
   if (realAlbum && artist) queries.push({ term: `${realAlbum} ${artist}`, types: 'albums' });
+
+  /** @type {Array<{ albumId: string, albumName: string, artistName: string, albumUrl: string }>} */
+  const matchedAlbumCandidates = [];
+  const seenAlbumIds = new Set();
+  const pushAlbumCandidate = (cand) => {
+    if (!cand?.albumId || cand.albumId.startsWith('pl.') || seenAlbumIds.has(cand.albumId)) return;
+    seenAlbumIds.add(cand.albumId);
+    matchedAlbumCandidates.push({
+      albumId: cand.albumId,
+      albumName: cand.albumName || '',
+      artistName: cand.artistName || artist,
+      albumUrl: cand.albumUrl || `https://music.apple.com/us/album/id${cand.albumId}`,
+    });
+  };
 
   for (const q of queries) {
     try {
@@ -537,12 +638,46 @@ async function queryAppleMusicCanvas(title, artist, rawAlbum) {
           if (direct) return direct;
         }
 
-        // 2) Buscar editorialVideo en el álbum REAL al que pertenece la canción coincidente
+        // 2) Buscar editorialVideo y recopilar álbumes REALES de las canciones coincidentes
+        // (Priorizar álbumes de estudio frente a "- Single" / "Live" / "Remix")
+        const rankedSongs = [...matchedSongs].sort((a, b) => {
+          const albA = String(a?.attributes?.albumName || '');
+          const albB = String(b?.attributes?.albumName || '');
+          const scoreAlb = (name, sName) => {
+            let sc = 0;
+            if (/-\s*single\b/i.test(name)) sc -= 40;
+            if (/-\s*ep\b/i.test(name)) sc -= 15;
+            if (/\b(live|remix|karaoke|instrumental|tribute)\b/i.test(name + ' ' + sName)) sc -= 30;
+            if (name && !/-\s*single\b/i.test(name)) sc += 30;
+            return sc;
+          };
+          return (
+            scoreAlb(albB, String(b?.attributes?.name || '')) -
+            scoreAlb(albA, String(a?.attributes?.name || ''))
+          );
+        });
+
         const triedAlbums = new Set();
-        for (const s of matchedSongs.slice(0, 4)) {
-          const albumId = s?.relationships?.albums?.data?.[0]?.id;
+        for (const s of rankedSongs.slice(0, 6)) {
+          const relAlb = s?.relationships?.albums?.data?.[0];
+          const songUrlRaw = String(s?.attributes?.url || '');
+          const urlAlbMatch = songUrlRaw.match(/https:\/\/music\.apple\.com\/[^?]+\/album\/[^/]+\/(\d+)/i);
+          const albumId = relAlb?.id || (urlAlbMatch ? urlAlbMatch[1] : '');
+          const cleanAlbumUrl =
+            relAlb?.attributes?.url ||
+            (urlAlbMatch ? urlAlbMatch[0] : albumId ? `https://music.apple.com/us/album/id${albumId}` : '');
+          const cleanAlbumName = String(relAlb?.attributes?.name || s?.attributes?.albumName || '')
+            .replace(/\s*-\s*(single|ep)$/i, '')
+            .trim();
+
           if (!albumId || albumId.startsWith('pl.') || triedAlbums.has(albumId)) continue;
           triedAlbums.add(albumId);
+          pushAlbumCandidate({
+            albumId,
+            albumName: cleanAlbumName,
+            artistName: relAlb?.attributes?.artistName || s?.attributes?.artistName || artist,
+            albumUrl: cleanAlbumUrl,
+          });
           try {
             const albRes = await fetchWithTimeout(
               `https://amp-api.music.apple.com/v1/catalog/us/albums/${encodeURIComponent(albumId)}?extend=editorialVideo`,
@@ -558,7 +693,17 @@ async function queryAppleMusicCanvas(title, artist, rawAlbum) {
             );
             if (!albRes.ok) continue;
             const albJson = await albRes.json();
-            const found = extractVideo(albJson?.data?.[0]?.attributes?.editorialVideo);
+            const albData = albJson?.data?.[0];
+            if (albData?.attributes?.url) {
+              const existing = matchedAlbumCandidates.find((c) => c.albumId === albumId);
+              if (existing) {
+                existing.albumUrl = albData.attributes.url;
+                if (!existing.albumName && albData.attributes.name) {
+                  existing.albumName = albData.attributes.name;
+                }
+              }
+            }
+            const found = extractVideo(albData?.attributes?.editorialVideo);
             if (found) return found;
           } catch {
             /* continuar */
@@ -570,12 +715,18 @@ async function queryAppleMusicCanvas(title, artist, rawAlbum) {
         let bestScore = 0;
         for (const a of albums) {
           const attrs = a?.attributes;
-          const extracted = extractVideo(attrs?.editorialVideo);
-          if (!extracted) continue;
           const artistScore = artist ? tokenOverlapScore(artist, attrs?.artistName || '') : 0.6;
           const albumScore = tokenOverlapScore(realAlbum, attrs?.name || '');
           if (artist && artistScore < 0.45) continue;
           if (albumScore < 0.55) continue;
+          pushAlbumCandidate({
+            albumId: a?.id,
+            albumName: attrs?.name || realAlbum,
+            artistName: attrs?.artistName || artist,
+            albumUrl: attrs?.url || (a?.id ? `https://music.apple.com/us/album/id${a.id}` : ''),
+          });
+          const extracted = extractVideo(attrs?.editorialVideo);
+          if (!extracted) continue;
           const score = artistScore * 0.45 + albumScore * 0.55;
           if (score > bestScore) {
             bestScore = score;
@@ -588,6 +739,29 @@ async function queryAppleMusicCanvas(title, artist, rawAlbum) {
       /* continuar */
     }
   }
+
+  // 3) Si amp-api devolvió editorialVideo: null, extraer el mvod.itunes.apple.com/.m3u8 de la página oficial del álbum
+  for (const cand of matchedAlbumCandidates.slice(0, 4)) {
+    const pageHit = await extractAppleMusicCanvasFromAlbumPage(cand.albumUrl);
+    if (pageHit) return pageHit;
+  }
+
+  // 4) Fallback rápido vía artwork.boidu.dev usando los nombres de álbum resueltos (priorizando álbum de estudio),
+  // aceptando SOLO URLs de Apple Music CDN
+  const candidateAlbumNames = [
+    ...new Set(
+      [realAlbum, ...matchedAlbumCandidates.map((c) => c.albumName)]
+        .map((n) => String(n || '').trim())
+        .filter((n) => n && !isGenericCanvasAlbum(n))
+    ),
+  ];
+  for (const albName of candidateAlbumNames.slice(0, 3)) {
+    const boiduAppleHit = await queryBoiduAppleMusicOnly(albName, title, artist);
+    if (boiduAppleHit) return boiduAppleHit;
+  }
+  const boiduTitleHit = await queryBoiduAppleMusicOnly('', title, artist);
+  if (boiduTitleHit) return boiduTitleHit;
+
   return null;
 }
 
@@ -609,7 +783,7 @@ async function pickBestHlsVariant(masterUrl) {
     const line = lines[i].trim();
     if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
     const uri = (lines[i + 1] || '').trim();
-    if (!uri || uri.startsWith('#')) continue;
+    if (!uri || uri.startsWith('#') || /trickplay|_iframes/i.test(uri)) continue;
 
     const codecsMatch = line.match(/CODECS="([^"]+)"/i);
     const codecs = codecsMatch ? codecsMatch[1].toLowerCase() : '';

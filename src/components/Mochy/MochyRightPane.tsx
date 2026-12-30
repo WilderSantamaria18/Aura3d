@@ -5,15 +5,18 @@ import {
   ArrowDown,
   ArrowUp,
   ListMusic,
+  Loader2,
   Music,
   PenLine,
   Play,
+  Radio,
   RefreshCw,
   Repeat,
   Repeat1,
   Shuffle,
   Trash2,
 } from 'lucide-react';
+import { startMochyMixOrRadio } from '../../services/mochyMixRadioService';
 import { useShallow } from 'zustand/react/shallow';
 import { useMochyStore } from './mochyStore';
 import { MochyIcon } from './MochyIcons';
@@ -25,7 +28,7 @@ import { resolveSpotifyCover, useSpotifyActions } from '../../hooks/useSpotifyPl
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { useLyrics } from '../../hooks/useLyrics';
-import { saveLyricsProviderForTrack } from '../../services/lyrics/lyricsSourceComparator';
+import { lyricsOutputDelayService } from '../../services/lyricsOutputDelayService';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import type { Track } from '../../types/audio';
 
@@ -120,6 +123,8 @@ const MochyQueueTab: React.FC = React.memo(() => {
     removeFromQueue,
     reorderQueue,
     clearQueue,
+    savePlaylist,
+    setQueue,
   } = usePlayerStore(
     useShallow((s) => ({
       queue: s.queue,
@@ -135,13 +140,17 @@ const MochyQueueTab: React.FC = React.memo(() => {
       removeFromQueue: s.removeFromQueue,
       reorderQueue: s.reorderQueue,
       clearQueue: s.clearQueue,
+      savePlaylist: s.savePlaylist,
+      setQueue: s.setQueue,
     }))
   );
+  const [queueSaved, setQueueSaved] = useState(false);
 
   const { playTrack, loadYouTubeTrack } = useAudioPlayerActions();
-  const { playUri, setSpotifyShuffle, setSpotifyRepeat } = useSpotifyActions();
+  const { playUri, setSpotifyShuffle, setSpotifyRepeat, isSpotifyDjActive } = useSpotifyActions();
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack });
   const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
+  const djManagesQueue = isSpotifyMode && isSpotifyDjActive;
 
   const historySnapshot = useSyncExternalStore(
     (cb) => playbackHistoryService.subscribe(cb),
@@ -186,6 +195,7 @@ const MochyQueueTab: React.FC = React.memo(() => {
 
   // Pistas "A continuación" con su índice real dentro de `queue` para reordenar/quitar sin desfase
   const upNextItems = useMemo(() => {
+    if (djManagesQueue) return [];
     const start = currentIdxInQueue >= 0 ? currentIdxInQueue + 1 : 0;
     const out: Array<{ track: Track; queuePos: number }> = [];
     for (let i = start; i < queue.length; i++) {
@@ -200,7 +210,7 @@ const MochyQueueTab: React.FC = React.memo(() => {
       out.push({ track: tr, queuePos: i });
     }
     return out;
-  }, [queue, currentIdxInQueue, currentTrack]);
+  }, [djManagesQueue, queue, currentIdxInQueue, currentTrack]);
 
   const handlePlayTrack = useCallback(
     (track: Track) => {
@@ -233,13 +243,28 @@ const MochyQueueTab: React.FC = React.memo(() => {
     if (spotifyActive) void setSpotifyRepeat(next);
   };
 
+  const [mixingRadio, setMixingRadio] = useState(false);
+
+  const handleStartMixOrRadio = async () => {
+    if (!currentTrack || mixingRadio) return;
+    setMixingRadio(true);
+    try {
+      const tracks = await startMochyMixOrRadio(currentTrack, { spotifyActive });
+      if (tracks.length > 1) {
+        setQueue(tracks, 0);
+      }
+    } finally {
+      setMixingRadio(false);
+    }
+  };
+
   const isEmpty = !currentTrack && historyTracks.length === 0 && upNextItems.length === 0;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Barra compacta de controles de cola */}
-      <div className="px-[14px] py-[8px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[6px] shrink-0">
-        <div className="flex items-center gap-[4px]">
+      <div className="px-[14px] py-[8px] border-b border-[var(--lg-border)] flex flex-wrap items-center justify-between gap-[6px] shrink-0">
+        <div className="flex flex-wrap items-center gap-[4px]">
           <button
             type="button"
             onClick={handleShuffle}
@@ -279,17 +304,54 @@ const MochyQueueTab: React.FC = React.memo(() => {
             )}
             <span>{repeatMode === 'one' ? '1 pista' : 'Repetir'}</span>
           </button>
+
+          {currentTrack && !djManagesQueue && (
+            <button
+              type="button"
+              disabled={mixingRadio}
+              onClick={() => void handleStartMixOrRadio()}
+              title={spotifyActive ? 'Iniciar radio desde esta canción' : 'Mixear canciones similares'}
+              className="lg-surface h-[26px] px-[9px] rounded-full text-[11.5px] font-medium text-white/82 hover:text-white hover:bg-[var(--lg-surface-hover)] flex items-center gap-[5px] transition-colors cursor-pointer disabled:opacity-45"
+            >
+              {mixingRadio ? (
+                <Loader2 className="w-[12px] h-[12px] animate-spin" />
+              ) : (
+                <Radio className="w-[12px] h-[12px]" />
+              )}
+              <span>{spotifyActive ? 'Iniciar radio' : 'Mixear'}</span>
+            </button>
+          )}
         </div>
 
         {upNextItems.length > 0 && (
-          <button
-            type="button"
-            onClick={clearQueue}
-            title="Vaciar cola"
-            className="h-[26px] px-[8px] rounded-[7px] text-[11.5px] font-medium text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] transition-colors cursor-pointer"
-          >
-            Limpiar
-          </button>
+          <div className="flex items-center gap-[2px] shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const list = currentTrack
+                  ? [currentTrack, ...upNextItems.map((it) => it.track)]
+                  : upNextItems.map((it) => it.track);
+                const label = currentTrack?.title
+                  ? `Cola · ${currentTrack.title.slice(0, 28)}`
+                  : 'Cola guardada';
+                savePlaylist(label, list);
+                setQueueSaved(true);
+                window.setTimeout(() => setQueueSaved(false), 2000);
+              }}
+              title="Guardar cola como playlist permanente"
+              className="h-[26px] px-[8px] rounded-[7px] text-[11.5px] font-medium text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] transition-colors cursor-pointer"
+            >
+              {queueSaved ? 'Guardada' : 'Guardar'}
+            </button>
+            <button
+              type="button"
+              onClick={clearQueue}
+              title="Vaciar cola"
+              className="h-[26px] px-[8px] rounded-[7px] text-[11.5px] font-medium text-white/68 hover:text-white hover:bg-[var(--lg-surface-hover)] transition-colors cursor-pointer"
+            >
+              Limpiar
+            </button>
+          </div>
         )}
       </div>
 
@@ -385,7 +447,9 @@ const MochyQueueTab: React.FC = React.memo(() => {
 
               {upNextItems.length === 0 ? (
                 <p className="px-[6px] py-[10px] text-[12px] text-white/42">
-                  No hay más pistas en cola.
+                  {djManagesQueue
+                    ? 'DJ Fabi está gestionando la cola en Spotify'
+                    : 'No hay más pistas en cola.'}
                 </p>
               ) : (
                 <div className="space-y-[2px]">
@@ -493,11 +557,18 @@ const MochyLyricsTab: React.FC = React.memo(() => {
     isLoading,
     activeLineIndex,
     lyricsSource,
-    metadata,
+    preferredProvider,
     probeSources,
     selectLyricsCandidate,
+    resetToAutoProvider,
     retry,
   } = useLyrics();
+
+  const deviceDelaySec = useSyncExternalStore(
+    (cb) => lyricsOutputDelayService.subscribe(cb),
+    () => lyricsOutputDelayService.getOffsetForDevice(),
+    () => 0
+  );
 
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const menuAnchorRef = useRef<HTMLDivElement>(null);
@@ -516,24 +587,18 @@ const MochyLyricsTab: React.FC = React.memo(() => {
   const handleSeekToLine = useCallback(
     (timeSec: number) => {
       if (!lyricsData.synced || !Number.isFinite(timeSec)) return;
-      const offset = usePlayerStore.getState().lyricsOffset || 0;
-      const target = Math.max(0, timeSec - offset);
+      const totalOffset =
+        (usePlayerStore.getState().lyricsOffset || 0) + lyricsOutputDelayService.getOffsetForDevice();
+      const target = Math.max(0, timeSec - totalOffset);
       if (spotifyActive) void spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
     },
     [lyricsData.synced, spotifyActive, spotifySeek, engineSeek]
   );
 
-  const handleResetAuto = useCallback(() => {
-    if (metadata?.cacheKey) {
-      saveLyricsProviderForTrack(metadata.cacheKey, 'auto');
-    }
-    retry();
-  }, [metadata, retry]);
-
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Franja compacta de proveedor (abre menú 11 proveedores) + creador de letras */}
+      {/* Franja compacta de proveedor (abre menú 13 proveedores) + creador de letras */}
       <div
         ref={menuAnchorRef}
         className="relative px-[14px] py-[8px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[6px] shrink-0"
@@ -586,12 +651,14 @@ const MochyLyricsTab: React.FC = React.memo(() => {
         {sourceMenuOpen && currentTrack && (
           <MochyLyricsSourceMenu
             currentSource={lyricsSource || 'Auto'}
+            preferredProvider={preferredProvider}
             lyricsOffset={lyricsOffset}
+            deviceDelaySec={deviceDelaySec}
             isSynced={lyricsData.synced}
             trackKey={currentTrack.id}
             probeSources={probeSources}
             onSelectCandidate={selectLyricsCandidate}
-            onResetAuto={handleResetAuto}
+            onResetAuto={resetToAutoProvider}
             onAdjustOffset={adjustLyricsOffset}
             onResetOffset={() => setLyricsOffset(0)}
             onRetry={retry}
@@ -705,7 +772,7 @@ export const MochyRightPane: React.FC = React.memo(() => {
                   transition: { duration: closeDuration, ease: PANE_EASE },
                 }
           }
-          className="fixed inset-0 z-40 flex justify-end p-[8px] pb-[84px] lg:static lg:inset-auto lg:z-auto lg:p-0 lg:h-full lg:shrink-0 lg:overflow-hidden"
+          className="fixed inset-0 z-40 flex justify-end p-[clamp(6px,0.75vw,12px)] pb-[84px] lg:static lg:inset-auto lg:z-auto lg:p-0 lg:h-full lg:shrink-0 lg:overflow-hidden"
         >
           {/* Scrim oscuro animado solo en ventanas estrechas (< lg) */}
           <motion.button
@@ -731,7 +798,7 @@ export const MochyRightPane: React.FC = React.memo(() => {
               opacity: 0,
               transition: { duration: closeDuration, ease: PANE_EASE },
             }}
-            className="lg-panel relative z-10 w-[328px] max-w-[calc(100vw-16px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
+            className="lg-panel relative z-10 w-[clamp(268px,24vw,344px)] max-w-[calc(100vw-24px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
           >
             {/* Cabecera exacta `pane.rs` en cristal óptico */}
             <div className="px-[12px] py-[10px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[8px] shrink-0">

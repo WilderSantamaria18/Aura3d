@@ -21,6 +21,8 @@ import { createJsonPerfMiddleware } from './middleware/perfMiddleware.js';
 import {
   buildUpstreamRangeHeader,
   fetchYouTubeStreamWithRotation,
+  selectPreferredAudioFormat,
+  selectPreferredVideoFormat,
 } from './routes/youtubeStreamProxy.js';
 import {
   supportedAudioMime,
@@ -1705,27 +1707,66 @@ const resolvedTrackCache = new Map();
 app.get(['/api/music/resolve-track', '/music/resolve-track'], async (req, res) => {
   const artist = (req.query.artist || '').toString().trim();
   const title = (req.query.title || '').toString().trim();
+  const targetDuration = Number(req.query.duration || 0) || 0;
   if (!title) return res.status(400).json({ error: 'title requerido' });
 
-  const key = `${artist.toLowerCase()}::${title.toLowerCase()}`;
+  const key = `${artist.toLowerCase()}::${title.toLowerCase()}::${targetDuration > 0 ? Math.round(targetDuration) : 0}`;
   const cached = resolvedTrackCache.get(key);
   if (cached && Date.now() - cached.ts < 60 * 60 * 1000) {
     return res.json(cached.payload);
   }
 
   try {
-    const q = artist ? `${artist} - ${title} official audio` : `${title} official audio`;
-    const list = await searchYouTubeDirect(q).catch(() => []);
-    const clean = (Array.isArray(list) ? list : []).filter((v) => isCleanMusicTrack(v.title, v.duration));
-    const best = clean[0] || (Array.isArray(list) ? list[0] : null);
+    const queryBase = artist ? `${artist} ${title}` : title;
+    const ytMusicList = await searchYouTubeMusicInnerTube(queryBase, 8, 'songs').catch(() => []);
+    const directList =
+      Array.isArray(ytMusicList) && ytMusicList.length > 0
+        ? ytMusicList
+        : await searchYouTubeDirect(artist ? `${artist} - ${title} official audio` : `${title} official audio`).catch(() => []);
+
+    const pool = Array.isArray(directList) ? directList : [];
+    const norm = (s) =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const nTitle = norm(title);
+    const nArtist = norm(artist.split(',')[0] || artist);
+
+    const scoreCandidate = (v) => {
+      if (!v?.id) return -1e9;
+      let score = 0;
+      const vt = norm(v.title);
+      const va = norm(v.artist);
+      if (vt === nTitle) score += 50;
+      else if (nTitle && vt.includes(nTitle)) score += 30;
+      if (nArtist && (va.includes(nArtist) || vt.includes(nArtist))) score += 25;
+      if (isCleanMusicTrack(v.title, v.duration)) score += 20;
+      const vd = Number(v.duration || 0);
+      if (targetDuration > 0 && vd > 0) {
+        const diff = Math.abs(vd - targetDuration);
+        if (diff <= 5) score += 30;
+        else if (diff <= 15) score += 18;
+        else if (diff > 45) score -= 25;
+      }
+      if (/\b(live|en vivo|cover|karaoke|slowed|reverb|nightcore|remix|8d)\b/i.test(String(v.title || '')) && !/\b(live|en vivo|cover|karaoke|slowed|reverb|nightcore|remix|8d)\b/i.test(title)) {
+        score -= 40;
+      }
+      return score;
+    };
+
+    const best = [...pool].sort((a, b) => scoreCandidate(b) - scoreCandidate(a))[0] || null;
     if (!best?.id) return res.status(404).json({ error: 'No encontrado' });
 
     const payload = {
       youtubeId: best.id,
       title: best.title || title,
       artist: best.artist || artist,
-      duration: best.duration || 0,
-      thumbnail: best.thumbnail || `https://i.ytimg.com/vi/${best.id}/hqdefault.jpg`,
+      duration: best.duration || targetDuration || 0,
+      thumbnail: best.thumbnail || best.coverUrl || `https://i.ytimg.com/vi/${best.id}/hqdefault.jpg`,
     };
     if (resolvedTrackCache.size >= 300) {
       const oldest = resolvedTrackCache.keys().next().value;
@@ -3222,27 +3263,11 @@ function findCachedAudioFile(videoId) {
   return null;
 }
 
-// Caché en memoria de streams directos (Audio + Video HD + Muxed) vía cascada InnerTube estilo Square
-// (IOS → ANDROID → ANDROID_VR → TVHTML5) — IOS/ANDROID devuelven 206 directo en vídeos VEVO/discográficas.
-const ytInnerTubeStreamCache = new Map(); // videoId -> { audio, videos, muxed, qualities, ua, ts }
+// Caché en memoria de streams directos (Audio + Video HD + Muxed) vía cascada InnerTube
+// (ANDROID_VR → IOS → TVHTML5 → WEB_REMIX): ANDROID_VR entrega WebM VP9/Opus nativos para Chromium.
+const ytInnerTubeStreamCache = new Map(); // videoId -> { audio, audioMp4, videos, muxed, qualities, ua, ts }
 const ytSkipSegmentsCache = new Map(); // sb:videoId -> { ts, segments }
 const YT_INNERTUBE_CLIENTS = [
-  {
-    name: 'IOS',
-    clientId: '5',
-    version: '20.10.4',
-    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-    client: {
-      clientName: 'IOS',
-      clientVersion: '20.10.4',
-      deviceMake: 'Apple',
-      deviceModel: 'iPhone16,2',
-      osName: 'iPhone',
-      osVersion: '18.3.2.22D82',
-      hl: 'es',
-      gl: 'US',
-    },
-  },
   {
     name: 'ANDROID_VR',
     clientId: '28',
@@ -3256,6 +3281,22 @@ const YT_INNERTUBE_CLIENTS = [
       androidSdkVersion: 32,
       osName: 'Android',
       osVersion: '12L',
+      hl: 'es',
+      gl: 'US',
+    },
+  },
+  {
+    name: 'IOS',
+    clientId: '5',
+    version: '20.10.4',
+    ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    client: {
+      clientName: 'IOS',
+      clientVersion: '20.10.4',
+      deviceMake: 'Apple',
+      deviceModel: 'iPhone16,2',
+      osName: 'iPhone',
+      osVersion: '18.3.2.22D82',
       hl: 'es',
       gl: 'US',
     },
@@ -3307,23 +3348,7 @@ function buildChunkedRangeHeader(rawRange, contentLength = 0, chunkBytes = 15728
 }
 
 function pickVideoStreamForQuality(entry, qualityMode = 'high', preferCodec = 'webm') {
-  const videos = Array.isArray(entry?.videos) ? entry.videos : [];
-  if (videos.length === 0) return entry?.muxed || null;
-  const maxHeight =
-    qualityMode === 'saver' ? 360 : qualityMode === 'medium' ? 720 : 1080;
-  const withinCap = videos.filter((v) => v.height > 0 && v.height <= maxHeight);
-  const pool = withinCap.length > 0 ? withinCap : videos;
-  const sorted = [...pool].sort((a, b) => {
-    if (b.height !== a.height) return b.height - a.height;
-    if (preferCodec === 'mp4') {
-      const aMp4 = a.mimeType.includes('mp4') && a.codecScore >= 3 ? 1 : 0;
-      const bMp4 = b.mimeType.includes('mp4') && b.codecScore >= 3 ? 1 : 0;
-      if (bMp4 !== aMp4) return bMp4 - aMp4;
-    }
-    if (b.codecScore !== a.codecScore) return b.codecScore - a.codecScore;
-    return b.bitrate - a.bitrate;
-  });
-  return sorted[0] || entry?.muxed || null;
+  return selectPreferredVideoFormat(entry?.videos, entry?.muxed, qualityMode, preferCodec);
 }
 
 async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, accessToken = null, excludeClients = null) {
@@ -3388,14 +3413,8 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
       );
       const compatibleAudio = rawAudioFormats.filter((f) => supportedAudioMime(f.mimeType));
       const audioFormats = compatibleAudio.length > 0 ? compatibleAudio : rawAudioFormats;
-      const opusFormats = audioFormats
-        .filter((f) => /webm|opus/i.test(f.mimeType))
-        .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const aacFormats = audioFormats
-        .filter((f) => /audio\/mp4/i.test(f.mimeType))
-        .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const fallbackAudio = [...audioFormats].sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-      const chosenAudio = aacFormats[0] || opusFormats[0] || fallbackAudio[0] || null;
+      const chosenAudio = selectPreferredAudioFormat(audioFormats, 'webm');
+      const chosenAudioMp4 = selectPreferredAudioFormat(audioFormats, 'mp4');
 
       const videoFormats = adaptive
         .filter(
@@ -3408,7 +3427,8 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
         )
         .map((f) => ({
           url: f.url,
-          mimeType: f.mimeType.split(';')[0].trim() || 'video/mp4',
+          mimeType: f.mimeType.split(';')[0].trim() || 'video/webm',
+          fullMimeType: f.mimeType,
           height: Number(f.height || 0),
           bitrate: Number(f.bitrate || 0),
           contentLength: Number(f.contentLength || 0) || 0,
@@ -3421,6 +3441,7 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
         .map((f) => ({
           url: f.url,
           mimeType: f.mimeType.split(';')[0].trim() || 'video/mp4',
+          fullMimeType: f.mimeType,
           height: Number(f.height || 360),
           bitrate: Number(f.bitrate || 0),
           contentLength: Number(f.contentLength || 0) || 0,
@@ -3444,6 +3465,15 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
             url: chosenAudio.url,
             mimeType: chosenAudio.mimeType.split(';')[0].trim() || 'audio/webm',
             contentLength: Number(chosenAudio.contentLength || 0) || 0,
+            ua: profile.ua,
+            clientName: profile.name,
+          }
+          : null,
+        audioMp4: chosenAudioMp4
+          ? {
+            url: chosenAudioMp4.url,
+            mimeType: chosenAudioMp4.mimeType.split(';')[0].trim() || 'audio/mp4',
+            contentLength: Number(chosenAudioMp4.contentLength || 0) || 0,
             ua: profile.ua,
             clientName: profile.name,
           }
@@ -3479,12 +3509,13 @@ async function resolveInnerTubeMediaStreams(videoId, forceRefresh = false, acces
   return null;
 }
 
-async function resolveInnerTubeAudioStream(videoId, forceRefresh = false, excludeClients = null) {
+async function resolveInnerTubeAudioStream(videoId, forceRefresh = false, excludeClients = null, preferCodec = 'webm') {
   const media = await resolveInnerTubeMediaStreams(videoId, forceRefresh, null, excludeClients);
-  if (!media?.audio?.url) return null;
+  const chosen = preferCodec === 'mp4' ? media?.audioMp4 || media?.audio : media?.audio || media?.audioMp4;
+  if (!chosen?.url) return null;
   return {
-    ...media.audio,
-    clientName: media.clientName || media.audio.clientName || '',
+    ...chosen,
+    clientName: media.clientName || chosen.clientName || '',
     ts: media.ts,
   };
 }
@@ -3900,13 +3931,29 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
   const qualityRaw = (req.query.q || 'high').toString().trim().toLowerCase();
   const qualityMode = qualityRaw === 'saver' || qualityRaw === 'medium' ? qualityRaw : 'high';
   const mode = (req.query.mode || 'video').toString().trim().toLowerCase();
-  const codecPref = (req.query.codec || 'mp4').toString().trim().toLowerCase() === 'webm' ? 'webm' : 'mp4';
+  const codecPref = (req.query.codec || 'webm').toString().trim().toLowerCase() === 'mp4' ? 'mp4' : 'webm';
   const forceRefresh = req.query.refresh === '1';
   if (forceRefresh) ytInnerTubeStreamCache.delete(videoId);
 
   const upstreamCtrl = new AbortController();
   let nodeStream = null;
+  let pipingStarted = false;
+  let cleaned = false;
+  const onReqAborted = () => cleanupAbort();
+  const onResClose = () => {
+    if (!res.writableEnded) cleanupAbort();
+    else detach();
+  };
+  const detach = () => {
+    req.off('aborted', onReqAborted);
+    res.off('close', onResClose);
+    res.off('finish', detach);
+    res.off('error', cleanupAbort);
+  };
   const cleanupAbort = () => {
+    if (cleaned) return;
+    cleaned = true;
+    detach();
     if (!upstreamCtrl.signal.aborted) upstreamCtrl.abort();
     if (nodeStream && !nodeStream.destroyed) {
       try {
@@ -3916,8 +3963,8 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
       }
     }
   };
-  req.once('close', cleanupAbort);
-  res.once('close', cleanupAbort);
+  req.once('aborted', onReqAborted);
+  res.once('close', onResClose);
 
   try {
     const isInitialSlice = !req.headers.range || /^bytes=0-/i.test(String(req.headers.range));
@@ -3962,10 +4009,17 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
     res.writeHead(result.status, outHeaders);
     const { Readable } = await import('node:stream');
     nodeStream = Readable.fromWeb(result.body);
-    nodeStream.on('error', () => {
+    pipingStarted = true;
+    res.once('finish', detach);
+    res.once('error', cleanupAbort);
+    nodeStream.once('end', detach);
+    nodeStream.on('error', (streamErr) => {
+      if (streamErr?.name !== 'AbortError' && streamErr?.code !== 'ECONNRESET') {
+        console.debug('[YouTube Video Stream] Error de stream:', streamErr?.message || streamErr);
+      }
+      cleanupAbort();
       if (!res.writableEnded) res.end();
     });
-    res.on('error', cleanupAbort);
     nodeStream.pipe(res);
   } catch (err) {
     if (err?.name === 'AbortError' || err?.code === 'ECONNRESET') return;
@@ -3973,8 +4027,7 @@ app.get(['/api/youtube/video-stream', '/youtube/video-stream'], async (req, res)
       res.status(503).json({ error: 'Error al transmitir video directo' });
     }
   } finally {
-    req.off('close', cleanupAbort);
-    res.off('close', cleanupAbort);
+    if (!pipingStarted) detach();
   }
 });
 
@@ -3993,6 +4046,7 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
     }
 
     const forceRefresh = req.query.refresh === '1';
+    const codecPref = (req.query.codec || 'webm').toString().trim().toLowerCase() === 'mp4' ? 'mp4' : 'webm';
     if (forceRefresh) {
       ytInnerTubeStreamCache.delete(videoId);
     }
@@ -4004,7 +4058,23 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
     if (!cached) {
       const upstreamCtrl = new AbortController();
       let nodeStream = null;
+      let pipingStarted = false;
+      let cleaned = false;
+      const onReqAborted = () => cleanupAbort();
+      const onResClose = () => {
+        if (!res.writableEnded) cleanupAbort();
+        else detach();
+      };
+      const detach = () => {
+        req.off('aborted', onReqAborted);
+        res.off('close', onResClose);
+        res.off('finish', detach);
+        res.off('error', cleanupAbort);
+      };
       const cleanupAbort = () => {
+        if (cleaned) return;
+        cleaned = true;
+        detach();
         if (!upstreamCtrl.signal.aborted) upstreamCtrl.abort();
         if (nodeStream && !nodeStream.destroyed) {
           try {
@@ -4014,8 +4084,8 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
           }
         }
       };
-      req.once('close', cleanupAbort);
-      res.once('close', cleanupAbort);
+      req.once('aborted', onReqAborted);
+      res.once('close', onResClose);
 
       try {
         const result = await fetchYouTubeStreamWithRotation({
@@ -4028,7 +4098,7 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
           signal: upstreamCtrl.signal,
           invalidateCache: (id) => ytInnerTubeStreamCache.delete(id),
           resolveStream: (id, needRefresh, excluded) =>
-            resolveInnerTubeAudioStream(id, needRefresh, excluded),
+            resolveInnerTubeAudioStream(id, needRefresh, excluded, codecPref),
         });
 
         if (result.aborted) return;
@@ -4036,10 +4106,17 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
           res.writeHead(result.status, result.headers);
           const { Readable } = await import('node:stream');
           nodeStream = Readable.fromWeb(result.body);
-          nodeStream.on('error', () => {
+          pipingStarted = true;
+          res.once('finish', detach);
+          res.once('error', cleanupAbort);
+          nodeStream.once('end', detach);
+          nodeStream.on('error', (streamErr) => {
+            if (streamErr?.name !== 'AbortError' && streamErr?.code !== 'ECONNRESET') {
+              console.debug('[YouTube Audio Stream] Error de stream:', streamErr?.message || streamErr);
+            }
+            cleanupAbort();
             if (!res.writableEnded) res.end();
           });
-          res.on('error', cleanupAbort);
           nodeStream.pipe(res);
           return;
         }
@@ -4047,8 +4124,7 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
         if (proxyErr?.name === 'AbortError' || proxyErr?.code === 'ECONNRESET') return;
         console.warn('[YouTube InnerTube Proxy] Fallback a yt-dlp:', proxyErr?.message || proxyErr);
       } finally {
-        req.off('close', cleanupAbort);
-        res.off('close', cleanupAbort);
+        if (!pipingStarted) detach();
       }
     }
 
@@ -4364,6 +4440,73 @@ app.put(['/auth/profile', '/api/auth/profile'], authMiddleware, async (req, res)
       genres: targetUser.genres || [],
     },
   });
+});
+
+// ── Persistencia durable de playlists locales en DATA_DIR (sobrevive actualizaciones y limpieza de caché) ──
+const USER_PLAYLISTS_FILE = path.join(DATA_DIR, 'user-playlists.json');
+
+function sanitizeServerPlaylistTrack(t) {
+  if (!t || typeof t !== 'object' || !t.id) return null;
+  const cleanUrl = typeof t.url === 'string' && !t.url.startsWith('blob:') ? t.url : undefined;
+  return {
+    id: String(t.id),
+    title: String(t.title || 'Pista desconocida').slice(0, 240),
+    artist: String(t.artist || 'Aura3D').slice(0, 200),
+    album: t.album ? String(t.album).slice(0, 200) : undefined,
+    duration: Number.isFinite(Number(t.duration)) ? Number(t.duration) : 0,
+    sourceType: typeof t.sourceType === 'string' ? t.sourceType : 'local',
+    url: cleanUrl,
+    youtubeId: t.youtubeId ? String(t.youtubeId) : undefined,
+    spotifyUri: t.spotifyUri ? String(t.spotifyUri) : undefined,
+    coverUrl: t.coverUrl ? String(t.coverUrl) : undefined,
+    addedAt: Number.isFinite(Number(t.addedAt)) ? Number(t.addedAt) : Date.now(),
+    isFavorite: Boolean(t.isFavorite),
+  };
+}
+
+function sanitizeServerPlaylists(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((pl) => pl && typeof pl === 'object' && pl.id)
+    .slice(0, 200)
+    .map((pl) => ({
+      id: String(pl.id).slice(0, 120),
+      name: String(pl.name || 'Playlist').trim().slice(0, 120) || 'Playlist',
+      createdAt: Number.isFinite(Number(pl.createdAt)) ? Number(pl.createdAt) : Date.now(),
+      tracks: Array.isArray(pl.tracks)
+        ? pl.tracks.slice(0, 2000).map(sanitizeServerPlaylistTrack).filter(Boolean)
+        : [],
+    }));
+}
+
+app.get('/api/user/playlists', (_req, res) => {
+  try {
+    if (!fs.existsSync(USER_PLAYLISTS_FILE)) {
+      return res.json({ playlists: [] });
+    }
+    const raw = fs.readFileSync(USER_PLAYLISTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return res.json({ playlists: sanitizeServerPlaylists(parsed) });
+  } catch (err) {
+    return res.json({ playlists: [], warning: String(err?.message || '') });
+  }
+});
+
+app.put('/api/user/playlists', (req, res) => {
+  try {
+    const incoming = req.body?.playlists;
+    if (!Array.isArray(incoming)) {
+      return res.status(400).json({ error: 'Se esperaba un arreglo de playlists.' });
+    }
+    const sanitized = sanitizeServerPlaylists(incoming);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpFile = `${USER_PLAYLISTS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(sanitized, null, 2), 'utf8');
+    fs.renameSync(tmpFile, USER_PLAYLISTS_FILE);
+    return res.json({ ok: true, count: sanitized.length });
+  } catch (err) {
+    return res.status(500).json({ error: String(err?.message || 'No se pudo guardar playlists') });
+  }
 });
 
 // Delete Own Account (Protected)
@@ -4869,6 +5012,72 @@ const spotifyAudioFeaturesCache = new Map(); // trackId -> { tempo, energy, danc
 const spotifyQueueCache = new Map();
 const spotifyPlaylistsCache = new Map();
 const spotifyPlaylistTracksCache = new Map();
+const spotifyLikedTracksCache = new Map();
+
+async function fetchAllSpotifyLikedTracks(userId, { maxTracks = 2000 } = {}) {
+  const first = await spotifyApiRequest(userId, '/me/tracks?limit=50&offset=0').catch(() => ({
+    status: 500,
+    data: null,
+  }));
+  if (first.status === 401) {
+    return { status: 401, tracks: [], total: 0, hasMore: false };
+  }
+  if (first.status === 403) {
+    return { status: 403, tracks: [], total: 0, hasMore: false, requiresReauth: true };
+  }
+  if (first.status !== 200 || !first.data) {
+    return { status: first.status || 500, tracks: [], total: 0, hasMore: false };
+  }
+
+  let rawEntries = Array.isArray(first.data.items) ? [...first.data.items] : [];
+  const reportedTotal = Number(first.data.total || rawEntries.length || 0);
+  const targetTotal = Math.min(reportedTotal || maxTracks, maxTracks);
+
+  if ((reportedTotal > 50 || first.data.next) && rawEntries.length >= 50) {
+    const offsets = [];
+    for (let off = 50; off < targetTotal; off += 50) {
+      offsets.push(off);
+    }
+    const BATCH_SIZE = 4;
+    for (let i = 0; i < offsets.length; i += BATCH_SIZE) {
+      const batch = offsets.slice(i, i + BATCH_SIZE);
+      const responses = await Promise.all(
+        batch.map((off) =>
+          spotifyApiRequest(userId, `/me/tracks?limit=50&offset=${off}`).catch(() => null)
+        )
+      );
+      let stop = false;
+      for (const r of responses) {
+        if (r?.status === 200 && Array.isArray(r.data?.items) && r.data.items.length > 0) {
+          rawEntries = rawEntries.concat(r.data.items);
+          if (r.data.items.length < 50) stop = true;
+        } else {
+          stop = true;
+        }
+      }
+      if (stop) break;
+    }
+  }
+
+  const seen = new Set();
+  const tracks = [];
+  for (const entry of rawEntries) {
+    const candidate = entry?.track || entry?.item || entry;
+    const norm = normalizeSpotifyTrack(candidate);
+    if (!norm || !norm.spotifyUri || seen.has(norm.spotifyUri)) continue;
+    seen.add(norm.spotifyUri);
+    const addedAtMs = typeof entry?.added_at === 'string' ? Date.parse(entry.added_at) || 0 : 0;
+    tracks.push(addedAtMs ? { ...norm, addedAt: addedAtMs } : norm);
+  }
+
+  const total = Math.max(reportedTotal, tracks.length);
+  return {
+    status: 200,
+    tracks,
+    total,
+    hasMore: reportedTotal > tracks.length,
+  };
+}
 const spotifyRecentTrackCache = new Map(); // userId -> { timestamp, items } (TTL 60s)
 const spotifyTopArtistsCache = new Map(); // userId -> { timestamp, items } (TTL 5m)
 
@@ -5148,11 +5357,29 @@ app.get('/api/spotify/queue', authMiddleware, async (req, res) => {
 
   const requiresReauth = queueRes.status === 403;
   const activeContextUri = currentRes.status === 200 ? currentRes.data?.context?.uri || null : null;
+  const isDjContext =
+    typeof activeContextUri === 'string' &&
+    activeContextUri.toLowerCase().includes('37i9dqzf1eykqdzj48dyyq');
   const currentItemRaw =
     (currentRes.status === 200 && currentRes.data?.item) ||
     (queueRes.status === 200 && queueRes.data?.currently_playing) ||
     null;
   const currentNorm = normalizeSpotifyTrack(currentItemRaw);
+
+  // DJ Fabi / AI DJ gestiona la cola en Spotify: devolver únicamente la pista que suena ahora
+  // sin arrastrar colas viejas ni expandir el contexto.
+  if (isDjContext) {
+    const djPayload = {
+      tracks: currentNorm ? [currentNorm] : [],
+      source: 'dj',
+      isDj: true,
+      contextUri: activeContextUri,
+      currentlyPlayingUri: currentNorm?.spotifyUri || null,
+      requiresReauth,
+    };
+    spotifyQueueCache.set(userId, { data: djPayload, timestamp: now });
+    return res.json(djPayload);
+  }
 
   const seen = new Set();
   const tracks = [];
@@ -6841,6 +7068,39 @@ app.get('/api/spotify/saved', authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /api/spotify/liked
+ * Devuelve TODAS las canciones de "Tus me gusta" de Spotify (/me/tracks paginado en lotes paralelos hasta 2000 pistas).
+ */
+app.get('/api/spotify/liked', authMiddleware, async (req, res) => {
+  const userId = req.user.userId || req.user.id;
+  const force = req.query.force === '1' || req.query.force === 'true';
+  const now = Date.now();
+  const cached = spotifyLikedTracksCache.get(userId);
+  if (!force && cached && now - cached.timestamp < 30000) {
+    return res.json(cached.data);
+  }
+
+  const result = await fetchAllSpotifyLikedTracks(userId, { maxTracks: 2000 });
+  if (result.status === 401) {
+    return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+  }
+  if (result.status === 403) {
+    return res.json({ tracks: [], total: 0, hasMore: false, requiresReauth: true });
+  }
+  if (result.status !== 200) {
+    return res.status(result.status || 500).json({ error: 'No se pudieron cargar tus Me gusta de Spotify' });
+  }
+
+  const payload = {
+    tracks: result.tracks,
+    total: result.total,
+    hasMore: result.hasMore,
+  };
+  spotifyLikedTracksCache.set(userId, { data: payload, timestamp: now });
+  return res.json(payload);
+});
+
+/**
  * POST /api/spotify/saved
  * Añade o quita una canción en "Tus me gusta" de Spotify (Corazón real)
  */
@@ -6851,6 +7111,7 @@ app.post('/api/spotify/saved', authMiddleware, async (req, res) => {
   if (!trackId) return res.status(400).json({ error: 'trackId inválido' });
   const result = await spotifyApiRequest(userId, `/me/tracks?ids=${trackId}`, saved ? 'PUT' : 'DELETE');
   if (result.status >= 200 && result.status < 300) {
+    spotifyLikedTracksCache.delete(userId);
     return res.json({ success: true, saved });
   }
   return res.json({ success: false, saved: !saved, requiresReauth: result.status === 403 });
@@ -6869,6 +7130,28 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.status(400).json({ error: 'playlistId inválido' });
   }
 
+  if (playlistId === 'liked-songs' || playlistId === 'liked') {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const now = Date.now();
+    const cached = spotifyLikedTracksCache.get(userId);
+    if (!force && cached && now - cached.timestamp < 30000) {
+      return res.json(cached.data);
+    }
+    const liked = await fetchAllSpotifyLikedTracks(userId, { maxTracks: 2000 });
+    if (liked.status === 401) {
+      return res.status(401).json({ error: 'Spotify no conectado o sesión expirada' });
+    }
+    const payload = {
+      tracks: liked.tracks,
+      total: liked.total,
+      hasMore: liked.hasMore,
+    };
+    if (liked.status === 200) {
+      spotifyLikedTracksCache.set(userId, { data: payload, timestamp: now });
+    }
+    return res.json(payload);
+  }
+
   const cacheKey = `${userId}:${playlistId}`;
   const now = Date.now();
   const force = req.query.force === '1' || req.query.force === 'true';
@@ -6877,8 +7160,7 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     return res.json(cached.data);
   }
 
-  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id) — paginado hasta 500 pistas en orden exacto de Spotify
-  // para que las canciones recién agregadas al final de cualquier playlist aparezcan SIEMPRE.
+  // Capa 1: Spotify Web API (/items → /tracks → /playlists/:id) — paginado hasta 2000 pistas en lotes paralelos de 4
   let result = await spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=0`).catch(() => ({
     status: 500,
     data: null,
@@ -6889,21 +7171,29 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
 
   let rawEntries =
     result.status === 200 && Array.isArray(result.data?.items) ? [...result.data.items] : [];
-  if (result.status === 200 && result.data?.next && rawEntries.length >= 100) {
-    let nextOffset = 100;
-    let hasMore = true;
-    while (hasMore && nextOffset < 500) {
-      const pNext = await spotifyApiRequest(
-        userId,
-        `/playlists/${playlistId}/items?limit=100&offset=${nextOffset}`
-      ).catch(() => null);
-      if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
-        rawEntries = [...rawEntries, ...pNext.data.items];
-        hasMore = Boolean(pNext.data.next) && pNext.data.items.length >= 100;
-        nextOffset += 100;
-      } else {
-        hasMore = false;
+  if (result.status === 200 && (result.data?.next || Number(result.data?.total || 0) > 100) && rawEntries.length >= 100) {
+    const reportedTotal = Number(result.data?.total || 0);
+    const maxOffset = Math.min(reportedTotal || 2000, 2000);
+    const offsets = [];
+    for (let off = 100; off < maxOffset; off += 100) offsets.push(off);
+    const BATCH_SIZE = 4;
+    for (let i = 0; i < offsets.length; i += BATCH_SIZE) {
+      const batch = offsets.slice(i, i + BATCH_SIZE);
+      const responses = await Promise.all(
+        batch.map((off) =>
+          spotifyApiRequest(userId, `/playlists/${playlistId}/items?limit=100&offset=${off}`).catch(() => null)
+        )
+      );
+      let stop = false;
+      for (const pNext of responses) {
+        if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
+          rawEntries = rawEntries.concat(pNext.data.items);
+          if (pNext.data.items.length < 100) stop = true;
+        } else {
+          stop = true;
+        }
       }
+      if (stop) break;
     }
   }
 
@@ -6918,21 +7208,29 @@ app.get('/api/spotify/playlists/:playlistId/tracks', authMiddleware, async (req,
     if (legacyRes.status === 200 && Array.isArray(legacyRes.data?.items)) {
       rawEntries = [...legacyRes.data.items];
       result = legacyRes;
-      if (legacyRes.data?.next && rawEntries.length >= 100) {
-        let nextOffset = 100;
-        let hasMore = true;
-        while (hasMore && nextOffset < 500) {
-          const pNext = await spotifyApiRequest(
-            userId,
-            `/playlists/${playlistId}/tracks?limit=100&offset=${nextOffset}`
-          ).catch(() => null);
-          if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
-            rawEntries = [...rawEntries, ...pNext.data.items];
-            hasMore = Boolean(pNext.data.next) && pNext.data.items.length >= 100;
-            nextOffset += 100;
-          } else {
-            hasMore = false;
+      if ((legacyRes.data?.next || Number(legacyRes.data?.total || 0) > 100) && rawEntries.length >= 100) {
+        const reportedTotal = Number(legacyRes.data?.total || 0);
+        const maxOffset = Math.min(reportedTotal || 2000, 2000);
+        const offsets = [];
+        for (let off = 100; off < maxOffset; off += 100) offsets.push(off);
+        const BATCH_SIZE = 4;
+        for (let i = 0; i < offsets.length; i += BATCH_SIZE) {
+          const batch = offsets.slice(i, i + BATCH_SIZE);
+          const responses = await Promise.all(
+            batch.map((off) =>
+              spotifyApiRequest(userId, `/playlists/${playlistId}/tracks?limit=100&offset=${off}`).catch(() => null)
+            )
+          );
+          let stop = false;
+          for (const pNext of responses) {
+            if (pNext?.status === 200 && Array.isArray(pNext.data?.items) && pNext.data.items.length > 0) {
+              rawEntries = rawEntries.concat(pNext.data.items);
+              if (pNext.data.items.length < 100) stop = true;
+            } else {
+              stop = true;
+            }
           }
+          if (stop) break;
         }
       }
     }
@@ -9627,8 +9925,9 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
       const playlistAuthor = getInnertubeText(entity?.byline) || 'YouTube Music';
 
       const tracksMap = new Map();
+      const seenTokens = new Set();
       let page = firstPage;
-      for (let p = 1; p <= 8; p += 1) {
+      for (let p = 1; p <= 40; p += 1) {
         const before = tracksMap.size;
         for (const tile of parseTvTilesFromInnertube(page, 'video')) {
           if (!tracksMap.has(tile.id)) {
@@ -9644,7 +9943,8 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
           }
         }
         const token = extractInnertubeContinuationToken(page);
-        if (!token || (p > 1 && tracksMap.size === before) || tracksMap.size >= 250) break;
+        if (!token || seenTokens.has(token) || (p > 1 && tracksMap.size === before) || tracksMap.size >= 2000) break;
+        seenTokens.add(token);
         page = await postYouTubeTvBrowse({ continuation: token }, accessToken);
       }
 
@@ -9685,6 +9985,14 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
         if (dataSyncId) headers['X-Goog-PageId'] = dataSyncId.split('||')[0];
       }
     }
+    const remixContext = {
+      client: {
+        clientName: 'WEB_REMIX',
+        clientVersion: '1.20260101.01.00',
+        hl: 'es',
+        gl: 'US',
+      },
+    };
     const r = await fetchWithTimeout(
       'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
       {
@@ -9692,22 +10000,59 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
         headers,
         body: JSON.stringify({
           browseId,
-          context: {
-            client: {
-              clientName: 'WEB_REMIX',
-              clientVersion: '1.20260101.01.00',
-              hl: 'es',
-              gl: 'US',
-            },
-          },
+          context: remixContext,
         }),
       },
       12000
     );
     if (r.ok) {
-      const data = await r.json();
-      const parsed = parseWebRemixPlaylistPage(data, cleanId);
-      if (parsed.tracks.length > 0) return parsed;
+      const firstData = await r.json();
+      const firstParsed = parseWebRemixPlaylistPage(firstData, cleanId);
+      const tracksMap = new Map();
+      for (const tr of firstParsed.tracks) {
+        const key = tr.youtubeId || tr.id;
+        if (key && !tracksMap.has(key)) tracksMap.set(key, tr);
+      }
+      const seenTokens = new Set();
+      let pageData = firstData;
+      for (let p = 1; p < 30 && tracksMap.size < 2000; p += 1) {
+        const token = extractInnertubeContinuationToken(pageData);
+        if (!token || seenTokens.has(token)) break;
+        seenTokens.add(token);
+        const nextRes = await fetchWithTimeout(
+          'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              continuation: token,
+              context: remixContext,
+            }),
+          },
+          12000
+        ).catch(() => null);
+        if (!nextRes?.ok) break;
+        const nextData = await nextRes.json().catch(() => null);
+        if (!nextData) break;
+        const before = tracksMap.size;
+        const nextParsed = parseWebRemixPlaylistPage(nextData, cleanId);
+        for (const tr of nextParsed.tracks) {
+          const key = tr.youtubeId || tr.id;
+          if (key && !tracksMap.has(key)) tracksMap.set(key, tr);
+        }
+        if (tracksMap.size === before) break;
+        pageData = nextData;
+      }
+      if (tracksMap.size > 0) {
+        const allTracks = [...tracksMap.values()];
+        return {
+          playlist: {
+            ...firstParsed.playlist,
+            total: allTracks.length,
+          },
+          tracks: allTracks,
+        };
+      }
     }
   } catch (err) {
     console.warn(`[YouTube Playlists WEB_REMIX] ${cleanId}:`, err?.message || err);
@@ -9715,6 +10060,14 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
 
   // 3) Fallback público WEB estándar de YouTube (para playlists públicas `PL...` que no salen en WEB_REMIX)
   try {
+    const webContext = {
+      client: {
+        clientName: 'WEB',
+        clientVersion: '2.20260101.01.00',
+        hl: 'es',
+        gl: 'US',
+      },
+    };
     const r = await fetchWithTimeout(
       'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false',
       {
@@ -9726,22 +10079,63 @@ async function fetchYouTubePlaylistItemsViaInnertube(playlistId, authCtx = {}) {
         },
         body: JSON.stringify({
           browseId,
-          context: {
-            client: {
-              clientName: 'WEB',
-              clientVersion: '2.20260101.01.00',
-              hl: 'es',
-              gl: 'US',
-            },
-          },
+          context: webContext,
         }),
       },
       12000
     );
     if (r.ok) {
-      const data = await r.json();
-      const parsed = parseWebRemixPlaylistPage(data, cleanId);
-      if (parsed.tracks.length > 0) return parsed;
+      const firstData = await r.json();
+      const firstParsed = parseWebRemixPlaylistPage(firstData, cleanId);
+      const tracksMap = new Map();
+      for (const tr of firstParsed.tracks) {
+        const key = tr.youtubeId || tr.id;
+        if (key && !tracksMap.has(key)) tracksMap.set(key, tr);
+      }
+      const seenTokens = new Set();
+      let pageData = firstData;
+      for (let p = 1; p < 20 && tracksMap.size < 2000; p += 1) {
+        const token = extractInnertubeContinuationToken(pageData);
+        if (!token || seenTokens.has(token)) break;
+        seenTokens.add(token);
+        const nextRes = await fetchWithTimeout(
+          'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              Origin: 'https://www.youtube.com',
+            },
+            body: JSON.stringify({
+              continuation: token,
+              context: webContext,
+            }),
+          },
+          12000
+        ).catch(() => null);
+        if (!nextRes?.ok) break;
+        const nextData = await nextRes.json().catch(() => null);
+        if (!nextData) break;
+        const before = tracksMap.size;
+        const nextParsed = parseWebRemixPlaylistPage(nextData, cleanId);
+        for (const tr of nextParsed.tracks) {
+          const key = tr.youtubeId || tr.id;
+          if (key && !tracksMap.has(key)) tracksMap.set(key, tr);
+        }
+        if (tracksMap.size === before) break;
+        pageData = nextData;
+      }
+      if (tracksMap.size > 0) {
+        const allTracks = [...tracksMap.values()];
+        return {
+          playlist: {
+            ...firstParsed.playlist,
+            total: allTracks.length,
+          },
+          tracks: allTracks,
+        };
+      }
     }
   } catch (err) {
     console.warn(`[YouTube Playlists WEB] ${cleanId}:`, err?.message || err);
@@ -10287,44 +10681,51 @@ app.get('/api/youtube/playlists/:id/items', async (req, res) => {
     console.warn(`[YouTube Playlist Items] InnerTube falló para ${playlistId}:`, err?.message || err);
   }
 
-  // 2) Respaldo: YouTube Data API v3 si hay accessToken
+  // 2) Respaldo: YouTube Data API v3 si hay accessToken (paginado completo vía nextPageToken hasta 2000 pistas)
   if (accessToken) {
     try {
       const apiPlaylistId = playlistId === 'LM' ? 'LL' : playlistId;
-      const url =
-        'https://www.googleapis.com/youtube/v3/playlistItems?' +
-        new URLSearchParams({
+      const seen = new Set();
+      const tracks = [];
+      let pageToken = '';
+      for (let p = 0; p < 40 && tracks.length < 2000; p += 1) {
+        const qs = new URLSearchParams({
           part: 'snippet,contentDetails',
           playlistId: apiPlaylistId,
           maxResults: '50',
-        }).toString();
-      const r = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${accessToken}` } }, 10000);
-      if (r.ok) {
+        });
+        if (pageToken) qs.set('pageToken', pageToken);
+        const url = `https://www.googleapis.com/youtube/v3/playlistItems?${qs.toString()}`;
+        const r = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${accessToken}` } }, 10000);
+        if (!r.ok) break;
         const data = await r.json();
-        const tracks = (data.items || [])
-          .map((item) => {
-            const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '';
-            const title = item.snippet?.title || '';
-            if (!videoId || title === 'Deleted video' || title === 'Private video') return null;
-            const artist = (item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || 'YouTube')
-              .replace(/\s*-\s*Topic$/i, '')
-              .trim();
-            const coverUrl =
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-            return {
-              id: `yt_${videoId}`,
-              youtubeId: videoId,
-              sourceType: 'youtube',
-              title,
-              artist,
-              coverUrl,
-              duration: 0,
-            };
-          })
-          .filter(Boolean);
-        return res.json({ tracks });
+        for (const item of data.items || []) {
+          const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId || '';
+          const title = item.snippet?.title || '';
+          if (!videoId || seen.has(videoId) || title === 'Deleted video' || title === 'Private video') continue;
+          seen.add(videoId);
+          const artist = (item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || 'YouTube')
+            .replace(/\s*-\s*Topic$/i, '')
+            .trim();
+          const coverUrl =
+            item.snippet?.thumbnails?.high?.url ||
+            item.snippet?.thumbnails?.medium?.url ||
+            `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+          tracks.push({
+            id: `yt_${videoId}`,
+            youtubeId: videoId,
+            sourceType: 'youtube',
+            title,
+            artist,
+            coverUrl,
+            duration: 0,
+          });
+        }
+        if (!data.nextPageToken) break;
+        pageToken = String(data.nextPageToken);
+      }
+      if (tracks.length > 0) {
+        return res.json({ tracks, total: tracks.length });
       }
     } catch (err) {
       console.warn(`[YouTube Playlist Items Data API] ${playlistId}:`, err?.message || err);
@@ -10367,6 +10768,11 @@ app.get('/api/youtube/radio', async (req, res) => {
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 40);
+  const rawTasteArtists = String(req.query.tasteArtists || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 20);
 
   const cacheKey = `${videoId || `${artist}::${title}`.toLowerCase()}::base`;
   const cached = ytRadioCache.get(cacheKey);
@@ -10378,6 +10784,7 @@ app.get('/api/youtube/radio', async (req, res) => {
       seedArtist: artist,
       excludeIds: new Set(rawExcludeIds),
       excludeSigs: new Set(rawExcludeSigs),
+      tasteArtistKeys: new Set(rawTasteArtists),
       maxPerArtist: 2,
       limit,
     });
@@ -10567,6 +10974,7 @@ app.get('/api/youtube/radio', async (req, res) => {
       seedArtist: artist,
       excludeIds: new Set(rawExcludeIds),
       excludeSigs: new Set(rawExcludeSigs),
+      tasteArtistKeys: new Set(rawTasteArtists),
       maxPerArtist: 2,
       limit,
     });

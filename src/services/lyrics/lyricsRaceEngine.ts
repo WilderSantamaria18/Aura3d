@@ -12,8 +12,8 @@ import {
 } from './lyricsCandidateScoring';
 import { resolveBackendBaseUrl } from '../desktopBridge';
 
-export const RACE_REQUEST_TIMEOUT_MS = 2500;
-export const BACKEND_RACE_TIMEOUT_MS = 4200;
+export const RACE_REQUEST_TIMEOUT_MS = 3800;
+export const BACKEND_RACE_TIMEOUT_MS = 7000;
 const STRICT_MODE_ABORT_GRACE_MS = 15;
 
 /** Deduplicación de peticiones en vuelo indexada por `cleanArtist::cleanTitle::duration`. */
@@ -63,6 +63,7 @@ export interface LyricsRaceParams {
   videoId?: string;
   preferredProvider?: string;
   includeBackend?: boolean;
+  forceRefresh?: boolean;
 }
 
 export interface LyricsRaceCandidate {
@@ -128,6 +129,8 @@ function mapBackendSourceLabel(source?: string): string {
       return 'NetEase';
     case 'lrclib':
       return 'LRCLIB';
+    case 'lossless.wtf':
+      return 'Lossless';
     case 'lyrics-ovh':
       return 'Lyrics.ovh';
     default:
@@ -346,7 +349,12 @@ export async function raceLyricsProviders(
       return candidate;
     });
 
-  if (cleanTitle) {
+  const allowDirectLrclib =
+    !params.preferredProvider ||
+    params.preferredProvider === 'auto' ||
+    params.preferredProvider === 'lrclib';
+
+  if (cleanTitle && allowDirectLrclib) {
     if (!primaryArtist) {
       // Regla 2: Sin artist_name -> jamás llamar /api/get ni /api/search?track_name&artist_name
       tasks.push(
@@ -491,6 +499,7 @@ export async function raceLyricsProviders(
     }
     if (params.spotifyId) llParams.set('spotifyId', params.spotifyId);
     if (params.videoId) llParams.set('videoId', params.videoId);
+    if (params.forceRefresh) llParams.set('refresh', '1');
 
     tasks.push(
       track(
@@ -504,12 +513,14 @@ export async function raceLyricsProviders(
             syncedLyrics?: string | null;
             plainLyrics?: string | null;
             source?: string;
+            timedOut?: boolean;
             matchedTitle?: string;
             matchedArtist?: string;
             matchedAlbum?: string;
             matchedDuration?: number;
           } | null;
           if (!row) return { candidate: null, transient };
+          if (row.timedOut === true) return { candidate: null, transient: true };
           const sourceLabel = mapBackendSourceLabel(row.source);
           if (typeof row.syncedLyrics === 'string' && row.syncedLyrics.trim()) {
             const parsed = parseEnhancedLRC(row.syncedLyrics);

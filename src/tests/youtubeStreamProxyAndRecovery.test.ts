@@ -38,6 +38,8 @@ import {
   buildUpstreamRangeHeader,
   fetchYouTubeStreamWithRotation,
   isValidMediaUpstreamResponse,
+  selectPreferredAudioFormat,
+  selectPreferredVideoFormat,
 } from '../../server/routes/youtubeStreamProxy.js';
 import {
   buildRefreshStreamUrl,
@@ -49,8 +51,28 @@ function fakeBody() {
 }
 
 describe('YouTube Stream Proxy (Range/206, validación y rotación InnerTube)', () => {
-  it('mantiene el orden canónico IOS → ANDROID_VR → TVHTML5 → WEB_REMIX', () => {
-    expect(INNERTUBE_FALLBACK_ORDER).toEqual(['IOS', 'ANDROID_VR', 'TVHTML5', 'WEB_REMIX']);
+  it('mantiene el orden canónico ANDROID_VR → IOS → TVHTML5 → WEB_REMIX', () => {
+    expect(INNERTUBE_FALLBACK_ORDER).toEqual(['ANDROID_VR', 'IOS', 'TVHTML5', 'WEB_REMIX']);
+  });
+
+  it('selectPreferredAudioFormat prioriza audio/webm (Opus) por defecto para Chromium/Electron', () => {
+    const formats = [
+      { url: 'https://example.com/a.m4a', mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 256000 },
+      { url: 'https://example.com/a.webm', mimeType: 'audio/webm; codecs="opus"', bitrate: 160000 },
+    ];
+    expect(selectPreferredAudioFormat(formats)?.url).toBe('https://example.com/a.webm');
+    expect(selectPreferredAudioFormat(formats, 'mp4')?.url).toBe('https://example.com/a.m4a');
+  });
+
+  it('selectPreferredVideoFormat prioriza video/webm (VP9) sobre MP4/H.264 por defecto', () => {
+    const videos = [
+      { url: 'https://example.com/1080.mp4', mimeType: 'video/mp4', height: 1080, bitrate: 3500000, codecScore: 3 },
+      { url: 'https://example.com/720.webm', mimeType: 'video/webm', height: 720, bitrate: 1800000, codecScore: 4 },
+      { url: 'https://example.com/1080.webm', mimeType: 'video/webm', height: 1080, bitrate: 2200000, codecScore: 4 },
+    ];
+    expect(selectPreferredVideoFormat(videos, null, 'high', 'webm')?.url).toBe('https://example.com/1080.webm');
+    expect(selectPreferredVideoFormat(videos, null, 'medium', 'webm')?.url).toBe('https://example.com/720.webm');
+    expect(selectPreferredVideoFormat(videos, null, 'high', 'mp4')?.url).toBe('https://example.com/1080.mp4');
   });
 
   it('reenvía cabeceras Range/206 estrictas sin compresión ni transformaciones', () => {
@@ -107,10 +129,10 @@ describe('YouTube Stream Proxy (Range/206, validación y rotación InnerTube)', 
     ).toBe(true);
   });
 
-  it('rota IOS (403) → ANDROID_VR (200 HTML) → TVHTML5 (206 audio/mp4) invalidando caché y cancelando cuerpos malos', async () => {
+  it('rota ANDROID_VR (403) → IOS (200 HTML) → TVHTML5 (206 audio/webm) invalidando caché y cancelando cuerpos malos', async () => {
     const clients = [
-      { name: 'IOS', ua: 'UA-IOS' },
       { name: 'ANDROID_VR', ua: 'UA-VR' },
+      { name: 'IOS', ua: 'UA-IOS' },
       { name: 'TVHTML5', ua: 'UA-TV' },
       { name: 'WEB_REMIX', ua: 'UA-WEB' },
     ];
@@ -121,15 +143,15 @@ describe('YouTube Stream Proxy (Range/206, validación y rotación InnerTube)', 
         ? {
             url: `https://rr1.googlevideo.com/videoplayback?c=${next.name}`,
             ua: next.ua,
-            mimeType: 'audio/mp4',
+            mimeType: 'audio/webm',
             contentLength: 4_000_000,
             clientName: next.name,
           }
         : null;
     });
 
-    const iosBadBody = fakeBody();
-    const vrHtmlBody = fakeBody();
+    const vrBadBody = fakeBody();
+    const iosHtmlBody = fakeBody();
     const tvGoodBody = fakeBody();
     const fetchUas: string[] = [];
 
@@ -137,16 +159,16 @@ describe('YouTube Stream Proxy (Range/206, validación y rotación InnerTube)', 
       const ua = new Headers(init?.headers).get('User-Agent') || '';
       fetchUas.push(ua);
       const u = String(url);
-      if (u.includes('c=IOS')) {
-        return { status: 403, headers: new Headers({ 'content-type': 'text/plain' }), body: iosBadBody } as Response;
-      }
       if (u.includes('c=ANDROID_VR')) {
-        return { status: 200, headers: new Headers({ 'content-type': 'text/html' }), body: vrHtmlBody } as Response;
+        return { status: 403, headers: new Headers({ 'content-type': 'text/plain' }), body: vrBadBody } as Response;
+      }
+      if (u.includes('c=IOS')) {
+        return { status: 200, headers: new Headers({ 'content-type': 'text/html' }), body: iosHtmlBody } as Response;
       }
       return {
         status: 206,
         headers: new Headers({
-          'content-type': 'audio/mp4',
+          'content-type': 'audio/webm',
           'content-length': '1048576',
           'content-range': 'bytes 0-1048575/4000000',
         }),
@@ -167,10 +189,10 @@ describe('YouTube Stream Proxy (Range/206, validación y rotación InnerTube)', 
     expect(res.ok).toBe(true);
     expect(res.clientName).toBe('TVHTML5');
     expect(res.status).toBe(206);
-    expect(fetchUas).toEqual(['UA-IOS', 'UA-VR', 'UA-TV']);
+    expect(fetchUas).toEqual(['UA-VR', 'UA-IOS', 'UA-TV']);
     expect(invalidateCache).toHaveBeenCalledTimes(2);
-    expect((iosBadBody as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel).toHaveBeenCalledTimes(1);
-    expect((vrHtmlBody as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel).toHaveBeenCalledTimes(1);
+    expect((vrBadBody as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel).toHaveBeenCalledTimes(1);
+    expect((iosHtmlBody as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel).toHaveBeenCalledTimes(1);
     expect((tvGoodBody as unknown as { cancel: ReturnType<typeof vi.fn> }).cancel).not.toHaveBeenCalled();
   });
 });

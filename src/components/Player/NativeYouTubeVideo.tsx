@@ -67,6 +67,20 @@ export async function probeVideoStreamHealth(
 }
 
 /**
+ * Detecta si el navegador/Electron actual puede decodificar H.264 (avc1) de fábrica.
+ * Electron estándar en Windows/Linux no incluye H.264 propietario, por lo que WebM/VP9 es prioritario.
+ */
+export function canBrowserPlayH264(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const v = document.createElement('video');
+    return v.canPlayType('video/mp4; codecs="avc1.42E01E"') !== '';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * URL limpia del reproductor embebido de respaldo (sin controles, silencioso para mantener AudioEngine).
  */
 export function buildYouTubeFallbackEmbedUrl(videoId: string, startSec = 0): string {
@@ -80,6 +94,13 @@ export function buildYouTubeFallbackEmbedUrl(videoId: string, startSec = 0): str
     rel: '0',
     playsinline: '1',
   });
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    window.location.origin !== 'null'
+  ) {
+    params.set('origin', window.location.origin);
+  }
   if (Number.isFinite(startSec) && startSec > 1) {
     params.set('start', String(Math.floor(startSec)));
   }
@@ -109,7 +130,7 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
   const [qualityMode, setQualityMode] = useState<StreamingQualityMode>(
     () => streamingPrefsService.get().qualityMode
   );
-  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0); // 0=MP4, 1=MP4?refresh=1, 2=muxed
+  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0); // 0=WebM VP9, 1=WebM?refresh=1 (o MP4 si H.264), 2=muxed si H.264
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
   const [iframeStartSec, setIframeStartSec] = useState(0);
@@ -173,8 +194,15 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
         ? 'high'
         : 'medium';
   const baseUrl = resolveBackendBaseUrl();
+  const h264Supported = canBrowserPlayH264();
   const codecSuffix =
-    fallbackStep === 1 ? '&codec=mp4&refresh=1' : fallbackStep === 2 ? '&mode=muxed&refresh=1' : '';
+    fallbackStep === 0
+      ? '&codec=webm'
+      : fallbackStep === 1
+        ? h264Supported
+          ? '&codec=mp4&refresh=1'
+          : '&codec=webm&refresh=1'
+        : '&mode=muxed&refresh=1';
   const refreshSuffix = refreshRequested && !codecSuffix.includes('refresh=1') ? '&refresh=1' : '';
   const targetSrc = `${baseUrl}/api/youtube/video-stream?v=${encodeURIComponent(videoId)}&q=${qParam}${codecSuffix}${refreshSuffix}`;
 
@@ -405,6 +433,8 @@ export const NativeYouTubeVideo: React.FC<NativeYouTubeVideoProps> = ({
               if (!refreshRequested) {
                 setRefreshRequested(true);
                 setFallbackStep(1);
+              } else if (fallbackStep === 1 && h264Supported) {
+                setFallbackStep(2);
               } else {
                 activateIframeFallback();
               }

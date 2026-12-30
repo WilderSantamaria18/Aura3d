@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { ListMusic, Music, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -22,7 +22,8 @@ import { resolveSpotifyCover, useSpotifyActions } from '../../hooks/useSpotifyPl
 import { isSpotifyActiveSource } from '../../utils/spotifyRouting';
 import { formatClock, usePlaybackLoop } from '../../hooks/usePlaybackLoop';
 import { useLyrics } from '../../hooks/useLyrics';
-import { saveLyricsProviderForTrack } from '../../services/lyrics/lyricsSourceComparator';
+import { lyricsOutputDelayService } from '../../services/lyricsOutputDelayService';
+import { startMochyMixOrRadio } from '../../services/mochyMixRadioService';
 import { GlobalYouTubePlayer, forceHideYouTubeVideoPortal } from '../Player/GlobalYouTubePlayer';
 import { AudioEngine } from '../../services/audioEngine';
 import { positionClock } from '../../services/playbackClock';
@@ -63,6 +64,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     setLyricsEditorOpen,
     lyricsEditorOpen,
     settingsOpen,
+    setSettingsOpen,
     openArtist,
     setTab,
     glassPreset,
@@ -78,6 +80,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       setLyricsEditorOpen: s.setLyricsEditorOpen,
       lyricsEditorOpen: s.lyricsEditorOpen,
       settingsOpen: s.settingsOpen,
+      setSettingsOpen: s.setSettingsOpen,
       openArtist: s.openArtist,
       setTab: s.setTab,
       glassPreset: s.glassPreset,
@@ -108,6 +111,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     setRepeatMode,
     toggleFavorite,
     setVolume,
+    setQueue,
     removeFromQueue,
   } = usePlayerStore(
     useShallow((s) => ({
@@ -132,6 +136,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       setRepeatMode: s.setRepeatMode,
       toggleFavorite: s.toggleFavorite,
       setVolume: s.setVolume,
+      setQueue: s.setQueue,
       removeFromQueue: s.removeFromQueue,
     }))
   );
@@ -150,15 +155,33 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     playUri,
     setSpotifyShuffle,
     setSpotifyRepeat,
+    isSpotifyDjActive,
   } = useSpotifyActions();
 
   const spotifyActive = isSpotifyActiveSource({ isSpotifyConnected, currentTrack, activeMusicPlatform });
+  const djManagesQueue = spotifyActive && isSpotifyDjActive;
   const canShowYouTubeVideo = Boolean(!spotifyActive && currentTrack?.youtubeId);
   const isPresent = useIsPresent();
   const [closing, setClosing] = useState(false);
   const isExiting = closing || !isPresent;
   const [showVideo, setShowVideo] = useState(false);
+  const [mixingRadio, setMixingRadio] = useState(false);
   const [rightMode, setRightMode] = useState<RightPanelMode>('lyrics');
+
+  const handleStartMixOrRadio = useCallback(async () => {
+    if (!currentTrack || mixingRadio) return;
+    setMixingRadio(true);
+    try {
+      const tracks = await startMochyMixOrRadio(currentTrack, { spotifyActive });
+      if (tracks.length > 1) {
+        setQueue(tracks, 0);
+        setRightMode('queue');
+      }
+    } finally {
+      setMixingRadio(false);
+      setOpenPopover('none');
+    }
+  }, [currentTrack, mixingRadio, spotifyActive, setQueue]);
   const [nearInfo, setNearInfo] = useState(false);
   const [nearCorners, setNearCorners] = useState(false);
   const [controlsAwake, setControlsAwake] = useState(true);
@@ -331,32 +354,34 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     isLoading: lyricsLoading,
     activeLineIndex,
     lyricsSource,
-    metadata: lyricsMetadata,
+    preferredProvider,
     probeSources,
     selectLyricsCandidate,
+    resetToAutoProvider,
     retry: retryLyrics,
   } = useLyrics();
+
+  const deviceDelaySec = useSyncExternalStore(
+    (cb) => lyricsOutputDelayService.subscribe(cb),
+    () => lyricsOutputDelayService.getOffsetForDevice(),
+    () => 0
+  );
 
   const handleSeekToLyric = useCallback(
     (timeSec: number) => {
       if (!lyricsData.synced || !Number.isFinite(timeSec)) return;
-      const offset = usePlayerStore.getState().lyricsOffset || 0;
-      const target = Math.max(0, timeSec - offset);
+      const totalOffset =
+        (usePlayerStore.getState().lyricsOffset || 0) + lyricsOutputDelayService.getOffsetForDevice();
+      const target = Math.max(0, timeSec - totalOffset);
       if (spotifyActive) void spotifySeek(Math.round(target * 1000));
       else engineSeek(target);
     },
     [lyricsData.synced, spotifyActive, spotifySeek, engineSeek]
   );
 
-  const handleResetLyricsAuto = useCallback(() => {
-    if (lyricsMetadata?.cacheKey) {
-      saveLyricsProviderForTrack(lyricsMetadata.cacheKey, 'auto');
-    }
-    retryLyrics();
-  }, [lyricsMetadata, retryLyrics]);
-
   // Cola para la vista Cola del Full Player
   const upNextItems = useMemo(() => {
+    if (djManagesQueue) return [];
     if (!currentTrack) return queue.map((track, queuePos) => ({ track, queuePos }));
     const curIdx = queue.findIndex(
       (t) =>
@@ -371,7 +396,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       out.push({ track: tr, queuePos: i });
     }
     return out;
-  }, [queue, queueIndex, currentTrack]);
+  }, [djManagesQueue, queue, queueIndex, currentTrack]);
 
   const handlePlayQueueTrack = useCallback(
     (tr: Track) => {
@@ -835,9 +860,28 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-[2px]">
                 {upNextItems.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center gap-[8px] text-white/55">
+                  <div className="h-full flex flex-col items-center justify-center text-center gap-[8px] text-white/55 px-4">
+                    {djManagesQueue && currentTrack && (
+                      <div className="w-full max-w-[380px] mb-2 p-[10px] rounded-[10px] bg-white/[0.08] flex items-center gap-[10px] text-left">
+                        <div className="w-[40px] h-[40px] rounded-[6px] overflow-hidden bg-white/[0.1] shrink-0 flex items-center justify-center">
+                          {hqCover ? (
+                            <img src={hqCover} alt={currentTrack.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <Music className="w-[14px] h-[14px] text-white/50" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13.5px] font-medium text-white truncate">{currentTrack.title}</p>
+                          <p className="text-[12px] text-white/60 truncate">{currentTrack.artist}</p>
+                        </div>
+                      </div>
+                    )}
                     <ListMusic className="w-[24px] h-[24px] text-white/38" />
-                    <p className="text-[13px]">No hay más pistas en la cola.</p>
+                    <p className="text-[13px]">
+                      {djManagesQueue
+                        ? 'DJ Fabi está gestionando la cola en Spotify'
+                        : 'No hay más pistas en la cola.'}
+                    </p>
                   </div>
                 ) : (
                   upNextItems.map(({ track, queuePos }) => {
@@ -935,12 +979,14 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
           {openPopover === 'lyrics' && (
             <MochyLyricsSourceMenu
               currentSource={lyricsSource || 'Auto'}
+              preferredProvider={preferredProvider}
               lyricsOffset={lyricsOffset}
+              deviceDelaySec={deviceDelaySec}
               isSynced={lyricsData.synced}
               trackKey={currentTrack?.id || ''}
               probeSources={probeSources}
               onSelectCandidate={selectLyricsCandidate}
-              onResetAuto={handleResetLyricsAuto}
+              onResetAuto={resetToAutoProvider}
               onAdjustOffset={adjustLyricsOffset}
               onResetOffset={() => setLyricsOffset(0)}
               onRetry={retryLyrics}
@@ -964,6 +1010,9 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
               rightPanelHidden={rightMode === 'none'}
               lyricsSource={lyricsSource || 'Auto'}
               sleepTimerMinutes={sleepTimerMinutes}
+              isSpotifySource={spotifyActive}
+              mixingRadio={mixingRadio}
+              onStartMixOrRadio={() => void handleStartMixOrRadio()}
               onToggleFav={() => {
                 if (currentTrack) toggleFavorite(currentTrack);
                 setOpenPopover('none');
@@ -1004,6 +1053,10 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
               onOpenLyricsEditor={() => {
                 setOpenPopover('none');
                 setLyricsEditorOpen(true);
+              }}
+              onOpenSettings={() => {
+                setOpenPopover('none');
+                setSettingsOpen(true);
               }}
             />
           )}

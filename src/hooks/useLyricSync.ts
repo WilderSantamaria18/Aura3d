@@ -11,6 +11,7 @@ import type { EnhancedLyricLine } from '../types/lyrics';
 import { getLiveIframeMediaTime, getPlaybackTime } from '../services/playbackClock';
 import { subscribeLyricsReset } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
+import { lyricsOutputDelayService } from '../services/lyricsOutputDelayService';
 import { usePlayerStore } from '../stores/playerStore';
 
 export function findActiveLine(
@@ -65,7 +66,8 @@ export const SPOTIFY_SYNC_COMPENSATION_S = 0.1;
 /** Tiempo efectivo de letra: lee directamente `currentTime` real del `<audio>` activo en rAF */
 export function getLyricTime(): number {
   const state = usePlayerStore.getState();
-  const offset = state.lyricsOffset || 0;
+  const deviceOffset = lyricsOutputDelayService.getOffsetForDevice();
+  const offset = (state.lyricsOffset || 0) + deviceOffset;
   const sourceType = state.currentTrack?.sourceType;
   const isSpotifySource =
     !state.isSpotifyYouTubeFallback &&
@@ -200,12 +202,27 @@ export function useLyricSync(
       curLine = -2;
       curWord = -2;
     });
+    const forceResync = () => {
+      curLine = -2;
+      curWord = -2;
+      tick();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('aura:lyrics-offset-changed', forceResync);
+      window.addEventListener('aura:playback-seek', forceResync);
+      window.addEventListener('aura:youtube-seek', forceResync);
+    }
 
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       unsubReset();
       unsubResync();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('aura:lyrics-offset-changed', forceResync);
+        window.removeEventListener('aura:playback-seek', forceResync);
+        window.removeEventListener('aura:youtube-seek', forceResync);
+      }
     };
     // progressTargets son refs estables
     // eslint-disable-next-line react-hooks/exhaustive-deps

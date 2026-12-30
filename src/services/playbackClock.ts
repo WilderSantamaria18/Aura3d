@@ -51,6 +51,7 @@ export class PositionClock {
       rate: safeRate,
       maxExtrapolationMs: safeMax,
     };
+    resetIframeSmoothAnchor();
   }
 
   /**
@@ -189,13 +190,39 @@ export function registerLiveTimeProvider(provider: LiveIframeTimeProvider | null
   };
 }
 
-export function getLiveIframeMediaTime(): LiveIframeTimeSample {
+const MAX_IFRAME_SMOOTH_MS = 260;
+let iframeSmoothAnchor: { time: number; at: number } | null = null;
+
+/** Reinicia la micro-interpolación del iframe de YouTube (en seeks, pausas o tests). */
+export function resetIframeSmoothAnchor(): void {
+  iframeSmoothAnchor = null;
+}
+
+export function getLiveIframeMediaTime(nowMs: number = performance.now()): LiveIframeTimeSample {
   if (!liveIframeTimeProvider) {
+    iframeSmoothAnchor = null;
     return { active: false, playing: false, time: 0 };
   }
   try {
-    return liveIframeTimeProvider();
+    const sample = liveIframeTimeProvider();
+    if (!sample.active || !sample.playing) {
+      iframeSmoothAnchor = null;
+      return sample;
+    }
+    if (
+      !iframeSmoothAnchor ||
+      Math.abs(sample.time - iframeSmoothAnchor.time) > 0.001
+    ) {
+      iframeSmoothAnchor = { time: sample.time, at: nowMs };
+      return sample;
+    }
+    const elapsedMs = Math.min(Math.max(0, nowMs - iframeSmoothAnchor.at), MAX_IFRAME_SMOOTH_MS);
+    return {
+      ...sample,
+      time: sample.time + elapsedMs / 1000,
+    };
   } catch {
+    iframeSmoothAnchor = null;
     return { active: false, playing: false, time: 0 };
   }
 }

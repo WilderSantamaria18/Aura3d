@@ -176,7 +176,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
   return (
     <aside
       aria-label="Navegación principal Mochy"
-      style={{ width: expanded ? 216 : 60 }}
+      style={{ width: expanded ? 'clamp(188px, 15.5vw, 224px)' : '60px' }}
       className={`lg-panel shrink-0 h-full rounded-[12px] pt-[12px] pb-[10px] px-[8px] flex flex-col overflow-hidden select-none ${
         animationsEnabled
           ? 'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -397,19 +397,28 @@ export const MochySidebarRail: React.FC = React.memo(() => {
                 aria-pressed="true"
                 aria-label="Modo Liquid Glass"
                 title="Liquid Glass (activo)"
-                className="h-[28px] rounded-[7px] lg-pill-active text-white flex items-center justify-center cursor-default"
+                className="h-[28px] rounded-[7px] lg-pill-active text-white flex items-center justify-center gap-[5px] text-[11px] font-semibold cursor-default"
               >
-                <Sparkles className="w-[14px] h-[14px]" />
+                <Sparkles className="w-[13px] h-[13px] shrink-0" />
+                <span>Mochy</span>
               </button>
               <button
                 type="button"
-                onClick={() => glassAppearanceService.update({ uiStyle: 'liner' })}
+                onClick={() => {
+                  const st = useMochyStore.getState();
+                  st.setSettingsOpen(false);
+                  st.setFullPlayerOpen(false);
+                  st.setPlaylistFormOpen(false);
+                  st.setRemoteModalOpen(false);
+                  glassAppearanceService.update({ uiStyle: 'liner' });
+                }}
                 aria-pressed="false"
                 aria-label="Cambiar a Liner Minimal"
                 title="Cambiar a Liner Minimal"
-                className="h-[28px] rounded-[7px] text-white/60 hover:text-white hover:bg-white/[0.06] active:scale-[0.93] flex items-center justify-center transition-[transform,color,background-color] duration-150 cursor-pointer"
+                className="h-[28px] rounded-[7px] text-white/60 hover:text-white hover:bg-white/[0.06] active:scale-[0.93] flex items-center justify-center gap-[5px] text-[11px] font-semibold transition-[transform,color,background-color] duration-150 cursor-pointer"
               >
-                <Layers className="w-[14px] h-[14px]" />
+                <Layers className="w-[13px] h-[13px] shrink-0" />
+                <span>Liner</span>
               </button>
             </div>
 
@@ -456,7 +465,14 @@ export const MochySidebarRail: React.FC = React.memo(() => {
               </button>
               <button
                 type="button"
-                onClick={() => glassAppearanceService.update({ uiStyle: 'liner' })}
+                onClick={() => {
+                  const st = useMochyStore.getState();
+                  st.setSettingsOpen(false);
+                  st.setFullPlayerOpen(false);
+                  st.setPlaylistFormOpen(false);
+                  st.setRemoteModalOpen(false);
+                  glassAppearanceService.update({ uiStyle: 'liner' });
+                }}
                 aria-pressed="false"
                 aria-label="Cambiar a Liner Minimal"
                 title="Cambiar a Liner Minimal"
@@ -481,6 +497,7 @@ export const MochySidebarRail: React.FC = React.memo(() => {
         <button
           type="button"
           onClick={() => setSettingsOpen(!settingsOpen)}
+          aria-label="Abrir ajustes"
           title={!expanded ? 'Ajustes' : undefined}
           className={`w-full h-[36px] rounded-[10px] flex items-center shrink-0 overflow-hidden active:scale-[0.94] transition-[transform,background-color,color] duration-150 cursor-pointer ${
             settingsOpen

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   Download,
@@ -31,6 +32,7 @@ import {
   type MochyCoverRounding,
   type MochyGlassIntensity,
   type MochyGlassPreset,
+  type MochyGlassVibrancy,
 } from './mochyStore';
 import { usePlayerStore, type DjCrossfadeCurve } from '../../stores/playerStore';
 import { useSpotifyPlayer } from '../../hooks/useSpotifyPlayer';
@@ -148,7 +150,9 @@ const MochySwitch: React.FC<{
     aria-label={ariaLabel}
     onClick={() => onChange(!checked)}
     className={`relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-150 cursor-pointer ${
-      checked ? 'bg-[#e4e4e7]' : 'bg-[var(--lg-surface-hover)] hover:bg-[var(--lg-pill-active)]'
+      checked
+        ? 'bg-[var(--lg-accent,#e4e4e7)]'
+        : 'bg-[var(--lg-surface-hover)] hover:bg-[var(--lg-pill-active)]'
     }`}
   >
     <span
@@ -181,6 +185,7 @@ const SectionIcon: React.FC<{ id: SettingsSectionId }> = ({ id }) => {
 const MochySettingsDialog: React.FC = React.memo(() => {
   const {
     setSettingsOpen,
+    setFullPlayerOpen,
     setRemoteModalOpen,
     playerLayout,
     setPlayerLayout,
@@ -193,6 +198,14 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     setGlassPreset,
     glassIntensity,
     setGlassIntensity,
+    glassBlurPx,
+    setGlassBlurPx,
+    glassTransparency,
+    setGlassTransparency,
+    glassVibrancy,
+    setGlassVibrancy,
+    glassSpecularRim,
+    setGlassSpecularRim,
     ambientCoverTint,
     setAmbientCoverTint,
     animatedCoversEnabled,
@@ -253,6 +266,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
   } = useMochyStore(
     useShallow((s) => ({
       setSettingsOpen: s.setSettingsOpen,
+      setFullPlayerOpen: s.setFullPlayerOpen,
       setRemoteModalOpen: s.setRemoteModalOpen,
       playerLayout: s.playerLayout,
       setPlayerLayout: s.setPlayerLayout,
@@ -265,6 +279,14 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       setGlassPreset: s.setGlassPreset,
       glassIntensity: s.glassIntensity,
       setGlassIntensity: s.setGlassIntensity,
+      glassBlurPx: s.glassBlurPx,
+      setGlassBlurPx: s.setGlassBlurPx,
+      glassTransparency: s.glassTransparency,
+      setGlassTransparency: s.setGlassTransparency,
+      glassVibrancy: s.glassVibrancy,
+      setGlassVibrancy: s.setGlassVibrancy,
+      glassSpecularRim: s.glassSpecularRim,
+      setGlassSpecularRim: s.setGlassSpecularRim,
       ambientCoverTint: s.ambientCoverTint,
       setAmbientCoverTint: s.setAmbientCoverTint,
       animatedCoversEnabled: s.animatedCoversEnabled,
@@ -360,6 +382,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     toggleLoudnessNormalization,
     isInfiniteRadioActive,
     toggleInfiniteRadio,
+    useHistoryForQueueRecommendations,
+    setUseHistoryForQueueRecommendations,
     sleepTimerMinutes,
     setSleepTimer,
     performanceTier,
@@ -386,6 +410,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       toggleLoudnessNormalization: s.toggleLoudnessNormalization,
       isInfiniteRadioActive: s.isInfiniteRadioActive,
       toggleInfiniteRadio: s.toggleInfiniteRadio,
+      useHistoryForQueueRecommendations: s.useHistoryForQueueRecommendations,
+      setUseHistoryForQueueRecommendations: s.setUseHistoryForQueueRecommendations,
       sleepTimerMinutes: s.sleepTimerMinutes,
       setSleepTimer: s.setSleepTimer,
       performanceTier: s.performanceTier,
@@ -396,7 +422,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     }))
   );
 
-  const { spotifyProfileName, disconnectSpotify } = useSpotifyPlayer();
+  const { spotifyProfileName, disconnectSpotify } = useSpotifyPlayer({ subscribeCatalog: false });
 
   const streamingPrefs = useSyncExternalStore(
     (cb) => streamingPrefsService.subscribe(cb),
@@ -436,6 +462,14 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     primaryText: string;
     detailText: string;
   } | null>(null);
+  const [uninstallInfo, setUninstallInfo] = useState<{
+    canUninstall: boolean;
+    isPackaged: boolean;
+    method: string;
+    hint?: string;
+  } | null>(null);
+  const [uninstallStatus, setUninstallStatus] = useState<string | null>(null);
+  const [uninstalling, setUninstalling] = useState(false);
 
   const refreshMemoryStats = async () => {
     try {
@@ -467,8 +501,37 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       void refreshMemoryStats();
     } else if (activeSection === 'audio-lab') {
       void audioOutputDeviceService.refresh();
+    } else if (activeSection === 'updates') {
+      const desktop = getDesktopApi();
+      if (desktop?.updater?.getUninstallInfo) {
+        void desktop.updater
+          .getUninstallInfo()
+          .then((info) => setUninstallInfo(info))
+          .catch(() => setUninstallInfo(null));
+      }
     }
   }, [activeSection]);
+
+  const handleUninstallApp = async () => {
+    const desktop = getDesktopApi();
+    if (!desktop?.updater?.uninstallApp || uninstalling) return;
+    setUninstalling(true);
+    setUninstallStatus(null);
+    try {
+      const res = await desktop.updater.uninstallApp();
+      if (res?.cancelled) {
+        setUninstallStatus(null);
+      } else if (res?.hint) {
+        setUninstallStatus(res.hint);
+      } else if (res?.error) {
+        setUninstallStatus(res.error);
+      }
+    } catch {
+      setUninstallStatus('No se pudo iniciar la desinstalación.');
+    } finally {
+      setUninstalling(false);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -523,7 +586,30 @@ const MochySettingsDialog: React.FC = React.memo(() => {
     }
   };
 
-  return (
+  const dialogAccentRgb = (() => {
+    if (accentMode !== 'custom') return '228, 228, 231';
+    const m = /^#([0-9a-f]{6})$/i.exec(customAccentHex.trim());
+    if (!m) return '228, 228, 231';
+    const n = parseInt(m[1], 16);
+    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  })();
+
+  const dialogIntensityOffset =
+    glassIntensity === 'subtle' ? 0.08 : glassIntensity === 'deep' ? -0.08 : 0;
+  const dialogPanelAlpha = Math.max(
+    0.24,
+    Math.min(0.88, 0.86 - (glassTransparency / 100) * 0.56 + dialogIntensityOffset)
+  );
+  const dialogLiveGlass: Record<string, string> =
+    glassPreset !== 'solid' && effectiveTier !== 'eco' && blurEnabled
+      ? {
+          '--lg-panel-alpha': dialogPanelAlpha.toFixed(3),
+          '--lg-blur-panel': `${glassBlurPx}px`,
+          '--lg-blur-modal': `${Math.min(52, glassBlurPx + 6)}px`,
+        }
+      : {};
+
+  const dialogContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -531,7 +617,20 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       data-lg-preset={glassPreset}
       data-lg-intensity={glassIntensity}
       data-lg-tier={effectiveTier}
-      className="mochy-lg-root fixed inset-0 z-[90] flex items-center justify-center p-[16px] select-none bg-transparent"
+      data-lg-blur={blurEnabled ? 'true' : 'false'}
+      data-lg-animations={animationsEnabled ? 'true' : 'false'}
+      data-lg-vibrancy={glassVibrancy}
+      data-lg-rim={glassSpecularRim ? 'true' : 'false'}
+      data-lg-accent-mode={accentMode}
+      style={
+        {
+          backgroundColor: 'transparent',
+          '--lg-accent': accentMode === 'custom' ? customAccentHex : '#e4e4e7',
+          '--lg-accent-rgb': dialogAccentRgb,
+          ...dialogLiveGlass,
+        } as React.CSSProperties
+      }
+      className="mochy-lg-root fixed inset-0 z-[120] flex items-center justify-center p-[16px] select-none bg-transparent"
     >
       {/* Scrim oscuro con blur ligero */}
       <button
@@ -953,7 +1052,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                                   value={gain}
                                   onChange={(e) => setEqBandGain(idx, Number(e.target.value))}
                                   aria-label={`Banda ${label} Hz`}
-                                  className="w-full accent-[#e4e4e7] cursor-pointer"
+                                  className="w-full accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
                                 />
                               </div>
                             );
@@ -982,7 +1081,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                               value={eqPreampDb}
                               onChange={(e) => setEqPreampDb(Number(e.target.value))}
                               aria-label="Preamp manual en decibelios"
-                              className="flex-1 accent-[#e4e4e7] cursor-pointer"
+                              className="flex-1 accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
                             />
                             <span className="text-[12px] font-semibold text-white/82 tabular-nums w-[62px] text-right">
                               {eqPreampDb > 0 ? `+${eqPreampDb.toFixed(1)}` : eqPreampDb.toFixed(1)} dB
@@ -1027,7 +1126,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                             value={Math.min(12, Math.max(0, Math.round(crossfadeDuration)))}
                             onChange={(e) => setCrossfadeDuration(Number(e.target.value))}
                             aria-label="Duración de crossfade en segundos"
-                            className="flex-1 accent-[#e4e4e7] cursor-pointer"
+                            className="flex-1 accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
                           />
                           <span className="text-[12px] font-semibold text-white/85 tabular-nums w-[68px] text-right">
                             {crossfadeDuration <= 0 ? 'Gapless' : `${Math.round(crossfadeDuration)} s`}
@@ -1236,6 +1335,23 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                   />
                 </div>
 
+                {/* Recomendaciones con historial */}
+                <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-white">
+                      Recomendaciones de cola con tu historial
+                    </p>
+                    <p className="text-[12px] text-white/60 mt-[2px]">
+                      Analiza tus canciones escuchadas y favoritos para recomendar temas afines sin repetir recientes.
+                    </p>
+                  </div>
+                  <MochySwitch
+                    checked={useHistoryForQueueRecommendations}
+                    onChange={setUseHistoryForQueueRecommendations}
+                    ariaLabel="Recomendaciones de cola con tu historial"
+                  />
+                </div>
+
                 {/* Guardar último estado */}
                 <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
                   <div className="min-w-0">
@@ -1327,6 +1443,8 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                           { id: 'obsidian', label: 'Obsidiana' },
                           { id: 'sapphire', label: 'Zafiro' },
                           { id: 'mercury', label: 'Mercurio' },
+                          { id: 'aurora', label: 'Aurora' },
+                          { id: 'crystal', label: 'Cristal' },
                           { id: 'solid', label: 'Sólido' },
                         ] as Array<{ id: MochyGlassPreset; label: string }>
                       ).map((opt) => (
@@ -1377,6 +1495,111 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                           </button>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {/* Transparencia de cristal (0% - 100%) */}
+                  {glassPreset !== 'solid' && (
+                    <div className="px-[16px] py-[13px] space-y-[8px]">
+                      <div className="flex items-center justify-between gap-[12px]">
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-semibold text-white">Transparencia de cristal</p>
+                          <p className="text-[12px] text-white/60 mt-[2px]">
+                            Controla qué tanto se ve el fondo vivo a través de los paneles.
+                          </p>
+                        </div>
+                        <span className="text-[12px] font-semibold text-white/85 tabular-nums shrink-0">
+                          {glassTransparency}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={glassTransparency}
+                        onChange={(e) => setGlassTransparency(Number(e.target.value))}
+                        aria-label="Transparencia de cristal"
+                        className="w-full accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
+                      />
+                    </div>
+                  )}
+
+                  {/* Nivel de desenfoque / Blur (12 px - 44 px) */}
+                  {glassPreset !== 'solid' && blurEnabled && (
+                    <div className="px-[16px] py-[13px] space-y-[8px]">
+                      <div className="flex items-center justify-between gap-[12px]">
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-semibold text-white">Nivel de desenfoque (Blur)</p>
+                          <p className="text-[12px] text-white/60 mt-[2px]">
+                            Ajusta la difuminación del vidrio esmerilado en tiempo real.
+                          </p>
+                        </div>
+                        <span className="text-[12px] font-semibold text-white/85 tabular-nums shrink-0">
+                          {glassBlurPx} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={12}
+                        max={44}
+                        step={2}
+                        value={glassBlurPx}
+                        onChange={(e) => setGlassBlurPx(Number(e.target.value))}
+                        aria-label="Nivel de desenfoque blur"
+                        className="w-full accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
+                      />
+                    </div>
+                  )}
+
+                  {/* Viveza de color */}
+                  {glassPreset !== 'solid' && (
+                    <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Viveza de color</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Intensifica la saturación y el resplandor cromático del cristal.
+                        </p>
+                      </div>
+                      <div className="lg-surface inline-flex p-[3px] rounded-[8px] shrink-0">
+                        {(
+                          [
+                            { id: 'soft', label: 'Suave' },
+                            { id: 'vivid', label: 'Vivo' },
+                            { id: 'ultra', label: 'Ultra vivo' },
+                          ] as Array<{ id: MochyGlassVibrancy; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setGlassVibrancy(opt.id)}
+                            className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                              glassVibrancy === opt.id
+                                ? 'lg-pill-active text-white'
+                                : 'text-white/68 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Borde especular de cristal */}
+                  {glassPreset !== 'solid' && (
+                    <div className="px-[16px] py-[13px] flex items-center justify-between gap-[12px]">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-semibold text-white">Borde especular de cristal</p>
+                        <p className="text-[12px] text-white/60 mt-[2px]">
+                          Añade un brillo fino superior e interior para resaltar los paneles translúcidos.
+                        </p>
+                      </div>
+                      <MochySwitch
+                        checked={glassSpecularRim}
+                        onChange={setGlassSpecularRim}
+                        ariaLabel="Borde especular de cristal"
+                      />
                     </div>
                   )}
 
@@ -1532,7 +1755,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                       value={lyricsTextScale}
                       onChange={(e) => setLyricsTextScale(Number(e.target.value))}
                       aria-label="Tamaño de texto de letras"
-                      className="w-full accent-[#e4e4e7] cursor-pointer"
+                      className="w-full accent-[var(--lg-accent,#e4e4e7)] cursor-pointer"
                     />
                   </div>
 
@@ -1718,6 +1941,7 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                         type="button"
                         onClick={() => {
                           setSettingsOpen(false);
+                          setFullPlayerOpen(false);
                           glassAppearanceService.update({ uiStyle: 'liner' });
                         }}
                         className={`h-[26px] px-[10px] rounded-[6px] text-[12px] font-semibold cursor-pointer ${
@@ -2122,6 +2346,28 @@ const MochySettingsDialog: React.FC = React.memo(() => {
                     </p>
                   )}
                 </div>
+
+                {uninstallInfo?.isPackaged && uninstallInfo.canUninstall && (
+                  <div className="px-[16px] py-[13px] flex flex-col sm:flex-row sm:items-center justify-between gap-[10px]">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-white">Desinstalar aplicación</p>
+                      <p className="text-[12px] text-white/60 mt-[2px]">
+                        {uninstallStatus ||
+                          uninstallInfo.hint ||
+                          'Elimina Aura3D Studio de este equipo mediante el desinstalador oficial.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={uninstalling}
+                      onClick={() => void handleUninstallApp()}
+                      className="h-[32px] px-[13px] rounded-[8px] border border-rose-500/35 bg-rose-500/12 hover:bg-rose-500/22 text-[12px] font-semibold text-rose-200 flex items-center gap-[6px] cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
+                    >
+                      <Trash2 className="w-[13px] h-[13px]" />
+                      <span>{uninstalling ? 'Abriendo…' : 'Desinstalar Aura3D Studio'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2129,8 +2375,52 @@ const MochySettingsDialog: React.FC = React.memo(() => {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(dialogContent, document.body)
+    : dialogContent;
 });
 MochySettingsDialog.displayName = 'MochySettingsDialog';
+
+class MochySettingsErrorBoundary extends React.Component<
+  { onClose: () => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      const fallback = (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 text-white"
+        >
+          <div className="w-full max-w-[380px] rounded-[14px] bg-[#14151a] border border-white/15 p-5 space-y-3 text-center">
+            <p className="text-[14px] font-semibold">No se pudieron abrir los ajustes</p>
+            <p className="text-[12px] text-white/60">
+              Cierra este aviso e inténtalo de nuevo.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onClose();
+              }}
+              className="h-[32px] px-4 rounded-full bg-white text-black text-[12px] font-semibold cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      );
+      return typeof document !== 'undefined' ? createPortal(fallback, document.body) : fallback;
+    }
+    return this.props.children;
+  }
+}
 
 /**
  * MochySettingsModal — Réplica 1:1 de `ryukeicii/Mochy-Desktop/native/src/shell/settings.rs`.
@@ -2138,8 +2428,13 @@ MochySettingsDialog.displayName = 'MochySettingsDialog';
  */
 export const MochySettingsModal: React.FC = React.memo(() => {
   const settingsOpen = useMochyStore((s) => s.settingsOpen);
+  const setSettingsOpen = useMochyStore((s) => s.setSettingsOpen);
   if (!settingsOpen) return null;
-  return <MochySettingsDialog />;
+  return (
+    <MochySettingsErrorBoundary onClose={() => setSettingsOpen(false)}>
+      <MochySettingsDialog />
+    </MochySettingsErrorBoundary>
+  );
 });
 
 MochySettingsModal.displayName = 'MochySettingsModal';

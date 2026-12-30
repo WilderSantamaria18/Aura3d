@@ -21,6 +21,7 @@ import { useAudioPlayerActions } from '../../hooks/useAudioPlayer';
 import { useSpotifyActions } from '../../hooks/useSpotifyPlayer';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
+import { hasFramelessWindowControls } from '../../services/desktopBridge';
 import { LinerSongRow } from './LinerSongRow';
 import type { Track } from '../../types/audio';
 
@@ -109,8 +110,10 @@ export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
     setSpotifyRepeat,
     addToSpotifyQueue,
     spotifyContextUri,
+    isSpotifyDjActive,
   } = useSpotifyActions();
   const isSpotifyQueueMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
+  const djManagesQueue = isSpotifyQueueMode && isSpotifyDjActive;
 
   const q = filter.trim().toLowerCase();
 
@@ -243,14 +246,20 @@ export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
         }
       >
       {/* Cabecera exacta RightDrawerHeader.tsx */}
-      <div className="shrink-0 flex items-center gap-[10px] px-[14px] pt-[12px] pb-[8px]">
+      <div
+        className={`shrink-0 flex items-center gap-[10px] px-[14px] ${
+          !isLiquidSurface && hasFramelessWindowControls() ? 'pt-[44px]' : 'pt-[12px]'
+        } pb-[8px]`}
+      >
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-[16px] font-[600] leading-tight tracking-tight text-white truncate">
             {tab === 'queue' ? 'Cola' : tab === 'favorites' ? 'Favoritos' : 'Playlists'}
           </h2>
           <span className="text-[12px] text-white/45 leading-tight">
             {tab === 'queue'
-              ? `${queue.length} pistas`
+              ? djManagesQueue
+                ? `${currentTrack ? '1 pista' : '0 pistas'} · DJ Fabi`
+                : `${queue.length} pistas`
               : tab === 'favorites'
                 ? `${favorites.length} guardadas`
                 : `${playlists.length} listas`}
@@ -314,7 +323,7 @@ export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
           </button>
           <button
             type="button"
-            disabled={queue.length === 0}
+            disabled={queue.length === 0 || djManagesQueue}
             onClick={() => clearQueue()}
             aria-label="Limpiar cola"
             className="inline-flex h-[32px] w-[36px] items-center justify-center rounded-[7px] border-0 bg-transparent text-white/60 hover:bg-white/[0.07] hover:text-white disabled:opacity-30 cursor-pointer transition-colors"
@@ -404,8 +413,8 @@ export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
                       (currentTrack.youtubeId && t.youtubeId === currentTrack.youtubeId)
                   )
                 : -1;
-              const upNext = activeIdx >= 0 ? queue.slice(activeIdx + 1) : queue;
-              const previousTracks = activeIdx > 0 ? queue.slice(0, activeIdx) : [];
+              const upNext = djManagesQueue ? [] : activeIdx >= 0 ? queue.slice(activeIdx + 1) : queue;
+              const previousTracks = djManagesQueue ? [] : activeIdx > 0 ? queue.slice(0, activeIdx) : [];
               return (
                 <div className="space-y-3">
                   {currentTrack && (
@@ -435,7 +444,9 @@ export const LinerRightDrawer: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
                     </div>
                     {upNext.length === 0 ? (
                       <div className="px-3 py-6 text-center text-[12.5px] text-white/40 rounded-[10px] bg-white/[0.03]">
-                        Se añadirán canciones del mismo estilo automáticamente.
+                        {djManagesQueue
+                          ? 'DJ Fabi está gestionando la cola en Spotify'
+                          : 'Se añadirán canciones del mismo estilo automáticamente.'}
                       </div>
                     ) : (
                       <VirtualTrackList

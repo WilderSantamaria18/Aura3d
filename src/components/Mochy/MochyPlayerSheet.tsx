@@ -1,5 +1,5 @@
 import React from 'react';
-import { Film } from 'lucide-react';
+import { Film, Loader2, Radio, Settings } from 'lucide-react';
 import { MochyIcon } from './MochyIcons';
 import type { MochyBackdropStyle, MochyPlayerLayout } from './mochyStore';
 
@@ -15,6 +15,9 @@ interface MochyPlayerSheetProps {
   rightPanelHidden: boolean;
   lyricsSource: string;
   sleepTimerMinutes: number;
+  isSpotifySource?: boolean;
+  mixingRadio?: boolean;
+  onStartMixOrRadio?: () => void;
   onToggleFav: () => void;
   onToggleLayout: () => void;
   onToggleVideo: () => void;
@@ -25,6 +28,7 @@ interface MochyPlayerSheetProps {
   onCycleSleepTimer: () => void;
   onToggleRightPanel: () => void;
   onOpenLyricsEditor: () => void;
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -46,6 +50,9 @@ export const MochyPlayerSheet: React.FC<MochyPlayerSheetProps> = React.memo(
     rightPanelHidden,
     lyricsSource,
     sleepTimerMinutes,
+    isSpotifySource = false,
+    mixingRadio = false,
+    onStartMixOrRadio,
     onToggleFav,
     onToggleLayout,
     onToggleVideo,
@@ -56,6 +63,7 @@ export const MochyPlayerSheet: React.FC<MochyPlayerSheetProps> = React.memo(
     onCycleSleepTimer,
     onToggleRightPanel,
     onOpenLyricsEditor,
+    onOpenSettings,
   }) => {
     const isEdge = playerLayout === 'edge';
 
@@ -115,6 +123,22 @@ export const MochyPlayerSheet: React.FC<MochyPlayerSheetProps> = React.memo(
 
         {/* 2. Grupo de navegación y letras (`ROW_H = 40px`, `radius 16px`) */}
         <div className="rounded-[16px] bg-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
+          {onStartMixOrRadio && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!hasTrack || mixingRadio}
+              onClick={onStartMixOrRadio}
+              className="w-full h-[40px] px-[14px] flex items-center gap-[12px] text-[13.5px] font-medium text-white hover:bg-white/[0.08] transition-colors text-left cursor-pointer disabled:opacity-40"
+            >
+              {mixingRadio ? (
+                <Loader2 className="w-[15px] h-[15px] text-white/75 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Radio className="w-[15px] h-[15px] text-white/75 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{isSpotifySource ? 'Iniciar radio' : 'Mixear'}</span>
+            </button>
+          )}
           {hasAlbum && (
             <button
               type="button"
@@ -208,6 +232,18 @@ export const MochyPlayerSheet: React.FC<MochyPlayerSheetProps> = React.memo(
             <MochyIcon name="edit" size={15} className="text-white/75 shrink-0" />
             <span>Creador de letras</span>
           </button>
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={onOpenSettings}
+              className="w-full h-[40px] px-[14px] flex items-center gap-[12px] text-[13.5px] font-medium text-white hover:bg-white/[0.08] transition-colors text-left cursor-pointer"
+            >
+              <Settings className="w-[15px] h-[15px] text-white/75 shrink-0" aria-hidden="true" />
+              <span>Ajustes</span>
+            </button>
+          )}
         </div>
       </div>
     );

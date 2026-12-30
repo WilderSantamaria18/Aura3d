@@ -47,7 +47,7 @@ import { MINI_ISLAND_POSITIONS, miniIslandService } from '../../services/miniIsl
 import { youtubeAuthService } from '../../services/youtubeAuthService';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { appUpdaterService } from '../../services/appUpdaterService';
-import { getAppVersion, isDesktopApp } from '../../services/desktopBridge';
+import { getAppVersion, getDesktopApi, isDesktopApp } from '../../services/desktopBridge';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
 import { openStatsForNerdsModal } from '../UI/StatsForNerdsModal';
 
@@ -205,6 +205,8 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
     setEqBandGain,
     lyricsAutoScroll,
     setLyricsAutoScroll,
+    useHistoryForQueueRecommendations,
+    setUseHistoryForQueueRecommendations,
   } = usePlayerStore(
     useShallow((s) => ({
       isSpotifyConnected: s.isSpotifyConnected,
@@ -212,8 +214,46 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
       setEqBandGain: s.setEqBandGain,
       lyricsAutoScroll: s.lyricsAutoScroll,
       setLyricsAutoScroll: s.setLyricsAutoScroll,
+      useHistoryForQueueRecommendations: s.useHistoryForQueueRecommendations,
+      setUseHistoryForQueueRecommendations: s.setUseHistoryForQueueRecommendations,
     }))
   );
+  const [uninstallInfo, setUninstallInfo] = useState<{
+    canUninstall: boolean;
+    isPackaged: boolean;
+    method: string;
+    hint?: string;
+  } | null>(null);
+  const [uninstallStatus, setUninstallStatus] = useState<string | null>(null);
+  const [uninstalling, setUninstalling] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'about') return;
+    const desktop = getDesktopApi();
+    if (desktop?.updater?.getUninstallInfo) {
+      void desktop.updater
+        .getUninstallInfo()
+        .then((info) => setUninstallInfo(info))
+        .catch(() => setUninstallInfo(null));
+    }
+  }, [isOpen, tab]);
+
+  const handleUninstallApp = async () => {
+    const desktop = getDesktopApi();
+    if (!desktop?.updater?.uninstallApp || uninstalling) return;
+    setUninstalling(true);
+    setUninstallStatus(null);
+    try {
+      const res = await desktop.updater.uninstallApp();
+      if (res?.cancelled) setUninstallStatus(null);
+      else if (res?.hint) setUninstallStatus(res.hint);
+      else if (res?.error) setUninstallStatus(res.error);
+    } catch {
+      setUninstallStatus('No se pudo iniciar la desinstalación.');
+    } finally {
+      setUninstalling(false);
+    }
+  };
   const [reverbPreset, setReverbPreset] = useState<ReverbPreset>('off');
   const [miniIslandCfg, setMiniIslandCfg] = useState(() => miniIslandService.get());
 
@@ -699,6 +739,22 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                       />
                     </div>
 
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[13.5px] font-[500] text-white">
+                          Portadas animadas (Solo Apple Music)
+                        </div>
+                        <div className="text-[12px] text-white/45">
+                          Muestra Canvas animado únicamente desde Apple Music en el escenario de Liner
+                        </div>
+                      </div>
+                      <LinerToggle
+                        checked={linerAccent.appleMusicCanvas}
+                        onChange={(next) => linerAccentService.update({ appleMusicCanvas: next })}
+                        ariaLabel="Portadas animadas solo Apple Music"
+                      />
+                    </div>
+
                     <div className="p-4 space-y-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
@@ -1113,6 +1169,21 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                     <div className="p-4 flex items-center justify-between gap-3">
                       <div>
                         <div className="text-[13.5px] font-[500] text-white">
+                          Recomendaciones de cola con tu historial
+                        </div>
+                        <div className="text-[12px] text-white/45">
+                          Analiza las canciones que escuchas y tus favoritos para recomendar mejor la cola sin repetir recientes
+                        </div>
+                      </div>
+                      <LinerToggle
+                        checked={useHistoryForQueueRecommendations}
+                        onChange={setUseHistoryForQueueRecommendations}
+                        ariaLabel="Recomendaciones de cola con tu historial"
+                      />
+                    </div>
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[13.5px] font-[500] text-white">
                           Transición Portada → Vídeo (3 s)
                         </div>
                         <div className="text-[12px] text-white/45">
@@ -1425,7 +1496,7 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                     </div>
                   </dl>
 
-                  <div className="pt-1 flex items-center gap-2.5">
+                  <div className="pt-1 flex items-center gap-2.5 flex-wrap">
                     <button
                       type="button"
                       disabled={updater.status === 'checking'}
@@ -1435,6 +1506,28 @@ export const LinerSettingsModal: React.FC<LinerSettingsModalProps> = ({ isOpen, 
                       {updater.status === 'checking' ? 'Buscando…' : 'Buscar actualizaciones'}
                     </button>
                   </div>
+
+                  {uninstallInfo?.isPackaged && uninstallInfo.canUninstall && (
+                    <div className="rounded-[12px] bg-white/[0.04] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-[500] text-white">Desinstalar aplicación</div>
+                        <div className="text-[12px] text-white/50 mt-0.5">
+                          {uninstallStatus ||
+                            uninstallInfo.hint ||
+                            'Elimina Aura3D Studio de este equipo mediante el desinstalador oficial.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={uninstalling}
+                        onClick={() => void handleUninstallApp()}
+                        className="h-[34px] px-3.5 rounded-[8px] border border-rose-500/35 bg-rose-500/12 hover:bg-rose-500/22 text-[12.5px] font-[600] text-rose-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{uninstalling ? 'Abriendo…' : 'Desinstalar Aura3D Studio'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

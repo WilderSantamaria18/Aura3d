@@ -20,7 +20,8 @@ export type ComparableLyricsProvider =
   | 'netease'
   | 'qqmusic'
   | 'kugou'
-  | 'lossless';
+  | 'lossless'
+  | 'lyrics-ovh';
 
 export interface LyricsSourceCandidate {
   provider: ComparableLyricsProvider;
@@ -31,20 +32,33 @@ export interface LyricsSourceCandidate {
   data: EnhancedLyricsData;
 }
 
-const PROVIDER_LABELS: Record<ComparableLyricsProvider, string> = {
-  amll: 'AMLL TTML',
-  betterlyrics: 'BetterLyrics',
-  unison: 'Unison',
-  lyricsplus: 'YouLyPlus',
-  simpmusic: 'SimpMusic',
-  lrcred: 'LrcRed',
-  lrclib: 'LRCLIB',
-  deezer: 'Deezer',
-  netease: 'NetEase',
-  qqmusic: 'QQMusic',
-  kugou: 'KuGou KRC',
-  lossless: 'Lossless',
-};
+/** Lista canónica global de los 13 proveedores de letras (compartida por Liner y Mochy). */
+export const ORDERED_LYRICS_PROVIDERS: ReadonlyArray<{
+  id: ComparableLyricsProvider;
+  label: string;
+}> = [
+  { id: 'amll', label: 'AMLL TTML' },
+  { id: 'betterlyrics', label: 'BetterLyrics' },
+  { id: 'unison', label: 'Unison' },
+  { id: 'lyricsplus', label: 'YouLyPlus' },
+  { id: 'simpmusic', label: 'SimpMusic' },
+  { id: 'lrcred', label: 'LrcRed' },
+  { id: 'lrclib', label: 'LRCLIB' },
+  { id: 'deezer', label: 'Deezer' },
+  { id: 'netease', label: 'NetEase' },
+  { id: 'qqmusic', label: 'QQMusic' },
+  { id: 'kugou', label: 'KuGou KRC' },
+  { id: 'lossless', label: 'Lossless' },
+  { id: 'lyrics-ovh', label: 'Lyrics.ovh' },
+];
+
+const PROVIDER_LABELS: Record<ComparableLyricsProvider, string> = ORDERED_LYRICS_PROVIDERS.reduce(
+  (acc, item) => {
+    acc[item.id] = item.label;
+    return acc;
+  },
+  {} as Record<ComparableLyricsProvider, string>
+);
 
 const TRACK_PROVIDER_KEY = 'aura3d_lyrics_provider_by_track_v1';
 const UPGRADE_STALE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -130,7 +144,7 @@ export async function probeAllLyricsSources(
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => ctrl.abort(), 5800);
+  const timer = setTimeout(() => ctrl.abort(), 7500);
 
   try {
     const res = await fetch(`${backendUrl}/api/lyrics/scan?${params.toString()}`, {

@@ -2,12 +2,14 @@
  * Suscripción global del motor de audio al store del reproductor.
  * Se registra UNA sola vez por aplicación, se use el hook que se use.
  */
-import { audioEngine } from './audioEngine';
+import { audioEngine, buildRefreshStreamUrl } from './audioEngine';
 import { feedPlaybackClock } from './playbackClock';
 import { usePlayerStore } from '../stores/playerStore';
 import { fetchRelatedTracks } from './youtubeDiscovery';
 import { isAbort } from '../utils/isAbort';
 import { STREAM_START_TIMEOUT_MS, startWithTimeout } from './youtubeLoad';
+import { resolveBackendBaseUrl } from './desktopBridge';
+import { isVercelDeployment } from '../utils/backendCapabilities';
 import { activeBlobUrl as activeBlobUrlRef } from './playbackBlob';
 import { installCrossTabPlayback } from './crossTabPlayback';
 import { installConnectivityNotice } from './connectivityNotice';
@@ -49,19 +51,21 @@ export function ensureGlobalEngineSubscription() {
   }, 1000);
 
   audioEngine.onTimeUpdate((currentTime, duration) => {
-    // Aislamiento estricto: mientras Spotify está activo, <audio> local nunca pisa reloj ni barra
-    if (usePlayerStore.getState().activeMusicPlatform === 'spotify') return;
+    // Aislamiento estricto: mientras Spotify nativo (no puente) está activo, <audio> local nunca pisa reloj ni barra
+    const st = usePlayerStore.getState();
+    if (st.activeMusicPlatform === 'spotify' && !st.isSpotifyYouTubeFallback) return;
     const direct = audioEngine.getDirectMediaTime();
     feedPlaybackClock(currentTime, direct.active ? direct.playing : false, true);
     usePlayerStore.setState({
       currentTime,
-      duration: duration || usePlayerStore.getState().duration || 0,
+      duration: duration || st.duration || 0,
     });
   });
 
   audioEngine.onStateChange((isPlaying) => {
-    // Aislamiento estricto: releaseSources() al pasar a Spotify jamás debe voltear `isPlaying` de Spotify
-    if (usePlayerStore.getState().activeMusicPlatform === 'spotify') return;
+    // Aislamiento estricto: releaseSources() al pasar a Spotify nativo jamás debe voltear `isPlaying` de Spotify
+    const st = usePlayerStore.getState();
+    if (st.activeMusicPlatform === 'spotify' && !st.isSpotifyYouTubeFallback) return;
     usePlayerStore.setState((state) => ({
       isPlaying,
       hasStarted: isPlaying ? true : state.hasStarted,
@@ -82,8 +86,19 @@ export function ensureGlobalEngineSubscription() {
     // 0. Sleep Timer "Al final de esta canción": detiene limpiamente sin crossfade ni salto
     if (sleepTimerService.consumeEndOfTrack()) return;
 
-    // 0.5. Aislamiento estricto: <audio> local nunca dispara avances de cola cuando Spotify está activo
+    // 0.5. Aislamiento estricto: en Spotify nativo no avanza la cola local;
+    // en puente Spotify → YT Music sí notifica para avanzar a la siguiente pista de Spotify.
     if (state.activeMusicPlatform === 'spotify') {
+      if (!state.isSpotifyYouTubeFallback) return;
+      if (state.repeatMode === 'one' && state.currentTrack) {
+        audioEngine.seek(0);
+        await audioEngine.play();
+        usePlayerStore.setState({ isPlaying: true, currentTime: 0 });
+        return;
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('aura:spotify-bridge-ended'));
+      }
       return;
     }
 
@@ -172,8 +187,44 @@ export function ensureGlobalEngineSubscription() {
         }
 
         if (next.isIframePlayback || next.youtubeId || next.sourceType === 'youtube') {
+          const nextVid =
+            next.youtubeId || (next.id?.startsWith('yt_') ? next.id.replace(/^yt_/, '') : '');
+          if (nextVid && !isVercelDeployment()) {
+            const streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(nextVid)}`;
+            try {
+              audioEngine.setIframeMode(false);
+              try {
+                await startWithTimeout(() => audioEngine.loadTrack(streamUrl, true, { silentError: true }), STREAM_START_TIMEOUT_MS, () =>
+                  audioEngine.releaseSources()
+                );
+              } catch (firstErr) {
+                if (isAbort(firstErr)) return;
+                await startWithTimeout(
+                  () => audioEngine.loadTrack(buildRefreshStreamUrl(streamUrl), true, { silentError: true }),
+                  STREAM_START_TIMEOUT_MS,
+                  () => audioEngine.releaseSources()
+                );
+              }
+              const realDur = audioEngine.getDuration() || next.duration || 180;
+              usePlayerStore.setState({
+                currentTrack: {
+                  ...next,
+                  youtubeId: nextVid,
+                  isIframePlayback: false,
+                  url: streamUrl,
+                  duration: realDur,
+                },
+                isPlaying: true,
+                currentTime: 0,
+                duration: realDur,
+              });
+              return;
+            } catch (loadErr) {
+              if (isAbort(loadErr)) return;
+            }
+          }
           audioEngine.releaseSources();
-          const iframeTrack = { ...next, isIframePlayback: true, url: undefined };
+          const iframeTrack = { ...next, youtubeId: nextVid || next.youtubeId, isIframePlayback: true, url: undefined };
           usePlayerStore.setState({
             currentTrack: iframeTrack,
             isPlaying: true,

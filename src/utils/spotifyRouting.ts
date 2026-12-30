@@ -42,6 +42,28 @@ export function isSameTrack(a?: Track | null, b?: Track | null): boolean {
   return false;
 }
 
+/** URI oficial del contexto Spotify AI DJ (DJ Fabi / DJ X). */
+export const SPOTIFY_AI_DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq';
+
+const SPOTIFY_DJ_URI_ID = '37i9dqzf1eykqdzj48dyyq';
+const SPOTIFY_DJ_NAME_RE = /^(?:dj|dj\s+x|dj\s+fabi|dj\s+livi|spotify\s+dj)$/i;
+
+/**
+ * Determina si el contexto activo de Spotify es DJ Fabi / AI DJ.
+ * Cuando es true, Spotify gestiona la cola dinámicamente y Aura3d debe mostrar
+ * únicamente la canción que está sonando en ese momento.
+ */
+export function isSpotifyDjContext(
+  contextUri?: string | null,
+  contextName?: string | null
+): boolean {
+  const uri = String(contextUri || '').trim().toLowerCase();
+  if (uri && uri.includes(SPOTIFY_DJ_URI_ID)) return true;
+  const name = String(contextName || '').trim();
+  if (name && SPOTIFY_DJ_NAME_RE.test(name)) return true;
+  return false;
+}
+
 /**
  * Obtiene la siguiente canción real de un mazo/cola evitando devolver la canción
  * que se está reproduciendo actualmente (aunque tenga un formato de ID distinto).

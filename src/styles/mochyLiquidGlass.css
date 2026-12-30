@@ -10,8 +10,10 @@
 .mochy-lg-root {
   /* Valores base: Obsidiana Glass · Equilibrado · Alto */
   --lg-canvas-bg: #050608;
-  --lg-panel-bg: rgba(16, 17, 21, 0.68);
-  --lg-panel-bg-strong: rgba(16, 17, 21, 0.82);
+  --lg-panel-rgb: 16, 17, 21;
+  --lg-panel-alpha: 0.68;
+  --lg-panel-bg: rgba(var(--lg-panel-rgb), var(--lg-panel-alpha));
+  --lg-panel-bg-strong: rgba(var(--lg-panel-rgb), 0.84);
   --lg-surface-bg: rgba(255, 255, 255, 0.045);
   --lg-surface-hover: rgba(255, 255, 255, 0.085);
   --lg-pill-active: rgba(255, 255, 255, 0.14);
@@ -24,6 +26,8 @@
   --lg-halo-opacity: 0.42;
   --lg-tint-primary: 74, 114, 178;
   --lg-tint-secondary: 112, 82, 168;
+  --lg-accent: #e4e4e7;
+  --lg-accent-rgb: 228, 228, 231;
 
   background-color: var(--lg-canvas-bg);
 }
@@ -31,7 +35,8 @@
 /* ─── Presets de acabado de cristal ─── */
 .mochy-lg-root[data-lg-preset='obsidian'] {
   --lg-canvas-bg: #050608;
-  --lg-panel-bg: rgba(16, 17, 21, 0.68);
+  --lg-panel-rgb: 16, 17, 21;
+  --lg-panel-alpha: 0.68;
   --lg-panel-bg-strong: rgba(16, 17, 21, 0.84);
   --lg-border: rgba(255, 255, 255, 0.085);
   --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.13);
@@ -39,8 +44,9 @@
 
 .mochy-lg-root[data-lg-preset='sapphire'] {
   --lg-canvas-bg: #04070e;
-  --lg-panel-bg: rgba(12, 18, 30, 0.64);
-  --lg-panel-bg-strong: rgba(12, 18, 30, 0.82);
+  --lg-panel-rgb: 12, 18, 30;
+  --lg-panel-alpha: 0.64;
+  --lg-panel-bg-strong: rgba(12, 18, 30, 0.84);
   --lg-surface-bg: rgba(148, 197, 255, 0.055);
   --lg-surface-hover: rgba(148, 197, 255, 0.105);
   --lg-pill-active: rgba(148, 197, 255, 0.18);
@@ -50,13 +56,40 @@
 
 .mochy-lg-root[data-lg-preset='mercury'] {
   --lg-canvas-bg: #08090b;
-  --lg-panel-bg: rgba(24, 25, 30, 0.62);
-  --lg-panel-bg-strong: rgba(24, 25, 30, 0.8);
+  --lg-panel-rgb: 24, 25, 30;
+  --lg-panel-alpha: 0.62;
+  --lg-panel-bg-strong: rgba(24, 25, 30, 0.82);
   --lg-surface-bg: rgba(255, 255, 255, 0.06);
   --lg-surface-hover: rgba(255, 255, 255, 0.11);
   --lg-pill-active: rgba(255, 255, 255, 0.18);
   --lg-border: rgba(255, 255, 255, 0.12);
   --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.mochy-lg-root[data-lg-preset='aurora'] {
+  --lg-canvas-bg: #05040d;
+  --lg-panel-rgb: 20, 14, 34;
+  --lg-panel-alpha: 0.56;
+  --lg-panel-bg-strong: rgba(20, 14, 34, 0.78);
+  --lg-surface-bg: rgba(196, 165, 255, 0.07);
+  --lg-surface-hover: rgba(196, 165, 255, 0.13);
+  --lg-pill-active: rgba(167, 139, 250, 0.24);
+  --lg-border: rgba(216, 180, 254, 0.17);
+  --lg-border-strong: rgba(216, 180, 254, 0.28);
+  --lg-specular-top: inset 0 1px 0 rgba(233, 213, 255, 0.30);
+}
+
+.mochy-lg-root[data-lg-preset='crystal'] {
+  --lg-canvas-bg: #060912;
+  --lg-panel-rgb: 22, 26, 38;
+  --lg-panel-alpha: 0.44;
+  --lg-panel-bg-strong: rgba(22, 26, 38, 0.68);
+  --lg-surface-bg: rgba(255, 255, 255, 0.075);
+  --lg-surface-hover: rgba(255, 255, 255, 0.135);
+  --lg-pill-active: rgba(255, 255, 255, 0.22);
+  --lg-border: rgba(255, 255, 255, 0.19);
+  --lg-border-strong: rgba(255, 255, 255, 0.30);
+  --lg-specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 .mochy-lg-root[data-lg-preset='solid'] {
@@ -75,15 +108,50 @@
   --lg-halo-opacity: 0;
 }
 
-/* ─── Intensidad de translucidez ─── */
+/* ─── Intensidad de translucidez (preserva --lg-panel-rgb del preset activo) ─── */
 .mochy-lg-root[data-lg-intensity='subtle']:not([data-lg-preset='solid']) {
-  --lg-panel-bg: rgba(16, 17, 21, 0.82);
+  --lg-panel-alpha: 0.84;
   --lg-halo-opacity: 0.26;
 }
 
 .mochy-lg-root[data-lg-intensity='deep']:not([data-lg-preset='solid']) {
-  --lg-panel-bg: rgba(14, 15, 20, 0.54);
-  --lg-halo-opacity: 0.56;
+  --lg-panel-alpha: 0.50;
+  --lg-halo-opacity: 0.58;
+}
+
+/* ─── Viveza de color (saturación y halos del cristal) ─── */
+.mochy-lg-root[data-lg-vibrancy='soft']:not([data-lg-preset='solid']) {
+  --lg-sat: 135%;
+  --lg-halo-opacity: 0.34;
+}
+
+.mochy-lg-root[data-lg-vibrancy='vivid']:not([data-lg-preset='solid']) {
+  --lg-sat: 190%;
+  --lg-halo-opacity: 0.60;
+}
+
+.mochy-lg-root[data-lg-vibrancy='ultra']:not([data-lg-preset='solid']) {
+  --lg-sat: 240%;
+  --lg-halo-opacity: 0.84;
+}
+
+/* ─── Borde especular de cristal ─── */
+.mochy-lg-root[data-lg-rim='false'] {
+  --lg-specular-top: inset 0 1px 0 transparent;
+}
+
+.mochy-lg-root[data-lg-rim='true']:not([data-lg-preset='solid']) .lg-panel,
+.mochy-lg-root[data-lg-rim='true']:not([data-lg-preset='solid']) .lg-modal {
+  box-shadow:
+    var(--lg-specular-top),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 24px 64px -18px rgba(0, 0, 0, 0.68);
+}
+
+/* ─── Acento personalizado visible ─── */
+.mochy-lg-root[data-lg-accent-mode='custom'] .lg-pill-active {
+  background-color: rgba(var(--lg-accent-rgb, 228, 228, 231), 0.22);
+  box-shadow: inset 0 0 0 1px rgba(var(--lg-accent-rgb, 228, 228, 231), 0.45);
 }
 
 /* ─── Presupuesto GPU por perfil (`performanceTier`) ─── */
@@ -97,8 +165,8 @@
   --lg-blur-panel: 0px;
   --lg-blur-modal: 0px;
   --lg-sat: 100%;
-  --lg-panel-bg: rgba(16, 17, 21, 0.9);
-  --lg-panel-bg-strong: rgba(16, 17, 21, 0.94);
+  --lg-panel-alpha: 0.90;
+  --lg-panel-bg-strong: rgba(var(--lg-panel-rgb), 0.94);
   --lg-halo-opacity: 0.28;
 }
 

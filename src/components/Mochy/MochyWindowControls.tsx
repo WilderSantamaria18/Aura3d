@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { MochyIcon } from './MochyIcons';
 import { useMochyStore } from './mochyStore';
-import { getDesktopApi } from '../../services/desktopBridge';
+import { getDesktopApi, hasFramelessWindowControls } from '../../services/desktopBridge';
 
 /**
  * MochyWindowControls — Réplica 1:1 de `ryukeicii/Mochy-Desktop/native/src/shell/window_controls.rs`:
@@ -22,10 +22,27 @@ export const MochyWindowControls: React.FC = React.memo(() => {
   );
 
   const desktop = getDesktopApi();
-  const shouldShow = Boolean(desktop && desktop.platform !== 'darwin');
+  const shouldShow = hasFramelessWindowControls();
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [nearCorner, setNearCorner] = useState(false);
+  const [linerFullscreen, setLinerFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined'
+      ? document.documentElement.getAttribute('data-liner-fullscreen') === '1'
+      : false
+  );
+
+  useEffect(() => {
+    if (!shouldShow || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const sync = () => setLinerFullscreen(root.getAttribute('data-liner-fullscreen') === '1');
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(root, { attributes: true, attributeFilter: ['data-liner-fullscreen'] });
+    return () => obs.disconnect();
+  }, [shouldShow]);
+
+  const isImmersive = fullPlayerOpen || linerFullscreen;
 
   useEffect(() => {
     if (!shouldShow || !desktop) return;
@@ -43,7 +60,7 @@ export const MochyWindowControls: React.FC = React.memo(() => {
   }, [shouldShow, desktop]);
 
   useEffect(() => {
-    if (!shouldShow || !fullPlayerOpen) {
+    if (!shouldShow || !isImmersive) {
       return;
     }
     const onMove = (e: PointerEvent) => {
@@ -52,11 +69,11 @@ export const MochyWindowControls: React.FC = React.memo(() => {
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     return () => window.removeEventListener('pointermove', onMove);
-  }, [shouldShow, fullPlayerOpen]);
+  }, [shouldShow, isImmersive]);
 
   if (!shouldShow || !desktop) return null;
 
-  const dimmed = fullPlayerOpen && !nearCorner;
+  const dimmed = isImmersive && !nearCorner;
 
   return (
     <>
@@ -83,7 +100,7 @@ export const MochyWindowControls: React.FC = React.memo(() => {
           onClick={() => desktop.windowControls.minimize()}
           aria-label="Minimizar ventana"
           title="Minimizar"
-          className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
+          className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-[var(--lg-surface-hover,rgba(255,255,255,0.12))] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
         >
           <MochyIcon name="winMin" size={11} />
         </button>
@@ -96,7 +113,7 @@ export const MochyWindowControls: React.FC = React.memo(() => {
           }}
           aria-label={isMaximized ? 'Restaurar ventana' : 'Maximizar ventana'}
           title={isMaximized ? 'Restaurar' : 'Acoplar / Maximizar'}
-          className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-[var(--lg-surface-hover)] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
+          className="w-[24px] h-[24px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-[var(--lg-surface-hover,rgba(255,255,255,0.12))] active:scale-[0.88] transition-[transform,background-color,color] duration-150 cursor-pointer"
         >
           <MochyIcon name={isMaximized ? 'winRestore' : 'winMax'} size={11} />
         </button>

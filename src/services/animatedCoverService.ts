@@ -6,7 +6,7 @@
 
 import { resolveBackendBaseUrl } from './desktopBridge';
 
-export type CanvasSourcePreference = 'auto' | 'apple-music' | 'spotify-canvas';
+export type CanvasSourcePreference = 'auto' | 'apple-music' | 'apple-music-only' | 'spotify-canvas';
 export type CanvasPlatform = 'spotify' | 'youtube' | 'local';
 
 export interface AnimatedCoverResult {
@@ -93,9 +93,13 @@ export async function fetchAnimatedCover(
   const artist = (params.artist || '').trim();
   const album = (params.album || '').trim();
   const platform: CanvasPlatform = params.platform || 'youtube';
-  // En el entorno Spotify SIEMPRE usar solo Apple Music.
+  // En el entorno Spotify o modo estricto Liner SIEMPRE usar solo Apple Music.
   const preferredSource: CanvasSourcePreference =
-    platform === 'spotify' ? 'apple-music' : params.preferredSource || 'auto';
+    params.preferredSource === 'apple-music-only'
+      ? 'apple-music-only'
+      : platform === 'spotify'
+        ? 'apple-music'
+        : params.preferredSource || 'auto';
   const spotifyId = (params.spotifyId || '').replace(/^spotify:track:/i, '').trim();
   const youtubeId = (params.youtubeId || '').trim();
 

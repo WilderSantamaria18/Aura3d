@@ -22,7 +22,7 @@ import {
   type SpotifyArtistSummary,
   type SpotifyPlaylistSummary,
 } from '../../hooks/useSpotifyPlayer';
-import { resolveBackendBaseUrl } from '../../services/desktopBridge';
+import { hasFramelessWindowControls, resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { searchHistoryService } from '../../services/pinnedAndSearchHistoryService';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
 import {
@@ -30,6 +30,7 @@ import {
   type YouTubeAlbumSummary,
   type YouTubeArtistSummary,
 } from '../../services/youtubeAuthService';
+import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
 import { LinerCoverBackdrop } from './LinerCoverBackdrop';
 import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDetailView';
 import { openLinerArtistPage } from './LinerArtistPage';
@@ -82,6 +83,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
     setMiniPlayerOpen,
     isSpotifyConnected,
     activeMusicPlatform,
+    currentTrack,
     addToQueue,
     setQueue,
   } = usePlayerStore(
@@ -90,6 +92,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       setMiniPlayerOpen: s.setMiniPlayerOpen,
       isSpotifyConnected: s.isSpotifyConnected,
       activeMusicPlatform: s.activeMusicPlatform,
+      currentTrack: s.currentTrack,
       addToQueue: s.addToQueue,
       setQueue: s.setQueue,
     }))
@@ -160,7 +163,29 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
     () => searchHistoryService.getHistory()
   );
 
-  const useSpotify = activeMusicPlatform === 'spotify' && isSpotifyConnected;
+  const isSpotifyPlatform =
+    activeMusicPlatform === 'spotify' ||
+    (currentTrack?.sourceType === 'spotify' && activeMusicPlatform !== 'youtube');
+  const useSpotify = isSpotifyPlatform;
+
+  // Limpiar resultados y estado obsoleto al cambiar entre Spotify y YouTube Music
+  useEffect(() => {
+    setYtSongs([]);
+    setYtVideos([]);
+    setYtAlbums([]);
+    setYtPlaylists([]);
+    setYtArtists([]);
+    setSpResults([]);
+    setSpAlbums([]);
+    setSpPlaylists([]);
+    setSpArtists([]);
+    setSpEntityMode(null);
+    setSelectedPlaylist(null);
+    setLoading(false);
+    if (isSpotifyPlatform) {
+      setActiveTab((prev) => (prev === 'videos' ? 'all' : prev));
+    }
+  }, [isSpotifyPlatform]);
 
   useEffect(() => {
     if (!isMiniPlayerOpen) return;
@@ -195,11 +220,33 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       return;
     }
 
+    // En Spotify nunca consultar endpoints de YouTube
+    if (isSpotifyPlatform) {
+      setYtSongs([]);
+      setYtVideos([]);
+      setYtAlbums([]);
+      setYtPlaylists([]);
+      setYtArtists([]);
+      if (!isSpotifyConnected) {
+        setSpResults([]);
+        setSpAlbums([]);
+        setSpPlaylists([]);
+        setSpArtists([]);
+        setLoading(false);
+        return;
+      }
+    } else {
+      setSpResults([]);
+      setSpAlbums([]);
+      setSpPlaylists([]);
+      setSpArtists([]);
+    }
+
     const ctrl = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
-        if (useSpotify) {
+        if (isSpotifyPlatform) {
           const catalog = await searchSpotifyCatalog(q, 20);
           if (!ctrl.signal.aborted) {
             setSpResults(
@@ -215,6 +262,11 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
             setSpAlbums((catalog.albums || []).slice(0, 16));
             setSpPlaylists((catalog.playlists || []).slice(0, 16));
             setSpArtists((catalog.artists || []).slice(0, 16));
+            setYtSongs([]);
+            setYtVideos([]);
+            setYtAlbums([]);
+            setYtPlaylists([]);
+            setYtArtists([]);
           }
         } else {
           const base = resolveBackendBaseUrl();
@@ -245,6 +297,10 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
             setYtAlbums(Array.isArray(albumsList) ? albumsList.slice(0, 12) : []);
             setYtPlaylists(rawPlaylists.slice(0, 12));
             setYtArtists(Array.isArray(artistsList) ? artistsList.slice(0, 10) : []);
+            setSpResults([]);
+            setSpAlbums([]);
+            setSpPlaylists([]);
+            setSpArtists([]);
           }
         }
       } catch {
@@ -258,7 +314,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, isMiniPlayerOpen, useSpotify, searchSpotifyCatalog]);
+  }, [query, isMiniPlayerOpen, isSpotifyPlatform, isSpotifyConnected, searchSpotifyCatalog]);
 
   if (!isMiniPlayerOpen) return null;
 
@@ -358,6 +414,27 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
   const trimmed = query.trim();
   const hasQuery = trimmed.length >= 2;
   const topHit = ytSongs[0];
+  const hasActiveResults = isSpotifyPlatform
+    ? spResults.length > 0 || spAlbums.length > 0 || spPlaylists.length > 0 || spArtists.length > 0
+    : ytSongs.length > 0 ||
+      ytVideos.length > 0 ||
+      ytAlbums.length > 0 ||
+      ytPlaylists.length > 0 ||
+      ytArtists.length > 0;
+
+  const handleQueueSp = (item: LinerSpItem) => {
+    if (!item.uri) return;
+    addToQueue({
+      id: item.uri,
+      title: item.title,
+      artist: item.artist,
+      duration: item.duration || 0,
+      sourceType: 'spotify',
+      spotifyUri: item.uri,
+      coverUrl: item.coverUrl,
+      addedAt: Date.now(),
+    });
+  };
 
   const tabs: Array<{ id: SearchTab; label: string }> = useSpotify
     ? [
@@ -409,7 +486,11 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
     >
       <LinerCoverBackdrop variant="surface" />
 
-      <div className="relative z-10 max-w-[1180px] mx-auto px-6 py-6 space-y-6">
+      <div
+        className={`relative z-10 max-w-[1180px] mx-auto px-6 ${
+          hasFramelessWindowControls() ? 'pt-[48px] pb-6' : 'py-6'
+        } space-y-6`}
+      >
         {selectedPlaylist ? (
           <LinerEntityDetailView
             entity={selectedPlaylist}
@@ -487,6 +568,20 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                     </button>
                   );
                 })}
+                <span
+                  className={`ml-auto h-[26px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border ${
+                    isSpotifyPlatform
+                      ? 'bg-[#1DB954]/12 text-[#7ce6a0] border-[#1DB954]/30'
+                      : 'bg-white/[0.06] text-white/65 border-white/[0.10]'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isSpotifyPlatform ? 'bg-[#1DB954]' : 'bg-red-400'
+                    }`}
+                  />
+                  {isSpotifyPlatform ? 'Spotify' : 'YouTube Music'}
+                </span>
               </div>
             </div>
 
@@ -546,7 +641,29 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                   </div>
                 )}
               </div>
-            ) : loading && ytSongs.length === 0 && spResults.length === 0 ? (
+            ) : isSpotifyPlatform && !isSpotifyConnected ? (
+              <div className="rounded-[14px] bg-white/[0.04] border border-white/[0.08] py-14 px-6 text-center space-y-3">
+                <Music className="w-8 h-8 mx-auto text-[#1DB954]" />
+                <div className="text-[15px] font-[600] text-white/90">
+                  Conecta tu cuenta de Spotify para buscar en su catálogo
+                </div>
+                <div className="text-[13px] text-white/50 max-w-[420px] mx-auto">
+                  Estás en el entorno Spotify. No se mostrarán resultados de YouTube Music mientras buscas aquí.
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMiniPlayerOpen(false);
+                      openAccountConnectModal();
+                    }}
+                    className="h-[36px] px-5 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-[#0b140e] text-[13px] font-[600] cursor-pointer transition-colors border-0"
+                  >
+                    Conectar Spotify
+                  </button>
+                </div>
+              </div>
+            ) : loading && !hasActiveResults ? (
               <div className="space-y-3 py-4">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <div key={i} className="h-[58px] rounded-[10px] liner-skeleton" />
@@ -586,6 +703,18 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
                                 <div className="text-[14px] font-[500] text-white truncate">{item.title}</div>
                                 <div className="text-[12.5px] text-white/50 truncate">{item.artist}</div>
                               </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQueueSp(item);
+                                }}
+                                title="Añadir a la cola"
+                                aria-label={`Añadir ${item.title} a la cola`}
+                                className="opacity-0 group-hover:opacity-100 w-8 h-8 rounded-[7px] hover:bg-white/[0.12] flex items-center justify-center text-white/65 hover:text-white transition-all cursor-pointer border-0 bg-transparent shrink-0"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
                               {item.duration ? (
                                 <span className="text-[12px] font-mono text-white/45 shrink-0">
                                   {fmtDur(item.duration)}

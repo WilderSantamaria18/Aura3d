@@ -516,8 +516,11 @@ export interface PlayerState {
   toggleMute: () => void;
   toggleFavorite: (track: Track) => void;
   createPlaylist: (name: string) => void;
+  savePlaylist: (name: string, tracks: Track[]) => Playlist;
   deletePlaylist: (playlistId: string) => void;
   addToPlaylist: (playlistId: string, track: Track) => void;
+  useHistoryForQueueRecommendations: boolean;
+  setUseHistoryForQueueRecommendations: (enabled: boolean) => void;
   removeFromPlaylist: (playlistId: string, trackId: string) => void;
   setEqualizerOpen: (isOpen: boolean) => void;
   setLyricsOpen: (isOpen: boolean) => void;

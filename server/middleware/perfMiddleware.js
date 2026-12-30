@@ -7,7 +7,13 @@ import zlib from 'node:zlib';
  */
 export function createJsonPerfMiddleware() {
   return (req, res, next) => {
-    if (req.path.includes('/stream') || req.path.includes('/socket.io')) return next();
+    if (
+      req.path.includes('/stream') ||
+      req.path.includes('video-stream') ||
+      req.path.includes('/socket.io')
+    ) {
+      return next();
+    }
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
     const supportsGzip = /\bgzip\b/i.test(acceptEncoding);

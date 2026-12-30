@@ -444,9 +444,11 @@ export const MochyBottomBar: React.FC = React.memo(() => {
               title={
                 spotifyConnectMode === 'sdk'
                   ? 'Spotify Connect: Aura Studio (clic para cambiar dispositivo)'
-                  : spotifyActiveDeviceName
-                    ? `Spotify Connect: ${spotifyActiveDeviceName} (clic para cambiar)`
-                    : 'Dispositivos Spotify Connect'
+                  : spotifyConnectMode === 'youtube-fallback'
+                    ? 'Reproducción directa · YT Music Bridge (clic para cambiar dispositivo)'
+                    : spotifyActiveDeviceName
+                      ? `Spotify Connect: ${spotifyActiveDeviceName} (clic para cambiar)`
+                      : 'Dispositivos Spotify Connect'
               }
               className={`relative w-[30px] h-[30px] rounded-[8px] shrink-0 flex items-center justify-center active:scale-[0.90] transition-[transform,background-color,color] duration-150 cursor-pointer ${
                 connectMenuOpen
@@ -461,6 +463,12 @@ export const MochyBottomBar: React.FC = React.memo(() => {
                 <span
                   aria-hidden="true"
                   className="absolute bottom-[3px] right-[4px] w-[5px] h-[5px] rounded-full bg-[#1db954]"
+                />
+              )}
+              {spotifyConnectMode === 'youtube-fallback' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-[3px] right-[4px] w-[5px] h-[5px] rounded-full bg-sky-400/90"
                 />
               )}
             </button>

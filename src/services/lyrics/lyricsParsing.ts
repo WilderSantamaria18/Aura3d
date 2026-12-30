@@ -4,8 +4,8 @@
  */
 import type { LyricLine, LyricsData, EnhancedLyricLine, EnhancedLyricsData, LyricWord } from '../../types/lyrics';
 
-const LINE_TIME_REGEX = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]/g;
-const WORD_TAG_REGEX = /<(\d{2}):(\d{2})(?:\.(\d{2,3}))?>/g;
+const LINE_TIME_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const WORD_TAG_REGEX = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
 const LRC_OFFSET_REGEX = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
 
 /** Duración mínima segura por sílaba para evitar divisiones por cero o saltos bruscos. */
@@ -215,7 +215,7 @@ export function parseEnhancedLRC(lrcText: string): EnhancedLyricsData {
     if (!contentPart) continue;
 
     // No usar `\s*` después del tag para preservar exactamente qué sílabas continúan la misma palabra.
-    const wordMatches = [...contentPart.matchAll(/<(\d{2}):(\d{2})(?:\.(\d{2,3}))?>([^<]*)/g)];
+    const wordMatches = [...contentPart.matchAll(/<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]*)/g)];
     const cleanText = contentPart.replace(new RegExp(WORD_TAG_REGEX.source, 'g'), '').replace(/\s+/g, ' ').trim();
 
     for (const lineMatch of lineMatches) {

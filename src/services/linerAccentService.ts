@@ -96,6 +96,7 @@ export interface LinerAccentState {
   blurredCoverBackdrop: boolean;
   blurBackdropIntensity: LinerBlurIntensity;
   autoVideoTransition3s: boolean;
+  appleMusicCanvas: boolean;
 }
 
 const STORAGE_KEY = 'aura3d_liner_accent_v1';
@@ -113,6 +114,7 @@ const DEFAULT_STATE: LinerAccentState = {
   blurredCoverBackdrop: true,
   blurBackdropIntensity: 'balanced',
   autoVideoTransition3s: true,
+  appleMusicCanvas: true,
 };
 
 function parseHexToRgb(hex: string): [number, number, number] | null {
@@ -200,6 +202,7 @@ function loadState(): LinerAccentState {
       blurredCoverBackdrop: parsed.blurredCoverBackdrop !== false,
       blurBackdropIntensity: blurInt,
       autoVideoTransition3s: parsed.autoVideoTransition3s !== false,
+      appleMusicCanvas: parsed.appleMusicCanvas !== false,
     };
   } catch {
     return { ...DEFAULT_STATE };

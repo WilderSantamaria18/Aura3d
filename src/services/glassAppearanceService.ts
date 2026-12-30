@@ -135,10 +135,10 @@ export function profileToPerformanceTier(profile: GlassGpuProfile): 'eco' | 'med
 const STORAGE_KEY = 'aura3d_glass_appearance_v1';
 
 export const DEFAULT_GLASS_APPEARANCE: GlassAppearanceSettings = {
-  profile: 'balanced',
-  blurPx: 32,
-  tintOpacity: 0.16,
-  frostLevel: 1.55,
+  profile: 'quality',
+  blurPx: 40,
+  tintOpacity: 0.18,
+  frostLevel: 1.85,
   liteMode: false,
   oledBlack: false,
   canvasBackdrop: false,
@@ -158,34 +158,17 @@ function loadSettings(): GlassAppearanceSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_GLASS_APPEARANCE };
     const parsed = JSON.parse(raw) as Partial<GlassAppearanceSettings>;
-    const inferredProfile: GlassGpuProfile =
-      parsed.profile === 'performance' || parsed.profile === 'balanced' || parsed.profile === 'quality'
-        ? parsed.profile
-        : parsed.liteMode
-          ? 'performance'
-          : 'balanced';
+    const qualityPreset = GLASS_PROFILE_PRESETS.quality;
     return {
-      profile: inferredProfile,
-      blurPx: typeof parsed.blurPx === 'number' ? Math.max(8, Math.min(44, parsed.blurPx)) : DEFAULT_GLASS_APPEARANCE.blurPx,
-      tintOpacity:
-        typeof parsed.tintOpacity === 'number'
-          ? Math.max(0.02, Math.min(0.35, parsed.tintOpacity))
-          : DEFAULT_GLASS_APPEARANCE.tintOpacity,
-      frostLevel:
-        typeof parsed.frostLevel === 'number'
-          ? Math.max(0.8, Math.min(2.2, parsed.frostLevel))
-          : DEFAULT_GLASS_APPEARANCE.frostLevel,
-      liteMode: Boolean(parsed.liteMode),
+      profile: 'quality',
+      blurPx: qualityPreset.blurPx,
+      tintOpacity: qualityPreset.tintOpacity,
+      frostLevel: qualityPreset.frostLevel,
+      liteMode: qualityPreset.liteMode,
       oledBlack: Boolean(parsed.oledBlack),
       canvasBackdrop: Boolean(parsed.canvasBackdrop),
-      rainbowEdge:
-        typeof parsed.rainbowEdge === 'boolean'
-          ? parsed.rainbowEdge
-          : inferredProfile !== 'performance',
-      causticBevel:
-        typeof parsed.causticBevel === 'boolean'
-          ? parsed.causticBevel
-          : inferredProfile !== 'performance',
+      rainbowEdge: qualityPreset.rainbowEdge,
+      causticBevel: qualityPreset.causticBevel,
       materialPreset:
         parsed.materialPreset === 'caustic' ||
         parsed.materialPreset === 'mercury' ||

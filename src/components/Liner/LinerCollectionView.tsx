@@ -21,6 +21,7 @@ import { useSpotifyPlayer, type SpotifyPlaylistSummary } from '../../hooks/useSp
 import { playbackHistoryService } from '../../services/playbackHistoryService';
 import { pinnedPlaylistService } from '../../services/pinnedAndSearchHistoryService';
 import { fetchSimilarTracksForSeed } from '../../services/linerRadioService';
+import { hasFramelessWindowControls } from '../../services/desktopBridge';
 import {
   youtubeAuthService,
   type YouTubePlaylistSummary,
@@ -92,6 +93,8 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
     () => youtubeAuthService.getCachedPlaylists()
   );
   const [loadingYtPlaylists, setLoadingYtPlaylists] = useState(false);
+  const [ytLikedTracks, setYtLikedTracks] = useState<Track[]>([]);
+  const [loadingYtLiked, setLoadingYtLiked] = useState(false);
 
   // Formularios inline: + Nueva playlist, Importar URL de YouTube e Importar Apple Music
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -158,14 +161,17 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
     spotifyPlaylistTracks,
     spotifyAlbumTracks,
     spotifyRecentTracks,
+    spotifyLikedTracks,
     isLoadingSpotifyPlaylists,
     isLoadingSpotifyPlaylistTracks,
     isLoadingSpotifyAlbumTracks,
+    isLoadingSpotifyLikedTracks,
     selectSpotifyPlaylist,
     selectSpotifyAlbum,
     refreshSpotifyPlaylists,
     refreshSpotifyAlbums,
     refreshSpotifyRecent,
+    refreshSpotifyLikedTracks,
   } = useSpotifyPlayer({ subscribeCatalog: true });
   const [activeSpotifyAlbumKey, setActiveSpotifyAlbumKey] = useState<string | null>(null);
 
@@ -281,6 +287,16 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
     setSelectedEntity(null);
   }, [activeMusicPlatform]);
 
+  const loadYouTubeLikedTracks = useCallback(async () => {
+    setLoadingYtLiked(true);
+    try {
+      const tracks = await youtubeAuthService.getPlaylistTracks('LM');
+      if (Array.isArray(tracks)) setYtLikedTracks(tracks);
+    } finally {
+      setLoadingYtLiked(false);
+    }
+  }, []);
+
   // Cargar playlists remotas solo de la plataforma activa
   useEffect(() => {
     if (!isCollectionOpen) return;
@@ -289,17 +305,22 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
       void youtubeAuthService.getStatus(false).then((st) => {
         if (active && st.connected) {
           void loadYouTubePlaylists();
+          void loadYouTubeLikedTracks();
         }
       });
     } else if (isSpotifyConnected) {
       void refreshSpotifyPlaylists();
       void refreshSpotifyAlbums();
       void refreshSpotifyRecent();
+      void refreshSpotifyLikedTracks(false);
     }
     const onOAuth = () => {
       if (!isSpotifyMode) {
         void youtubeAuthService.getStatus(true).then((st) => {
-          if (active && st.connected) void loadYouTubePlaylists();
+          if (active && st.connected) {
+            void loadYouTubePlaylists();
+            void loadYouTubeLikedTracks();
+          }
         });
       }
     };
@@ -308,7 +329,7 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
       active = false;
       window.removeEventListener('aura:oauth-completed', onOAuth);
     };
-  }, [isCollectionOpen, isSpotifyMode, ytStatus.connected, isSpotifyConnected, loadYouTubePlaylists, refreshSpotifyPlaylists, refreshSpotifyAlbums, refreshSpotifyRecent, spotifyPlaylists.length]);
+  }, [isCollectionOpen, isSpotifyMode, ytStatus.connected, isSpotifyConnected, loadYouTubePlaylists, loadYouTubeLikedTracks, refreshSpotifyPlaylists, refreshSpotifyAlbums, refreshSpotifyRecent, refreshSpotifyLikedTracks, spotifyPlaylists.length]);
 
   // Escuchar eventos directos desde LinerSidebarRail (cambiar pestaña o abrir playlist)
   useEffect(() => {
@@ -354,6 +375,26 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
     window.addEventListener('aura:liner-open-collection', onOpen);
     return () => window.removeEventListener('aura:liner-open-collection', onOpen);
   }, [openYouTubePlaylist]);
+
+  const mergedFavorites = useMemo<Track[]>(() => {
+    const localLiked = favorites.filter((t) =>
+      isSpotifyMode ? t.sourceType === 'spotify' : t.sourceType !== 'spotify'
+    );
+    const remoteLiked = isSpotifyMode ? spotifyLikedTracks : ytLikedTracks;
+    const seen = new Set<string>();
+    const out: Track[] = [];
+    for (const tr of [...localLiked, ...remoteLiked]) {
+      const key = tr.spotifyUri || tr.youtubeId || tr.id;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(tr);
+    }
+    return out;
+  }, [favorites, isSpotifyMode, spotifyLikedTracks, ytLikedTracks]);
+
+  const isLoadingMergedFavorites = isSpotifyMode
+    ? isLoadingSpotifyLikedTracks
+    : loadingYtLiked;
 
   const recentEntries = useMemo(() => {
     if (!isCollectionOpen) return [];
@@ -583,7 +624,11 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
       }
     >
       {!isLiquidSurface && <LinerCoverBackdrop variant="surface" />}
-      <div className="relative z-10 max-w-[1180px] mx-auto px-6 py-6 space-y-6">
+      <div
+        className={`relative z-10 max-w-[1180px] mx-auto px-6 ${
+          !isLiquidSurface && hasFramelessWindowControls() ? 'pt-[48px] pb-6' : 'py-6'
+        } space-y-6`}
+      >
         {selectedEntity ? (
           <LinerEntityDetailView
             entity={selectedEntity}
@@ -661,35 +706,53 @@ export const LinerCollectionView: React.FC<{ surface?: 'liner' | 'liquid' }> = R
                   Tus Favoritos
                 </h2>
                 <p className="m-0 mt-1 text-[13px] text-white/50">
-                  {favorites.length} {favorites.length === 1 ? 'canción guardada' : 'canciones guardadas'}
+                  {isLoadingMergedFavorites && mergedFavorites.length === 0
+                    ? 'Cargando tus Me gusta…'
+                    : `${mergedFavorites.length} ${mergedFavorites.length === 1 ? 'canción guardada' : 'canciones guardadas'}`}
                 </p>
-                {favorites.length > 0 && (
+                <div className="mt-3.5 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  {mergedFavorites.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQueue(mergedFavorites);
+                        setCurrentTrack(mergedFavorites[0]);
+                        handlePlayTrack(mergedFavorites[0], mergedFavorites);
+                      }}
+                      className="h-[36px] px-4 rounded-[8px] bg-[var(--liner-btn-primary-bg,#dcf4ca)] text-[var(--liner-btn-primary-text,#10140d)] text-[13px] font-[600] inline-flex items-center gap-2 cursor-pointer hover:opacity-90"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Reproducir todo</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      setQueue(favorites);
-                      setCurrentTrack(favorites[0]);
-                      handlePlayTrack(favorites[0]);
+                      if (isSpotifyMode && isSpotifyConnected) void refreshSpotifyLikedTracks(true);
+                      else if (!isSpotifyMode && ytStatus.connected) void loadYouTubeLikedTracks();
                     }}
-                    className="mt-3.5 h-[36px] px-4 rounded-[8px] bg-[var(--liner-btn-primary-bg,#dcf4ca)] text-[var(--liner-btn-primary-text,#10140d)] text-[13px] font-[600] inline-flex items-center gap-2 cursor-pointer hover:opacity-90"
+                    disabled={isLoadingMergedFavorites}
+                    className="h-[36px] px-3 rounded-[8px] bg-white/[0.08] hover:bg-white/[0.14] text-white/80 hover:text-white text-[12.5px] font-[500] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Reproducir todo</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMergedFavorites ? 'animate-spin' : ''}`} />
+                    <span>Actualizar</span>
                   </button>
-                )}
+                </div>
               </div>
             </div>
 
-            {favorites.length === 0 ? (
+            {mergedFavorites.length === 0 ? (
               <div className="rounded-[14px] bg-white/[0.04] py-14 text-center text-[13.5px] text-white/45">
-                Aún no tienes canciones en favoritos. Pulsa el corazón en cualquier pista.
+                {isLoadingMergedFavorites
+                  ? 'Sincronizando todas tus canciones con Me gusta…'
+                  : 'Aún no tienes canciones en favoritos. Pulsa el corazón en cualquier pista.'}
               </div>
             ) : (
               <VirtualTrackList
-                items={favorites}
+                items={mergedFavorites}
                 itemHeight={58}
                 className="rounded-[14px] bg-white/[0.04] p-[4px] space-y-0.5"
-                renderItem={(t, i) => renderSongRow(t, `fav-${t.id}-${i}`, favorites)}
+                renderItem={(t, i) => renderSongRow(t, `fav-${t.id}-${i}`, mergedFavorites)}
               />
             )}
           </div>

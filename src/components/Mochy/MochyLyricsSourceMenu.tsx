@@ -2,14 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { MochyIcon } from './MochyIcons';
 import { useMochyStore } from './mochyStore';
-import type {
-  ComparableLyricsProvider,
-  LyricsSourceCandidate,
+import {
+  ORDERED_LYRICS_PROVIDERS,
+  type ComparableLyricsProvider,
+  type LyricsSourceCandidate,
 } from '../../services/lyrics/lyricsSourceComparator';
 
 interface MochyLyricsSourceMenuProps {
   currentSource: string;
+  preferredProvider?: string;
   lyricsOffset: number;
+  deviceDelaySec?: number;
   isSynced: boolean;
   trackKey: string;
   probeSources: () => Promise<LyricsSourceCandidate[]>;
@@ -23,25 +26,11 @@ interface MochyLyricsSourceMenuProps {
   className?: string;
 }
 
-const OFFSET_STEPS: ReadonlyArray<{ label: string; delta: number }> = [
-  { label: '-0.5s', delta: -0.5 },
-  { label: '-0.1s', delta: -0.1 },
-  { label: '+0.1s', delta: 0.1 },
-  { label: '+0.5s', delta: 0.5 },
-];
-
-const ORDERED_PROVIDERS: ReadonlyArray<{ id: ComparableLyricsProvider; label: string }> = [
-  { id: 'amll', label: 'AMLL TTML' },
-  { id: 'betterlyrics', label: 'BetterLyrics' },
-  { id: 'unison', label: 'Unison' },
-  { id: 'lyricsplus', label: 'YouLyPlus' },
-  { id: 'simpmusic', label: 'SimpMusic' },
-  { id: 'lrcred', label: 'LrcRed' },
-  { id: 'lrclib', label: 'LRCLIB' },
-  { id: 'deezer', label: 'Deezer' },
-  { id: 'netease', label: 'NetEase' },
-  { id: 'qqmusic', label: 'QQMusic' },
-  { id: 'kugou', label: 'KuGou KRC' },
+const OFFSET_STEPS: ReadonlyArray<{ label: string; delta: number; title: string }> = [
+  { label: '-0.5s', delta: -0.5, title: 'Retrasar letra 0.5s' },
+  { label: '-0.1s', delta: -0.1, title: 'Retrasar letra 0.1s' },
+  { label: '+0.1s', delta: 0.1, title: 'Adelantar letra 0.1s' },
+  { label: '+0.5s', delta: 0.5, title: 'Adelantar letra 0.5s' },
 ];
 
 function formatOffsetLabel(offsetSec: number): string {
@@ -60,7 +49,9 @@ function formatOffsetLabel(offsetSec: number): string {
 export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React.memo(
   ({
     currentSource,
+    preferredProvider,
     lyricsOffset,
+    deviceDelaySec = 0,
     isSynced,
     trackKey,
     probeSources,
@@ -114,7 +105,9 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
     const setLyricsTargetLang = useMochyStore((s) => s.setLyricsTargetLang);
     const offsetActive = Math.abs(lyricsOffset) >= 0.01;
     const isAutoSelected =
-      !currentSource || currentSource.toLowerCase() === 'auto' || currentSource === 'Automático';
+      preferredProvider !== undefined
+        ? !preferredProvider || preferredProvider === 'auto'
+        : !currentSource || currentSource.toLowerCase() === 'auto' || currentSource === 'Automático';
 
     return (
       <div
@@ -130,20 +123,30 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-bold text-white leading-tight">Letras</p>
             <p className="text-[12.5px] text-white/60 truncate mt-[2px]">
-              {scanning ? 'Buscando…' : currentSource || 'Automático'}
+              {scanning
+                ? 'Escaneando proveedores…'
+                : `${candidates.length} disponibles · ${currentSource || 'Auto'}`}
             </p>
           </div>
         </div>
 
         {/* 2. Tarjeta `Timing offset` (`OFFSET_H = 82px`, `radius 16px`) */}
-        <div className="h-[82px] px-[12px] py-[10px] rounded-[16px] bg-white/[0.06] flex flex-col justify-between shrink-0">
+        <div className="min-h-[82px] px-[12px] py-[10px] rounded-[16px] bg-white/[0.06] flex flex-col justify-between gap-[6px] shrink-0">
           <div className="flex items-center justify-between gap-[8px]">
-            <span className="text-[13px] font-bold text-white">Timing offset</span>
+            <div className="min-w-0">
+              <span className="text-[13px] font-bold text-white block leading-tight">Timing offset</span>
+              <span className="text-[10px] text-white/48 block truncate leading-tight mt-[2px]">
+                − retrasa · + adelanta
+                {Math.abs(deviceDelaySec) >= 0.01
+                  ? ` · Salida ${formatOffsetLabel(deviceDelaySec)}`
+                  : ''}
+              </span>
+            </div>
             <button
               type="button"
               disabled={!isSynced}
               onClick={onResetOffset}
-              title="Restablecer offset a 0.0s"
+              title="Restablecer offset a 0.0s (− retrasa · + adelanta)"
               className={`px-[9px] py-[3px] rounded-full text-[11.5px] font-bold tabular-nums active:scale-[0.94] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-40 ${
                 offsetActive
                   ? 'bg-white/[0.92] text-black'
@@ -160,6 +163,7 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
                 key={step.label}
                 type="button"
                 disabled={!isSynced}
+                title={step.title}
                 onClick={() => onAdjustOffset(step.delta)}
                 className="h-[32px] rounded-full bg-white/[0.08] hover:bg-white/[0.16] active:scale-[0.94] text-[11.5px] font-bold text-white tabular-nums transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-35"
               >
@@ -258,26 +262,26 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
           {isAutoSelected && <MochyIcon name="check" size={15} />}
         </button>
 
-        {/* 4. Lista encapsulada de los 11 proveedores (`ROW_H = 42px`, `radius 16px`) */}
+        {/* 4. Lista encapsulada de los 13 proveedores globales (`ROW_H = 42px`, `radius 16px`) */}
         <div className="max-h-[230px] overflow-y-auto no-scrollbar rounded-[16px] bg-white/[0.06] divide-y divide-white/[0.04]">
-          {ORDERED_PROVIDERS.map((prov) => {
+          {ORDERED_LYRICS_PROVIDERS.map((prov) => {
             const cand = candidateByProvider.get(prov.id);
             const hasResult = Boolean(cand);
             const isSelected =
               !isAutoSelected &&
-              (currentSource.toLowerCase() === prov.label.toLowerCase() ||
+              (preferredProvider === prov.id ||
+                currentSource.toLowerCase() === prov.label.toLowerCase() ||
                 currentSource.toLowerCase().includes(prov.id.toLowerCase()));
 
             const badge = cand
               ? cand.rank === 2
-                ? 'Palabra'
+                ? 'Sílaba'
                 : cand.rank === 1
                   ? 'Línea'
                   : 'Plano'
               : scanning
                 ? '…'
-                : 'Ninguna';
-            const strong = Boolean(cand && cand.rank >= 1);
+                : 'Sin resultado';
 
             return (
               <button
@@ -301,13 +305,20 @@ export const MochyLyricsSourceMenu: React.FC<MochyLyricsSourceMenuProps> = React
                   }`}
                 >
                   {prov.label}
+                  {cand && (
+                    <span className="ml-1.5 text-[10.5px] text-white/40 font-normal">
+                      {cand.lineCount}
+                    </span>
+                  )}
                 </span>
 
                 <span
                   className={`px-[8px] py-[3px] rounded-full text-[11px] font-bold shrink-0 ${
-                    strong
-                      ? 'bg-white/[0.16] text-white'
-                      : 'bg-white/[0.06] text-white/55'
+                    cand && cand.rank >= 2
+                      ? 'bg-white/[0.24] text-white'
+                      : cand && cand.rank === 1
+                        ? 'bg-white/[0.14] text-white/90'
+                        : 'bg-white/[0.06] text-white/55'
                   }`}
                 >
                   {badge}

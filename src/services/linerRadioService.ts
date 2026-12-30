@@ -1,5 +1,6 @@
 import { resolveBackendBaseUrl } from './desktopBridge';
 import { playbackHistoryService } from './playbackHistoryService';
+import { usePlayerStore } from '../stores/playerStore';
 import type { Track } from '../types/audio';
 
 interface RelatedApiItem {
@@ -72,23 +73,78 @@ function toYouTubeTrack(item: RelatedApiItem): Track | null {
  * (`/api/youtube/radio` → InnerTube `RDAMVM<videoId>`, réplica 1:1 de `catalogRadio` de Liner Desktop),
  * con respaldo a `/api/youtube/related` solo si la radio no devuelve pistas.
  */
-function getRecentYouTubeExclusions(): { ids: string[]; sigs: Set<string> } {
-  const ids: string[] = [];
+export interface ListeningTasteProfile {
+  excludeIds: string[];
+  excludeSigs: string[];
+  tasteArtists: string[];
+}
+
+/**
+ * Construye el perfil de escucha reciente y gustos para alimentar la cola recomendada.
+ * Respeta la preferencia global `useHistoryForQueueRecommendations` (activada por defecto).
+ */
+export function buildListeningTasteProfile(): ListeningTasteProfile {
+  const st = usePlayerStore.getState();
+  if (st.useHistoryForQueueRecommendations === false) {
+    return { excludeIds: [], excludeSigs: [], tasteArtists: [] };
+  }
+
+  const excludeIds: string[] = [];
   const seenIds = new Set<string>();
-  const sigs = new Set<string>();
+  const excludeSigs: string[] = [];
+  const seenSigs = new Set<string>();
+  const artistCounts = new Map<string, number>();
+
+  const bumpArtist = (rawArtist?: string, weight = 1) => {
+    const primary = String(rawArtist || '')
+      .split(/\s*(?:,|&|·|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b)\s*/i)[0]
+      .replace(/\s*-\s*topic$/i, '')
+      .trim()
+      .toLowerCase();
+    if (!primary || primary === 'youtube' || primary === 'youtube music' || primary === 'aura3d') {
+      return;
+    }
+    artistCounts.set(primary, (artistCounts.get(primary) || 0) + weight);
+  };
+
   const history = playbackHistoryService.getAll();
-  for (let i = 0; i < history.length && ids.length < 25; i++) {
+  for (let i = 0; i < history.length && excludeIds.length < 25; i++) {
     const tr = history[i]?.track;
-    if (!tr || tr.sourceType === 'spotify') continue;
+    if (!tr) continue;
+    bumpArtist(tr.artist, i < 10 ? 2 : 1);
+    if (tr.sourceType === 'spotify') continue;
     const vid = (tr.youtubeId || (tr.id?.startsWith('yt_') ? tr.id.slice(3) : '')).trim();
     if (vid && !seenIds.has(vid)) {
       seenIds.add(vid);
-      ids.push(vid);
+      excludeIds.push(vid);
     }
     const sig = normalizeSongSignature(tr.artist || '', tr.title || '');
-    if (sig) sigs.add(sig);
+    if (sig && !seenSigs.has(sig) && excludeSigs.length < 25) {
+      seenSigs.add(sig);
+      excludeSigs.push(sig);
+    }
   }
-  return { ids, sigs };
+
+  const favorites = Array.isArray(st.favorites) ? st.favorites : [];
+  for (let i = 0; i < favorites.length && i < 20; i++) {
+    bumpArtist(favorites[i]?.artist, 2);
+  }
+
+  const tasteArtists = Array.from(artistCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15)
+    .map(([name]) => name);
+
+  return { excludeIds, excludeSigs, tasteArtists };
+}
+
+function getRecentYouTubeExclusions(): { ids: string[]; sigs: Set<string>; tasteArtists: string[] } {
+  const profile = buildListeningTasteProfile();
+  return {
+    ids: profile.excludeIds,
+    sigs: new Set(profile.excludeSigs),
+    tasteArtists: profile.tasteArtists,
+  };
 }
 
 export async function fetchSimilarTracksForSeed(
@@ -120,6 +176,8 @@ export async function fetchSimilarTracksForSeed(
   if (seed.artist) params.set('artist', seed.artist);
   if (seed.title) params.set('title', seed.title);
   if (recentExcl.ids.length > 0) params.set('excludeIds', recentExcl.ids.join(','));
+  if (recentExcl.sigs.size > 0) params.set('excludeSigs', Array.from(recentExcl.sigs).slice(0, 25).join('|'));
+  if (recentExcl.tasteArtists.length > 0) params.set('tasteArtists', recentExcl.tasteArtists.join(','));
 
   const seenIds = new Set<string>(seed.youtubeId ? [seed.youtubeId] : []);
   const seenSigs = new Set<string>(
