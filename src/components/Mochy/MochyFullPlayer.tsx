@@ -34,6 +34,9 @@ import { useResolvedArtwork } from '../../services/artworkResolverCache';
 import type { Track } from '../../types/audio';
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const subscribeLyricsDelay = (cb: () => void) => lyricsOutputDelayService.subscribe(cb);
+const getLyricsDelaySnapshot = () => lyricsOutputDelayService.getOffsetForDevice();
+const getLyricsDelayServerSnapshot = () => 0;
 
 type RightPanelMode = 'lyrics' | 'queue' | 'none';
 type CornerPopover = 'none' | 'more' | 'lyrics';
@@ -195,6 +198,8 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
   );
   const cornerMenuRef = useRef<HTMLDivElement>(null);
   const idleTimerRef = useRef<number | null>(null);
+  const lastPointerMoveTsRef = useRef(0);
+  const lastNearCornersRef = useRef(false);
 
   const scheduleIdleHide = useCallback(() => {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
@@ -218,14 +223,21 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
 
   const handleStagePointerMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      const now = performance.now();
       const w = window.innerWidth || 1280;
       const h = window.innerHeight || 720;
       const x = e.clientX;
       const y = e.clientY;
       const inCornerZone =
         (x < 148 && y < 100) || (x > w - 220 && y > h - 260) || (x > w - 160 && y < 100);
-      setNearCorners(inCornerZone);
-      wakeControls();
+      if (inCornerZone !== lastNearCornersRef.current) {
+        lastNearCornersRef.current = inCornerZone;
+        setNearCorners(inCornerZone);
+      }
+      if (now - lastPointerMoveTsRef.current >= 100) {
+        lastPointerMoveTsRef.current = now;
+        wakeControls();
+      }
     },
     [wakeControls]
   );
@@ -309,6 +321,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
   const seekFillRef = useRef<HTMLDivElement>(null);
   const posLabelRef = useRef<HTMLSpanElement>(null);
   const draggingSeekRef = useRef(false);
+  const lastPosTextRef = useRef('0:00');
   const durationRef = useRef(effectiveDuration);
   useEffect(() => {
     durationRef.current = effectiveDuration;
@@ -321,10 +334,14 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
     const dur = durationRef.current;
     const pct = dur > 0 ? clamp01(timeSec / dur) : 0;
     if (seekFillRef.current) {
-      seekFillRef.current.style.width = `${(pct * 100).toFixed(2)}%`;
+      seekFillRef.current.style.transform = `scaleX(${pct.toFixed(4)})`;
     }
     if (posLabelRef.current) {
-      posLabelRef.current.textContent = formatClock(timeSec);
+      const nextText = formatClock(timeSec);
+      if (nextText !== lastPosTextRef.current) {
+        lastPosTextRef.current = nextText;
+        posLabelRef.current.textContent = nextText;
+      }
     }
   }, isPlaying, 30);
 
@@ -337,10 +354,14 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       const ratio = clamp01((clientX - rect.left) / Math.max(1, rect.width));
       const targetSec = ratio * dur;
       if (seekFillRef.current) {
-        seekFillRef.current.style.width = `${(ratio * 100).toFixed(2)}%`;
+        seekFillRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
       }
       if (posLabelRef.current) {
-        posLabelRef.current.textContent = formatClock(targetSec);
+        const nextText = formatClock(targetSec);
+        if (nextText !== lastPosTextRef.current) {
+          lastPosTextRef.current = nextText;
+          posLabelRef.current.textContent = nextText;
+        }
       }
       if (commit) {
         if (spotifyActive) void spotifySeek(Math.round(targetSec * 1000));
@@ -365,9 +386,9 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
   } = useLyrics();
 
   const deviceDelaySec = useSyncExternalStore(
-    (cb) => lyricsOutputDelayService.subscribe(cb),
-    () => lyricsOutputDelayService.getOffsetForDevice(),
-    () => 0
+    subscribeLyricsDelay,
+    getLyricsDelaySnapshot,
+    getLyricsDelayServerSnapshot
   );
 
   const handleSeekToLyric = useCallback(
@@ -494,6 +515,7 @@ const MochyFullPlayerOverlay: React.FC = React.memo(() => {
       data-lg-tier={effectiveTier}
       onMouseMove={handleStagePointerMove}
       onMouseLeave={() => {
+        lastNearCornersRef.current = false;
         setNearInfo(false);
         setNearCorners(false);
       }}

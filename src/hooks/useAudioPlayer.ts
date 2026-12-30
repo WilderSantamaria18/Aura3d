@@ -201,8 +201,8 @@ export const useAudioPlayerActions = () => {
     );
     return Boolean(
       hasYouTubeId &&
-        track.isIframePlayback !== false &&
-        (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))
+      track.isIframePlayback !== false &&
+      (!track.url || track.url.includes('youtube.com') || track.url.includes('youtu.be'))
     );
   };
 
@@ -279,14 +279,14 @@ export const useAudioPlayerActions = () => {
       // desde favoritos/colas/mixes) debe enrutar el seek a `aura:youtube-seek`.
       const hasYouTubeId = Boolean(
         track?.youtubeId ||
-          (track?.id?.startsWith('yt_') && track.id.length > 3)
+        (track?.id?.startsWith('yt_') && track.id.length > 3)
       );
       const isDirectAudioActive = audioEngine.getDirectMediaTime().active;
       const isIframeTrack = Boolean(
         track &&
-          (track.isIframePlayback === true ||
-            (hasYouTubeId && !isDirectAudioActive && track.isIframePlayback !== false) ||
-            (hasYouTubeId && !isDirectAudioActive && !audioEngine.getDuration()))
+        (track.isIframePlayback === true ||
+          (hasYouTubeId && !isDirectAudioActive && track.isIframePlayback !== false) ||
+          (hasYouTubeId && !isDirectAudioActive && !audioEngine.getDuration()))
       );
 
       if (!isIframeTrack) {
@@ -350,8 +350,13 @@ export const useAudioPlayerActions = () => {
             (typeof track.url === 'string' &&
               (track.url.includes('youtube.com') || track.url.includes('youtu.be'))));
 
-        const targetBackend = track.file || !isYouTube ? 'local' : 'youtube-iframe';
-
+        const canUseNativeStream = false && !isVercelDeployment();
+        const targetBackend =
+          track.file || !isYouTube
+            ? 'local'
+            : canUseNativeStream
+              ? 'youtube-stream'
+              : 'youtube-iframe';
         // Aislar YouTube/Local/Radio de Spotify antes de tocar cola o estado
         if (track.sourceType !== 'spotify' && store0.activeMusicPlatform !== 'youtube') {
           store0.switchMusicPlatform('youtube');
@@ -411,33 +416,93 @@ export const useAudioPlayerActions = () => {
           // Si este vídeo ya fue rescatado antes por un espejo incrustable (p. ej. bloqueo LatinAutor/UMPG),
           // usar el espejo directamente en 0 ms sin volver a mostrar la pantalla de error de YouTube.
           const mirroredYtId = getCachedEmbeddableMirror(resolvedYtId) || resolvedYtId;
-          const cleanTrack: Track = {
-            ...track,
-            id: track.id?.startsWith('yt_') ? track.id : `yt_${resolvedYtId}`,
-            sourceType: 'youtube',
-            youtubeId: mirroredYtId,
-            isIframePlayback: true,
-            url: undefined,
-            duration: track.duration || 210,
-          };
+          let usedNativeStream = false;
 
-          // Persistir el youtubeId resuelto en la cola para que Anterior/Siguiente sean instantáneos
-          const curQ = usePlayerStore.getState().queue;
-          if (curQ.some((q) => q.id === track.id && !q.youtubeId)) {
-            const patchedQ = curQ.map((q) =>
-              q.id === track.id ? { ...q, id: cleanTrack.id, youtubeId: resolvedYtId, isIframePlayback: true } : q
-            );
-            usePlayerStore.setState({ queue: patchedQ });
+          if (canUseNativeStream) {
+            const streamUrl = `${resolveBackendBaseUrl()}/api/youtube/stream?v=${encodeURIComponent(mirroredYtId)}`;
+            const nativeTrack: Track = {
+              ...track,
+              id: track.id?.startsWith('yt_') ? track.id : `yt_${resolvedYtId}`,
+              sourceType: 'youtube',
+              youtubeId: mirroredYtId,
+              isIframePlayback: false,
+              url: streamUrl,
+              duration: track.duration || 210,
+            };
+
+            const curQ = usePlayerStore.getState().queue;
+            if (curQ.some((q) => q.id === track.id && (!q.youtubeId || q.isIframePlayback !== false))) {
+              const patchedQ = curQ.map((q) =>
+                q.id === track.id
+                  ? { ...q, id: nativeTrack.id, youtubeId: mirroredYtId, isIframePlayback: false, url: streamUrl }
+                  : q
+              );
+              usePlayerStore.setState({ queue: patchedQ });
+            }
+
+            audioEngine.setIframeMode(false);
+            setDuration(nativeTrack.duration || 210);
+            setCurrentTime(safeStartAt);
+            setCurrentTrack(nativeTrack);
+            setIsPlaying(true);
+            setHasStarted(true);
+            positionClock.syncSeconds(safeStartAt, false);
+
+            try {
+              try {
+                await startStream(streamUrl, true);
+              } catch (firstErr) {
+                if (isAbort(firstErr)) throw firstErr;
+                assertCurrent();
+                await startStream(buildRefreshStreamUrl(streamUrl), true);
+              }
+              assertCurrent();
+              if (safeStartAt > 0) {
+                audioEngine.seek(safeStartAt);
+              }
+              const realAudioDur = audioEngine.getDuration();
+              if (realAudioDur && realAudioDur > 0) {
+                setDuration(realAudioDur);
+              }
+              usedNativeStream = true;
+            } catch (nativeErr) {
+              if (isAbort(nativeErr)) throw nativeErr;
+              assertCurrent();
+              console.warn('[useAudioPlayer] playTrack stream nativo no disponible, cayendo a IFrame:', nativeErr);
+            }
           }
 
-          audioEngine.releaseSources();
-          audioEngine.setIframeMode(true);
-          if (safeStartAt > 0 && cleanTrack.youtubeId) {
-            setPendingYouTubeStartSeek(cleanTrack.youtubeId, safeStartAt);
+          if (!usedNativeStream) {
+            usePlayerStore.getState().stopAllExcept('youtube-iframe');
+            const cleanTrack: Track = {
+              ...track,
+              id: track.id?.startsWith('yt_') ? track.id : `yt_${resolvedYtId}`,
+              sourceType: 'youtube',
+              youtubeId: mirroredYtId,
+              isIframePlayback: true,
+              url: undefined,
+              duration: track.duration || 210,
+            };
+
+            const curQ = usePlayerStore.getState().queue;
+            if (curQ.some((q) => q.id === track.id && !q.youtubeId)) {
+              const patchedQ = curQ.map((q) =>
+                q.id === track.id ? { ...q, id: cleanTrack.id, youtubeId: resolvedYtId, isIframePlayback: true } : q
+              );
+              usePlayerStore.setState({ queue: patchedQ });
+            }
+
+            audioEngine.releaseSources();
+            audioEngine.setIframeMode(true);
+            if (safeStartAt > 0 && cleanTrack.youtubeId) {
+              setPendingYouTubeStartSeek(cleanTrack.youtubeId, safeStartAt);
+            }
+            setDuration(cleanTrack.duration || 210);
+            setCurrentTrack(cleanTrack);
+            positionClock.syncSeconds(safeStartAt, false);
           }
-          setDuration(cleanTrack.duration || 210);
-          setCurrentTrack(cleanTrack);
-          positionClock.syncSeconds(safeStartAt, false);
+
+
         } else if (track.url) {
           try {
             await audioEngine.loadTrack(track.url, true);
@@ -477,7 +542,7 @@ export const useAudioPlayerActions = () => {
           latestStore.setPlatformSessionQueue('youtube', [activeAfterLoad], 0);
         }
 
-        setCurrentTime(0);
+        setCurrentTime(safeStartAt); // <-- cambia setCurrentTime(0); por esto
         setIsPlaying(true);
         setHasStarted(true);
         const activeTrack = usePlayerStore.getState().currentTrack;
@@ -653,8 +718,8 @@ export const useAudioPlayerActions = () => {
           const cached = options.forceSearch ? undefined : getCachedYouTubeCandidate(track);
           const cachedUsable = Boolean(
             cached &&
-              !excludedIds.includes(cached.id) &&
-              !excludedIds.includes(`yt_${cached.id}`)
+            !excludedIds.includes(cached.id) &&
+            !excludedIds.includes(`yt_${cached.id}`)
           );
           return resolveSavedTrackCandidates(track, {
             signal,
@@ -973,7 +1038,7 @@ export const useAudioPlayerActions = () => {
         // Motor nativo directo estilo Mochy (0 IFrames, EQ real de 6 bandas, -150 MB RAM)
         // en Electron / backend local; en Vercel o si el stream falla, cae automáticamente al IFrame oficial.
         const effectiveVideoId = getCachedEmbeddableMirror(videoId) || videoId;
-        const canUseNativeStream = !isVercelDeployment();
+        const canUseNativeStream = false && !isVercelDeployment();
 
         if (canUseNativeStream) {
           usePlayerStore.getState().stopAllExcept('youtube-stream');

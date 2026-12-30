@@ -63,10 +63,10 @@ export function shouldShowLeadingInterlude(
 ): boolean {
   return Boolean(
     isSynced &&
-      activeLineIndex < 0 &&
-      lines[0] &&
-      lines[0].time >= INTERLUDE_SECS &&
-      !isInterludeLine(lines[0].text)
+    activeLineIndex < 0 &&
+    lines[0] &&
+    lines[0].time >= INTERLUDE_SECS &&
+    !isInterludeLine(lines[0].text)
   );
 }
 
@@ -358,27 +358,46 @@ export const ActiveSyllableWaveLine: React.FC<{
         }
       }
 
-      if (isPlaying && !document.hidden) {
+      if (isPlaying && !document.hidden && !lineCompleted) {
         raf = window.requestAnimationFrame((nextTs) => stepFrame(nextTs, false));
+      } else {
+        raf = 0;
       }
     };
 
-    const onSeekRefresh = () => {
-      stepFrame(performance.now(), true);
+    const restartLoop = (instantInit: boolean) => {
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      stepFrame(performance.now(), instantInit);
     };
+
+    const onSeekRefresh = () => restartLoop(true);
+    const onVisibilityChange = () => {
+      if (!document.hidden && isPlaying) {
+        restartLoop(true);
+      } else if (document.hidden && raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
     if (typeof window !== 'undefined') {
       window.addEventListener('aura:playback-seek', onSeekRefresh);
       window.addEventListener('aura:youtube-seek', onSeekRefresh);
       window.addEventListener('aura:lyrics-offset-changed', onSeekRefresh);
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
 
-    stepFrame(performance.now(), true);
+    restartLoop(true);
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
       if (typeof window !== 'undefined') {
         window.removeEventListener('aura:playback-seek', onSeekRefresh);
         window.removeEventListener('aura:youtube-seek', onSeekRefresh);
         window.removeEventListener('aura:lyrics-offset-changed', onSeekRefresh);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     };
   }, [wordChars, line.time, line.startMs, line.endMs, nextLineTime, isPlaying, isEco, highBloom, isNativeWordSynced, accentShadowColor]);
@@ -425,9 +444,8 @@ export const InterludeDots: React.FC<{ active: boolean; compact?: boolean }> = R
   ({ active, compact }) => (
     <span
       aria-label="Interludio instrumental"
-      className={`inline-flex items-center gap-[9px] py-[8px] transition-opacity duration-300 ${
-        active ? 'opacity-100' : 'opacity-35'
-      }`}
+      className={`inline-flex items-center gap-[9px] py-[8px] transition-opacity duration-300 ${active ? 'opacity-100' : 'opacity-35'
+        }`}
     >
       {[0, 1, 2].map((i) => (
         <span

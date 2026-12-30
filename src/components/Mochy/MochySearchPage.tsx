@@ -27,6 +27,14 @@ import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { optimizeThumbnailUrl } from '../../utils/coverUrlUpgrade';
 import type { Track } from '../../types/audio';
 
+const MOCHY_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const MOCHY_FETCH_TIMEOUT_MS = 8500;
+type MochySpotifyCatalogPayload = Awaited<
+  ReturnType<ReturnType<typeof useSpotifyPlayer>['searchSpotifyCatalog']>
+>;
+const mochyYtSearchCache = new Map<string, { ts: number; data: MochySearchResponse }>();
+const mochySpotifyCatalogCache = new Map<string, { ts: number; data: MochySpotifyCatalogPayload }>();
+
 type MochyFilterKey = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
 
 interface MochySearchItem {
@@ -171,12 +179,13 @@ export const MochySearchPage: React.FC = React.memo(() => {
 
   const { loadYouTubeTrack, playTrack } = useAudioPlayerActions();
   const { searchSpotifyCatalog, playUri } = useSpotifyPlayer();
-  const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
-  const activeFilters = isSpotifyMode ? SPOTIFY_FILTERS : YT_FILTERS;
+  const isSpotifyPlatform = activeMusicPlatform === 'spotify';
+  const isSpotifyMode = isSpotifyPlatform && isSpotifyConnected;
+  const activeFilters = isSpotifyPlatform ? SPOTIFY_FILTERS : YT_FILTERS;
 
   const [query, setQuery] = useState('');
   const debouncedSuggestQuery = useDebounce(query, 140);
-  const debouncedQuery = useDebounce(query, 280);
+  const debouncedQuery = useDebounce(query, 190);
   const [filter, setFilter] = useState<MochyFilterKey>('all');
   const [history, setHistory] = useState<string[]>(() => searchHistoryService.getHistory());
 
@@ -199,14 +208,21 @@ export const MochySearchPage: React.FC = React.memo(() => {
 
   // Si cambiamos a Spotify mientras estábamos en "Vídeos", volver a "Todo"
   useEffect(() => {
-    if (isSpotifyMode && filter === 'videos') {
-      setFilter('all');
+    searchAbortRef.current?.abort();
+    setOutcome(null);
+    setSuggestions({ queries: [], items: [] });
+    setOpenCategory(null);
+    setErrorMsg(null);
+    setLoading(false);
+    setLoadingMore(false);
+    if (isSpotifyPlatform) {
+      setFilter((prev) => (prev === 'videos' ? 'all' : prev));
     }
-  }, [isSpotifyMode, filter]);
+  }, [isSpotifyPlatform]);
 
   // Cargar grid de Moods & Géneros (FEmusic_moods_and_genres) una sola vez en modo YouTube
   useEffect(() => {
-    if (isSpotifyMode || moods.length > 0) return;
+    if (isSpotifyPlatform || moods.length > 0) return;
     let cancelled = false;
     const base = resolveBackendBaseUrl();
     void fetch(`${base}/api/mochy/moods`)
@@ -220,12 +236,12 @@ export const MochySearchPage: React.FC = React.memo(() => {
     return () => {
       cancelled = true;
     };
-  }, [isSpotifyMode, moods.length]);
+  }, [isSpotifyPlatform, moods.length]);
 
   // Sugerencias en vivo (140 ms) en YouTube Music
   useEffect(() => {
     const q = debouncedSuggestQuery.trim();
-    if (isSpotifyMode || q.length < 2 || /youtu\.be|youtube\.com/i.test(q)) {
+    if (isSpotifyPlatform || q.length < 2 || /youtu\.be|youtube\.com/i.test(q)) {
       setSuggestions({ queries: [], items: [] });
       return;
     }
@@ -243,12 +259,13 @@ export const MochySearchPage: React.FC = React.memo(() => {
       })
       .catch(() => undefined);
     return () => ctrl.abort();
-  }, [debouncedSuggestQuery, isSpotifyMode]);
+  }, [debouncedSuggestQuery, isSpotifyPlatform]);
 
   // Búsqueda principal (YouTube Music InnerTube 1:1 Mochy o Catálogo completo Spotify)
   useEffect(() => {
     const q = debouncedQuery.trim();
     if (q.length < 2) {
+      searchAbortRef.current?.abort();
       setOutcome(null);
       setLoading(false);
       setErrorMsg(null);
@@ -256,92 +273,135 @@ export const MochySearchPage: React.FC = React.memo(() => {
     }
 
     searchAbortRef.current?.abort();
-    const ctrl = new AbortController();
-    searchAbortRef.current = ctrl;
-    setLoading(true);
-    setLoadingMore(false);
-    setErrorMsg(null);
+
+    // Aislamiento estricto: en entorno Spotify nunca caer a endpoints de YouTube
+    if (isSpotifyPlatform && !isSpotifyConnected) {
+      setOutcome(null);
+      setLoading(false);
+      setLoadingMore(false);
+      setErrorMsg('Conecta tu cuenta de Spotify para buscar en su catálogo.');
+      return;
+    }
+
+    const buildSpotifyOutcome = (cat: MochySpotifyCatalogPayload): MochySearchResponse => {
+      const songs: MochySearchItem[] = (cat.tracks || [])
+        .filter((t) => !(hideExplicitSongs && t.explicit))
+        .map((t) => ({
+          kind: 'song',
+          id: t.spotifyUri || t.id,
+          spotifyUri: t.spotifyUri,
+          title: t.title,
+          artist: t.artist,
+          album: t.album,
+          subtitle: [t.artist, t.album].filter(Boolean).join(' · '),
+          duration: t.duration,
+          explicit: t.explicit,
+          thumbnail: t.coverUrl,
+        }));
+      const artists: MochySearchItem[] = (cat.artists || []).map((a) => ({
+        kind: 'artist',
+        id: a.id,
+        spotifyUri: a.uri,
+        title: a.name,
+        subtitle: a.followers
+          ? `Artista · ${a.followers.toLocaleString('es-ES')} seguidores`
+          : 'Artista',
+        thumbnail: a.imageUrl || '',
+      }));
+      const albums: MochySearchItem[] = (cat.albums || []).map((a) => ({
+        kind: 'album',
+        id: a.id,
+        spotifyUri: a.uri,
+        title: a.name,
+        artist: a.artist,
+        subtitle: [a.artist, a.total ? `${a.total} canciones` : ''].filter(Boolean).join(' · '),
+        thumbnail: a.coverUrl,
+      }));
+      const pls: MochySearchItem[] = (cat.playlists || []).map((p) => ({
+        kind: 'playlist',
+        id: p.id,
+        playlistId: p.id,
+        spotifyUri: p.uri,
+        title: p.name,
+        subtitle: p.total ? `${p.total} canciones` : 'Playlist de Spotify',
+        thumbnail: p.coverUrl,
+      }));
+
+      if (filter === 'all') {
+        const qFold = foldText(q);
+        const exactArtist = artists.find((a) => foldText(a.title) === qFold);
+        const top = exactArtist || songs[0] || artists[0] || albums[0] || pls[0] || null;
+        const topId = top ? `${top.kind}:${top.id}` : null;
+        const sections: MochySearchSection[] = [];
+        const songsRem = songs.filter((x) => `${x.kind}:${x.id}` !== topId);
+        const artistsRem = artists.filter((x) => `${x.kind}:${x.id}` !== topId);
+        const albumsRem = albums.filter((x) => `${x.kind}:${x.id}` !== topId);
+        const plsRem = pls.filter((x) => `${x.kind}:${x.id}` !== topId);
+        if (songsRem.length) sections.push({ key: 'songs', title: 'Canciones', items: songsRem });
+        if (artistsRem.length) sections.push({ key: 'artists', title: 'Artistas', items: artistsRem });
+        if (albumsRem.length) sections.push({ key: 'albums', title: 'Álbumes', items: albumsRem });
+        if (plsRem.length) sections.push({ key: 'playlists', title: 'Playlists', items: plsRem });
+        return { top, sections, items: [], correctedQuery: null, didYouMean: null, continuation: null };
+      }
+
+      const map: Record<MochyFilterKey, MochySearchItem[]> = {
+        all: songs,
+        songs,
+        videos: [],
+        albums,
+        artists,
+        playlists: pls,
+      };
+      return {
+        top: null,
+        sections: [],
+        items: map[filter] || [],
+        correctedQuery: null,
+        didYouMean: null,
+        continuation: null,
+      };
+    };
+
+    const cleanYtOutcome = (data: MochySearchResponse): MochySearchResponse => {
+      const cleanItem = (it: MochySearchItem) => !(hideExplicitSongs && it.explicit);
+      return {
+        top: data.top && cleanItem(data.top) ? data.top : null,
+        sections: (data.sections || [])
+          .map((sec) => ({ ...sec, items: (sec.items || []).filter(cleanItem) }))
+          .filter((sec) => sec.items.length > 0),
+        items: (data.items || []).filter(cleanItem),
+        correctedQuery: data.correctedQuery || null,
+        didYouMean: data.didYouMean || null,
+        continuation: data.continuation || null,
+      };
+    };
 
     if (isSpotifyMode) {
-      void searchSpotifyCatalog(q)
+      const spKey = q.toLowerCase();
+      const spHit = mochySpotifyCatalogCache.get(spKey);
+      if (spHit && Date.now() - spHit.ts < MOCHY_SEARCH_CACHE_TTL_MS) {
+        setOutcome(buildSpotifyOutcome(spHit.data));
+        setLoading(false);
+        setLoadingMore(false);
+        setErrorMsg(null);
+        return;
+      }
+
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
+      setLoading(true);
+      setLoadingMore(false);
+      setErrorMsg(null);
+
+      void searchSpotifyCatalog(q, 20, ctrl.signal)
         .then((cat) => {
           if (ctrl.signal.aborted) return;
-          const songs: MochySearchItem[] = (cat.tracks || [])
-            .filter((t) => !(hideExplicitSongs && t.explicit))
-            .map((t) => ({
-              kind: 'song',
-              id: t.spotifyUri || t.id,
-              spotifyUri: t.spotifyUri,
-              title: t.title,
-              artist: t.artist,
-              album: t.album,
-              subtitle: [t.artist, t.album].filter(Boolean).join(' · '),
-              duration: t.duration,
-              explicit: t.explicit,
-              thumbnail: t.coverUrl,
-            }));
-          const artists: MochySearchItem[] = (cat.artists || []).map((a) => ({
-            kind: 'artist',
-            id: a.id,
-            spotifyUri: a.uri,
-            title: a.name,
-            subtitle: a.followers
-              ? `Artista · ${a.followers.toLocaleString('es-ES')} seguidores`
-              : 'Artista',
-            thumbnail: a.imageUrl || '',
-          }));
-          const albums: MochySearchItem[] = (cat.albums || []).map((a) => ({
-            kind: 'album',
-            id: a.id,
-            spotifyUri: a.uri,
-            title: a.name,
-            artist: a.artist,
-            subtitle: [a.artist, a.total ? `${a.total} canciones` : ''].filter(Boolean).join(' · '),
-            thumbnail: a.coverUrl,
-          }));
-          const pls: MochySearchItem[] = (cat.playlists || []).map((p) => ({
-            kind: 'playlist',
-            id: p.id,
-            playlistId: p.id,
-            spotifyUri: p.uri,
-            title: p.name,
-            subtitle: p.total ? `${p.total} canciones` : 'Playlist de Spotify',
-            thumbnail: p.coverUrl,
-          }));
-
-          if (filter === 'all') {
-            const qFold = foldText(q);
-            const exactArtist = artists.find((a) => foldText(a.title) === qFold);
-            const top = exactArtist || songs[0] || artists[0] || albums[0] || pls[0] || null;
-            const topId = top ? `${top.kind}:${top.id}` : null;
-            const sections: MochySearchSection[] = [];
-            const songsRem = songs.filter((x) => `${x.kind}:${x.id}` !== topId);
-            const artistsRem = artists.filter((x) => `${x.kind}:${x.id}` !== topId);
-            const albumsRem = albums.filter((x) => `${x.kind}:${x.id}` !== topId);
-            const plsRem = pls.filter((x) => `${x.kind}:${x.id}` !== topId);
-            if (songsRem.length) sections.push({ key: 'songs', title: 'Canciones', items: songsRem });
-            if (artistsRem.length) sections.push({ key: 'artists', title: 'Artistas', items: artistsRem });
-            if (albumsRem.length) sections.push({ key: 'albums', title: 'Álbumes', items: albumsRem });
-            if (plsRem.length) sections.push({ key: 'playlists', title: 'Playlists', items: plsRem });
-            setOutcome({ top, sections, items: [], correctedQuery: null, didYouMean: null, continuation: null });
-          } else {
-            const map: Record<MochyFilterKey, MochySearchItem[]> = {
-              all: songs,
-              songs,
-              videos: [],
-              albums,
-              artists,
-              playlists: pls,
-            };
-            setOutcome({
-              top: null,
-              sections: [],
-              items: map[filter] || [],
-              correctedQuery: null,
-              didYouMean: null,
-              continuation: null,
-            });
+          if (mochySpotifyCatalogCache.size >= 50) {
+            const oldest = mochySpotifyCatalogCache.keys().next().value;
+            if (oldest !== undefined) mochySpotifyCatalogCache.delete(oldest);
           }
+          mochySpotifyCatalogCache.set(spKey, { ts: Date.now(), data: cat });
+          setOutcome(buildSpotifyOutcome(cat));
         })
         .catch(() => {
           if (!ctrl.signal.aborted) setErrorMsg('No se pudo buscar en Spotify.');
@@ -352,6 +412,23 @@ export const MochySearchPage: React.FC = React.memo(() => {
       return () => ctrl.abort();
     }
 
+    const ytKey = `${filter}:${q.toLowerCase()}`;
+    const ytHit = mochyYtSearchCache.get(ytKey);
+    if (ytHit && Date.now() - ytHit.ts < MOCHY_SEARCH_CACHE_TTL_MS) {
+      setOutcome(cleanYtOutcome(ytHit.data));
+      setLoading(false);
+      setLoadingMore(false);
+      setErrorMsg(null);
+      return;
+    }
+
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
+    setLoading(true);
+    setLoadingMore(false);
+    setErrorMsg(null);
+
+    const timeoutId = window.setTimeout(() => ctrl.abort(), MOCHY_FETCH_TIMEOUT_MS);
     const base = resolveBackendBaseUrl();
     void fetch(`${base}/api/mochy/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(filter)}`, {
       signal: ctrl.signal,
@@ -359,29 +436,30 @@ export const MochySearchPage: React.FC = React.memo(() => {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((data: MochySearchResponse) => {
         if (ctrl.signal.aborted) return;
-        const cleanItem = (it: MochySearchItem) => !(hideExplicitSongs && it.explicit);
-        setOutcome({
-          top: data.top && cleanItem(data.top) ? data.top : null,
-          sections: (data.sections || [])
-            .map((s) => ({ ...s, items: (s.items || []).filter(cleanItem) }))
-            .filter((s) => s.items.length > 0),
-          items: (data.items || []).filter(cleanItem),
-          correctedQuery: data.correctedQuery || null,
-          didYouMean: data.didYouMean || null,
-          continuation: data.continuation || null,
-        });
+        if (mochyYtSearchCache.size >= 60) {
+          const oldest = mochyYtSearchCache.keys().next().value;
+          if (oldest !== undefined) mochyYtSearchCache.delete(oldest);
+        }
+        mochyYtSearchCache.set(ytKey, { ts: Date.now(), data });
+        setOutcome(cleanYtOutcome(data));
       })
       .catch((err) => {
-        if (!ctrl.signal.aborted && err?.name !== 'AbortError') {
+        if (searchAbortRef.current === ctrl && !ctrl.signal.aborted && err?.name !== 'AbortError') {
           setErrorMsg('No se pudieron cargar los resultados. Intenta de nuevo.');
+        } else if (searchAbortRef.current === ctrl && ctrl.signal.aborted) {
+          setErrorMsg('La búsqueda tardó demasiado. Intenta de nuevo.');
         }
       })
       .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        window.clearTimeout(timeoutId);
+        if (searchAbortRef.current === ctrl) setLoading(false);
       });
 
-    return () => ctrl.abort();
-  }, [debouncedQuery, filter, isSpotifyMode, hideExplicitSongs, searchSpotifyCatalog]);
+    return () => {
+      window.clearTimeout(timeoutId);
+      ctrl.abort();
+    };
+  }, [debouncedQuery, filter, isSpotifyPlatform, isSpotifyMode, isSpotifyConnected, hideExplicitSongs, searchSpotifyCatalog]);
 
   // Coincidencias instantáneas de tu biblioteca (accent-folded como en search.rs)
   const libraryHits = useMemo<MochySearchItem[]>(() => {
@@ -899,7 +977,7 @@ export const MochySearchPage: React.FC = React.memo(() => {
             </div>
           )}
 
-          {!isSpotifyMode && moods.length > 0 ? (
+          {!isSpotifyPlatform && moods.length > 0 ? (
             <div className="space-y-[22px]">
               {moods.map((sec) => (
                 <section key={sec.title} className="space-y-[10px]">

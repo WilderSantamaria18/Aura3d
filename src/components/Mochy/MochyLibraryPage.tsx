@@ -70,7 +70,8 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
       playUri,
       playSpotifyAlbum,
     } = useSpotifyPlayer({ subscribeCatalog: true });
-    const isSpotifyMode = isSpotifyConnected && activeMusicPlatform === 'spotify';
+    const isSpotifyPlatform = activeMusicPlatform === 'spotify';
+    const isSpotifyMode = isSpotifyPlatform && isSpotifyConnected;
 
     const [filter, setFilter] = useState<LibraryFilter>(initialFilter);
     const [ytPlaylists, setYtPlaylists] = useState<YouTubePlaylistSummary[]>(() =>
@@ -80,8 +81,10 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-      if (isSpotifyMode) {
-        void refreshSpotifyLikedTracks(false);
+      if (isSpotifyPlatform) {
+        if (isSpotifyConnected) {
+          void refreshSpotifyLikedTracks(false);
+        }
         return;
       }
       void youtubeAuthService.hydrateCachedPlaylists();
@@ -97,7 +100,9 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
                 if (alive && Array.isArray(list)) setYtLikedTracks(list);
               })
               .catch(() => undefined);
-            return youtubeAuthService.getPlaylists(false);
+            const cached = youtubeAuthService.getCachedPlaylists();
+            const needsForce = !cached || cached.length <= 1;
+            return youtubeAuthService.getPlaylists(needsForce);
           }
           return youtubeAuthService.getCachedPlaylists();
         })
@@ -109,7 +114,7 @@ export const MochyLibraryPage: React.FC<{ initialFilter?: LibraryFilter }> = Rea
         alive = false;
         unsub();
       };
-    }, [isSpotifyMode, refreshSpotifyLikedTracks]);
+    }, [isSpotifyPlatform, isSpotifyConnected, refreshSpotifyLikedTracks]);
 
     const likedTracks = useMemo(() => {
       const localLiked = favorites.filter((t) =>

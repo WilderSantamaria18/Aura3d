@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
 import {
+  createPortal
+} from 'react-dom';
+import {
+  User,
   CheckCircle2,
   Headphones,
   ListMusic,
@@ -61,6 +64,8 @@ interface LinerProfileModalProps {
 export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, onClose }) => {
   const [busyYt, setBusyYt] = useState(false);
   const [editingName, setEditingName] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [ytImgFailed, setYtImgFailed] = useState(false);
   const [customName, setCustomName] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_NAME_KEY) || '' : '';
@@ -153,7 +158,7 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
     [playlists, pinnedIds]
   );
 
-  if (!isOpen || typeof document === 'undefined') return null;
+
 
   const isYtConnected = Boolean(ytStatus.connected);
   const anyConnected = isYtConnected || isSpotifyConnected;
@@ -183,6 +188,23 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
       ? spotifyProfileImage || ytAvatar || ''
       : ytAvatar || spotifyProfileImage || '';
 
+  // forceRefreshLinerYtProfile: resetear flags de error al cambiar URL y enriquecer perfil al abrir
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [avatarPhoto]);
+
+  useEffect(() => {
+    setYtImgFailed(false);
+  }, [ytAvatar]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (isYtConnected && (!ytRealName || !ytStatus.user?.picture)) {
+      void youtubeAuthService.getStatus(true).catch(() => undefined);
+    }
+  }, [isOpen, isYtConnected, ytRealName, ytStatus.user?.picture]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
   const handlePlayFromProfile = (t: Track) => {
     onClose();
     if (t.spotifyUri && isSpotifyConnected) void playUri(t.spotifyUri, null, undefined, { track: t });
@@ -213,22 +235,24 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
         <div className="p-6 pb-4 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06]">
           <div className="flex items-center gap-4 min-w-0">
             <div className="relative w-[56px] h-[56px] rounded-[14px] bg-[#1b1b1b] border border-white/[0.08] flex items-center justify-center shrink-0">
-              {avatarPhoto ? (
+              {avatarPhoto && !heroImgFailed ? (
                 <img
                   src={avatarPhoto}
                   alt={displayName}
                   referrerPolicy="no-referrer"
+                  onError={() => setHeroImgFailed(true)}
                   className="w-full h-full rounded-[14px] object-cover"
                 />
-              ) : (
+              ) : avatarInitial ? (
                 <span className="text-[22px] font-[700] text-white/90 uppercase">
-                  {avatarInitial || '·'}
+                  {avatarInitial}
                 </span>
+              ) : (
+                <User className="w-6 h-6 text-white/55" />
               )}
               <span
-                className={`absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-full border-2 border-[#111111] ${
-                  anyConnected ? 'bg-[#4ade80]' : 'bg-white/30'
-                }`}
+                className={`absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-full border-2 border-[#111111] ${anyConnected ? 'bg-[#4ade80]' : 'bg-white/30'
+                  }`}
               />
             </div>
 
@@ -321,11 +345,12 @@ export const LinerProfileModal: React.FC<LinerProfileModalProps> = ({ isOpen, on
             <div className="rounded-[12px] bg-[#181818] p-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-[8px] bg-[#ff4d4d]/15 flex items-center justify-center shrink-0 overflow-hidden">
-                  {isYtConnected && ytStatus.user?.picture ? (
+                  {isYtConnected && ytAvatar && !ytImgFailed ? (
                     <img
-                      src={ytStatus.user.picture}
-                      alt={ytStatus.user.name || 'YouTube'}
+                      src={ytAvatar}
+                      alt={ytRealName || ytStatus.user?.name || 'YouTube'}
                       referrerPolicy="no-referrer"
+                      onError={() => setYtImgFailed(true)}
                       className="w-full h-full object-cover"
                     />
                   ) : (

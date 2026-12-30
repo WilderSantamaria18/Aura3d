@@ -6,20 +6,9 @@ import '../styles/mochyLiquidGlass.css';
 import { TrackActionSheet } from '../components/UI/TrackActionSheet';
 import { MochySidebarRail } from '../components/Mochy/MochySidebarRail';
 import { MochyHomePage } from '../components/Mochy/MochyHomePage';
-import { MochyLibraryPage } from '../components/Mochy/MochyLibraryPage';
-import { MochyDownloadsPage } from '../components/Mochy/MochyDownloadsPage';
-import { MochyCollectionView } from '../components/Mochy/MochyCollectionView';
-import { MochySearchPage } from '../components/Mochy/MochySearchPage';
-import { MochyArtistPage } from '../components/Mochy/MochyArtistPage';
 import { MochyRightPane } from '../components/Mochy/MochyRightPane';
-import { MochyFullPlayer } from '../components/Mochy/MochyFullPlayer';
 import { MochyTopMiniBar } from '../components/Mochy/MochyTopMiniBar';
-import { MochySettingsModal } from '../components/Mochy/MochySettingsModal';
-import { MochyProfileModal } from '../components/Mochy/MochyProfileModal';
 import { MochyPageTransition } from '../components/Mochy/MochyPageTransition';
-import { MochySongDetailsModal } from '../components/Mochy/MochySongDetailsModal';
-import { MochyPlaylistFormModal } from '../components/Mochy/MochyPlaylistFormModal';
-import { MochyRemoteModal } from '../components/Mochy/MochyRemoteModal';
 import { resolveBackendBaseUrl } from '../services/desktopBridge';
 import { scrobbleService, shouldScrobbleTrack } from '../services/scrobbleService';
 import {
@@ -44,8 +33,8 @@ function safeLazy<T extends React.ComponentType<any>>(
       (namedExport && mod && typeof mod === 'object' ? mod[namedExport] : undefined) ??
       (mod && typeof mod === 'object'
         ? Object.values(mod).find(
-            (v) => typeof v === 'function' || (typeof v === 'object' && v !== null && '$$typeof' in v)
-          )
+          (v) => typeof v === 'function' || (typeof v === 'object' && v !== null && '$$typeof' in v)
+        )
         : undefined);
     return { default: (candidate ?? (() => null)) as T };
   });
@@ -55,6 +44,17 @@ const LyricsSyncEditorModal = safeLazy(
   () => import('../components/Lyrics/LyricsSyncEditorModal'),
   'LyricsSyncEditorModal'
 );
+const MochyLibraryPage = safeLazy(() => import('../components/Mochy/MochyLibraryPage'), 'MochyLibraryPage');
+const MochyDownloadsPage = safeLazy(() => import('../components/Mochy/MochyDownloadsPage'), 'MochyDownloadsPage');
+const MochyCollectionView = safeLazy(() => import('../components/Mochy/MochyCollectionView'), 'MochyCollectionView');
+const MochySearchPage = safeLazy(() => import('../components/Mochy/MochySearchPage'), 'MochySearchPage');
+const MochyArtistPage = safeLazy(() => import('../components/Mochy/MochyArtistPage'), 'MochyArtistPage');
+const MochyFullPlayer = safeLazy(() => import('../components/Mochy/MochyFullPlayer'), 'MochyFullPlayer');
+const MochySettingsModal = safeLazy(() => import('../components/Mochy/MochySettingsModal'), 'MochySettingsModal');
+const MochyProfileModal = safeLazy(() => import('../components/Mochy/MochyProfileModal'), 'MochyProfileModal');
+const MochySongDetailsModal = safeLazy(() => import('../components/Mochy/MochySongDetailsModal'), 'MochySongDetailsModal');
+const MochyPlaylistFormModal = safeLazy(() => import('../components/Mochy/MochyPlaylistFormModal'), 'MochyPlaylistFormModal');
+const MochyRemoteModal = safeLazy(() => import('../components/Mochy/MochyRemoteModal'), 'MochyRemoteModal');
 
 export interface LiquidGlassShellProps {
   hasStarted: boolean;
@@ -221,17 +221,19 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
       spotifyPrev,
       spotifySeek,
     });
-    remoteActionsRef.current = {
-      spotifyActive,
-      togglePlayPause,
-      playNext,
-      playPrevious,
-      engineSeek,
-      spotifyToggle,
-      spotifyNext,
-      spotifyPrev,
-      spotifySeek,
-    };
+    useEffect(() => {
+      remoteActionsRef.current = {
+        spotifyActive,
+        togglePlayPause,
+        playNext,
+        playPrevious,
+        engineSeek,
+        spotifyToggle,
+        spotifyNext,
+        spotifyPrev,
+        spotifySeek,
+      };
+    });
 
     useEffect(() => {
       const base = resolveBackendBaseUrl();
@@ -394,7 +396,13 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
     }, [pauseWhenMuted, isMuted, isPlaying, spotifyActive, spotifyToggle, togglePlayPause]);
 
     const [coverRgb, setCoverRgb] = useState<{ primary: string; secondary: string } | null>(null);
-    const [tabHidden, setTabHidden] = useState(
+    const settingsOpen = useMochyStore((s) => s.settingsOpen);
+  const isProfileModalOpen = usePlayerStore((s) => s.isProfileModalOpen);
+  const [fullPlayerEverOpened, setFullPlayerEverOpened] = useState(fullPlayerOpen);
+  if (fullPlayerOpen && !fullPlayerEverOpened) {
+    setFullPlayerEverOpened(true);
+  }
+  const [tabHidden, setTabHidden] = useState(
       () => typeof document !== 'undefined' && document.hidden
     );
 
@@ -476,10 +484,10 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
       const liveGlassOverrides: Record<string, string> =
         glassPreset !== 'solid' && effectiveTier !== 'eco' && blurEnabled
           ? {
-              '--lg-panel-alpha': computedAlpha.toFixed(3),
-              '--lg-blur-panel': `${glassBlurPx}px`,
-              '--lg-blur-modal': `${Math.min(52, glassBlurPx + 6)}px`,
-            }
+            '--lg-panel-alpha': computedAlpha.toFixed(3),
+            '--lg-blur-panel': `${glassBlurPx}px`,
+            '--lg-blur-modal': `${Math.min(52, glassBlurPx + 6)}px`,
+          }
           : {};
       return {
         '--lg-tint-primary': chosen.primary,
@@ -607,6 +615,7 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
                 className="flex-1 min-h-0 w-full overflow-y-auto liquid-glass-scrollbar pt-[42px]"
               >
                 <MochyPageTransition routeKey={routeKey} enabled={animationsEnabled}>
+                  <Suspense fallback={null}>
                   {artistRoute ? (
                     <MochyArtistPage artistName={artistRoute.name} initialImage={artistRoute.imageUrl} />
                   ) : collectionRoute ? (
@@ -622,6 +631,7 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
                   ) : (
                     <MochyLibraryPage key="local" initialFilter="local" />
                   )}
+                  </Suspense>
                 </MochyPageTransition>
               </main>
             </div>
@@ -632,13 +642,14 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         </div>
 
         {/* Reproductor Completo (`player.rs` + `player_square.rs` + `ambient.agsl`/`warp.agsl`) */}
-        <MochyFullPlayer />
+        <Suspense fallback={null}>
+          {fullPlayerEverOpened && <MochyFullPlayer />}
 
         {/* Modal de Ajustes (`shell/settings.rs`) */}
-        <MochySettingsModal />
+        {settingsOpen && <MochySettingsModal />}
 
         {/* Modal de Perfil Liquid Glass (con avatar YouTube/Spotify proxied) */}
-        <MochyProfileModal />
+        {isProfileModalOpen && <MochyProfileModal />}
 
         {/* Modal Detalles de Canción (`song_details.rs`) */}
         {songDetailsTrack && (
@@ -657,6 +668,7 @@ export const LiquidGlassShell: React.FC<LiquidGlassShellProps> = React.memo(
         {remoteModalOpen && (
           <MochyRemoteModal onClose={() => setRemoteModalOpen(false)} />
         )}
+        </Suspense>
 
         <TrackActionSheet />
         <Suspense fallback={null}>

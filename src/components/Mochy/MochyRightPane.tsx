@@ -798,7 +798,7 @@ export const MochyRightPane: React.FC = React.memo(() => {
               opacity: 0,
               transition: { duration: closeDuration, ease: PANE_EASE },
             }}
-            className="lg-panel relative z-10 w-[clamp(268px,24vw,344px)] max-w-[calc(100vw-24px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
+            className="lg-panel relative z-10 w-[clamp(268px,24vw,344px)] lg:w-[328px] max-w-[calc(100vw-24px)] shrink-0 h-full rounded-[12px] flex flex-col overflow-hidden select-none"
           >
             {/* Cabecera exacta `pane.rs` en cristal óptico */}
             <div className="px-[12px] py-[10px] border-b border-[var(--lg-border)] flex items-center justify-between gap-[8px] shrink-0">

@@ -76,9 +76,9 @@ const SOURCE_BASE_SCORE = {
   seed_artist: 8,
 };
 
-function interleaveByArtist(scoredItems, { maxPerArtist = 2, maxSeedArtist = 2, seedArtistKey = '', limit = 20 }) {
+function interleaveByArtist(scoredItems, { maxPerArtist = 2, maxSeedArtist = 2, seedArtistKey = '', limit = 20, initialArtistCounts = null }) {
   const pool = [...scoredItems].sort((a, b) => b.score - a.score);
-  const artistCounts = new Map();
+  const artistCounts = new Map(initialArtistCounts || []);
   const ordered = [];
   const overflow = [];
 
@@ -117,8 +117,15 @@ function interleaveByArtist(scoredItems, { maxPerArtist = 2, maxSeedArtist = 2, 
   // Si aún faltan pistas y quedaron en overflow respetando caps, rellenar evitando repetir consecutivos si es posible
   while (overflow.length > 0 && ordered.length < limit) {
     const lastArtist = ordered.length > 0 ? ordered[ordered.length - 1].artistKey : '';
-    const diffIdx = overflow.findIndex((x) => !x.artistKey || x.artistKey !== lastArtist);
-    const [picked] = overflow.splice(diffIdx >= 0 ? diffIdx : 0, 1);
+    const canPick = (x) => {
+      if (!x.artistKey) return true;
+      const cap = x.artistKey === seedArtistKey ? maxSeedArtist : maxPerArtist;
+      return (artistCounts.get(x.artistKey) || 0) < cap;
+    };
+    let pickIdx = overflow.findIndex((x) => canPick(x) && (!x.artistKey || x.artistKey !== lastArtist));
+    if (pickIdx < 0) pickIdx = overflow.findIndex(canPick);
+    if (pickIdx < 0) break;
+    const [picked] = overflow.splice(pickIdx, 1);
     if (picked.artistKey) {
       artistCounts.set(picked.artistKey, (artistCounts.get(picked.artistKey) || 0) + 1);
     }
@@ -208,11 +215,17 @@ export function buildGenreDiscoveryTracks({
   if (selected.length < 6 && recentOverflow.length > 0) {
     const usedUris = new Set(selected.map((t) => t.spotifyUri));
     const extraCandidates = recentOverflow.filter((x) => !usedUris.has(x.track.spotifyUri));
+    const initialArtistCounts = new Map();
+    for (const t of selected) {
+      const ak = normalizeArtistKey(t.artist);
+      if (ak) initialArtistCounts.set(ak, (initialArtistCounts.get(ak) || 0) + 1);
+    }
     const extra = interleaveByArtist(extraCandidates, {
       maxPerArtist,
       maxSeedArtist,
       seedArtistKey,
       limit: Math.max(0, limit - selected.length),
+      initialArtistCounts,
     });
     selected = [...selected, ...extra].slice(0, limit);
   }

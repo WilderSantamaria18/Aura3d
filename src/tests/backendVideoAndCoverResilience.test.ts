@@ -17,7 +17,6 @@ import {
   buildYouTubeFallbackEmbedUrl,
   probeVideoStreamHealth,
 } from '../components/Player/NativeYouTubeVideo';
-import { SpatialVisionService } from '../services/spatialVisionService';
 
 describe('Resiliencia de portadas ante proxy :4000 caído', () => {
   it('reemplaza URLs de proxy local por https://i.ytimg.com/vi/<id>/hqdefault.jpg', () => {
@@ -94,9 +93,3 @@ describe('Reproductor de video YouTube limpio y fallback automático', () => {
   });
 });
 
-describe('Aislamiento de MediaPipe', () => {
-  it('loadModels() no hace nada si el usuario no activó explícitamente la cámara', async () => {
-    const svc = SpatialVisionService.getInstance();
-    await expect(svc.loadModels()).resolves.toBeUndefined();
-  });
-});

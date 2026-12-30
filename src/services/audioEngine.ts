@@ -183,13 +183,13 @@ export class AudioEngine {
     captureEnd: ((kind: 'mic' | 'system') => void)[];
     clockResync: ((timeSec: number, playing: boolean, reason: 'playing' | 'canplay' | 'seeked' | 'waiting') => void)[];
   } = {
-    timeUpdate: [],
-    ended: [],
-    stateChange: [],
-    error: [],
-    captureEnd: [],
-    clockResync: [],
-  };
+      timeUpdate: [],
+      ended: [],
+      stateChange: [],
+      error: [],
+      captureEnd: [],
+      clockResync: [],
+    };
 
   /** Evita que el pause() provocado por un cambio de fuente apague isPlaying en la UI */
   private ignoreNextElementPause = false;
@@ -377,9 +377,10 @@ export class AudioEngine {
           { once: true }
         );
       }
+      if (!audio.paused) this.ignoreNextElementPause = true; // <-- AGREGAR AQUÍ (1)
       audio.src = refreshedUrl;
       audio.load();
-      audio.play().catch(() => {});
+      audio.play().catch(() => { });
       return true;
     }
 
@@ -404,8 +405,9 @@ export class AudioEngine {
           { once: true }
         );
       }
+      if (!audio.paused) this.ignoreNextElementPause = true; // <-- AGREGAR AQUÍ (2)
       audio.load();
-      audio.play().catch(() => {});
+      audio.play().catch(() => { });
     }, delay);
     return true;
   }
@@ -817,7 +819,7 @@ export class AudioEngine {
     const handler = () => {
       events.forEach((e) => window.removeEventListener(e, handler, true));
       this.gestureResumeArmed = false;
-      this.audioContext?.resume().catch(() => {});
+      this.audioContext?.resume().catch(() => { });
     };
     events.forEach((e) => window.addEventListener(e, handler, true));
   }
@@ -1402,7 +1404,7 @@ export class AudioEngine {
     if (audio.src && audio.src !== window.location.href && !audio.src.endsWith('/')) {
       this._stopProcedural();
       if (audio.paused) {
-        await audio.play().catch(() => {});
+        await audio.play().catch(() => { });
       }
     }
   }
@@ -2437,7 +2439,7 @@ export class AudioEngine {
     if (this.bufferSourceNode && this.audioContext) {
       try {
         this.bufferSourceNode.playbackRate.setValueAtTime(rate, this.audioContext.currentTime);
-      } catch {}
+      } catch { }
     }
 
     if (this.wetGain && this.audioContext && !this.isUnderwater) {
@@ -2469,7 +2471,7 @@ export class AudioEngine {
     if (this.bufferSourceNode && this.audioContext) {
       try {
         this.bufferSourceNode.playbackRate.setValueAtTime(safeRate, this.audioContext.currentTime);
-      } catch {}
+      } catch { }
     }
   }
 
@@ -2490,13 +2492,13 @@ export class AudioEngine {
         audio.preservesPitch = preservePitch;
         audio.mozPreservesPitch = preservePitch;
         audio.webkitPreservesPitch = preservePitch;
-      } catch {}
+      } catch { }
       audio.playbackRate = safeRate;
     }
     if (this.bufferSourceNode && this.audioContext) {
       try {
         this.bufferSourceNode.playbackRate.setValueAtTime(safeRate, this.audioContext.currentTime);
-      } catch {}
+      } catch { }
     }
   }
 
@@ -2559,7 +2561,7 @@ export class AudioEngine {
         if (this.bufferSourceNode && this.audioContext) {
           this.bufferSourceNode.playbackRate.setValueAtTime(newRate, this.audioContext.currentTime);
         }
-      } catch {}
+      } catch { }
 
       if (progress < 1) {
         this.tapeAnimId = requestAnimationFrame(rampDown);
@@ -2608,7 +2610,7 @@ export class AudioEngine {
         if (this.bufferSourceNode && this.audioContext) {
           this.bufferSourceNode.playbackRate.setValueAtTime(audio.playbackRate, this.audioContext.currentTime);
         }
-      } catch {}
+      } catch { }
 
       if (progress < 1) {
         this.tapeAnimId = requestAnimationFrame(rampUp);
@@ -2641,11 +2643,11 @@ export class AudioEngine {
               setTimeout(() => {
                 audio.playbackRate = baseRate;
               }, 65);
-            } catch {}
+            } catch { }
           }, 70);
-        } catch {}
+        } catch { }
       }, 65);
-    } catch {}
+    } catch { }
   }
 
   /**
@@ -2708,26 +2710,26 @@ export class AudioEngine {
       try {
         this.binauralLeftOsc.stop();
         this.binauralLeftOsc.disconnect();
-      } catch {}
+      } catch { }
       this.binauralLeftOsc = null;
     }
     if (this.binauralRightOsc) {
       try {
         this.binauralRightOsc.stop();
         this.binauralRightOsc.disconnect();
-      } catch {}
+      } catch { }
       this.binauralRightOsc = null;
     }
     if (this.binauralMerger) {
       try {
         this.binauralMerger.disconnect();
-      } catch {}
+      } catch { }
       this.binauralMerger = null;
     }
     if (this.binauralGain) {
       try {
         this.binauralGain.disconnect();
-      } catch {}
+      } catch { }
       this.binauralGain = null;
     }
     this.binauralActiveType = 'off';

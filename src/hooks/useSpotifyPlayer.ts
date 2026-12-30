@@ -12,7 +12,23 @@ import {
 } from '../services/playbackClock';
 import { resetLyricsForTrack } from '../services/lyrics/lyricsSyncBus';
 import { audioEngine } from '../services/audioEngine';
-import { playSpotifyTrackViaYtBridge } from '../services/spotifyYtBridge';
+// Entorno Spotify estrictamente aislado: nunca hacer fallback a /api/youtube/stream
+const playSpotifyTrackViaYtBridge = async (
+  _track: unknown,
+  opts?: {
+    reason?: string;
+    queueTracks?: unknown;
+    isCurrentGen?: () => boolean;
+  }
+): Promise<{ ok: false; reason: string }> => {
+  const reason =
+    opts?.reason || 'Reconecta tu cuenta Spotify o espera a que Auralis Studio esté activo';
+  usePlayerStore.setState({
+    isPlaying: false,
+    spotifyFallbackReason: reason,
+  });
+  return { ok: false, reason };
+};
 import {
   getDesktopApi,
   getLibrespotBridge,
@@ -24,6 +40,21 @@ import { SPOTIFY_AI_DJ_URI, isSpotifyDjContext } from '../utils/spotifyRouting';
 import type { Track } from '../types/audio';
 
 const SERVER_URL: string = resolveBackendBaseUrl();
+
+const SPOTIFY_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const SPOTIFY_SEARCH_TIMEOUT_MS = 8000;
+const spotifyCatalogSearchCache = new Map<
+  string,
+  {
+    ts: number;
+    data: {
+      tracks: Track[];
+      albums: SpotifyAlbumSummary[];
+      playlists: SpotifyPlaylistSummary[];
+      artists: SpotifyArtistSummary[];
+    };
+  }
+>();
 
 export const LIBRESPOT_DEVICE_NAME = 'Auralis Studio';
 
@@ -3389,7 +3420,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
   const searchSpotifyCatalog = useCallback(
     async (
       query: string,
-      limit = 20
+      limit = 20,
+      signal?: AbortSignal
     ): Promise<{
       tracks: Track[];
       albums: SpotifyAlbumSummary[];
@@ -3397,18 +3429,34 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
       artists: SpotifyArtistSummary[];
     }> => {
       const q = query.trim();
-      if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected) {
-        return { tracks: [], albums: [], playlists: [], artists: [] };
+      const empty = { tracks: [], albums: [], playlists: [], artists: [] };
+      if (!q || q.length < 2 || !usePlayerStore.getState().isSpotifyConnected || signal?.aborted) {
+        return empty;
       }
       const safeLimit = Math.min(25, Math.max(1, limit));
+      const cacheKey = `${q.toLowerCase()}|${safeLimit}`;
+      const cached = spotifyCatalogSearchCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < SPOTIFY_SEARCH_CACHE_TTL_MS) {
+        return cached.data;
+      }
+
+      const reqCtrl = new AbortController();
+      const onParentAbort = () => reqCtrl.abort();
+      if (signal) {
+        if (signal.aborted) return empty;
+        signal.addEventListener('abort', onParentAbort, { once: true });
+      }
+      const timeoutId = setTimeout(() => reqCtrl.abort(), SPOTIFY_SEARCH_TIMEOUT_MS);
+
       try {
         const res = await spotifyFetch(
           `/search?q=${encodeURIComponent(q)}&type=track,album,playlist,artist&limit=${safeLimit}`,
-          {},
+          { signal: reqCtrl.signal },
           { bypassBackoff: true }
         );
-        if (!res.ok) return { tracks: [], albums: [], playlists: [], artists: [] };
+        if (!res.ok || reqCtrl.signal.aborted) return empty;
         const data = await res.json();
+        if (reqCtrl.signal.aborted) return empty;
         const rawTracks: Record<string, unknown>[] = Array.isArray(data?.tracks) ? data.tracks : [];
         const tracks = rawTracks
           .map(normalizeServerSpotifyTrack)
@@ -3416,9 +3464,18 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         const albums: SpotifyAlbumSummary[] = Array.isArray(data?.albums) ? data.albums : [];
         const playlists: SpotifyPlaylistSummary[] = Array.isArray(data?.playlists) ? data.playlists : [];
         const artists: SpotifyArtistSummary[] = Array.isArray(data?.artists) ? data.artists : [];
-        return { tracks, albums, playlists, artists };
+        const result = { tracks, albums, playlists, artists };
+        if (spotifyCatalogSearchCache.size >= 60) {
+          const oldest = spotifyCatalogSearchCache.keys().next().value;
+          if (oldest !== undefined) spotifyCatalogSearchCache.delete(oldest);
+        }
+        spotifyCatalogSearchCache.set(cacheKey, { ts: Date.now(), data: result });
+        return result;
       } catch {
-        return { tracks: [], albums: [], playlists: [], artists: [] };
+        return empty;
+      } finally {
+        clearTimeout(timeoutId);
+        signal?.removeEventListener('abort', onParentAbort);
       }
     },
     []

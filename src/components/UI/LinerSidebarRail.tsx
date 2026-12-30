@@ -46,14 +46,12 @@ const LinerNavButton: React.FC<NavBtnProps> = ({ active, label, onClick, childre
     title={label}
     aria-label={label}
     aria-pressed={active}
-    className={`group relative inline-flex h-[36px] w-[44px] items-center justify-center rounded-[9px] border-0 p-0 cursor-pointer active:scale-[0.96] transition-[background-color,transform] duration-150 ${
-      active ? 'bg-white/[0.10]' : 'bg-transparent hover:bg-white/[0.06]'
-    }`}
+    className={`group relative inline-flex h-[36px] w-[44px] items-center justify-center rounded-[9px] border-0 p-0 cursor-pointer active:scale-[0.96] transition-[background-color,transform] duration-150 ${active ? 'bg-white/[0.10]' : 'bg-transparent hover:bg-white/[0.06]'
+      }`}
   >
     <span
-      className={`relative z-10 text-white transition-opacity duration-150 ease-out flex items-center justify-center ${
-        active ? 'opacity-100' : 'opacity-65 group-hover:opacity-95'
-      }`}
+      className={`relative z-10 text-white transition-opacity duration-150 ease-out flex items-center justify-center ${active ? 'opacity-100' : 'opacity-65 group-hover:opacity-95'
+        }`}
     >
       {children}
     </span>
@@ -101,10 +99,15 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
 
   useEffect(() => {
     void youtubeAuthService.hydrateCachedPlaylists();
-    void youtubeAuthService.getStatus(false);
+    if (usePlayerStore.getState().activeMusicPlatform === 'youtube') {
+      void youtubeAuthService.getStatus(false);
+    }
     const onRefresh = () => {
+      if (usePlayerStore.getState().activeMusicPlatform !== 'youtube') return;
       void youtubeAuthService.getStatus(true);
-      void youtubeAuthService.getPlaylists(true);
+      if (youtubeAuthService.getCachedStatus()?.connected) {
+        void youtubeAuthService.getPlaylists(true);
+      }
     };
     const onProfileUpdated = () => setCustomDisplayName(readStoredCustomDisplayName());
     window.addEventListener('focus', onRefresh);
@@ -401,11 +404,10 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
             }
             aria-label="Entorno YouTube Music"
             aria-pressed={activeMusicPlatform === 'youtube'}
-            className={`relative w-[34px] h-[30px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${
-              activeMusicPlatform === 'youtube'
-                ? 'bg-white/[0.14] text-[#ff4d4d]'
-                : 'text-white/45 hover:text-[#ff4d4d] hover:bg-white/[0.06]'
-            }`}
+            className={`relative w-[34px] h-[30px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${activeMusicPlatform === 'youtube'
+              ? 'bg-white/[0.14] text-[#ff4d4d]'
+              : 'text-white/45 hover:text-[#ff4d4d] hover:bg-white/[0.06]'
+              }`}
           >
             <svg viewBox="0 0 24 24" fill="currentColor" className="w-[15px] h-[15px]" aria-hidden="true">
               <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
@@ -421,11 +423,10 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
             title={isSpotifyConnected ? 'Spotify conectado' : 'Cambiar a Spotify'}
             aria-label="Entorno Spotify"
             aria-pressed={activeMusicPlatform === 'spotify'}
-            className={`relative w-[34px] h-[30px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${
-              activeMusicPlatform === 'spotify'
-                ? 'bg-white/[0.14] text-[#1DB954]'
-                : 'text-white/45 hover:text-[#1DB954] hover:bg-white/[0.06]'
-            }`}
+            className={`relative w-[34px] h-[30px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors ${activeMusicPlatform === 'spotify'
+              ? 'bg-white/[0.14] text-[#1DB954]'
+              : 'text-white/45 hover:text-[#1DB954] hover:bg-white/[0.06]'
+              }`}
           >
             <svg viewBox="0 0 24 24" fill="currentColor" className="w-[14px] h-[14px]" aria-hidden="true">
               <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.72 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
@@ -458,9 +459,8 @@ export const LinerSidebarRail: React.FC = React.memo(() => {
             <UserRound className="w-[18px] h-[18px]" />
           )}
           <span
-            className={`absolute -right-[1px] -bottom-[1px] w-[11px] h-[11px] rounded-full border-2 border-[var(--liner-bg-surface,#000000)] ${
-              anyConnected ? 'bg-[#4ade80]' : 'bg-white/30'
-            }`}
+            className={`absolute -right-[1px] -bottom-[1px] w-[11px] h-[11px] rounded-full border-2 border-[var(--liner-bg-surface,#000000)] ${anyConnected ? 'bg-[#4ade80]' : 'bg-white/30'
+              }`}
             aria-hidden="true"
           />
         </button>

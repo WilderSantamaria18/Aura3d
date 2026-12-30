@@ -37,7 +37,9 @@ export const LinerWaveGlyph: React.FC<LinerWaveGlyphProps> = memo(({ playing = f
   const playingRef = useRef(playing);
   const hoveredRef = useRef(false);
 
-  playingRef.current = playing;
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

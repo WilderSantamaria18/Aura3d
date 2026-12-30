@@ -36,6 +36,35 @@ import { LinerEntityDetailView, type LinerEntityDetail } from './LinerEntityDeta
 import { openLinerArtistPage } from './LinerArtistPage';
 import type { Track } from '../../types/audio';
 
+const LINER_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const LINER_FETCH_TIMEOUT_MS = 6500;
+const linerYtSearchCache = new Map<
+  string,
+  {
+    ts: number;
+    songs: LinerYtItem[];
+    videos: LinerYtItem[];
+    albums: YouTubeAlbumSummary[];
+    playlists: LinerPlaylistHit[];
+    artists: Awaited<ReturnType<typeof youtubeAuthService.searchArtists>>;
+  }
+>();
+
+function fetchJsonWithTimeout<T>(url: string, parentSignal: AbortSignal, fallback: T): Promise<T> {
+  const localCtrl = new AbortController();
+  const onAbort = () => localCtrl.abort();
+  if (parentSignal.aborted) return Promise.resolve(fallback);
+  parentSignal.addEventListener('abort', onAbort, { once: true });
+  const tid = window.setTimeout(() => localCtrl.abort(), LINER_FETCH_TIMEOUT_MS);
+  return fetch(url, { signal: localCtrl.signal })
+    .then((r) => (r.ok ? (r.json() as Promise<T>) : fallback))
+    .catch(() => fallback)
+    .finally(() => {
+      window.clearTimeout(tid);
+      parentSignal.removeEventListener('abort', onAbort);
+    });
+}
+
 type SearchTab = 'all' | 'songs' | 'videos' | 'albums' | 'playlists' | 'artists';
 
 interface LinerYtItem {
@@ -242,12 +271,30 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       setSpArtists([]);
     }
 
+    const cacheKey = q.toLowerCase();
+    if (!isSpotifyPlatform) {
+      const hit = linerYtSearchCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < LINER_SEARCH_CACHE_TTL_MS) {
+        setYtSongs(hit.songs);
+        setYtVideos(hit.videos);
+        setYtAlbums(hit.albums);
+        setYtPlaylists(hit.playlists);
+        setYtArtists(hit.artists);
+        setSpResults([]);
+        setSpAlbums([]);
+        setSpPlaylists([]);
+        setSpArtists([]);
+        setLoading(false);
+        return;
+      }
+    }
+
     const ctrl = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
         if (isSpotifyPlatform) {
-          const catalog = await searchSpotifyCatalog(q, 20);
+          const catalog = await searchSpotifyCatalog(q, 20, ctrl.signal);
           if (!ctrl.signal.aborted) {
             setSpResults(
               (catalog.tracks || []).slice(0, 20).map((h) => ({
@@ -270,37 +317,85 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
           }
         } else {
           const base = resolveBackendBaseUrl();
-          const [songsRes, videosRes, albumsList, playlistsRes, artistsList] = await Promise.all([
-            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=songs`, { signal: ctrl.signal })
-              .then((r) => (r.ok ? r.json() : { results: [] }))
-              .catch(() => ({ results: [] })),
-            fetch(`${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=videos`, {
-              signal: ctrl.signal,
-            })
-              .then((r) => (r.ok ? r.json() : { results: [] }))
-              .catch(() => ({ results: [] })),
-            youtubeAuthService.searchAlbums(q, ctrl.signal).catch(() => []),
-            fetch(`${base}/api/youtube/playlists/search?q=${encodeURIComponent(q)}`, {
-              signal: ctrl.signal,
-            })
-              .then((r) => (r.ok ? r.json() : { items: [] }))
-              .catch(() => ({ items: [] })),
-            youtubeAuthService.searchArtists(q, ctrl.signal).catch(() => []),
-          ]);
+          setSpResults([]);
+          setSpAlbums([]);
+          setSpPlaylists([]);
+          setSpArtists([]);
 
-          if (!ctrl.signal.aborted) {
-            const rawSongs = (songsRes?.results || songsRes?.items || []) as LinerYtItem[];
-            const rawVideos = (videosRes?.results || videosRes?.items || []) as LinerYtItem[];
-            const rawPlaylists = (playlistsRes?.items || []) as LinerPlaylistHit[];
-            setYtSongs(rawSongs.slice(0, 16));
-            setYtVideos(rawVideos.slice(0, 12));
-            setYtAlbums(Array.isArray(albumsList) ? albumsList.slice(0, 12) : []);
-            setYtPlaylists(rawPlaylists.slice(0, 12));
-            setYtArtists(Array.isArray(artistsList) ? artistsList.slice(0, 10) : []);
-            setSpResults([]);
-            setSpAlbums([]);
-            setSpPlaylists([]);
-            setSpArtists([]);
+          let songsOut: LinerYtItem[] = [];
+          let videosOut: LinerYtItem[] = [];
+          let albumsOut: YouTubeAlbumSummary[] = [];
+          let playlistsOut: LinerPlaylistHit[] = [];
+          let artistsOut: Awaited<ReturnType<typeof youtubeAuthService.searchArtists>> = [];
+
+          const songsP = fetchJsonWithTimeout<{ results?: LinerYtItem[]; items?: LinerYtItem[] }>(
+            `${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=songs`,
+            ctrl.signal,
+            { results: [] }
+          ).then((res) => {
+            if (ctrl.signal.aborted) return;
+            songsOut = ((res?.results || res?.items || []) as LinerYtItem[]).slice(0, 16);
+            setYtSongs(songsOut);
+            if (songsOut.length > 0) setLoading(false);
+          });
+
+          const videosP = fetchJsonWithTimeout<{ results?: LinerYtItem[]; items?: LinerYtItem[] }>(
+            `${base}/api/youtube/search?q=${encodeURIComponent(q)}&type=videos`,
+            ctrl.signal,
+            { results: [] }
+          ).then((res) => {
+            if (ctrl.signal.aborted) return;
+            videosOut = ((res?.results || res?.items || []) as LinerYtItem[]).slice(0, 12);
+            setYtVideos(videosOut);
+            if (videosOut.length > 0) setLoading(false);
+          });
+
+          const albumsP = youtubeAuthService
+            .searchAlbums(q, ctrl.signal)
+            .catch(() => [] as YouTubeAlbumSummary[])
+            .then((list) => {
+              if (ctrl.signal.aborted) return;
+              albumsOut = Array.isArray(list) ? list.slice(0, 12) : [];
+              setYtAlbums(albumsOut);
+            });
+
+          const playlistsP = fetchJsonWithTimeout<{ items?: LinerPlaylistHit[] }>(
+            `${base}/api/youtube/playlists/search?q=${encodeURIComponent(q)}`,
+            ctrl.signal,
+            { items: [] }
+          ).then((res) => {
+            if (ctrl.signal.aborted) return;
+            playlistsOut = ((res?.items || []) as LinerPlaylistHit[]).slice(0, 12);
+            setYtPlaylists(playlistsOut);
+          });
+
+          const artistsP = youtubeAuthService
+            .searchArtists(q, ctrl.signal)
+            .catch(() => [] as Awaited<ReturnType<typeof youtubeAuthService.searchArtists>>)
+            .then((list) => {
+              if (ctrl.signal.aborted) return;
+              artistsOut = Array.isArray(list) ? list.slice(0, 10) : [];
+              setYtArtists(artistsOut);
+            });
+
+          await Promise.allSettled([songsP, videosP, albumsP, playlistsP, artistsP]);
+
+          if (
+            !ctrl.signal.aborted &&
+            (songsOut.length || videosOut.length || albumsOut.length || playlistsOut.length || artistsOut.length)
+          ) {
+            if (linerYtSearchCache.size >= 50) {
+              const oldest = linerYtSearchCache.keys().next().value;
+              if (oldest !== undefined) linerYtSearchCache.delete(oldest);
+            }
+            linerYtSearchCache.set(cacheKey, {
+              ts: Date.now(),
+              songs: songsOut,
+              videos: videosOut,
+              albums: albumsOut,
+              playlists: playlistsOut,
+              artists: artistsOut,
+            });
           }
         }
       } catch {
@@ -308,7 +403,7 @@ export const LinerSearchIsland: React.FC = React.memo(() => {
       } finally {
         if (!ctrl.signal.aborted) setLoading(false);
       }
-    }, 260);
+    }, 180);
 
     return () => {
       window.clearTimeout(timer);

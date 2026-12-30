@@ -416,31 +416,32 @@ export const LinerExploreView: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
   const [activeSpotifyAlbumId, setActiveSpotifyAlbumId] = useState<string | null>(null);
   const [activeArtist, setActiveArtist] = useState<{ name: string; coverUrl?: string } | null>(null);
 
-  useEffect(() => {
-    if (!activeSpotifyPlaylistId) return;
-    setActiveEntity((prev) =>
-      prev
-        ? {
-            ...prev,
-            tracks: spotifyPlaylistTracks,
-            loading: isLoadingSpotifyPlaylistTracks,
-          }
-        : null
-    );
-  }, [activeSpotifyPlaylistId, spotifyPlaylistTracks, isLoadingSpotifyPlaylistTracks]);
-
-  useEffect(() => {
-    if (!activeSpotifyAlbumId) return;
-    setActiveEntity((prev) =>
-      prev
-        ? {
-            ...prev,
-            tracks: spotifyAlbumTracks,
-            loading: isLoadingSpotifyAlbumTracks,
-          }
-        : null
-    );
-  }, [activeSpotifyAlbumId, spotifyAlbumTracks, isLoadingSpotifyAlbumTracks]);
+  const resolvedActiveEntity = useMemo<LinerEntityDetail | null>(() => {
+    if (!activeEntity) return null;
+    if (activeSpotifyPlaylistId) {
+      return {
+        ...activeEntity,
+        tracks: spotifyPlaylistTracks,
+        loading: isLoadingSpotifyPlaylistTracks,
+      };
+    }
+    if (activeSpotifyAlbumId) {
+      return {
+        ...activeEntity,
+        tracks: spotifyAlbumTracks,
+        loading: isLoadingSpotifyAlbumTracks,
+      };
+    }
+    return activeEntity;
+  }, [
+    activeEntity,
+    activeSpotifyPlaylistId,
+    spotifyPlaylistTracks,
+    isLoadingSpotifyPlaylistTracks,
+    activeSpotifyAlbumId,
+    spotifyAlbumTracks,
+    isLoadingSpotifyAlbumTracks,
+  ]);
 
   const isSpotifyEnv = activeMusicPlatform === 'spotify';
 
@@ -544,6 +545,8 @@ export const LinerExploreView: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
   // Abrir álbum oficial con su tracklist 1..N desde `/api/music/album`
   const openOfficialAlbum = useCallback((alb: HomeCatalogAlbum) => {
     setActiveArtist(null);
+    setActiveSpotifyPlaylistId(null);
+    setActiveSpotifyAlbumId(null);
     setActiveEntity({
       kind: 'album',
       title: alb.title,
@@ -1376,9 +1379,9 @@ export const LinerExploreView: React.FC<{ surface?: 'liner' | 'liquid' }> = Reac
               setActiveArtist({ name: nextName, coverUrl: nextCover })
             }
           />
-        ) : activeEntity ? (
+        ) : resolvedActiveEntity ? (
           <LinerEntityDetailView
-            entity={activeEntity}
+            entity={resolvedActiveEntity}
             onBack={() => {
               setActiveSpotifyPlaylistId(null);
               setActiveSpotifyAlbumId(null);

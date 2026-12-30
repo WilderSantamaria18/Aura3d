@@ -27,6 +27,8 @@ import { resolveBackendBaseUrl } from '../../services/desktopBridge';
 import { openAccountConnectModal } from '../UI/AccountOnboardingModal';
 import {
   getProfileAvatarInitial,
+  PROFILE_UPDATED_EVENT,
+  readStoredCustomDisplayName,
   resolveProfileDisplayName,
 } from '../../utils/profileAvatar';
 
@@ -108,6 +110,7 @@ const MochyProfileDialog: React.FC = React.memo(() => {
     youtubeAuthService.getCachedStatus()
   );
   const [refreshing, setRefreshing] = useState(false);
+  const [customDisplayName, setCustomDisplayName] = useState<string>(() => readStoredCustomDisplayName());
 
   const historyList = useSyncExternalStore(
     (cb) => playbackHistoryService.subscribe(cb),
@@ -125,8 +128,23 @@ const MochyProfileDialog: React.FC = React.memo(() => {
   const [authFeedback, setAuthFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
-    void youtubeAuthService.getStatus(false).then(setYtStatus).catch(() => undefined);
-    return youtubeAuthService.subscribe(() => setYtStatus(youtubeAuthService.getCachedStatus()));
+    const cached = youtubeAuthService.getCachedStatus();
+    const needsEnrich = Boolean(
+      cached.connected &&
+        (!cached.user?.picture ||
+          !cached.user?.name ||
+          /^cuenta youtube( music)?$/i.test(cached.user.name.trim()))
+    );
+    void youtubeAuthService.getStatus(needsEnrich).then(setYtStatus).catch(() => undefined);
+    const onProfileUpdated = () => setCustomDisplayName(readStoredCustomDisplayName());
+    window.addEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+    window.addEventListener('storage', onProfileUpdated);
+    const unsubYt = youtubeAuthService.subscribe(() => setYtStatus(youtubeAuthService.getCachedStatus()));
+    return () => {
+      window.removeEventListener(PROFILE_UPDATED_EVENT, onProfileUpdated);
+      window.removeEventListener('storage', onProfileUpdated);
+      unsubYt();
+    };
   }, []);
 
   useEffect(() => {
@@ -209,9 +227,16 @@ const MochyProfileDialog: React.FC = React.memo(() => {
   const heroAvatar = isSpotifyActive
     ? spotifyProfileImage || ytAvatar
     : ytAvatar || spotifyProfileImage;
+  const ytCleanName =
+    ytStatus.user?.name && !/^cuenta youtube( music)?$/i.test(ytStatus.user.name.trim())
+      ? ytStatus.user.name.trim()
+      : '';
   const profileNameInput = {
+    customName: customDisplayName,
     displayName: userProfile && !userProfile.isGuest ? userProfile.username : null,
-    accountName: isSpotifyActive ? spotifyProfileName : ytStatus.user?.name,
+    accountName: isSpotifyActive
+      ? spotifyProfileName || ytCleanName
+      : ytCleanName || spotifyProfileName,
     fallbackEmail: userProfile?.email || null,
   };
   const heroName =
@@ -248,6 +273,15 @@ const MochyProfileDialog: React.FC = React.memo(() => {
       <div className="lg-modal relative z-10 w-full max-w-[660px] max-h-[86vh] rounded-[14px] flex flex-col overflow-hidden text-white">
         {/* Cabecera con banner sutil reactivo + avatar real */}
         <header className="relative px-[22px] pt-[20px] pb-[18px] border-b border-[var(--lg-border)] shrink-0 overflow-hidden">
+          {heroAvatar && (
+            <img
+              src={heroAvatar}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="mochy-profile-cover-backdrop pointer-events-none absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-30 saturate-150"
+            />
+          )}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"

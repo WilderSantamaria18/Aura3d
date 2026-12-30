@@ -402,11 +402,15 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
       let elapsed = 0;
       let lastTs = performance.now();
       let lastDrawTs = 0;
-      const TARGET_FRAME_MS = 33.3; // 30 FPS interpolados (idéntico en ondas lentas, -50% GPU)
+      let hasDrawnOnce = false;
+      let lastDrawnMode: MochyBackdropStyle = modeRef.current;
+      const TARGET_FRAME_MS = 33.3; // 30 FPS interpolados (id?ntico en ondas lentas, -50% GPU)
 
       const frame = (ts: number) => {
+        raf = 0;
+        if (document.hidden) return;
         raf = window.requestAnimationFrame(frame);
-        if (document.hidden || pausedRef.current) return;
+        if (pausedRef.current) return;
         const isRippling = !reducedMotion && rippleRef.current < 1.0;
         if (!isRippling && ts - lastDrawTs < TARGET_FRAME_MS) return;
         lastDrawTs = ts;
@@ -422,9 +426,26 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
         const cur = currentGridRef.current;
         const tgt = targetGridRef.current;
         const blend = Math.min(1, dt * 3.5);
+        let maxDelta = 0;
         for (let i = 0; i < 48; i++) {
-          cur[i] += (tgt[i] - cur[i]) * blend;
+          const diff = tgt[i] - cur[i];
+          const absDiff = diff < 0 ? -diff : diff;
+          if (absDiff > maxDelta) maxDelta = absDiff;
+          cur[i] += diff * blend;
         }
+
+        if (
+          hasDrawnOnce &&
+          lastDrawnMode === modeRef.current &&
+          (calmRef.current || reducedMotion) &&
+          !isRippling &&
+          !texDirtyRef.current &&
+          maxDelta < 0.002
+        ) {
+          return;
+        }
+        hasDrawnOnce = true;
+        lastDrawnMode = modeRef.current;
 
         if (modeRef.current === 'warp') {
           gl.useProgram(progWarp);
@@ -462,16 +483,42 @@ export const MochyAmbientBackdrop: React.FC<MochyAmbientBackdropProps> = React.m
         }
       };
 
-      raf = window.requestAnimationFrame(frame);
+      const startLoop = () => {
+        if (!raf && !document.hidden) {
+          lastTs = performance.now();
+          raf = window.requestAnimationFrame(frame);
+        }
+      };
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          if (raf) {
+            window.cancelAnimationFrame(raf);
+            raf = 0;
+          }
+        } else {
+          startLoop();
+        }
+      };
+
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      startLoop();
       return () => {
-        window.cancelAnimationFrame(raf);
+        if (raf) window.cancelAnimationFrame(raf);
         window.removeEventListener('resize', resize);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         gl.deleteTexture(tex);
         gl.deleteBuffer(buf);
         gl.deleteProgram(progAmbient);
         gl.deleteProgram(progWarp);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
         canvas.width = 0;
         canvas.height = 0;
+        if (warpTexCanvasRef.current) {
+          warpTexCanvasRef.current.width = 0;
+          warpTexCanvasRef.current.height = 0;
+          warpTexCanvasRef.current = null;
+        }
       };
     }, []);
 

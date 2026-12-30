@@ -334,8 +334,8 @@ export const MochySeekLine: React.FC<{
       >
         <div
           ref={seekFillRef}
-          className="h-full rounded-full bg-white"
-          style={{ width: '0%' }}
+          className="h-full w-full origin-left rounded-full bg-white"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
     </div>

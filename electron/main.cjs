@@ -969,11 +969,21 @@ function createMainWindow() {
       spellcheck: false,
       plugins: true, // Requerido por Castlabs Widevine CDM (Spotify Web Playback SDK)
       backgroundThrottling: false, // Mantiene el audio fluido cuando está minimizada en bandeja
+      webviewTag: true, // Rescate fluido de videos YouTube 101/150 en .exe
       additionalArguments: [
         `--aura-backend-url=http://127.0.0.1:${backendPort}`,
         `--aura-app-version=${app.getVersion()}`,
       ],
     },
+  });
+  // <-- AGREGAR AQUÍ (2), justo debajo del }); de arriba
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    if (!params.src || !/^https:\/\/(www\.)?youtube\.com\/watch\?/.test(params.src)) {
+      event.preventDefault();
+    }
   });
 
   if (cleanChromeUserAgent) {

@@ -8,6 +8,7 @@ import {
   type YouTubeVirtualViewport,
 } from "../../services/streamingPrefsService";
 export { computeYouTubeVirtualViewport, type YouTubeVirtualViewport };
+import { electronYouTubeWebview } from "../../services/electronYouTubeWebview";
 import { resolveBackendBaseUrl } from "../../services/desktopBridge";
 import { NativeYouTubeVideo } from "./NativeYouTubeVideo";
 import { sleepTimerService } from "../../services/sleepTimerService";
@@ -376,7 +377,7 @@ function getOrCreatePortal(): HTMLElement {
         syncPortalVirtualViewport();
         if (isPortalFullscreen()) {
           qualityFlushAttemptKey = "";
-    applyQuality(true);
+          applyQuality(true);
         } else {
           lastPlacedKey = "";
           applyTopHolder();
@@ -723,9 +724,9 @@ export function promoteCurrentTrackToYouTubeIframeFallback(
   const cur = state.currentTrack;
   const ytId = String(
     videoId ||
-      cur?.youtubeId ||
-      (cur?.id?.startsWith("yt_") && cur.id.length > 3 ? cur.id.slice(3) : "") ||
-      ""
+    cur?.youtubeId ||
+    (cur?.id?.startsWith("yt_") && cur.id.length > 3 ? cur.id.slice(3) : "") ||
+    ""
   )
     .trim()
     .replace(/^yt_/, "");
@@ -789,11 +790,11 @@ export function promoteCurrentTrackToYouTubeIframeFallback(
     );
     const nextQueue = hasInQueue
       ? st.queue.map((q) =>
-          q.id === cur.id ||
+        q.id === cur.id ||
           (Boolean(ytId) && (q.youtubeId === ytId || q.id === `yt_${ytId}`))
-            ? iframeTrack
-            : q
-        )
+          ? iframeTrack
+          : q
+      )
       : [...st.queue, iframeTrack];
     const nextIndex = hasInQueue ? st.queueIndex : nextQueue.length - 1;
     return {
@@ -1003,7 +1004,7 @@ function applyYouTubePlaybackRate(targetPlayer: any, rawRate: number): void {
     if (Array.isArray(avail) && avail.length > 0) {
       chosen = avail.reduce((best, cur) =>
         Math.abs(cur - clamped) < Math.abs(best - clamped) ? cur : best
-      , avail[0]);
+        , avail[0]);
     }
     targetPlayer.setPlaybackRate(chosen);
   } catch {
@@ -1067,7 +1068,7 @@ const liveHandlers: {
   onEnded: (videoId?: string) => void;
   onUnavailable?: (videoId: string, reason: YouTubeFailureReason) => void;
 } = {
-  onEnded: () => {},
+  onEnded: () => { },
 };
 
 /** `true` si el evento corresponde al vídeo que el reproductor tiene cargado ahora mismo.
@@ -1277,8 +1278,8 @@ function createOrUpdatePlayer(_handlers: {
       ytPlayerCreatedAt = performance.now();
       const safeOrigin =
         typeof window !== "undefined" &&
-        window.location?.origin &&
-        window.location.origin !== "null"
+          window.location?.origin &&
+          window.location.origin !== "null"
           ? window.location.origin
           : undefined;
       ytPlayer = new window.YT.Player(mountEl, {
@@ -1626,17 +1627,17 @@ export const GlobalYouTubeController: React.FC = () => {
   // el puente automático Spotify → YT Music (isSpotifyYouTubeFallback) lo activó.
   const isSpotifyBridgeIframe = Boolean(
     activeMusicPlatform === "spotify" &&
-      isSpotifyYouTubeFallback &&
-      currentTrack?.isIframePlayback === true &&
-      videoId
+    isSpotifyYouTubeFallback &&
+    currentTrack?.isIframePlayback === true &&
+    videoId
   );
   const isYT = Boolean(
     isSpotifyBridgeIframe ||
-      (activeMusicPlatform !== "spotify" &&
-        currentTrack &&
-        currentTrack.sourceType !== "spotify" &&
-        videoId &&
-        currentTrack.isIframePlayback !== false)
+    (activeMusicPlatform !== "spotify" &&
+      currentTrack &&
+      currentTrack.sourceType !== "spotify" &&
+      videoId &&
+      currentTrack.isIframePlayback !== false)
   );
 
   // Siempre el último valor, aunque el callback del iframe se dispare tarde
@@ -1826,7 +1827,28 @@ export const GlobalYouTubeController: React.FC = () => {
         }
         excluded.add(clean);
         forgetEmbeddableMirror(clean);
-
+        // 0. En Windows .exe (Electron): abrir el video oficial en <webview> limpio (0 errores 503, sin pausas)
+        if (electronYouTubeWebview.isDesktopSupported()) {
+          try {
+            ytPlayer?.pauseVideo?.();
+          } catch {
+            /* ignorar */
+          }
+          rescuingPortalVideoId = null;
+          applyTopHolder();
+          const activated = electronYouTubeWebview.activate({
+            portal: getOrCreatePortal(),
+            videoId: clean,
+            trackId: track.id,
+            trackTitle: track.title,
+            onEnded: handleEnded,
+            syncClock: (sec, playing) => positionClock.syncSeconds(sec, playing),
+          });
+          if (activated) {
+            usePlayerStore.setState({ isPlaying: true });
+            return;
+          }
+        }
         // Máximo 2 rescates de espejo por pista para evitar bucles
         if (excluded.size <= 3) {
           usePlayerStore
@@ -1882,7 +1904,9 @@ export const GlobalYouTubeController: React.FC = () => {
       }
 
       // 2. Respaldo vía stream nativo del backend local (InnerTube / yt-dlp) si no se encontró espejo incrustable
+      const enableNativeStreamFallback: boolean = false;
       if (
+        enableNativeStreamFallback &&
         clean &&
         (reason === 'NOT_EMBEDDABLE' || reason === 'PLAYER_ERROR' || reason === 'VIDEO_UNAVAILABLE') &&
         track.isIframePlayback !== false
@@ -1947,6 +1971,7 @@ export const GlobalYouTubeController: React.FC = () => {
   // Lector directo de `currentTime` en rAF para letras sincronizadas en modo YouTube IFrame
   useEffect(() => {
     return registerLiveTimeProvider(() => {
+      if (electronYouTubeWebview.isActive()) return electronYouTubeWebview.getLiveTime();
       if (!isYtPlayerAttached() || !ytPlayerReady || typeof ytPlayer.getCurrentTime !== 'function') {
         return { active: false, playing: false, time: 0 };
       }
@@ -2051,8 +2076,8 @@ export const GlobalYouTubeController: React.FC = () => {
           ? `${window.location.protocol}//${window.location.hostname || "localhost"}:4000`
           : "http://localhost:4000");
       const prefetchTimer = window.setTimeout(() => {
-        void fetch(`${backendUrl}/api/youtube/info?v=${encodeURIComponent(nextYtId)}`).catch(() => {});
-        void fetch(`${backendUrl}/api/youtube/captions?v=${encodeURIComponent(nextYtId)}`).catch(() => {});
+        void fetch(`${backendUrl}/api/youtube/info?v=${encodeURIComponent(nextYtId)}`).catch(() => { });
+        void fetch(`${backendUrl}/api/youtube/captions?v=${encodeURIComponent(nextYtId)}`).catch(() => { });
       }, 1500);
       return () => window.clearTimeout(prefetchTimer);
     }
@@ -2254,6 +2279,7 @@ export const GlobalYouTubeController: React.FC = () => {
       latest.isPlaying = true;
       userPauseIntentUntil = 0;
       positionClock.syncSeconds(positionClock.nowSeconds(), true);
+      if (electronYouTubeWebview.isActive()) return;
       if (!isYtPlayerAttached() || !latest.videoId) {
         queuePendingYouTubeCommand({ type: "play" });
         return;
@@ -2277,6 +2303,7 @@ export const GlobalYouTubeController: React.FC = () => {
   /* ── 5b. Recarga Forzada (evento manual o automático de desatasco) ── */
   useEffect(() => {
     const handleReload = () => {
+      if (electronYouTubeWebview.isActive()) return;
       if (!isYtPlayerAttached() || !latest.videoId) return;
       try {
         const t = ytPlayer.getCurrentTime?.() || 0;
@@ -2292,6 +2319,7 @@ export const GlobalYouTubeController: React.FC = () => {
       latest.isPlaying = false;
       userPauseIntentUntil = performance.now() + 1800;
       positionClock.syncSeconds(positionClock.nowSeconds(), false);
+      if (electronYouTubeWebview.isActive()) return;
       if (!isYtPlayerAttached()) return;
       try {
         ytPlayer.pauseVideo?.();
@@ -2302,6 +2330,7 @@ export const GlobalYouTubeController: React.FC = () => {
     // Detención dura de exclusividad: corta el vídeo, cancela timers/sesiones en vuelo y silencia
     // el iframe para que jamás se reanude o superponga sobre una pista de Spotify o audio local.
     const handleStopEvent = () => {
+      electronYouTubeWebview.stop();
       latest.videoId = undefined;
       latest.isPlaying = false;
       ytCurrentVideoId = "";
@@ -2523,57 +2552,57 @@ export const GlobalYouTubeController: React.FC = () => {
           const blockStaleSample = !acceptTick;
 
           if (!blockStaleSample) {
-          // Reloj rápido para las letras (a 60 fps se interpola entre muestras)
-          feedPlaybackClock(t, state === YTS?.PLAYING, true);
-          if (Math.abs(t - lastTime) > 0.05) {
-            lastAdvance = now;
-            lastTime = t;
-            nudgeStep = 0;
-            stalledSince = null;
-          }
-          // El store (y con él la interfaz) se actualiza más despacio
-          if (now - lastStoreUpdate >= 250) {
-            lastStoreUpdate = now;
-            setCurrentTime(t);
-            const activeTrack = usePlayerStore.getState().currentTrack;
-            const activeVid = activeTrack?.youtubeId;
-            if (activeVid && typeof d === "number" && d > 0) {
-              // Retomar posición guardada para sets largos / álbumes completos (>12 min)
-              if (t < 4 && resumedLongTrackId !== activeTrack.id && episodeProgressService.isLongTrack(d)) {
-                resumedLongTrackId = activeTrack.id;
-                const savedSec = episodeProgressService.getSavedTime(activeTrack.id);
-                if (savedSec && savedSec < d - 20) {
-                  try {
-                    ytPlayer.seekTo?.(savedSec, true);
-                  } catch {
-                    /* ignorar */
-                  }
-                }
-              } else {
-                episodeProgressService.save(activeTrack.id, t, d);
-              }
-              // SponsorBlock: saltar intros sin música / secciones no musicales
-              if (sponsorBlockService.isEnabled()) {
-                const segs = sponsorSegmentsMap.get(activeVid);
-                if (segs === undefined) {
-                  setSponsorSegmentsCached(activeVid, []);
-                  void sponsorBlockService.getSegments(activeVid).then((found) => {
-                    setSponsorSegmentsCached(activeVid, found);
-                  });
-                } else if (segs.length > 0) {
-                  const hit = sponsorBlockService.findSkipTarget(segs, t);
-                  if (hit && now - lastSponsorSkipAt > 1500) {
-                    lastSponsorSkipAt = now;
+            // Reloj rápido para las letras (a 60 fps se interpola entre muestras)
+            feedPlaybackClock(t, state === YTS?.PLAYING, true);
+            if (Math.abs(t - lastTime) > 0.05) {
+              lastAdvance = now;
+              lastTime = t;
+              nudgeStep = 0;
+              stalledSince = null;
+            }
+            // El store (y con él la interfaz) se actualiza más despacio
+            if (now - lastStoreUpdate >= 250) {
+              lastStoreUpdate = now;
+              setCurrentTime(t);
+              const activeTrack = usePlayerStore.getState().currentTrack;
+              const activeVid = activeTrack?.youtubeId;
+              if (activeVid && typeof d === "number" && d > 0) {
+                // Retomar posición guardada para sets largos / álbumes completos (>12 min)
+                if (t < 4 && resumedLongTrackId !== activeTrack.id && episodeProgressService.isLongTrack(d)) {
+                  resumedLongTrackId = activeTrack.id;
+                  const savedSec = episodeProgressService.getSavedTime(activeTrack.id);
+                  if (savedSec && savedSec < d - 20) {
                     try {
-                      ytPlayer.seekTo?.(hit.end, true);
+                      ytPlayer.seekTo?.(savedSec, true);
                     } catch {
                       /* ignorar */
+                    }
+                  }
+                } else {
+                  episodeProgressService.save(activeTrack.id, t, d);
+                }
+                // SponsorBlock: saltar intros sin música / secciones no musicales
+                if (sponsorBlockService.isEnabled()) {
+                  const segs = sponsorSegmentsMap.get(activeVid);
+                  if (segs === undefined) {
+                    setSponsorSegmentsCached(activeVid, []);
+                    void sponsorBlockService.getSegments(activeVid).then((found) => {
+                      setSponsorSegmentsCached(activeVid, found);
+                    });
+                  } else if (segs.length > 0) {
+                    const hit = sponsorBlockService.findSkipTarget(segs, t);
+                    if (hit && now - lastSponsorSkipAt > 1500) {
+                      lastSponsorSkipAt = now;
+                      try {
+                        ytPlayer.seekTo?.(hit.end, true);
+                      } catch {
+                        /* ignorar */
+                      }
                     }
                   }
                 }
               }
             }
-          }
           }
         }
         if (typeof d === "number" && d > 0 && !isNaN(d) && Math.abs(d - lastReportedDuration) > 0.5) {
@@ -2595,15 +2624,15 @@ export const GlobalYouTubeController: React.FC = () => {
           if (stalledSince === null) stalledSince = now;
           const stalledFor = now - stalledSince;
 
-          if (stalledFor > YT_STALL_MS + YT_RELOAD_AFTER_MS + YT_GIVE_UP_AFTER_MS && !gaveUp) {
+          if (!electronYouTubeWebview.isActive() && stalledFor > YT_STALL_MS + YT_RELOAD_AFTER_MS + YT_GIVE_UP_AFTER_MS && !gaveUp) {
             gaveUp = true;
             if (latest.videoId && liveHandlers.onUnavailable) {
               liveHandlers.onUnavailable(latest.videoId, 'PLAYER_TIMEOUT');
             }
-          } else if (stalledFor > YT_STALL_MS + YT_RELOAD_AFTER_MS && reloads === 0) {
+          } else if (!electronYouTubeWebview.isActive() && stalledFor > YT_STALL_MS + YT_RELOAD_AFTER_MS && reloads === 0) {
             reloads += 1;
             softReload();
-          } else if (stalledFor > YT_STALL_MS && nudges < 2) {
+          } else if (!electronYouTubeWebview.isActive() && stalledFor > YT_STALL_MS && nudges < 2) {
             nudges += 1;
             nudge();
           }
@@ -2827,8 +2856,8 @@ export const GlobalYouTubePlayer: React.FC<GlobalYouTubePlayerProps> = ({
     // 3. Respaldo periódico SOLO si el navegador no soporta ResizeObserver (evita reflows periódicos cada 1.2s)
     const fallbackTimer = !ro
       ? window.setInterval(() => {
-          if (!document.hidden) sync();
-        }, SLOT_FALLBACK_INTERVAL_MS)
+        if (!document.hidden) sync();
+      }, SLOT_FALLBACK_INTERVAL_MS)
       : null;
 
     // 4. Escuchadores de ventana (scroll en captura: llega también desde contenedores hijos)

@@ -8681,37 +8681,70 @@ function normalizeYtAvatarUrl(raw) {
 function extractAccountHeaderFromMenu(root) {
   const stack = [root];
   const seen = new Set();
+  const readText = (obj) => {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj.trim();
+    if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+    if (Array.isArray(obj.runs)) {
+      return obj.runs.map((r) => (r && typeof r.text === 'string' ? r.text : '')).join('').trim();
+    }
+    return '';
+  };
+
+  let bestName = '';
+  let bestPicture = '';
+  let fallbackAccountItem = null;
+
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node || typeof node !== 'object' || seen.has(node)) continue;
     seen.add(node);
-    const header =
-      node.activeAccountHeaderRenderer ||
-      node.googleAccountHeaderRenderer ||
-      (node.accountName && node.accountPhoto ? node : null);
-    if (header && typeof header === 'object') {
-      const name =
-        header?.accountName?.runs?.[0]?.text ||
-        header?.accountName?.simpleText ||
-        header?.name?.runs?.[0]?.text ||
-        header?.name?.simpleText ||
-        '';
-      const thumbs =
-        header?.accountPhoto?.thumbnails ||
-        header?.channelPhoto?.thumbnails ||
-        header?.avatar?.thumbnails ||
-        [];
+
+    // 1. activeAccountHeaderRenderer (WEB / WEB_REMIX / ANDROID_MUSIC account_menu)
+    if (node.activeAccountHeaderRenderer && typeof node.activeAccountHeaderRenderer === 'object') {
+      const hdr = node.activeAccountHeaderRenderer;
+      const name = readText(hdr.accountName) || readText(hdr.channelHandle);
+      const thumbs = Array.isArray(hdr.accountPhoto?.thumbnails) ? hdr.accountPhoto.thumbnails : [];
       const rawPic = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
       const picture = normalizeYtAvatarUrl(rawPic);
-      if (name || picture) return { name, picture };
+      if (name && !bestName) bestName = name;
+      if (picture && !bestPicture) bestPicture = picture;
+      if (bestName && bestPicture) return { name: bestName, picture: bestPicture };
     }
+
+    // 2. accountItem (TVHTML5 / WEB account/accounts_list — clave para TV Device OAuth)
+    if (node.accountItem && typeof node.accountItem === 'object') {
+      const item = node.accountItem;
+      const name = readText(item.accountName) || readText(item.channelHandle);
+      const thumbs = Array.isArray(item.accountPhoto?.thumbnails) ? item.accountPhoto.thumbnails : [];
+      const rawPic = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
+      const picture = normalizeYtAvatarUrl(rawPic);
+      if (item.isSelected && (name || picture)) {
+        if (name) bestName = name;
+        if (picture) bestPicture = picture;
+        if (bestName && bestPicture) return { name: bestName, picture: bestPicture };
+      } else if (!fallbackAccountItem && (name || picture)) {
+        fallbackAccountItem = { name, picture };
+      }
+    }
+
+    // 3. googleAccountHeaderRenderer (respaldo de nombre)
+    if (node.googleAccountHeaderRenderer && typeof node.googleAccountHeaderRenderer === 'object') {
+      const gh = node.googleAccountHeaderRenderer;
+      const name = readText(gh.name);
+      if (name && !bestName) bestName = name;
+    }
+
     if (Array.isArray(node)) {
       for (let i = 0; i < node.length; i++) stack.push(node[i]);
     } else {
       for (const k of Object.keys(node)) stack.push(node[k]);
     }
   }
-  return { name: '', picture: '' };
+
+  if (!bestName && fallbackAccountItem?.name) bestName = fallbackAccountItem.name;
+  if (!bestPicture && fallbackAccountItem?.picture) bestPicture = fallbackAccountItem.picture;
+  return { name: bestName, picture: bestPicture };
 }
 
 async function fetchYouTubeAccountInfoWithCookie(cookie, visitorData = '', dataSyncId = '') {
@@ -8800,8 +8833,23 @@ async function fetchYouTubeAccountInfoWithBearer(accessToken) {
   let bestName = '';
   let bestPicture = '';
 
-  // 1. InnerTube WEB_REMIX + WEB account_menu (funciona con tokens TV/YouTube sin requerir Data API v3)
+  // 1. InnerTube TVHTML5 accounts_list/account_menu + ANDROID_MUSIC + WEB_REMIX + WEB
   const menuTargets = [
+    {
+      url: 'https://www.youtube.com/youtubei/v1/account/accounts_list?prettyPrint=false',
+      origin: 'https://www.youtube.com',
+      client: { clientName: 'TVHTML5', clientVersion: '7.20250101.00.00', hl: 'es', gl: 'US' },
+    },
+    {
+      url: 'https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      origin: 'https://www.youtube.com',
+      client: { clientName: 'TVHTML5', clientVersion: '7.20250101.00.00', hl: 'es', gl: 'US' },
+    },
+    {
+      url: 'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
+      origin: 'https://music.youtube.com',
+      client: { clientName: 'ANDROID_MUSIC', clientVersion: '7.29.52', androidSdkVersion: 33, hl: 'es', gl: 'US' },
+    },
     {
       url: 'https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false',
       origin: 'https://music.youtube.com',
@@ -9770,26 +9818,34 @@ async function postYouTubeTvBrowse(payload, accessToken) {
 
 async function fetchYouTubePlaylistsViaTvInnertube(accessToken) {
   const seen = new Map();
-  let page = await postYouTubeTvBrowse({ browseId: 'FEmusic_liked_playlists' }, accessToken);
-  for (let p = 1; p <= 6; p += 1) {
-    const before = seen.size;
-    for (const tile of parseTvTilesFromInnertube(page, 'playlist')) {
-      if (!seen.has(tile.id) && tile.id !== 'SE') {
-        const countMatch = tile.subtitle.match(/(\d+)\s*(?:cancion|song|video|pista|track)/i);
+  const browseIds = ['FEplaylist_aggregation', 'FEmusic_liked_playlists', 'FElibrary'];
+
+  for (const browseId of browseIds) {
+    let page = await postYouTubeTvBrowse({ browseId }, accessToken).catch(() => null);
+    if (!page) continue;
+    for (let p = 1; p <= 6; p += 1) {
+      const before = seen.size;
+      for (const tile of parseTvTilesFromInnertube(page, 'playlist')) {
+        if (!tile?.id || seen.has(tile.id) || tile.id === 'SE' || tile.id === 'WL') continue;
+        const countMatch = String(tile.subtitle || '').match(/(\d+)\s*(?:cancion|canci[oó]n|song|video|v[ií]deo|pista|track)/i);
         seen.set(tile.id, {
           id: tile.id,
-          title: tile.title,
-          description: tile.subtitle,
-          coverUrl: tile.coverUrl,
+          title: tile.title || (tile.id === 'LL' ? 'Música que te gusta' : 'Playlist'),
+          description: tile.subtitle || '',
+          coverUrl: tile.coverUrl || '',
           total: countMatch ? Number(countMatch[1]) : 0,
           owner: 'YouTube Music',
         });
       }
+      const token = extractInnertubeContinuationToken(page);
+      if (!token || (p > 1 && seen.size === before)) break;
+      page = await postYouTubeTvBrowse({ continuation: token }, accessToken).catch(() => null);
+      if (!page) break;
     }
-    const token = extractInnertubeContinuationToken(page);
-    if (!token || (p > 1 && seen.size === before)) break;
-    page = await postYouTubeTvBrowse({ continuation: token }, accessToken);
+    // Si FEplaylist_aggregation ya trajo las playlists del usuario, no hace falta recorrer FElibrary
+    if (browseId === 'FEplaylist_aggregation' && seen.size >= 2) break;
   }
+
   return [...seen.values()];
 }
 
