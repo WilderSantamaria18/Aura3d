@@ -2699,44 +2699,8 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
         }
       }
 
-      const advanceViaFallback = async (): Promise<void> => {
-        if (myNavSeq !== transportNavSeq) return;
-        const nextFromQueue = catalogSnapshot.queueTracks.find(
-          (q) => q.spotifyUri && q.spotifyUri !== curUri
-        );
-        if (nextFromQueue?.spotifyUri) {
-          await playUri(nextFromQueue.spotifyUri, null, undefined, { track: nextFromQueue });
-          return;
-        }
-        const excludeUris = getSessionExcludeUris(curUri);
-        const candRes = await spotifyFetch(
-          `/next-candidates?excludeUri=${encodeURIComponent(curUri)}&excludeUris=${encodeURIComponent(excludeUris.join(','))}&artist=${encodeURIComponent(st.currentTrack?.artist || '')}&title=${encodeURIComponent(st.currentTrack?.title || '')}`,
-          undefined,
-          { bypassBackoff: true }
-        ).catch(() => null);
-        if (myNavSeq !== transportNavSeq) return;
-        if (candRes?.ok) {
-          const candData = (await candRes.json().catch(() => ({}))) as { tracks?: Track[] };
-          const firstCand = Array.isArray(candData.tracks) ? candData.tracks[0] : null;
-          if (firstCand?.spotifyUri) {
-            const restUris = (candData.tracks || [])
-              .map((t) => t.spotifyUri)
-              .filter((u): u is string => Boolean(u));
-            await playUri(firstCand.spotifyUri, null, restUris, { track: firstCand });
-          }
-        }
-      };
-
-      // 3) Recuperación estilo Square: si Spotify restringió `skipping_next`, avanzar de inmediato
-      // (nunca reemplazar la cola cuando DJ Fabi está gestionando Spotify).
-      const isDjActive = isSpotifyDjContext(
-        catalogSnapshot.contextUri,
-        catalogSnapshot.contextName
-      );
+      // Dejar que Spotify gestione nativamente su propia cola y el fin de playlist (Autoplay)
       if (!handled) {
-        if (!isDjActive) {
-          await advanceViaFallback();
-        }
         return;
       }
 
@@ -2749,10 +2713,7 @@ export const useSpotifyPlayer = (options?: { subscribeCatalog?: boolean }) => {
           await pollCurrentTrack(true);
           if (myNavSeq !== transportNavSeq) return;
           void fetchSpotifyQueueShared(true, true);
-          const afterUri = usePlayerStore.getState().currentTrack?.spotifyUri || '';
-          if (!isDjActive && curUri && afterUri === curUri) {
-            await advanceViaFallback();
-          }
+
         })();
       }, 520);
       scheduleNavTimer(() => {

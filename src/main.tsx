@@ -31,8 +31,20 @@ requestAnimationFrame(() => {
   }
 });
 
-// Register Offline Service Worker with automatic updates in production
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// En escritorio (Electron .exe) NO usar Service Worker / Workbox para evitar servir cach?s viejos del player
+const isElectronDesktop = typeof window !== 'undefined' && Boolean((window as unknown as { auraDesktop?: { isDesktop?: boolean } }).auraDesktop?.isDesktop);
+if ('serviceWorker' in navigator && isElectronDesktop) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {});
+  if ('caches' in window) {
+    void caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => /workbox|precache/i.test(k)).map((k) => caches.delete(k))))
+      .catch(() => {});
+  }
+} else if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')
@@ -47,8 +59,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       });
   });
 
-  // Only reload if the page was already controlled by a prior service worker (update flow).
-  // On first install, hadController is false, so we do not unexpectedly reload during user interactions.
   const hadController = !!navigator.serviceWorker.controller;
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

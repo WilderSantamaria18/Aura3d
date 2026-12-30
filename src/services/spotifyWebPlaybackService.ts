@@ -818,7 +818,7 @@ export const spotifyWebPlaybackService = {
         const nextTracks = currentState.track_window?.next_tracks;
         // Si Spotify SDK no tiene pistas siguientes o bloqueó skipping_next, devolver false
         // para que useSpotifyPlayer use la cola/candidatos reales sin quedarse mudo.
-        if (!Array.isArray(nextTracks) || nextTracks.length === 0 || currentState.disallows?.skipping_next) {
+        if (currentState.disallows?.skipping_next) {
           return false;
         }
       }

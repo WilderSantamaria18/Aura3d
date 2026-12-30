@@ -80,6 +80,46 @@ const CACHE_ROOT = process.env.AURA_CACHE_DIR
   : path.resolve(__dirname, '..', '.cache');
 const YTDLP_BIN = path.join(CACHE_ROOT, 'bin', resolveYtDlpBinaryName());
 const AUDIO_CACHE_DIR = path.join(CACHE_ROOT, 'audio');
+let ytDlpBootstrapPromise = null;
+async function ensureYtDlpBinary() {
+  if (fs.existsSync(YTDLP_BIN)) return true;
+  if (ytDlpBootstrapPromise) return ytDlpBootstrapPromise;
+  ytDlpBootstrapPromise = (async () => {
+    try {
+      const binDir = path.dirname(YTDLP_BIN);
+      if (!fs.existsSync(binDir)) fs.mkdirSync(binDir, { recursive: true });
+      const assetName = process.platform === 'win32' ? 'yt-dlp.exe' : process.platform === 'darwin' ? 'yt-dlp_macos' : 'yt-dlp_linux';
+      const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${assetName}`;
+      console.log(`[yt-dlp] Binario ausente en ${YTDLP_BIN}; descargando ${assetName}...`);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 90000);
+      try {
+        const res = await fetch(url, { redirect: 'follow', signal: ctrl.signal, headers: { 'User-Agent': 'Aura3D-Studio' } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length < 1_000_000) throw new Error(`Binario incompleto (${buf.length} bytes)`);
+        const tmpPath = `${YTDLP_BIN}.tmp`;
+        fs.writeFileSync(tmpPath, buf);
+        if (process.platform !== 'win32') {
+          try { fs.chmodSync(tmpPath, 0o755); } catch {}
+        }
+        fs.renameSync(tmpPath, YTDLP_BIN);
+        console.log(`[yt-dlp] Binario listo en ${YTDLP_BIN} (${Math.round(buf.length / 1024 / 1024)} MB).`);
+        return true;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      console.warn("[yt-dlp] No se pudo descargar yt-dlp automaticamente:", err?.message || err);
+      return false;
+    } finally {
+      ytDlpBootstrapPromise = null;
+    }
+  })();
+  return ytDlpBootstrapPromise;
+}
+void ensureYtDlpBinary();
+
 if (!fs.existsSync(AUDIO_CACHE_DIR)) {
   fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true });
 }
@@ -4128,6 +4168,9 @@ app.get(['/api/youtube/stream', '/youtube/stream'], async (req, res) => {
       }
     }
 
+    if (!cached && !fs.existsSync(YTDLP_BIN)) {
+      await ensureYtDlpBinary();
+    }
     if (!cached && !fs.existsSync(YTDLP_BIN)) {
       return res.status(503).json({ error: 'Stream directo no disponible para este video' });
     }
